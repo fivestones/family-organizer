@@ -1,4 +1,4 @@
-import type { Task, TaskUpdate } from '@family-organizer/data';
+import type { Task, TaskSeries, TaskUpdate } from '@family-organizer/data';
 
 // Tasks and their updates as the data layer gives them, for tests of the logic over them.
 
@@ -57,6 +57,29 @@ export function anUpdate(overrides: Partial<TaskUpdate> = {}): TaskUpdate {
         createdAt: '2026-03-10T12:00:00.000Z',
         attachments: [],
         responseValues: [],
+        ...overrides,
+    };
+}
+
+export function aSeries(overrides: Partial<TaskSeries> & Pick<TaskSeries, 'id'>): TaskSeries {
+    return {
+        name: overrides.id,
+        description: null,
+        familyMemberId: null,
+        choreId: null,
+        dependsOnSeriesId: null,
+        startDate: null,
+        targetEndDate: null,
+        plannedEndDate: null,
+        baselineDayBreakCount: null,
+        workAheadAllowed: false,
+        pullForwardCount: 0,
+        breakType: null,
+        breakStartDate: null,
+        breakDelayValue: null,
+        breakDelayUnit: null,
+        createdAt: '2026-03-01T00:00:00.000Z',
+        updatedAt: '2026-03-01T00:00:00.000Z',
         ...overrides,
     };
 }
