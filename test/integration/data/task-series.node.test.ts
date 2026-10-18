@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+    addResponseField,
+    addTaskAttachment,
+    catchUpSeriesSchedule,
+    pullSeriesForward,
+    removeResponseField,
+    removeTaskAttachment,
+    saveTaskSeries,
+    undoSeriesPullForward,
+    updateTaskDetails,
+    type Principal,
+    type TaskNode,
+    type TaskSeriesDetails,
+} from '@family-organizer/data';
+import { household, type Household } from '@/test/utils/data-area';
+import { DANA, DISHES, ELI, seedFamily } from '@/test/utils/family-fixture';
+import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
+
+// Making and changing a task series on a device, carried to the server by the real upload route.
+
+const parent: Principal = { type: 'parent', familyMemberId: DANA };
+const eli: Principal = { type: 'kid', familyMemberId: ELI };
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const SERIES = id(70);
+const NOW = '2026-03-10T12:00:00.000Z';
+
+const details = (overrides: Partial<TaskSeriesDetails> = {}): TaskSeriesDetails => ({
+    name: 'Reading',
+    description: '',
+    familyMemberId: ELI,
+    choreId: DISHES,
+    startDate: '2026-03-10',
+    targetEndDate: null,
+    workAheadAllowed: false,
+    ...overrides,
+});
+const task = (n: number, title: string, indentationLevel = 0): TaskNode => ({ id: id(n), title, indentationLevel, isDayBreak: false });
+const pause = (n: number): TaskNode => ({ id: id(n), title: '', indentationLevel: 0, isDayBreak: true });
+
+let server: TestDatabase;
+let home: Household;
+beforeEach(async () => {
+    server = await createTestDatabase();
+    await seedFamily(server);
+    home = household(() => server);
+});
+afterEach(async () => {
+    await home.close();
+    await server.close();
+});
+
+const onServer = async <Row = Record<string, any>>(text: string, params: unknown[] = []) => (await server.sql.query<Row>(text, params as any[])).rows;
+const tasks = () => onServer(`SELECT id, title, sort_order, indentation_level, is_day_break, parent_task_id, child_tasks_complete, workflow_state FROM tasks ORDER BY sort_order`);
+
+describe('saving a task series', () => {
+    it('makes it with its tasks, headings and sittings, plans its end against the chore, and records it', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        const result = await saveTaskSeries(SERIES, details(), [task(1, 'Chapter one'), task(2, 'Read it', 1), pause(3), task(4, 'Chapter two')], { recordHistory: true });
+
+        expect(result).toEqual({ created: true, structureChanged: true, metadataChanged: false, historyRecorded: true });
+        expect(await home.sync(device)).toEqual([{ ok: true }]);
+        expect(await onServer(`SELECT name, family_member_id, chore_id, start_date, baseline_day_break_count, planned_end_date FROM task_series`)).toEqual([
+            { name: 'Reading', family_member_id: ELI, chore_id: DISHES, start_date: '2026-03-10', baseline_day_break_count: 2, planned_end_date: expect.any(String) },
+        ]);
+        expect(await tasks()).toEqual([
+            { id: id(1), title: 'Chapter one', sort_order: 0, indentation_level: 0, is_day_break: false, parent_task_id: null, child_tasks_complete: false, workflow_state: 'not_started' },
+            { id: id(2), title: 'Read it', sort_order: 1, indentation_level: 1, is_day_break: false, parent_task_id: id(1), child_tasks_complete: true, workflow_state: 'not_started' },
+            { id: id(3), title: '', sort_order: 2, indentation_level: 0, is_day_break: true, parent_task_id: null, child_tasks_complete: true, workflow_state: 'not_started' },
+            { id: id(4), title: 'Chapter two', sort_order: 3, indentation_level: 0, is_day_break: false, parent_task_id: null, child_tasks_complete: true, workflow_state: 'not_started' },
+        ]);
+        expect(await onServer(`SELECT action_type, summary, actor_id FROM history_events`)).toEqual([{ action_type: 'task_series_created', summary: 'Created task series "Reading"', actor_id: DANA }]);
+    });
+
+    it('changes only what changed, leaves where each task stands alone, and removes a task with what hangs off it', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        await saveTaskSeries(SERIES, details(), [task(1, 'Chapter one'), task(2, 'Read it', 1), task(4, 'Old')], { recordHistory: false });
+        await home.sync(device);
+        await server.sql.query(`UPDATE tasks SET workflow_state = 'done' WHERE id = $1`, [id(2)]);
+        await server.sql.query(`INSERT INTO task_updates (id, task_id, from_state, to_state, scheduled_for) VALUES ($1, $2, 'not_started', 'done', '2026-03-10')`, [id(90), id(4)]);
+        await home.sync(device);
+
+        const result = await saveTaskSeries(SERIES, details({ name: 'Reading list' }), [task(2, 'Read it'), task(1, 'Chapter one')], { recordHistory: true });
+        expect(result).toMatchObject({ created: false, structureChanged: true, metadataChanged: true, historyRecorded: true });
+        const [upload] = await device.takeUploads();
+        expect(upload.operations.filter((operation: { table: string }) => operation.table === 'tasks')).toEqual([
+            { op: 'PATCH', table: 'tasks', id: id(2), data: expect.objectContaining({ sort_order: 0, indentation_level: 0, parent_task_id: null }) },
+            { op: 'PATCH', table: 'tasks', id: id(1), data: expect.objectContaining({ sort_order: 1 }) },
+            { op: 'DELETE', table: 'tasks', id: id(4), data: null },
+        ]);
+        expect(upload.operations.some((operation: { table: string; op: string }) => operation.table === 'task_updates' && operation.op === 'DELETE')).toBe(true);
+    });
+
+    it('is a parent’s to make', async () => {
+        await home.deviceFor(eli);
+        await expect(saveTaskSeries(SERIES, details(), [task(1, 'Mine')], { recordHistory: false })).rejects.toMatchObject({ name: 'WriteRefusedError' });
+    });
+});
+
+describe('a task’s card', () => {
+    it('saves its notes, time, weight and early completion, and its files and response fields', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        await saveTaskSeries(SERIES, details(), [task(1, 'Chapter one')], { recordHistory: false });
+        await updateTaskDetails(id(1), { notes: 'Pages 1 to 10', specificTime: '16:30', weight: 2, overrideWorkAhead: true });
+        await addTaskAttachment(id(1), { id: id(50), name: 'map.png', type: 'image/png', url: 'task-attachment/map.png' });
+        const fieldId = await addResponseField(id(1), { type: 'rich_text', label: ' Summary ', description: null, weight: 1, required: true });
+        await addResponseField(id(1), { type: 'photo', label: 'Picture', description: null, weight: 0, required: false });
+        expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }, { ok: true }, { ok: true }, { ok: true }]);
+        expect(await onServer(`SELECT notes, specific_time, weight, override_work_ahead FROM tasks`)).toEqual([{ notes: 'Pages 1 to 10', specific_time: '16:30:00', weight: 2, override_work_ahead: true }]);
+        expect(await onServer(`SELECT label, required, sort_order FROM task_response_fields ORDER BY sort_order`)).toEqual([
+            { label: 'Summary', required: true, sort_order: 0 },
+            { label: 'Picture', required: false, sort_order: 1 },
+        ]);
+
+        await removeTaskAttachment(id(50));
+        await removeResponseField(fieldId);
+        expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }]);
+        expect(await onServer(`SELECT count(*)::int AS n FROM task_attachments`)).toEqual([{ n: 0 }]);
+        expect(await onServer(`SELECT label FROM task_response_fields`)).toEqual([{ label: 'Picture' }]);
+    });
+});
+
+describe('a series’ schedule', () => {
+    it('brings a sitting forward and takes it back, and catches its planned end up', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        await saveTaskSeries(SERIES, details({ workAheadAllowed: true }), [task(1, 'One'), pause(2), task(3, 'Two')], { recordHistory: false });
+        await pullSeriesForward(SERIES, { originalScheduledDate: '2026-03-11', choreId: DISHES });
+        await pullSeriesForward(SERIES, { originalScheduledDate: '2026-03-12', choreId: DISHES });
+        await undoSeriesPullForward(SERIES);
+        await catchUpSeriesSchedule(SERIES, { newPlannedEndDate: '2026-03-20', currentDayBreakCount: 2, choreId: DISHES });
+        expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }, { ok: true }, { ok: true }, { ok: true }]);
+        expect(await onServer(`SELECT pull_forward_count, planned_end_date, baseline_day_break_count FROM task_series`)).toEqual([{ pull_forward_count: 1, planned_end_date: '2026-03-20', baseline_day_break_count: 2 }]);
+        expect((await onServer(`SELECT action_type FROM history_events ORDER BY occurred_at, action_type`)).map((row) => row.action_type)).toEqual([
+            'task_series_catch_up',
+            'task_series_pull_forward',
+            'task_series_pull_forward',
+        ]);
+    });
+});

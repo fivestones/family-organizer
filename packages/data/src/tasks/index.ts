@@ -65,3 +65,37 @@ export {
     type TaskResponseValueInput,
 } from './mutations';
 export { validateUpdateSubmission, type UpdateValidation } from './validation';
+export {
+    areTodayTasksFinished,
+    canPullForward,
+    countCompletedTaskDayBlocks,
+    countTaskDayBlocks,
+    currentTaskDayBlockIndex,
+    liveProjectedEndDate,
+    nextPullableDate,
+    plannedEndDate,
+    scheduleDrift,
+    taskDayBlocks,
+    taskSchedulePreview,
+    type ScheduleDrift,
+    type SeriesSchedule,
+    type TaskDayBlock,
+    type TaskSchedulePreview,
+} from './schedule';
+export { deletionImpact, summarizeTaskData, taskHasData, type DeletionImpact, type TaskDataSummary } from './guard';
+export {
+    addResponseField,
+    addTaskAttachment,
+    catchUpSeriesSchedule,
+    pullSeriesForward,
+    removeResponseField,
+    removeTaskAttachment,
+    saveTaskSeries,
+    undoSeriesPullForward,
+    updateTaskDetails,
+    type NewResponseField,
+    type SaveTaskSeriesResult,
+    type TaskDetailsChanges,
+    type TaskNode,
+    type TaskSeriesDetails,
+} from './series';
