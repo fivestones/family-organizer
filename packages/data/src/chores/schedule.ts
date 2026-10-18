@@ -239,3 +239,15 @@ export function xpForDay(chores: readonly Chore[], completions: readonly ChoreCo
     }
     return tally;
 }
+
+/** The first day after `date`, or from it when `inclusive`, that a chore falls due; `null` when it never does again. */
+export function nextOccurrence(chore: Schedule, date: Date, inclusive = false): Date | null {
+    const from = toUtcDay(date);
+    const set = occurrenceSet(chore);
+    if (!set) {
+        if (ruleOf(chore)) return null;
+        const day = toUtcDay(chore.startDate);
+        return (inclusive ? day.getTime() >= from.getTime() : day.getTime() > from.getTime()) ? day : null;
+    }
+    return set.after(from, inclusive) ?? null;
+}

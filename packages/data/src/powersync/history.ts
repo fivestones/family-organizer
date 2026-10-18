@@ -19,6 +19,26 @@ export interface HistoryEntry {
     restoreTiming?: string | null;
     /** Whatever else is needed to show it as it was. */
     metadata?: Record<string, unknown>;
+    /** Files that went with it, kept with the entry so the history still shows them. */
+    attachments?: ReadonlyArray<HistoryFile>;
+}
+
+/** A file as the history keeps it. */
+export interface HistoryFile {
+    id: string;
+    name: string;
+    type: string;
+    url: string;
+    kind?: string | null;
+    sizeBytes?: number | null;
+    width?: number | null;
+    height?: number | null;
+    durationSec?: number | null;
+    thumbnailUrl?: string | null;
+    thumbnailWidth?: number | null;
+    thumbnailHeight?: number | null;
+    blurhash?: string | null;
+    waveformPeaks?: number[] | null;
 }
 
 /** Records something the signed-in person did. Answers with the entry's id. */
@@ -41,5 +61,27 @@ export async function recordHistory(device: Device, writer: Writer, entry: Histo
     });
     const affected = (entry.affectedMemberIds ?? []).filter((memberId, index, all): memberId is string => Boolean(memberId) && all.indexOf(memberId) === index);
     for (const memberId of affected) await insertRow(device, writer, 'history_event_members', { history_event_id: id, family_member_id: memberId });
+    const at = device.now().toISOString();
+    for (const file of entry.attachments ?? []) {
+        await insertRow(device, writer, 'history_event_attachments', {
+            id: file.id,
+            history_event_id: id,
+            name: file.name,
+            type: file.type,
+            url: file.url,
+            kind: file.kind ?? null,
+            size_bytes: file.sizeBytes ?? null,
+            width: file.width ?? null,
+            height: file.height ?? null,
+            duration_sec: file.durationSec ?? null,
+            thumbnail_url: file.thumbnailUrl ?? null,
+            thumbnail_width: file.thumbnailWidth ?? null,
+            thumbnail_height: file.thumbnailHeight ?? null,
+            blurhash: file.blurhash ?? null,
+            waveform_peaks: file.waveformPeaks ?? null,
+            created_at: at,
+            updated_at: at,
+        });
+    }
     return id;
 }

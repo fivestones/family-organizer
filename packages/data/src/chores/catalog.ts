@@ -7,7 +7,7 @@ import { deleteRow, insertRow, updateRow } from '../powersync/rows';
 import { all, sqlFor, type Writer } from '../powersync/sql';
 import type { Device } from '../powersync/device';
 import type { QueryResult, ReadOptions } from '../query-result';
-import type { Chore, ChoreTiming, Day, RotationType } from './types';
+import type { Chore, ChorePauseState, ChoreTiming, Day, RotationType } from './types';
 
 // The family's chores as a catalogue: every chore there is, and making, changing and removing one. A parent's
 // to change; everyone's to read. Each change is one local transaction.
@@ -29,7 +29,7 @@ export interface ChoreDetails {
     /** An RFC 5545 recurrence rule, without its `RRULE:` label. `null` means once, on `startDate`. */
     rrule: string | null;
     exdates: readonly Day[];
-    pauseState: Record<string, unknown> | null;
+    pauseState: ChorePauseState | null;
     rotationType: RotationType;
     isJoint: boolean;
     isUpForGrabs: boolean;

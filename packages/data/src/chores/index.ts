@@ -8,6 +8,8 @@ export type {
     ChoreCompletionInput,
     ChoreCompletionResult,
     ChoreDay,
+    ChorePauseState,
+    ChoreScheduleEndCondition,
     ChoreTiming,
     Day,
     Routine,
@@ -29,7 +31,7 @@ export {
     type NotDoneInput,
     type NotDoneResult,
 } from './marking';
-export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
+export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
 export { nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
     choresInRoutines,

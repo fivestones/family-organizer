@@ -1,6 +1,6 @@
 import { createChoreCompletionRecordId } from '@family-organizer/shared-core';
 import type { ChoresBackend } from '../chores/backend';
-import type { AnchorEvent, Chore, ChoreCompletion, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, ChoreTiming, Day } from '../chores/types';
+import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, ChoreTiming, Day } from '../chores/types';
 import { toServerForm } from '../policy';
 import type { QueryResult, ReadOptions } from '../query-result';
 import type { Device } from './device';
@@ -10,6 +10,12 @@ import type { ClientDatabase } from './schema';
 import { all, asRecord, first, flag, fromJson, run, sqlFor, toMinutes, type Reader, type Writer } from './sql';
 
 type ChoreRow = ClientDatabase['chores'];
+
+/** A pause as it was stored. One without the days it skips is not a pause the app can undo, and is read as none. */
+function asPauseState(value: unknown): ChorePauseState | null {
+    const record = asRecord(value);
+    return record && Array.isArray(record.generatedExdates) && typeof record.pauseStartDate === 'string' ? (record as unknown as ChorePauseState) : null;
+}
 type CompletionRow = ClientDatabase['chore_completions'];
 type AssigneeRow = Pick<ClientDatabase['chore_assignees'], 'chore_id' | 'family_member_id'>;
 
@@ -51,7 +57,7 @@ export function toChore(row: ChoreRow, assigneeIds: readonly string[]): Chore {
         startDate: row.start_date ?? '',
         rrule: row.rrule,
         exdates: Array.isArray(exdates) ? exdates.filter((value): value is string => typeof value === 'string') : [],
-        pauseState: asRecord(fromJson(row.pause_state)),
+        pauseState: asPauseState(fromJson(row.pause_state)),
         rotationType: row.rotation_type === 'daily' || row.rotation_type === 'weekly' || row.rotation_type === 'monthly' ? row.rotation_type : 'none',
         isJoint: flag(row.is_joint),
         isUpForGrabs: flag(row.is_up_for_grabs),

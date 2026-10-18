@@ -21,6 +21,24 @@ export type ChoreTiming =
     /** Before or after another chore. `choreId` is `null` once that chore has been deleted. */
     | { mode: 'before_chore' | 'after_chore'; choreId: string | null; event: AnchorEvent; fallbackTime: TimeOfDay | null };
 
+/** How a chore's repeating stopped before it was paused, so resuming can put it back. */
+export type ChoreScheduleEndCondition = { type: 'none' } | { type: 'until'; value: string } | { type: 'count'; count: number };
+
+/**
+ * A pause or an end put on a chore's schedule. The days it skips are added to the chore's skipped days, and are
+ * named here so that resuming takes away only those.
+ */
+export interface ChorePauseState {
+    mode: 'bounded' | 'open-ended';
+    intent: 'paused' | 'ended';
+    pauseStartDate: Day;
+    resumeOnDate: Day | null;
+    generatedExdates: Day[];
+    originalEndCondition: ChoreScheduleEndCondition;
+    /** ISO 8601. */
+    createdAt: string;
+}
+
 export type RotationType = 'none' | 'daily' | 'weekly' | 'monthly';
 
 export interface Chore {
@@ -34,7 +52,7 @@ export interface Chore {
     /** Days the rule would give that are skipped. */
     exdates: readonly Day[];
     /** A pause in progress, with what is needed to undo it. */
-    pauseState: Record<string, unknown> | null;
+    pauseState: ChorePauseState | null;
     rotationType: RotationType;
     /** Done together: everyone assigned completes it for themselves. */
     isJoint: boolean;
