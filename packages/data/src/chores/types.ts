@@ -95,3 +95,33 @@ export type ChoreCompletionResult =
     | { status: 'unchanged' }
     /** Up for grabs, and someone else has already done it today. */
     | { status: 'claimed'; claimedBy: string };
+
+/** What a routine step does when its time runs out: waits for Done, or moves on by itself. */
+export type RoutineOverrunPolicy = 'wait' | 'advance';
+
+/** A named, ordered group of chores, such as a morning routine, run by the countdown as one. */
+export interface Routine {
+    id: string;
+    name: string;
+    onStepOverrun: RoutineOverrunPolicy;
+    sortOrder: number;
+    /** ISO 8601. */
+    createdAt: string;
+    /** Its chores, in the order they are done. */
+    choreIds: readonly string[];
+}
+
+/**
+ * When a household moment, such as dinner, happened on a day. Chores timed before or after it are worked out from
+ * it once it has; until then from the time it usually happens.
+ */
+export interface RoutineMarkerStatus {
+    day: Day;
+    markerKey: string;
+    /** ISO 8601. */
+    startedAt: string | null;
+    startedBy: string | null;
+    /** ISO 8601. */
+    completedAt: string | null;
+    completedBy: string | null;
+}

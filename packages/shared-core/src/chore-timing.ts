@@ -181,7 +181,7 @@ export function formatMinuteOfDay(minute?: number | null): string {
   return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
 }
 
-function formatMinuteRange(startMinute: number, endMinute: number): string {
+export function formatMinuteRange(startMinute: number, endMinute: number): string {
   const startHours = Math.floor(startMinute / 60);
   const endHours = Math.floor(endMinute / 60);
   const startSuffix = startHours >= 12 ? 'PM' : 'AM';
