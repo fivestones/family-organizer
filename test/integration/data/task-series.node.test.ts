@@ -3,9 +3,11 @@ import {
     addResponseField,
     addTaskAttachment,
     catchUpSeriesSchedule,
+    duplicateTaskSeries,
     pullSeriesForward,
     removeResponseField,
     removeTaskAttachment,
+    removeTaskSeries,
     saveTaskSeries,
     undoSeriesPullForward,
     updateTaskDetails,
@@ -135,5 +137,66 @@ describe('a series’ schedule', () => {
             'task_series_pull_forward',
             'task_series_pull_forward',
         ]);
+    });
+});
+
+describe('the series manager', () => {
+    it('copies a series as a new draft, with its tasks back to not started, their headings, responses and files', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        await saveTaskSeries(SERIES, details({ workAheadAllowed: true }), [task(1, 'Chapter one'), task(2, 'Read it', 1), pause(3), task(4, 'Chapter two')], { recordHistory: false });
+        await updateTaskDetails(id(2), { notes: 'Aloud', weight: 2 });
+        await addResponseField(id(2), { type: 'rich_text', label: 'What happened?', description: null, weight: 1, required: true });
+        await addTaskAttachment(id(4), { id: id(51), name: 'map.png', type: 'image/png', url: 'task-attachment/map.png' });
+        expect((await home.sync(device)).every((outcome) => outcome.ok)).toBe(true);
+        await server.sql.query(`UPDATE tasks SET workflow_state = 'done', completed_on = '2026-03-10' WHERE id = $1`, [id(2)]);
+        await home.sync(device);
+
+        const copyId = await duplicateTaskSeries(SERIES);
+        expect((await home.sync(device)).every((outcome) => outcome.ok)).toBe(true);
+
+        expect(await onServer(`SELECT name, family_member_id, chore_id, work_ahead_allowed, pull_forward_count FROM task_series WHERE id = $1`, [copyId])).toEqual([
+            { name: 'Reading (copy)', family_member_id: null, chore_id: null, work_ahead_allowed: true, pull_forward_count: 0 },
+        ]);
+        const copied = await onServer(
+            `SELECT t.id, t.title, t.sort_order, t.indentation_level, t.is_day_break, t.notes, t.weight, t.workflow_state, t.completed_on, t.child_tasks_complete,
+                    (SELECT title FROM tasks p WHERE p.id = t.parent_task_id) AS heading
+             FROM tasks t WHERE t.task_series_id = $1 ORDER BY t.sort_order`,
+            [copyId]
+        );
+        expect(copied.map(({ id: _id, ...rest }) => rest)).toEqual([
+            { title: 'Chapter one', sort_order: 0, indentation_level: 0, is_day_break: false, notes: null, weight: null, workflow_state: 'not_started', completed_on: null, child_tasks_complete: false, heading: null },
+            { title: 'Read it', sort_order: 1, indentation_level: 1, is_day_break: false, notes: 'Aloud', weight: 2, workflow_state: 'not_started', completed_on: null, child_tasks_complete: true, heading: 'Chapter one' },
+            { title: '', sort_order: 2, indentation_level: 0, is_day_break: true, notes: null, weight: null, workflow_state: 'not_started', completed_on: null, child_tasks_complete: true, heading: null },
+            { title: 'Chapter two', sort_order: 3, indentation_level: 0, is_day_break: false, notes: null, weight: null, workflow_state: 'not_started', completed_on: null, child_tasks_complete: true, heading: null },
+        ]);
+        expect(copied.every((row) => ![id(1), id(2), id(3), id(4)].includes(row.id))).toBe(true);
+        expect(await onServer(`SELECT f.label, f.required FROM task_response_fields f JOIN tasks t ON t.id = f.task_id WHERE t.task_series_id = $1`, [copyId])).toEqual([{ label: 'What happened?', required: true }]);
+        expect(await onServer(`SELECT a.name, a.url FROM task_attachments a JOIN tasks t ON t.id = a.task_id WHERE t.task_series_id = $1`, [copyId])).toEqual([{ name: 'map.png', url: 'task-attachment/map.png' }]);
+        // The original is as it was.
+        expect(await onServer(`SELECT count(*)::int AS tasks FROM tasks WHERE task_series_id = $1`, [SERIES])).toEqual([{ tasks: 4 }]);
+    });
+
+    it('removes series with their tasks and everything on them, and leaves the rest', async () => {
+        const device = await home.deviceFor(parent, { now: NOW });
+        const OTHER = id(71);
+        await saveTaskSeries(SERIES, details(), [task(1, 'Chapter one'), task(2, 'Read it', 1)], { recordHistory: false });
+        await addResponseField(id(2), { type: 'rich_text', label: 'What happened?', description: null, weight: 1, required: true });
+        await saveTaskSeries(OTHER, details({ name: 'Maths' }), [task(5, 'Sums')], { recordHistory: false });
+        await home.sync(device);
+
+        await removeTaskSeries([SERIES]);
+        expect((await home.sync(device)).every((outcome) => outcome.ok)).toBe(true);
+        expect(await onServer(`SELECT name FROM task_series`)).toEqual([{ name: 'Maths' }]);
+        expect(await onServer(`SELECT title FROM tasks`)).toEqual([{ title: 'Sums' }]);
+        expect(await onServer(`SELECT count(*)::int AS fields FROM task_response_fields`)).toEqual([{ fields: 0 }]);
+    });
+
+    it('is a parent’s to copy or remove', async () => {
+        const grownUp = await home.deviceFor(parent, { now: NOW });
+        await saveTaskSeries(SERIES, details(), [task(1, 'Chapter one')], { recordHistory: false });
+        await home.sync(grownUp);
+        await home.deviceFor(eli);
+        await expect(duplicateTaskSeries(SERIES)).rejects.toMatchObject({ name: 'WriteRefusedError' });
+        await expect(removeTaskSeries([SERIES])).rejects.toMatchObject({ name: 'WriteRefusedError' });
     });
 });

@@ -87,9 +87,11 @@ export {
     addResponseField,
     addTaskAttachment,
     catchUpSeriesSchedule,
+    duplicateTaskSeries,
     pullSeriesForward,
     removeResponseField,
     removeTaskAttachment,
+    removeTaskSeries,
     saveTaskSeries,
     undoSeriesPullForward,
     updateTaskDetails,
@@ -99,3 +101,4 @@ export {
     type TaskNode,
     type TaskSeriesDetails,
 } from './series';
+export { seriesGrade, type SeriesGrade } from './grades';

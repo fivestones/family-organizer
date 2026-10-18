@@ -1,4 +1,5 @@
 import type { Day } from '../chores/types';
+import { toServerForm } from '../policy';
 import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
@@ -371,5 +372,111 @@ export async function catchUpSeriesSchedule(seriesId: string, input: { newPlanne
             choreId: input.choreId,
             metadata: { newPlannedEndDate: input.newPlannedEndDate },
         });
+    });
+}
+
+/** Removes task series with their tasks and everything on them. Their people and chores stay. */
+export async function removeTaskSeries(seriesIds: readonly string[]): Promise<void> {
+    const ids = seriesIds.filter((id, index) => typeof id === 'string' && id && seriesIds.indexOf(id) === index);
+    if (ids.length === 0) return;
+    const device = currentDevice();
+    return mutate(device, 'removeTaskSeries', async (writer) => {
+        for (const seriesId of ids) {
+            // Sub-tasks first, so no task is left pointing at a heading that has gone.
+            const tasks = await all(writer, sqlFor.selectFrom('tasks').select(['id', 'indentation_level']).where('task_series_id', '=', seriesId).orderBy('indentation_level', 'desc'));
+            for (const task of tasks) await deleteTaskWithItsRows(device, writer, task.id);
+            await deleteRow(device, writer, 'task_series', seriesId);
+        }
+    });
+}
+
+/**
+ * Copies a task series as a new draft: its details and its tasks in order, with their headings, the responses
+ * they ask for and their files, every task back to not started. Whose it is, the chore that brings it up and what
+ * it waits on are left for the copy to be given. A file is not copied: the copy's record points at the same one.
+ * Answers with the copy's id.
+ */
+export async function duplicateTaskSeries(seriesId: string): Promise<string> {
+    if (typeof seriesId !== 'string' || !seriesId) throw new TypeError('Duplicating needs the series.');
+    const device = currentDevice();
+    return mutate(device, 'duplicateTaskSeries', async (writer) => {
+        const source = await first(writer, sqlFor.selectFrom('task_series').selectAll().where('id', '=', seriesId));
+        if (!source) throw new Error('The source task series could not be loaded.');
+        const at = device.now().toISOString();
+        const copyId = await insertRow(device, writer, 'task_series', {
+            id: device.createId(),
+            name: source.name ? `${source.name} (copy)` : 'Untitled series (copy)',
+            description: source.description ?? '',
+            family_member_id: null,
+            chore_id: null,
+            depends_on_series_id: null,
+            start_date: source.start_date,
+            target_end_date: source.target_end_date,
+            planned_end_date: null,
+            baseline_day_break_count: null,
+            work_ahead_allowed: source.work_ahead_allowed === 1,
+            pull_forward_count: 0,
+            break_type: source.break_type,
+            break_start_date: source.break_start_date,
+            break_delay_value: source.break_delay_value,
+            break_delay_unit: source.break_delay_unit,
+            created_at: at,
+            updated_at: at,
+        });
+
+        const tasks = await all(writer, sqlFor.selectFrom('tasks').selectAll().where('task_series_id', '=', seriesId).orderBy('sort_order').orderBy('id'));
+        const newIds = new Map(tasks.map((task) => [task.id, device.createId()]));
+        const headings = new Set(tasks.map((task) => task.parent_task_id).filter((id): id is string => !!id));
+        // Headings before what is under them, so each copy's heading is there when it is made.
+        const byDepth = [...tasks].sort((left, right) => (left.indentation_level ?? 0) - (right.indentation_level ?? 0));
+        for (const task of byDepth) {
+            const taskId = newIds.get(task.id) as string;
+            await insertRow(device, writer, 'tasks', {
+                id: taskId,
+                task_series_id: copyId,
+                parent_task_id: task.parent_task_id ? newIds.get(task.parent_task_id) ?? null : null,
+                title: task.title,
+                notes: task.notes,
+                sort_order: task.sort_order,
+                indentation_level: task.indentation_level,
+                is_day_break: task.is_day_break === 1,
+                weight: task.weight,
+                specific_time: task.specific_time,
+                override_work_ahead: task.override_work_ahead === null ? null : task.override_work_ahead === 1,
+                workflow_state: 'not_started',
+                last_active_state: 'not_started',
+                child_tasks_complete: !headings.has(task.id),
+                completed_at: null,
+                completed_on: null,
+                deferred_until: null,
+                noted_until: null,
+                is_noted_indefinitely: false,
+                created_at: at,
+                updated_at: at,
+            });
+        }
+
+        for (const task of tasks) {
+            const taskId = newIds.get(task.id) as string;
+            for (const field of await all(writer, sqlFor.selectFrom('task_response_fields').selectAll().where('task_id', '=', task.id).orderBy('sort_order'))) {
+                await insertRow(device, writer, 'task_response_fields', {
+                    ...toServerForm('task_response_fields', field),
+                    id: device.createId(),
+                    task_id: taskId,
+                    created_at: at,
+                    updated_at: at,
+                });
+            }
+            for (const file of await all(writer, sqlFor.selectFrom('task_attachments').selectAll().where('task_id', '=', task.id).orderBy('created_at'))) {
+                await insertRow(device, writer, 'task_attachments', {
+                    ...toServerForm('task_attachments', file),
+                    id: device.createId(),
+                    task_id: taskId,
+                    created_at: at,
+                    updated_at: at,
+                });
+            }
+        }
+        return copyId;
     });
 }
