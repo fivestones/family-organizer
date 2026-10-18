@@ -74,7 +74,7 @@ export function toChore(row: ChoreRow, assigneeIds: readonly string[]): Chore {
     };
 }
 
-function toCompletion(row: CompletionRow): ChoreCompletion {
+export function toCompletion(row: CompletionRow): ChoreCompletion {
     return {
         id: row.id,
         choreId: row.chore_id ?? '',

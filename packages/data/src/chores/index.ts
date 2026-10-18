@@ -26,6 +26,7 @@ export { useChoreBoard, type ChoreBoard } from './board';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';
 export {
     clearRoutineMarker,
+    markCompletionsPaid,
     markRoutineMarker,
     readChoreRemovalImpact,
     setChoreSortOrders,
@@ -113,3 +114,14 @@ export {
     type RunnerRingState,
 } from './display';
 export { COUNTDOWN_TABLES, finishCountdownStep, readCountdownDay, saveCountdownRun, toCountdownDay, toCountdownRun, useCountdownDay, type CountdownDay, type FinishCountdownStepInput } from './runs';
+export {
+    allowancePeriodDetails,
+    allowancePeriodForDate,
+    allowanceRule,
+    choreDaysForMemberInPeriod,
+    expandUpForGrabsAwardIds,
+    upForGrabsClaims,
+    type AllowancePeriod,
+    type UpForGrabsClaims,
+} from './allowance';
+export { readAllowanceBoard, toAllowanceBoard, useAllowanceBoard, type AllowanceBoard } from './allowance-board';
