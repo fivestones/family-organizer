@@ -36,6 +36,12 @@ const anyone = (): Verdict => null;
 /** Anyone signed in writes it: a parent, a kid, or the kid session a shared device rests on. */
 const familyWrites = { insert: anyone, update: anyone, delete: anyone };
 
+/**
+ * Whether a kid's completion says truthfully who made it: their own needs no one named, or names them; anyone
+ * else's must name them.
+ */
+const markedHonestly = (self: string, row: Row) => (row.completed_by === self ? row.marked_by == null || row.marked_by === self : row.marked_by === self);
+
 /** What a kid may change on their own row: how the app looks and behaves for them, and which envelope is their default. */
 const OWN_PREFERENCES = [
     'last_display_currency', 'view_show_chore_descriptions', 'view_show_task_details', 'message_quiet_hours_enabled',
@@ -102,12 +108,16 @@ export const POLICY = {
     chore_completions: {
         key: ['id'],
         columns: { id: uuid, chore_id: uuid, completed_by: uuid, marked_by: uuid, date_due: day, completed_at: instant, not_done: boolean, allowance_awarded: boolean },
+        // A kid ticks and un-ticks chores for anyone in the family, not only their own: an older child marks off a
+        // younger one's chore once it is done, since the younger ones have no device to do it on. The completion
+        // stays the person's whose chore it is, and `marked_by` names whoever else made the change, so there is
+        // always a record of who did it. David decided this on 18 October 2026.
         insert(principal, next) {
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
             if (self === null) return 'not_allowed';
-            // A kid records their own work, as themselves, and cannot say it has been paid for.
-            if (next.completed_by !== self || (next.marked_by != null && next.marked_by !== self)) return 'not_yours';
+            if (!markedHonestly(self, next)) return 'not_yours';
+            // Nor can a kid say it has been paid for.
             return next.allowance_awarded === true ? 'column_not_allowed' : null;
         },
         update(principal, current, next, changed) {
@@ -119,12 +129,11 @@ export const POLICY = {
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
             if (self === null) return 'not_allowed';
-            if (current.completed_by === self) return only(changed, ['completed_at', 'not_done']) ? null : 'column_not_allowed';
-            // Someone else's completion. A kid may take it only once it has been cleared, and only for themselves:
-            // a chore someone ticked and un-ticked is free to be done by another.
-            const cleared = current.completed_at == null && current.not_done !== true;
-            if (!cleared || next.completed_by !== self || (next.marked_by != null && next.marked_by !== self)) return 'not_yours';
-            return only(changed, ['completed_by', 'marked_by', 'completed_at', 'not_done']) ? null : 'column_not_allowed';
+            if (!only(changed, ['completed_by', 'marked_by', 'completed_at', 'not_done'])) return 'column_not_allowed';
+            // One a parent has marked as not done is not handed to someone else by a kid; ticked and un-ticked, it is
+            // free to be done by another.
+            if (changed.includes('completed_by') && current.not_done === true) return 'not_yours';
+            return markedHonestly(self, next) ? null : 'not_yours';
         },
         delete: parentsOnly,
     },

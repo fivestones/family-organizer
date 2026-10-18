@@ -113,10 +113,21 @@ describe('completing a chore', () => {
         expect(await onServer(`SELECT actor_id FROM history_events`)).toEqual([{ actor_id: DANA }]);
     });
 
-    it('is refused on the device, at once, when a kid tries it for someone else', async () => {
+    it('is done by a kid for a brother or sister, and stays theirs with the kid named on it', async () => {
         const device = await deviceFor(eli);
 
-        await expect(chores(device).completeChore({ choreId: DISHES, memberId: FAY, day: DAY, markedBy: ELI })).rejects.toMatchObject({ name: 'WriteRefusedError', reason: 'not_yours' });
+        const result = await chores(device).completeChore({ choreId: DISHES, memberId: FAY, day: DAY, markedBy: ELI });
+
+        expect(result).toMatchObject({ status: 'completed' });
+        expect(await device.rows(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: ELI }]);
+        expect(await device.rows(`SELECT actor_id FROM history_events`)).toEqual([{ actor_id: ELI }]);
+        expect(await upload(device)).toEqual([{ ok: true }]);
+    });
+
+    it('is refused on the device, at once, when a kid does not say they made it', async () => {
+        const device = await deviceFor(eli);
+
+        await expect(chores(device).completeChore({ choreId: DISHES, memberId: FAY, day: DAY })).rejects.toMatchObject({ name: 'WriteRefusedError', reason: 'not_yours' });
         expect(await device.rows(`SELECT 1 FROM chore_completions`)).toEqual([]);
         expect(await device.rows(`SELECT 1 FROM history_events`)).toEqual([]);
         expect(await device.takeUploads()).toEqual([]);

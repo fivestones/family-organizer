@@ -145,11 +145,13 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
         const upForGrabs = flag(chore.is_up_for_grabs);
         const title = chore.title ?? '';
         const occurredAt = device.now().toISOString();
+        // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
+        const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
 
         if (!done) {
             if (!mine || mine.completed_at === null) return { status: 'unchanged' };
-            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false });
-            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0 }).where('id', '=', mine.id));
+            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false, marked_by: markedBy });
+            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
             await recordInHistory(device, writer, input, title, false, occurredAt);
             return { status: 'reopened', completionId: mine.id };
         }
@@ -160,8 +162,8 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
         if (mine && mine.completed_at !== null) return { status: 'unchanged' };
 
         if (mine) {
-            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: occurredAt, not_done: false });
-            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: occurredAt, not_done: 0 }).where('id', '=', mine.id));
+            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: occurredAt, not_done: false, marked_by: markedBy });
+            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: occurredAt, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
             await recordInHistory(device, writer, input, title, true, occurredAt);
             return { status: 'completed', completionId: mine.id };
         }
@@ -172,11 +174,11 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
         const released = onDay.find((row) => row.id === completionId) ?? null;
         if (released) {
             // Someone ticked it and un-ticked it again. It is taken over, not made a second time.
-            const changes = { completed_by: input.memberId, marked_by: input.markedBy ?? null, completed_at: occurredAt, not_done: false };
+            const changes = { completed_by: input.memberId, marked_by: markedBy, completed_at: occurredAt, not_done: false };
             ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', released), changes);
             await run(writer, sqlFor.updateTable('chore_completions').set({ ...changes, not_done: 0 }).where('id', '=', completionId));
         } else {
-            const completion = { id: completionId, chore_id: input.choreId, completed_by: input.memberId, marked_by: input.markedBy ?? null, date_due: input.day, completed_at: occurredAt };
+            const completion = { id: completionId, chore_id: input.choreId, completed_by: input.memberId, marked_by: markedBy, date_due: input.day, completed_at: occurredAt };
             ensureInsert(device, 'chore_completions', { ...completion, not_done: false, allowance_awarded: false });
             await run(writer, sqlFor.insertInto('chore_completions').values({ ...completion, not_done: 0, allowance_awarded: 0 }));
         }

@@ -160,20 +160,29 @@ describe('chore completions', () => {
     const completion = (by: string, overrides: Record<string, unknown> = {}) => ({ id: id(40), chore_id: DISHES, completed_by: by, marked_by: null, date_due: '2026-03-09', completed_at: '2026-03-09T18:00:00.000Z', not_done: false, allowance_awarded: false, ...overrides });
     const put = (by: string, overrides: Record<string, unknown> = {}): DeviceOperation => ({ op: 'PUT', table: 'chore_completions', id: id(40), data: { chore_id: DISHES, completed_by: by, date_due: '2026-03-09', completed_at: '2026-03-09T18:00:00.000Z', not_done: 0, allowance_awarded: 0, ...overrides } });
 
-    it('are recorded by a kid for themselves only, as themselves, and unpaid', () => {
+    it('are recorded by a kid for anyone, naming the kid whenever it is someone else\'s, and unpaid', () => {
         expect(forEveryone(put(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'not_allowed' });
         expect(decide(eli, put(ELI, { marked_by: ELI }))).toBe('insert');
+        // Fay ticks her brother's chore for him: it is his, and she is on it.
+        expect(decide(fay, put(ELI, { marked_by: FAY }))).toBe('insert');
+        // But nobody records one as made by someone else.
         expect(decide(eli, put(ELI, { marked_by: DANA }))).toBe('not_yours');
+        expect(decide(fay, put(ELI, { marked_by: DANA }))).toBe('not_yours');
         expect(decide(eli, put(ELI, { allowance_awarded: 1 }))).toBe('column_not_allowed');
+        expect(decide(fay, put(ELI, { marked_by: FAY, allowance_awarded: 1 }))).toBe('column_not_allowed');
         // A parent may record one for anyone, and mark it paid.
         expect(decide(parent, put(ELI, { marked_by: DANA, allowance_awarded: 1 }))).toBe('insert');
     });
 
-    it('are un-ticked and re-ticked by the kid who made them, and nothing more', () => {
+    it('are un-ticked and re-ticked by any kid, who is named on someone else\'s', () => {
         const untick: DeviceOperation = { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } };
         expect(forEveryone(untick, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'not_allowed' });
+        expect(decide(fay, { ...untick, data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
+        // Eli re-ticks his own after his sister had marked it: the row stops naming her only if he says so.
+        expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('not_yours');
+        expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z', marked_by: null } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('update');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
-        expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { marked_by: FAY } }, completion(ELI))).toBe('column_not_allowed');
+        expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { marked_by: FAY } }, completion(ELI))).toBe('not_yours');
     });
 
     it('are deleted by parents only', () => {
@@ -192,11 +201,12 @@ describe('chore completions', () => {
         expect(decide(parent, put(FAY), completion(ELI))).toBe('already_claimed');
     });
 
-    it('can be taken once cleared, by a kid for themselves and by a parent for anyone', () => {
+    it('can be taken once cleared, by a kid for anyone and by a parent for anyone', () => {
         const cleared = completion(ELI, { completed_at: null });
         expect(decide(fay, put(FAY, { marked_by: FAY }), cleared)).toBe('update');
+        expect(decide(fay, put(DANA, { marked_by: FAY }), cleared)).toBe('update');
         expect(decide(parent, put(FAY), cleared)).toBe('update');
-        // But not for someone else, not with it marked paid, and not one a parent has marked as not done.
+        // But not without saying who took it, not with it marked paid, and not one a parent has marked as not done.
         expect(decide(fay, put(ELI, { completed_at: '2026-03-09T19:00:00.000Z' }), completion(DANA, { completed_at: null }))).toBe('not_yours');
         expect(decide(fay, put(FAY, { allowance_awarded: 1 }), cleared)).toBe('column_not_allowed');
         expect(decide(fay, put(FAY), completion(ELI, { completed_at: null, not_done: true }))).toBe('not_yours');

@@ -68,8 +68,8 @@ describe('a transaction a kid may make', () => {
 
 describe('a transaction with one write that is not allowed', () => {
     it('is refused whole: the writes that were allowed are not applied either', async () => {
-        // A history entry Eli could write, with a completion for Fay that he could not.
-        const result = await send(await asEli(), completing(FAY, { completionId: id(40), markedBy: ELI }));
+        // A completion for Fay that does not say Eli made it, which he cannot write, with the history entry for it.
+        const result = await send(await asEli(), completing(FAY, { completionId: id(40) }));
 
         expect(result).toEqual({ outcome: { ok: false, reason: 'not_yours', table: 'chore_completions', rowId: id(40) }, replayed: false });
         expect(await rows(`SELECT 1 FROM chore_completions`)).toEqual([]);
@@ -162,7 +162,7 @@ describe('a transaction that is sent again', () => {
 
     it('gets the same refusal, and the person is not told twice', async () => {
         const eli = await asEli();
-        const refusedOnce = transaction(completing(FAY, { completionId: id(40), markedBy: ELI }));
+        const refusedOnce = transaction(completing(FAY, { completionId: id(40) }));
         const first = await applyUpload(database.db, eli, refusedOnce);
         const again = await applyUpload(database.db, eli, refusedOnce);
 
@@ -387,7 +387,7 @@ describe('POST /api/sync/upload', () => {
 
     it('answers a refusal with 200, because it is an answer and not a reason to try again', async () => {
         const { token } = await tokenFor({ type: 'kid', familyMemberId: ELI });
-        const response = await post(token, transaction(completing(FAY, { completionId: id(40), markedBy: ELI })));
+        const response = await post(token, transaction(completing(FAY, { completionId: id(40) })));
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ ok: false, reason: 'not_yours', table: 'chore_completions', rowId: id(40), replayed: false });
     });
