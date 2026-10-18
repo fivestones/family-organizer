@@ -265,7 +265,8 @@ function ChoreList({
     // FIX: Calculate "Today" based on Local Time mapped to UTC, not raw UTC timestamp.
     // This matches how 'selectedDate' is created in ChoresTracker and prevents timezone overlap issues (e.g. late night CST vs UTC).
     const now = new Date();
-    const localToday = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    // The family's day runs past midnight to its boundary, and until then it is still today, not yesterday.
+    const localToday = todayDateKey ? new Date(`${todayDateKey}T00:00:00Z`) : new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
     const isToday = isSameDay(safeSelectedDate, localToday);
     const isPastDate = safeSelectedDate.getTime() < localToday.getTime();
     const canBackfillTaskProgress = isPastDate && canEditChores;
