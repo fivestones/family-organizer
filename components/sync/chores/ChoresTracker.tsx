@@ -963,6 +963,7 @@ function ChoresTracker({
                 {viewScope === 'all' && pageMode === 'chores' ? (
                     allChoresSubView === 'sequence' && countdownTimelines && sequencePeople.length > 0 ? (
                         <SequenceTimeline
+                            className="shrink-0"
                             output={countdownTimelines}
                             people={sequencePeople}
                             familyMembers={sequenceFamilyMembers}
