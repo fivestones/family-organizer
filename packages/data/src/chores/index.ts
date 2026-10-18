@@ -23,6 +23,7 @@ export type {
 } from './types';
 export { addChore, removeChore, reorderChores, setChoresTiming, updateChore, useChores, type ChoreDetails, type NewChore } from './catalog';
 export { useChoreBoard, type ChoreBoard } from './board';
+export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';
 export {
     clearRoutineMarker,
     markRoutineMarker,

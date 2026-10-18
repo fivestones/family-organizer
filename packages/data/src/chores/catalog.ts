@@ -133,17 +133,22 @@ async function setAssignees(device: Device, writer: Writer, choreId: string, mem
     }
 }
 
+/** Adds a chore inside a mutation already under way, after every other in the family's order. Answers with its id. */
+export async function writeNewChore(device: Device, writer: Writer, chore: NewChore): Promise<string> {
+    const columns = columnsOf({ timing: { mode: 'anytime' }, ...chore });
+    const places = await all(writer, sqlFor.selectFrom('chores').select('sort_order'));
+    const last = places.reduce((highest, row) => Math.max(highest, row.sort_order ?? 0), -1);
+    const id = await insertRow(device, writer, 'chores', { id: device.createId(), ...columns, sort_order: last + 1, created_at: device.now().toISOString() });
+    await setAssignees(device, writer, id, chore.assigneeIds ?? []);
+    return id;
+}
+
 /** Adds a chore, after every other in the family's order. Answers with its id. */
 export async function addChore(chore: NewChore): Promise<string> {
     const device = currentDevice();
-    const columns = columnsOf({ timing: { mode: 'anytime' }, ...chore });
-    return mutate(device, 'addChore', async (writer) => {
-        const places = await all(writer, sqlFor.selectFrom('chores').select('sort_order'));
-        const last = places.reduce((highest, row) => Math.max(highest, row.sort_order ?? 0), -1);
-        const id = await insertRow(device, writer, 'chores', { id: device.createId(), ...columns, sort_order: last + 1, created_at: device.now().toISOString() });
-        await setAssignees(device, writer, id, chore.assigneeIds ?? []);
-        return id;
-    });
+    // A chore with no title or start is refused before a transaction is begun.
+    columnsOf({ timing: { mode: 'anytime' }, ...chore });
+    return mutate(device, 'addChore', (writer) => writeNewChore(device, writer, chore));
 }
 
 export async function updateChore(choreId: string, changes: Partial<ChoreDetails>): Promise<void> {
