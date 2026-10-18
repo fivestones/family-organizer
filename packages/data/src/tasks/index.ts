@@ -64,3 +64,4 @@ export {
     type TaskProgressInput,
     type TaskResponseValueInput,
 } from './mutations';
+export { validateUpdateSubmission, type UpdateValidation } from './validation';

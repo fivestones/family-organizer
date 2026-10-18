@@ -14,3 +14,6 @@ export function currentDevice(): Device {
     if (!current) throw new Error('Nobody is signed in on this device yet, so there is no database to read.');
     return current;
 }
+
+/** A new random id, in the form the database uses, for a row a screen names before it is written, such as a file's. */
+export const newId = (): string => currentDevice().createId();

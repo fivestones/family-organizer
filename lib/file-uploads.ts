@@ -28,12 +28,14 @@ function revokeObjectUrl(url: string | null) {
     }
 }
 
-async function uploadBlobToS3(blob: Blob, fileName: string, contentType: string, scope: ManagedUploadScope) {
-    const instantAuthToken = requireCachedMemberToken();
+/** Reads the token the server's file actions are handed: the old app's member token, or the new app's session. */
+export type UploadToken = () => string;
+
+async function uploadBlobToS3(blob: Blob, fileName: string, contentType: string, scope: ManagedUploadScope, token: UploadToken = requireCachedMemberToken) {
     const { url, fields, key } = await getPresignedUploadUrl(
         contentType || 'application/octet-stream',
         fileName,
-        instantAuthToken,
+        token(),
         scope
     );
     const formData = new FormData();
@@ -254,7 +256,8 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
 export async function uploadFilesToS3(
     files: File[],
     createId: () => string,
-    scope: ManagedUploadScope = 'general'
+    scope: ManagedUploadScope = 'general',
+    token: UploadToken = requireCachedMemberToken
 ): Promise<UploadedFileAttachment[]> {
     const uploadedAttachments: UploadedFileAttachment[] = [];
 
@@ -266,12 +269,12 @@ export async function uploadFilesToS3(
             return {};
         });
 
-        const objectKey = await uploadBlobToS3(file, file.name, contentType, scope);
+        const objectKey = await uploadBlobToS3(file, file.name, contentType, scope, token);
         console.info('[file-uploads] uploaded to S3', { name: file.name, objectKey });
         let thumbnailKey: string | null = null;
 
         if (localMetadata.thumbnailBlob && localMetadata.thumbnailFileName) {
-            thumbnailKey = await uploadBlobToS3(localMetadata.thumbnailBlob, localMetadata.thumbnailFileName, 'image/jpeg', scope);
+            thumbnailKey = await uploadBlobToS3(localMetadata.thumbnailBlob, localMetadata.thumbnailFileName, 'image/jpeg', scope, token);
             console.info('[file-uploads] uploaded thumbnail', { name: localMetadata.thumbnailFileName, thumbnailKey });
         }
 
@@ -289,7 +292,7 @@ export async function uploadFilesToS3(
                     thumbnailHeight: localMetadata.thumbnailHeight ?? null,
                     waveformPeaks: localMetadata.waveformPeaks ?? null,
                 },
-                requireCachedMemberToken()
+                token()
             ),
             30_000,
             `Finalize attachment "${file.name}"`
@@ -311,10 +314,11 @@ export async function uploadFilesToS3(
  */
 export async function uploadSingleFileToS3(
     file: File,
-    scope: ManagedUploadScope = 'general'
+    scope: ManagedUploadScope = 'general',
+    token: UploadToken = requireCachedMemberToken
 ): Promise<{ url: string; fileName: string; fileType: string }> {
     const contentType = file.type || 'application/octet-stream';
-    const objectKey = await uploadBlobToS3(file, file.name, contentType, scope);
+    const objectKey = await uploadBlobToS3(file, file.name, contentType, scope, token);
     return {
         url: objectKey,
         fileName: file.name,

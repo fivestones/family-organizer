@@ -31,7 +31,8 @@ export interface GradeTypeLike {
     lowLabel: string;
     steps?: LetterGradeStep[] | null;
     isDefault: boolean;
-    order: number;
+    /** The old app's place for a grade type; the new app calls it `sortOrder`, and nothing here reads it. */
+    order?: number;
 }
 
 export interface TaskResponseFieldLike {

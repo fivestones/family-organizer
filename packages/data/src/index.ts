@@ -7,6 +7,7 @@ export * from './grades';
 export * from './settings';
 export * from './sync';
 export * from './tasks';
+export { newId } from './powersync/current';
 export * from './units';
 export { createInstantBackend, type InstantClient } from './instant';
 export { isParent, principalKey, type Principal } from './session/principal';
