@@ -1,0 +1,420 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCurrentMember, useIsParent } from '@/components/sync/session';
+import { useToast } from '@/components/ui/use-toast';
+import { getFamilyDayDateUTC, type CountdownSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
+import {
+    buildRunnerQueue,
+    choresInRoutines,
+    countdownChoresOn,
+    findCountdownRun,
+    finishCountdownStep,
+    isCountdownRunLive,
+    isCountdownRunStale,
+    isHiddenFromDayList,
+    planCountdowns,
+    resolveRunnerState,
+    runAdvanceChange,
+    runExtendChange,
+    runStartChange,
+    runStopChange,
+    runTouchChange,
+    saveCountdownRun,
+    selectNextRunnerStep,
+    shouldRecordRunInteraction,
+    sortRoutines,
+    useCountdownDay,
+    useFamilyMembers,
+    useSetting,
+    type CountdownPlanInput,
+    type CountdownRun,
+    type CountdownRunChange,
+    type CountdownRunStoppedReason,
+    type FamilyMember,
+    type RoutineOverrunPolicy,
+    type RunnerState,
+    type RunnerStep,
+} from '@/lib/data';
+
+/** How often the queue itself is rebuilt; the clock on top of it ticks every second. */
+const QUEUE_REFRESH_MS = 30_000;
+/** Taps arrive in bursts; one write a minute is enough to prove someone is there. */
+const INTERACTION_WRITE_INTERVAL_MS = 60_000;
+
+export interface CountdownMember {
+    id: string;
+    name: string;
+    photoUrls?: FamilyMember['photoUrls'];
+}
+
+/** A routine one person could run today, and how far through it they are. */
+export interface MemberRoutine {
+    id: string;
+    name: string;
+    totalCount: number;
+    completedCount: number;
+    /** The step starting this routine would begin; null when none is open. */
+    nextStep: RunnerStep | null;
+}
+
+export interface MemberRunner {
+    member: CountdownMember;
+    run: CountdownRun | null;
+    /** The queue the run is working through: a routine's while one is live, otherwise the day's. */
+    state: RunnerState;
+    /** The routine the live run belongs to, if any. */
+    activeRoutine: { id: string; name: string } | null;
+    /** Routines with steps on this person's plate today. */
+    routines: MemberRoutine[];
+    /** Whether this session may start, advance or stop this member's run. */
+    canControl: boolean;
+    /** The description of the step on screen — the live one, or the one Start would begin. */
+    stepDescription: string | null;
+}
+
+export interface CountdownRunnerActions {
+    /** Start the day's queue, or a routine when one is named. */
+    start: (memberId: string, routineId?: string) => void;
+    markDone: (memberId: string) => void;
+    extend: (memberId: string) => void;
+    stop: (memberId: string) => void;
+}
+
+export interface CountdownRunner {
+    isLoading: boolean;
+    error: { message?: string } | null;
+    nowMs: number;
+    /** Everyone with something on their plate today, in family order. */
+    runners: MemberRunner[];
+    settings: CountdownSettings;
+    currentMemberId: string | null;
+    canManageRoutines: boolean;
+    actions: CountdownRunnerActions;
+}
+
+interface MemberQueues {
+    day: RunnerStep[];
+    routines: Array<{ id: string; name: string; onStepOverrun: RoutineOverrunPolicy; queue: RunnerStep[] }>;
+}
+
+function useNowMs(intervalMs: number): number {
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    useEffect(() => {
+        const interval = setInterval(() => setNowMs(Date.now()), intervalMs);
+        return () => clearInterval(interval);
+    }, [intervalMs]);
+    return nowMs;
+}
+
+export function useCountdownRunner(): CountdownRunner {
+    const currentUser = useCurrentMember();
+    const isParentMode = useIsParent();
+    const { toast } = useToast();
+    const nowMs = useNowMs(1000);
+    const queueTick = Math.floor(nowMs / QUEUE_REFRESH_MS);
+
+    const scheduleSetting = useSetting('householdSchedule');
+    const countdownSetting = useSetting('countdown');
+    const scheduleSettings: SharedScheduleSettings = scheduleSetting.data;
+    const settings: CountdownSettings = countdownSetting.data;
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const today = useMemo(() => getFamilyDayDateUTC(new Date(), scheduleSettings), [scheduleSettings, queueTick]);
+    const todayKey = today.toISOString().slice(0, 10);
+
+    // Today's board and runs, plus any run a closed device left running on an earlier day.
+    const familyQuery = useFamilyMembers();
+    const dayQuery = useCountdownDay(todayKey);
+
+    const familyMembers = familyQuery.data;
+    const allRuns = dayQuery.data.runs;
+    const routineMarkerStatuses = dayQuery.data.markers;
+    const routines = useMemo(() => sortRoutines(dayQuery.data.routines), [dayQuery.data.routines]);
+    const chores = dayQuery.data.chores;
+    const completions = dayQuery.data.completions;
+
+    // --- The plan and each person's queue ---
+    const engineInput: CountdownPlanInput | null = useMemo(() => {
+        if (chores.length === 0) return null;
+        return {
+            chores: countdownChoresOn(chores, completions, today),
+            markers: routineMarkerStatuses,
+            allChores: chores,
+            completions,
+            countdownSettings: settings,
+            schedule: scheduleSettings,
+            now: new Date(),
+            date: today,
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [chores, completions, todayKey, routineMarkerStatuses, settings, scheduleSettings, queueTick]);
+
+    const queues = useMemo(() => {
+        const byMember = new Map<string, MemberQueues>();
+        if (!engineInput) return byMember;
+        try {
+            const plan = planCountdowns(engineInput);
+            // Steps folded into a routine are run from the routine, not from the day's queue.
+            const inRoutines = choresInRoutines(routines);
+            const foldedChoreIds = chores.filter((chore) => isHiddenFromDayList(chore, inRoutines)).map((chore) => chore.id);
+            for (const member of familyMembers) {
+                const personId = member.id;
+                const memberQueues: MemberQueues = {
+                    day: buildRunnerQueue(engineInput, { personId, plan, excludeChoreIds: foldedChoreIds }),
+                    routines: routines.flatMap((routine) => {
+                        const queue = buildRunnerQueue(engineInput, { personId, plan, orderedChoreIds: routine.choreIds });
+                        if (queue.length === 0) return [];
+                        return [{ id: routine.id, name: routine.name || 'Routine', onStepOverrun: routine.onStepOverrun, queue }];
+                    }),
+                };
+                if (memberQueues.day.length > 0 || memberQueues.routines.length > 0) byMember.set(personId, memberQueues);
+            }
+        } catch (err) {
+            console.error('Countdown engine error:', err);
+        }
+        return byMember;
+    }, [engineInput, familyMembers, chores, routines]);
+
+    const currentMemberId = currentUser?.id ?? null;
+    const choreDescriptions = useMemo(() => new Map(chores.map((chore) => [chore.id, chore.description || null])), [chores]);
+
+    const runners: MemberRunner[] = useMemo(
+        () =>
+            familyMembers.flatMap((member) => {
+                const memberQueues = queues.get(member.id);
+                if (!memberQueues) return [];
+                const run = findCountdownRun(allRuns, member.id, todayKey);
+                // A live run keeps to the routine it was started on; everything else reads the day's queue.
+                const liveRoutine = isCountdownRunLive(run) ? memberQueues.routines.find((routine) => routine.id === run.routineId) ?? null : null;
+                const state = resolveRunnerState({
+                    queue: liveRoutine?.queue ?? memberQueues.day,
+                    run,
+                    settings,
+                    nowMs,
+                    onStepOverrun: liveRoutine?.onStepOverrun ?? 'wait',
+                });
+                const stepOnScreen = state.liveStep ?? state.nextStep;
+                return [
+                    {
+                        member: { id: member.id, name: member.name || 'Unknown', photoUrls: member.photoUrls },
+                        run,
+                        state,
+                        activeRoutine: liveRoutine ? { id: liveRoutine.id, name: liveRoutine.name } : null,
+                        routines: memberQueues.routines.map((routine) => ({
+                            id: routine.id,
+                            name: routine.name,
+                            totalCount: routine.queue.length,
+                            completedCount: routine.queue.filter((step) => step.completedAtMs != null).length,
+                            nextStep: selectNextRunnerStep(routine.queue, nowMs),
+                        })),
+                        canControl: isParentMode || member.id === currentMemberId,
+                        stepDescription: stepOnScreen ? choreDescriptions.get(stepOnScreen.choreId) ?? null : null,
+                    },
+                ];
+            }),
+        [familyMembers, queues, allRuns, todayKey, settings, nowMs, isParentMode, currentMemberId, choreDescriptions]
+    );
+
+    // Handlers and effects read the latest snapshot without being rebuilt every tick.
+    const latest = useRef({ runners, chores, settings, todayKey, currentMemberId });
+    latest.current = { runners, chores, settings, todayKey, currentMemberId };
+
+    // When each run was last written from this device. A button press already
+    // stamps the run, so the tap that carried it is not recorded a second time.
+    const lastWriteMs = useRef(new Map<string, number>());
+
+    const reportFailure = useCallback(
+        (err: any) => {
+            console.error('Failed to update the countdown run:', err);
+            toast({
+                title: 'Countdown not saved',
+                description: err?.message || 'The change could not be saved. Check the connection and try again.',
+                variant: 'destructive',
+            });
+        },
+        [toast]
+    );
+
+    const writeRun = useCallback(
+        async (memberId: string, day: string, change: CountdownRunChange) => {
+            lastWriteMs.current.set(`${memberId}:${day}`, Date.now());
+            try {
+                await saveCountdownRun(memberId, day, change);
+            } catch (err: any) {
+                reportFailure(err);
+            }
+        },
+        [reportFailure]
+    );
+
+    const findRunner = useCallback((memberId: string) => {
+        const runner = latest.current.runners.find((entry) => entry.member.id === memberId);
+        return runner?.canControl ? runner : null;
+    }, []);
+
+    const start = useCallback(
+        (memberId: string, routineId?: string) => {
+            const runner = findRunner(memberId);
+            if (!runner || runner.state.phase === 'running') return;
+            const step = routineId ? runner.routines.find((routine) => routine.id === routineId)?.nextStep : runner.state.nextStep;
+            if (!step) return;
+            void writeRun(memberId, latest.current.todayKey, runStartChange(step, Date.now(), routineId ?? null));
+        },
+        [findRunner, writeRun]
+    );
+
+    const stopRun = useCallback(
+        (memberId: string, reason: CountdownRunStoppedReason) => {
+            const runner = findRunner(memberId);
+            if (!runner?.run || runner.state.phase !== 'running') return;
+            void writeRun(memberId, runner.run.day, runStopChange(reason, Date.now()));
+        },
+        [findRunner, writeRun]
+    );
+
+    const stop = useCallback((memberId: string) => stopRun(memberId, 'user'), [stopRun]);
+
+    const extend = useCallback(
+        (memberId: string) => {
+            const runner = findRunner(memberId);
+            const step = runner?.state.liveStep;
+            if (!runner?.run || !step || step.durationSecs == null) return;
+            void writeRun(memberId, runner.run.day, runExtendChange(runner.run, step, latest.current.settings, Date.now()));
+        },
+        [findRunner, writeRun]
+    );
+
+    const advance = useCallback(
+        (memberId: string, options: { skipCurrent?: boolean } = {}) => {
+            const runner = findRunner(memberId);
+            if (!runner?.run || runner.state.phase !== 'running') return;
+            void writeRun(memberId, runner.run.day, runAdvanceChange(runner.run, runner.state.queue, Date.now(), options));
+        },
+        [findRunner, writeRun]
+    );
+
+    const markDone = useCallback(
+        (memberId: string) => {
+            const runner = findRunner(memberId);
+            const step = runner?.state.liveStep;
+            const run = runner?.run;
+            if (!runner || !run || !step) return;
+
+            const { chores: currentChores, settings: currentSettings, todayKey: dateKey, currentMemberId: executorId } = latest.current;
+            const chore = currentChores.find((entry) => entry.id === step.choreId);
+            if (!chore) return;
+            if (!executorId) {
+                toast({ title: 'Login Required', description: 'Please log in to mark chores as complete.', variant: 'destructive' });
+                return;
+            }
+
+            const nowMs = Date.now();
+            lastWriteMs.current.set(`${memberId}:${run.day}`, nowMs);
+            // The completion and the move to the next step land together, and the
+            // next step's timer waits out the pause that celebrates this one.
+            finishCountdownStep({
+                memberId,
+                day: dateKey,
+                choreId: step.choreId,
+                markedBy: executorId,
+                advance: (completed) =>
+                    runAdvanceChange(run, runner.state.queue, nowMs, {
+                        settledChoreIds: [step.choreId],
+                        startDelaySecs: completed ? currentSettings.stackBufferSecs : 0,
+                    }),
+            }).then((result) => {
+                if (result.status !== 'claimed') return;
+                const claimer = latest.current.runners.find((entry) => entry.member.id === result.claimedBy);
+                toast({
+                    title: 'Already claimed',
+                    description: `${chore.title} was already completed by ${claimer?.member.name || 'someone else'}.`,
+                });
+            }, reportFailure);
+        },
+        [findRunner, toast, reportFailure]
+    );
+
+    // --- Transitions nobody taps for ---
+    // Each is keyed to the step it applies to, so a slow write is not repeated
+    // on the next tick while the result is still on its way back.
+    const automatic = useMemo(() => {
+        const due: Array<{ key: string; apply: () => void }> = [];
+        for (const runner of runners) {
+            if (!runner.canControl || !runner.run || runner.state.phase !== 'running') continue;
+            const { member, run, state } = runner;
+            const stepKey = `${run.id}:${run.currentChoreId}:${run.stepStartedAt}`;
+            if (state.needsAdvance) {
+                due.push({ key: `${stepKey}:advance`, apply: () => advance(member.id) });
+            } else if (state.overrun.timedOut) {
+                due.push({ key: `${stepKey}:timeout`, apply: () => stopRun(member.id, 'timeout') });
+            } else if (state.overrun.shouldAutoAdvance) {
+                due.push({ key: `${stepKey}:skip`, apply: () => advance(member.id, { skipCurrent: true }) });
+            }
+        }
+        // A run left running when its family day ended. A kid session can only sweep its own.
+        for (const run of allRuns) {
+            if (!isCountdownRunStale(run, todayKey)) continue;
+            if (!isParentMode && run.familyMemberId !== currentMemberId) continue;
+            due.push({
+                key: `${run.id}:day_boundary`,
+                apply: () => void writeRun(run.familyMemberId, run.day, runStopChange('day_boundary', Date.now())),
+            });
+        }
+        return due;
+    }, [runners, allRuns, todayKey, isParentMode, currentMemberId, advance, stopRun, writeRun]);
+
+    const automaticKey = automatic.map((entry) => entry.key).join('|');
+    const handledAutomatic = useRef(new Set<string>());
+    useEffect(() => {
+        const dueKeys = new Set(automatic.map((entry) => entry.key));
+        for (const key of Array.from(handledAutomatic.current)) {
+            if (!dueKeys.has(key)) handledAutomatic.current.delete(key);
+        }
+        for (const entry of automatic) {
+            if (handledAutomatic.current.has(entry.key)) continue;
+            handledAutomatic.current.add(entry.key);
+            entry.apply();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [automaticKey]);
+
+    // --- Idleness belongs to the run, not the device ---
+    // Any tap here counts as presence for every live run this session can write.
+    // Listening for `click` rather than `pointerdown` lets a button's own handler
+    // run first, so recording presence can never unmount the button being pressed.
+    useEffect(() => {
+        const recordInteraction = () => {
+            const now = Date.now();
+            for (const runner of latest.current.runners) {
+                if (!runner.canControl || !runner.run) continue;
+                const key = `${runner.member.id}:${runner.run.day}`;
+                if (now - (lastWriteMs.current.get(key) ?? 0) < INTERACTION_WRITE_INTERVAL_MS) continue;
+                if (!shouldRecordRunInteraction(runner.run, now, INTERACTION_WRITE_INTERVAL_MS)) continue;
+                lastWriteMs.current.set(key, now);
+                saveCountdownRun(runner.member.id, runner.run.day, runTouchChange(now)).catch((err: unknown) =>
+                    console.error('Failed to record countdown interaction:', err)
+                );
+            }
+        };
+        window.addEventListener('click', recordInteraction);
+        window.addEventListener('keydown', recordInteraction);
+        return () => {
+            window.removeEventListener('click', recordInteraction);
+            window.removeEventListener('keydown', recordInteraction);
+        };
+    }, []);
+
+    const actions = useMemo(() => ({ start, markDone, extend, stop }), [start, markDone, extend, stop]);
+
+    return {
+        isLoading: scheduleSetting.isLoading || countdownSetting.isLoading || familyQuery.isLoading || dayQuery.isLoading,
+        error: scheduleSetting.error || countdownSetting.error || familyQuery.error || dayQuery.error || null,
+        nowMs,
+        runners,
+        settings,
+        currentMemberId,
+        canManageRoutines: isParentMode,
+        actions,
+    };
+}
