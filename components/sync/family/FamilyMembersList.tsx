@@ -30,14 +30,17 @@ import {
     saveSetting,
     setMemberPin,
     updateFamilyMember,
+    useChoreBoard,
     useFamilyMembers,
     useSetting,
     useUnitDefinitions,
+    xpForDay,
     type FamilyMember,
     type FamilyMemberChanges,
     type UnitDefinition,
 } from '@/lib/data';
 import { sessionHeaders, sessionToken } from '@/lib/powersync/session-token';
+import { getTodayKey } from '@family-organizer/shared-core';
 import { cn } from '@/lib/utils';
 import {
     AlertDialog,
@@ -79,7 +82,6 @@ interface FamilyMembersListProps {
 
 const noopSetSelectedMember = () => {};
 const NO_BALANCES: { [memberId: string]: { [currency: string]: number } } = {};
-const NO_XP: { [memberId: string]: { current: number; possible: number } } = {};
 const AVATAR_UPLOAD_SIZES = ['64', '320', '1200'] as const;
 
 type AvatarUploadSize = (typeof AVATAR_UPLOAD_SIZES)[number];
@@ -295,11 +297,19 @@ function FamilyMembersList({
     showBalances = false,
     membersBalances = NO_BALANCES,
     unitDefinitions: propUnitDefs,
-    membersXP = NO_XP,
+    membersXP: propXP,
     alwaysEditMode = false,
 }: FamilyMembersListProps) {
     const currentUser = useCurrentMember();
     const { data: familyMembers } = useFamilyMembers();
+
+    // Each member's XP for today, worked out here when the page gives none, as the list always has.
+    const todayKey = getTodayKey();
+    const { data: todayBoard } = useChoreBoard(todayKey, { enabled: !propXP });
+    const membersXP = useMemo(
+        () => propXP ?? xpForDay(todayBoard.chores, todayBoard.completions, familyMembers.map((member) => member.id), new Date(`${todayKey}T00:00:00Z`)),
+        [propXP, todayBoard, familyMembers, todayKey]
+    );
     const { data: fetchedUnitDefinitions } = useUnitDefinitions({ enabled: !propUnitDefs });
     const { data: familyPhotoUrls } = useSetting('familyPhoto');
     const unitDefinitions = propUnitDefs || fetchedUnitDefinitions;

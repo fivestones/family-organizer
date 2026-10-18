@@ -1,0 +1,1102 @@
+// components/sync/chores/ChoresTracker.tsx
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import {
+    PlusCircle,
+    SlidersHorizontal,
+    Menu,
+    Calendar as CalendarIcon,
+    MoreHorizontal,
+    CheckSquare,
+    ListTodo,
+    CreditCard,
+    Settings,
+    Users,
+    GitBranch,
+    LayoutList,
+} from 'lucide-react';
+import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
+import ChoreList from './ChoreList';
+import AllChoresInventory from './AllChoresInventory';
+import SequenceTimeline from './SequenceTimeline';
+import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
+import DateCarousel from '@/components/ui/DateCarousel';
+import { useToast } from '@/components/ui/use-toast';
+import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
+import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
+import RoutineDayRows from './RoutineDayRows';
+import { useCurrentMember, useIsParent } from '@/components/sync/session';
+import { RestrictedButton } from '@/components/ui/RestrictedButton';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { cn } from '@/lib/utils';
+import Link from 'next/link';
+import { getFamilyDayDateUTC } from '@family-organizer/shared-core';
+import { applicableCurrencyCodes } from '@/lib/money';
+import {
+    addChore as saveNewChore,
+    assigneesOn,
+    choresInRoutines,
+    clearRoutineMarker,
+    completeChore,
+    isDone,
+    isHiddenFromDayList,
+    markRoutineMarker,
+    planCountdowns,
+    removeChore,
+    reopenChore,
+    setChoreSortOrders,
+    sortForDay,
+    summarizeRoutinesForDay,
+    toggleChoreNotDone as saveNotDone,
+    toUtcDay as toUTCDate,
+    updateChore as saveChore,
+    updateFamilyMember,
+    useChoreBoard,
+    useEnvelopes,
+    useFamilyMembers,
+    useGradeTypes,
+    useSetting,
+    useTaskSeriesWithTasks,
+    useUnitDefinitions,
+    type Chore,
+    type CountdownChore,
+    type CountdownPlan,
+    type PersonCountdownTimeline,
+} from '@/lib/data';
+
+interface ChoresTrackerProps {
+    pageMode?: 'chores' | 'tasks';
+    viewScope?: 'daily' | 'all';
+    initialSelectedMember?: string | null;
+    initialSelectedDate?: string | null;
+    focusedChoreId?: string | null;
+}
+
+function ChoresTracker({
+    pageMode = 'chores',
+    viewScope = 'daily',
+    initialSelectedMember = null,
+    initialSelectedDate = null,
+    focusedChoreId = null,
+}: ChoresTrackerProps) {
+    const [selectedMember, setSelectedMember] = useState<string>(viewScope === 'all' ? 'All' : initialSelectedMember || 'All');
+    const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
+    const [allChoresSubView, setAllChoresSubView] = useState<'inventory' | 'sequence'>('inventory');
+    const [nowMs, setNowMs] = useState(Date.now());
+    // --- Remove state for simple add form ---
+    // const [newChoreTitle, setNewChoreTitle] = useState<string>('');
+    // const [newChoreAssignee, setNewChoreAssignee] = useState<string>('');
+    const [isDetailedChoreModalOpen, setIsDetailedChoreModalOpen] = useState(false);
+    const [editingTaskSeriesId, setEditingTaskSeriesId] = useState<string | null>(null);
+    const [selectedDate, setSelectedDate] = useState<Date>(() => {
+        if (initialSelectedDate) {
+            const parsed = new Date(`${initialSelectedDate}T00:00:00Z`);
+            if (!Number.isNaN(parsed.getTime())) {
+                return parsed;
+            }
+        }
+        return getFamilyDayDateUTC(new Date());
+    });
+    // +++ MOBILE STATE +++
+    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isMobileDateVisible, setIsMobileDateVisible] = useState(false);
+
+    const { toast } = useToast();
+
+    // Who is signed in, and whether a parent is.
+    const currentUser = useCurrentMember();
+    const isParentMode = useIsParent();
+
+    React.useEffect(() => {
+        if (viewScope === 'all') {
+            setSelectedMember('All');
+            return;
+        }
+        if (initialSelectedMember) {
+            setSelectedMember(initialSelectedMember);
+        }
+    }, [initialSelectedMember, viewScope]);
+
+    React.useEffect(() => {
+        if (viewScope === 'all') {
+            const now = new Date();
+            setSelectedDate(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+            return;
+        }
+        if (!initialSelectedDate) return;
+        const parsed = new Date(`${initialSelectedDate}T00:00:00Z`);
+        if (!Number.isNaN(parsed.getTime())) {
+            setSelectedDate(parsed);
+        }
+    }, [initialSelectedDate, viewScope]);
+
+    const selectedDateKey = selectedDate.toISOString().slice(0, 10);
+
+    // Everything the day is drawn from, at one moment each.
+    const membersResult = useFamilyMembers();
+    const envelopesResult = useEnvelopes();
+    const boardResult = useChoreBoard(selectedDateKey);
+    const taskSeriesResult = useTaskSeriesWithTasks();
+    const gradeTypesResult = useGradeTypes({ enabled: pageMode === 'tasks' });
+    const scheduleSetting = useSetting('householdSchedule');
+    const countdownSetting = useSetting('countdown');
+    const unitsResult = useUnitDefinitions();
+    // The day is drawn against the family's own day boundary, so it waits for the settings as it always has.
+    const isLoading =
+        membersResult.isLoading || boardResult.isLoading || taskSeriesResult.isLoading || scheduleSetting.isLoading || countdownSetting.isLoading || unitsResult.isLoading;
+    const error =
+        membersResult.error || envelopesResult.error || boardResult.error || taskSeriesResult.error || scheduleSetting.error || countdownSetting.error || unitsResult.error;
+
+    // --- Derived Data ---
+    const familyMembers = membersResult.data;
+    const chores = boardResult.data.chores as Chore[];
+    const completions = boardResult.data.completions;
+    const routines = boardResult.data.routines;
+    const routineMarkerStatuses = boardResult.data.markers;
+    const taskSeries = taskSeriesResult.data;
+    const unitDefinitions = unitsResult.data;
+    const gradeTypes = gradeTypesResult.data;
+    const allEnvelopes = envelopesResult.data;
+    const scheduleSettings = scheduleSetting.data;
+    const countdownSettings = countdownSetting.data;
+
+    // --- Compute Balances (existing logic) ---
+    const membersBalances = useMemo(() => {
+        const balances: { [memberId: string]: { [currency: string]: number } } = {};
+        familyMembers.forEach((member) => {
+            const memberId = member.id;
+            balances[memberId] = {}; // Initialize balance object for member
+            allEnvelopes
+                .filter((envelope) => envelope.familyMemberId === memberId)
+                .forEach((envelope) => {
+                    Object.entries(envelope.balances).forEach(([currency, amount]) => {
+                        const upperCaseCurrency = currency.toUpperCase();
+                        balances[memberId][upperCaseCurrency] = (balances[memberId][upperCaseCurrency] || 0) + amount;
+                    });
+                });
+        });
+        return balances;
+    }, [familyMembers, allEnvelopes]);
+
+    // +++ Compute Currency Data +++
+    const allMonetaryCurrenciesInUse = useMemo(() => {
+        // Use the utility function imported from currency-utils
+        // Pass *all* fetched envelopes here
+        return applicableCurrencyCodes(allEnvelopes, unitDefinitions);
+    }, [allEnvelopes, unitDefinitions]);
+
+    const currencyOptions = useMemo(() => {
+        const unitDefMap = new Map(unitDefinitions.map((def) => [def.code.toUpperCase(), def]));
+        const codes = new Set<string>();
+
+        // Add codes from definitions
+        unitDefinitions.forEach((def) => codes.add(def.code.toUpperCase()));
+        // Add codes from all monetary currencies found
+        allMonetaryCurrenciesInUse.forEach((code) => codes.add(code.toUpperCase()));
+
+        // Add common defaults like USD if defined or looks monetary
+        ['USD'].forEach((c) => {
+            const def = unitDefMap.get(c);
+            const isMonetary = def?.isMonetary ?? c.length === 3;
+            if (isMonetary || codes.has(c)) {
+                codes.add(c);
+            }
+        });
+
+        const sortedCodes = Array.from(codes).sort();
+
+        // Generate label including symbol/name from definitions
+        const optionsWithLabels = sortedCodes.map((code) => {
+            const def = unitDefMap.get(code);
+            const symbol = def?.symbol;
+            const name = def?.name;
+            let label = code;
+            if (symbol && name) label = `${code} (${symbol} - ${name})`;
+            else if (symbol) label = `${code} (${symbol})`;
+            else if (name) label = `${code} (${name})`;
+            return { value: code, label: label };
+        });
+
+        return [
+            ...optionsWithLabels,
+            { value: '__DEFINE_NEW__', label: 'Define New Unit...' }, // Add define new option
+        ];
+    }, [unitDefinitions, allMonetaryCurrenciesInUse]);
+
+    const todayDateKey = getFamilyDayDateUTC(new Date(), scheduleSettings).toISOString().slice(0, 10);
+
+    // --- Countdown engine ---
+    const countdownTimelines: CountdownPlan | null = useMemo(() => {
+        if (chores.length === 0) return null;
+        try {
+            const choreInputs: CountdownChore[] = chores.flatMap((c) => {
+                if (c.timing.mode === 'anytime') return [];
+                // Only include chores actually assigned to someone on this date
+                // (handles occurrence check, rotation, exdates)
+                const assigned = assigneesOn(c, selectedDate);
+                if (assigned.length === 0) return [];
+                const memberCompletions: Record<string, string> = {};
+                for (const comp of completions) {
+                    if (comp.choreId === c.id && isDone(comp) && comp.dateDue === selectedDateKey) {
+                        memberCompletions[comp.completedBy] = comp.completedAt || new Date().toISOString();
+                    }
+                }
+                return [{
+                    id: c.id,
+                    title: c.title,
+                    estimatedDurationSecs: c.estimatedDurationSecs ?? null,
+                    weight: c.weight ?? null,
+                    sortOrder: c.sortOrder ?? null,
+                    isJoint: c.isJoint ?? false,
+                    assigneeIds: assigned,
+                    timing: c.timing,
+                    completedAt: null,
+                    memberCompletions,
+                }];
+            });
+
+            if (choreInputs.length === 0) return null;
+
+            return planCountdowns({
+                chores: choreInputs,
+                markers: routineMarkerStatuses,
+                allChores: chores,
+                completions,
+                countdownSettings,
+                schedule: scheduleSettings,
+                now: new Date(),
+                date: selectedDate,
+            });
+        } catch (err) {
+            console.error('Countdown engine error:', err);
+            return null;
+        }
+    }, [chores, completions, selectedDateKey, selectedDate, routineMarkerStatuses, countdownSettings, scheduleSettings]);
+
+    // --- Tick for sequence view ---
+    React.useEffect(() => {
+        if (allChoresSubView !== 'sequence') return;
+        const interval = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(interval);
+    }, [allChoresSubView]);
+
+    // --- Data for SequenceTimeline ---
+    const sequencePeople = useMemo(() => {
+        if (!countdownTimelines?.timelines) return [];
+        return Object.entries(countdownTimelines.timelines)
+            .filter(([, t]) => (t as PersonCountdownTimeline).slots.length > 0)
+            .map(([personId, timeline]) => {
+                const member = familyMembers.find((m) => m.id === personId);
+                return {
+                    personId,
+                    name: member?.name || 'Unknown',
+                    timeline: timeline as PersonCountdownTimeline,
+                };
+            })
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }, [countdownTimelines, familyMembers]);
+
+    const sequenceFamilyMembers = useMemo(
+        () => familyMembers.map((m) => ({ id: m.id, name: m.name, color: m.color })),
+        [familyMembers],
+    );
+
+    const sequenceChoresRaw = useMemo(
+        () => chores.map((c) => ({ id: c.id, sortOrder: c.sortOrder, timing: c.timing })),
+        [chores],
+    );
+
+    const handleSequenceReorder = React.useCallback(async (updates: Record<string, number>) => {
+        try {
+            await setChoreSortOrders(updates);
+        } catch (err) {
+            console.error('Failed to reorder chores:', err);
+        }
+    }, []);
+
+    const markRoutineMarkerStarted = async (markerKey: string) => {
+        if (!isParentMode) {
+            toast({ title: 'Access Denied', description: 'Only parents can update routine markers.', variant: 'destructive' });
+            return;
+        }
+
+        try {
+            await markRoutineMarker(selectedDateKey, markerKey, 'started');
+
+            toast({
+                title: 'Marker started',
+                description: `${markerKey[0]?.toUpperCase() || ''}${markerKey.slice(1)} was marked as started.`,
+            });
+        } catch (error) {
+            console.error('Error updating routine marker status:', error);
+            toast({ title: 'Error', description: (error instanceof Error && error.message) || 'Failed to update routine marker status.', variant: 'destructive' });
+        }
+    };
+
+    const markRoutineMarkerFinished = async (markerKey: string) => {
+        if (!isParentMode) {
+            toast({ title: 'Access Denied', description: 'Only parents can update routine markers.', variant: 'destructive' });
+            return;
+        }
+
+        try {
+            await markRoutineMarker(selectedDateKey, markerKey, 'finished');
+
+            toast({
+                title: 'Marker finished',
+                description: `${markerKey[0]?.toUpperCase() || ''}${markerKey.slice(1)} was marked as finished.`,
+            });
+        } catch (error) {
+            console.error('Error updating routine marker status:', error);
+            toast({ title: 'Error', description: (error instanceof Error && error.message) || 'Failed to update routine marker status.', variant: 'destructive' });
+        }
+    };
+
+    const clearRoutineMarkerStatus = async (markerKey: string) => {
+        if (!isParentMode) return;
+        if (!routineMarkerStatuses.some((status) => status.markerKey === markerKey && status.day === selectedDateKey)) return;
+
+        try {
+            await clearRoutineMarker(selectedDateKey, markerKey);
+
+            toast({
+                title: 'Marker cleared',
+                description: `${markerKey[0]?.toUpperCase() || ''}${markerKey.slice(1)} was reset for ${selectedDateKey}.`,
+            });
+        } catch (error) {
+            console.error('Error clearing routine marker status:', error);
+            toast({
+                title: 'Error',
+                description: (error instanceof Error && error.message) || 'Failed to clear routine marker status.',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const addChore = async (choreData: ChoreSaveData) => {
+        setIsDetailedChoreModalOpen(false);
+        try {
+            await saveNewChore(choreData);
+        } catch (err) {
+            console.error('Error adding chore:', err);
+            toast({ title: 'Error', description: (err instanceof Error && err.message) || 'Failed to add chore.', variant: 'destructive' });
+        }
+    };
+
+    const isDoneBy = (choreId: string, familyMemberId: string, dateKey: string) =>
+        completions.some((completion) => completion.choreId === choreId && completion.completedBy === familyMemberId && completion.dateDue === dateKey && isDone(completion));
+
+    const toggleChoreDone = async (choreId: string, familyMemberId: string) => {
+        const chore = chores.find((c) => c.id === choreId);
+        const formattedDate = selectedDate.toISOString().slice(0, 10);
+
+        if (!chore) {
+            console.error('Chore not found:', choreId);
+            toast({
+                title: 'Error',
+                description: 'Could not find the chore.',
+                variant: 'destructive',
+            });
+            return;
+        }
+
+        try {
+            const input = { choreId, memberId: familyMemberId, day: formattedDate, markedBy: currentUser?.id ?? null };
+            const change = isDoneBy(choreId, familyMemberId, formattedDate) ? await reopenChore(input) : await completeChore(input);
+
+            if (change.status === 'claimed') {
+                const completer = familyMembers.find((fm) => fm.id === change.claimedBy);
+                toast({
+                    title: 'Chore Already Completed',
+                    description: `${chore.title} was already completed by ${completer?.name || 'another member'} on ${formattedDate}.`,
+                });
+                return;
+            }
+            if (change.status === 'unchanged') return;
+
+            toast(
+                change.status === 'reopened'
+                    ? { title: 'Chore Updated', description: 'Marked as not done.' }
+                    : { title: 'Chore Marked Done' }
+            );
+        } catch (err) {
+            console.error('Error toggling chore completion:', err);
+            toast({
+                title: 'Error',
+                description: `Failed to update chore status: ${err instanceof Error ? err.message : String(err)}`,
+                variant: 'destructive',
+            });
+        }
+    };
+
+    // The sequence view only ever completes; it goes through the same path as the day list.
+    const markSequenceChoreDone = async (choreId: string, personId: string) => {
+        const chore = chores.find((c) => c.id === choreId);
+        if (!chore) return;
+        if (!currentUser) {
+            toast({ title: 'Login Required', description: 'Please log in to mark chores as complete.', variant: 'destructive' });
+            return;
+        }
+
+        try {
+            const change = await completeChore({ choreId, memberId: personId, day: selectedDateKey, markedBy: currentUser.id });
+            if (change.status === 'claimed') {
+                const completer = familyMembers.find((fm) => fm.id === change.claimedBy);
+                toast({
+                    title: 'Chore Already Completed',
+                    description: `${chore.title} was already completed by ${completer?.name || 'another member'}.`,
+                });
+            }
+        } catch (err) {
+            console.error('Error completing chore from the sequence view:', err);
+            toast({ title: 'Error', description: `Failed to update chore status: ${err instanceof Error ? err.message : String(err)}`, variant: 'destructive' });
+        }
+    };
+
+    // Toggle "not done" status on a chore completion for a given family member
+    const toggleChoreNotDone = async (choreId: string, familyMemberId: string) => {
+        const chore = chores.find((c) => c.id === choreId);
+        const formattedDate = selectedDate.toISOString().slice(0, 10);
+
+        if (!chore) {
+            console.error('Chore not found:', choreId);
+            toast({ title: 'Error', description: 'Could not find the chore.', variant: 'destructive' });
+            return;
+        }
+
+        try {
+            const result = await saveNotDone({ choreId, memberId: familyMemberId, day: formattedDate });
+            toast(
+                result.status === 'reverted'
+                    ? { title: 'Reverted to Pending', description: `${chore.title} is back to pending.` }
+                    : { title: 'Marked Not Done', description: `${chore.title} marked as not done.` }
+            );
+        } catch (err) {
+            console.error('Error toggling not-done status:', err);
+            toast({ title: 'Error', description: `Failed to update chore status: ${err instanceof Error ? err.message : String(err)}`, variant: 'destructive' });
+        }
+    };
+
+    const updateChore = async (choreId: string, updatedChoreData: ChoreSaveData) => {
+        try {
+            if (!chores.some((c) => c.id === choreId)) throw new Error('Original chore data not found for update.');
+            await saveChore(choreId, updatedChoreData);
+
+            toast({
+                title: 'Success',
+                description: 'Chore updated successfully.',
+            });
+        } catch (error) {
+            console.error('Error updating chore:', error);
+            toast({
+                title: 'Error Updating Chore',
+                description: (error instanceof Error && error.message) || 'Failed to update chore. Please try again.',
+                variant: 'destructive',
+            });
+        }
+    };
+
+    const updateChoreSchedule = async (choreId: string, schedulePatch: ChoreSchedulePatch) => {
+        try {
+            await saveChore(choreId, {
+                rrule: schedulePatch.rrule ?? null,
+                exdates: schedulePatch.exdates ?? [],
+                pauseState: schedulePatch.pauseState ?? null,
+            });
+
+            toast({
+                title: 'Schedule updated',
+                description: 'The chore schedule was updated successfully.',
+            });
+        } catch (error) {
+            console.error('Error updating chore schedule:', error);
+            toast({
+                title: 'Error Updating Schedule',
+                description: (error instanceof Error && error.message) || 'Failed to update the chore schedule. Please try again.',
+                variant: 'destructive',
+            });
+            throw error;
+        }
+    };
+
+    const deleteChore = async (choreId: string) => {
+        try {
+            await removeChore(choreId);
+            toast({ title: 'Chore Deleted' });
+        } catch (err) {
+            console.error('Error deleting chore:', err);
+            toast({
+                title: 'Error',
+                description: 'Failed to delete chore.',
+                variant: 'destructive',
+            });
+            throw err;
+        }
+    };
+
+    const handleDateSelect = (date: Date) => {
+        // Ensure the selected date is UTC midnight for consistency
+        setSelectedDate(toUTCDate(date));
+    };
+
+    const seriesForChore = useMemo(() => {
+        const map = new Map<string, typeof taskSeries>();
+        for (const entry of taskSeries) {
+            if (!entry.series.choreId) continue;
+            map.set(entry.series.choreId, [...(map.get(entry.series.choreId) ?? []), entry]);
+        }
+        return map;
+    }, [taskSeries]);
+    const inRoutines = useMemo(() => choresInRoutines(routines), [routines]);
+
+    const filteredChores = useMemo(() => {
+        const visible = chores.filter((chore) => {
+            // Ensure chore is valid before processing
+            if (!chore || !chore.id || !chore.startDate) {
+                console.warn('Skipping invalid chore object:', chore);
+                return false;
+            }
+            const choreSeries = seriesForChore.get(chore.id) ?? [];
+            if (pageMode === 'tasks' && choreSeries.length === 0) {
+                return false;
+            }
+            // A step folded into its routine is shown by the routine's row, not by itself.
+            if (pageMode === 'chores' && isHiddenFromDayList(chore, inRoutines)) {
+                return false;
+            }
+
+            // In tasks mode, also include chores with active pull-forwards for the selected member
+            if (pageMode === 'tasks') {
+                const hasActivePullForward = choreSeries.some(({ series }) => {
+                    if ((series.pullForwardCount || 0) <= 0) return false;
+                    return selectedMember === 'All' || series.familyMemberId === selectedMember;
+                });
+                if (hasActivePullForward) return true;
+            }
+
+            const assignedMembers = assigneesOn(chore, selectedDate);
+            if (selectedMember === 'All') {
+                // Show if anyone is assigned on this date
+                return assignedMembers.length > 0;
+            } else {
+                // Show if the selected member is assigned on this date
+                return assignedMembers.some((assigneeId) => assigneeId === selectedMember);
+            }
+        });
+
+        return sortForDay(visible, {
+            date: selectedDate,
+            markers: routineMarkerStatuses,
+            chores,
+            completions,
+            schedule: scheduleSettings,
+        }).map((entry) => entry.chore);
+    }, [chores, completions, inRoutines, pageMode, routineMarkerStatuses, scheduleSettings, selectedDate, selectedMember, seriesForChore]);
+
+    // One collapsed row per routine with steps due in view, carrying its own XP so
+    // the totals still visibly add up when its steps are folded away.
+    const routineRows = useMemo(
+        () => (pageMode === 'chores' ? summarizeRoutinesForDay(routines, chores, completions, familyMembers, selectedDate, selectedMember) : []),
+        [chores, completions, routines, familyMembers, pageMode, selectedDate, selectedMember]
+    );
+
+    // +++ Logic for Add Button +++
+    const isParent = isParentMode;
+    const canAddChore = isParent;
+    const pageTitle = pageMode === 'tasks' ? 'Tasks' : 'Chores';
+    const selectedMemberName = familyMembers.find((m) => m.id === selectedMember)?.name;
+    const selectedDateLabel = selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const pageHeading =
+        viewScope === 'all' && pageMode === 'chores'
+            ? 'All Chores'
+            : pageMode === 'chores'
+              ? `Chores for ${selectedDateLabel}`
+              : selectedMember === 'All'
+                ? `All ${pageTitle}`
+                : `${selectedMemberName || 'Selected Member'}'s ${pageTitle}`;
+    const pageSubheading =
+        viewScope === 'all' && pageMode === 'chores'
+            ? `All family members as of ${selectedDateLabel}`
+            : pageMode === 'chores'
+              ? selectedMember === 'All'
+                  ? 'All family members'
+                  : selectedMemberName || 'Selected member'
+              : null;
+    const tasksHistoryHref = (() => {
+        const params = new URLSearchParams();
+        params.set('domain', 'tasks');
+        if (selectedMember !== 'All') {
+            params.set('member', selectedMember);
+        }
+        return `/history?${params.toString()}`;
+    })();
+
+    // +++ Persistence for View Settings +++
+    // We assume 'currentUser' is available and synced with familyMembers in the DB.
+    // If not authenticated, default to false.
+    const loggedInMember = familyMembers.find((m) => m.id === currentUser?.id);
+
+    // +++ FIX: Default Settings Logic +++
+    // If viewing a specific person (not 'All'), default to TRUE (Show everything).
+    // If viewing 'All', default to FALSE (Hide details to reduce clutter).
+    // This applies if the user is Logged Out OR if they haven't explicitly set a preference (value is null/undefined).
+    const defaultViewSetting = selectedMember !== 'All';
+
+    const showChoreDescriptions = loggedInMember?.viewShowChoreDescriptions ?? defaultViewSetting;
+    const showTaskDetails = loggedInMember?.viewShowTaskDetails ?? defaultViewSetting;
+
+    const toggleViewSetting = (setting: 'viewShowChoreDescriptions' | 'viewShowTaskDetails', value: boolean) => {
+        if (!loggedInMember) return;
+        void updateFamilyMember(loggedInMember.id, { [setting]: value });
+    };
+
+    if (isLoading) return <div>Loading...</div>;
+    if (error) return <div>Error: {error.message}</div>;
+
+    return (
+        <div className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col md:flex-row md:px-4">
+            {/* Left Sidebar (Desktop Only) */}
+            {viewScope === 'daily' ? (
+                <div className="hidden md:flex md:w-[clamp(260px,24vw,360px)] md:flex-shrink-0 md:py-4">
+                    <div className="w-full h-full min-h-0 rounded-lg border bg-card p-4 shadow-sm">
+                        <FamilyMembersList
+                            selectedMember={selectedMember}
+                            setSelectedMember={setSelectedMember as (id: string | null) => void}
+                            showBalances={true} // Enable balance display
+                            membersBalances={membersBalances}
+                            unitDefinitions={unitDefinitions}
+                        />
+                    </div>
+                </div>
+            ) : null}
+
+            {/* Mobile Menu Modal (New Layout) */}
+            <Dialog open={viewScope === 'daily' && isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+                <DialogContent
+                    className={cn(
+                        'fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left',
+                        'w-screen h-[100dvh] max-w-none m-0 rounded-none border-0 top-0 left-0 translate-x-0 translate-y-0',
+                        'pt-12 pb-6 px-4'
+                    )}
+                >
+                    {/* Header Removed (Menu title) */}
+
+                    {/* 1. Top Buttons Grid */}
+                    <div className="grid grid-cols-4 gap-3 mb-2 shrink-0">
+                        {/* Chores Button */}
+                        <Link href="/chores" onClick={() => setIsMobileMenuOpen(false)}>
+                            <Button variant="outline" className="w-full flex flex-col h-auto py-3 gap-1 hover:bg-accent/50">
+                                <CheckSquare className="h-6 w-6 text-primary" />
+                                <span className="text-xs font-medium">Chores</span>
+                            </Button>
+                        </Link>
+
+                        {/* Tasks Button */}
+                        <Link href="/tasks" onClick={() => setIsMobileMenuOpen(false)}>
+                            <Button variant="outline" className="w-full flex flex-col h-auto py-3 gap-1 hover:bg-accent/50">
+                                <ListTodo className="h-6 w-6 text-blue-600" />
+                                <span className="text-xs font-medium">Tasks</span>
+                            </Button>
+                        </Link>
+
+                        {/* Calendar Button */}
+                        <Link href="/calendar" onClick={() => setIsMobileMenuOpen(false)}>
+                            <Button variant="outline" className="w-full flex flex-col h-auto py-3 gap-1 hover:bg-accent/50">
+                                <CalendarIcon className="h-6 w-6 text-blue-500" />
+                                <span className="text-xs font-medium">Calendar</span>
+                            </Button>
+                        </Link>
+
+                        {/* More Button (Dropdown) */}
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button variant="outline" className="w-full flex flex-col h-auto py-3 gap-1 hover:bg-accent/50">
+                                    <MoreHorizontal className="h-6 w-6 text-muted-foreground" />
+                                    <span className="text-xs font-medium">More</span>
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-56" sideOffset={8}>
+                                <Link href="/task-series" onClick={() => setIsMobileMenuOpen(false)}>
+                                    <DropdownMenuItem className="cursor-pointer gap-2">
+                                        <ListTodo className="h-4 w-4" /> Task Series
+                                    </DropdownMenuItem>
+                                </Link>
+                                <Link href="/familyMemberDetail" onClick={() => setIsMobileMenuOpen(false)}>
+                                    <DropdownMenuItem className="cursor-pointer gap-2">
+                                        <CreditCard className="h-4 w-4" /> Manage Finances
+                                    </DropdownMenuItem>
+                                </Link>
+                                <Link href="/allowance-distribution" onClick={() => setIsMobileMenuOpen(false)}>
+                                    <DropdownMenuItem className="cursor-pointer gap-2">
+                                        <Users className="h-4 w-4" /> Allowance Dist.
+                                    </DropdownMenuItem>
+                                </Link>
+                                <Link href="/settings" onClick={() => setIsMobileMenuOpen(false)}>
+                                    <DropdownMenuItem className="cursor-pointer gap-2">
+                                        <Settings className="h-4 w-4" /> Settings
+                                    </DropdownMenuItem>
+                                </Link>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </div>
+
+                    {viewScope === 'daily' ? (
+                        <div className="flex-grow flex flex-col min-h-0 bg-gray-50/50 rounded-xl border p-2 overflow-hidden">
+                            <div className="flex-grow overflow-y-auto">
+                                <FamilyMembersList
+                                    selectedMember={selectedMember}
+                                    setSelectedMember={(id) => {
+                                        setSelectedMember(id!);
+                                        setIsMobileMenuOpen(false);
+                                    }}
+                                    showBalances={true}
+                                    membersBalances={membersBalances}
+                                    unitDefinitions={unitDefinitions}
+                                />
+                            </div>
+                        </div>
+                    ) : null}
+                </DialogContent>
+            </Dialog>
+
+            {/* Right content area */}
+            <div className="w-full md:flex-1 p-4 md:py-4 flex flex-col h-full min-h-0 space-y-4">
+                {/* +++ UPDATED LAYOUT: Top Bar Container +++ */}
+                <div className="flex items-center justify-between gap-2 md:gap-4 flex-shrink-0">
+                    {/* 1. Header Title & Add Chore Button Column */}
+                    <div className="flex items-center gap-3">
+                        {/* Mobile Menu Button */}
+                        {viewScope === 'daily' ? (
+                            <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setIsMobileMenuOpen(true)}>
+                                <Menu className="h-5 w-5" />
+                            </Button>
+                        ) : null}
+
+                        <div className="flex flex-col gap-2">
+                            <h2 className="text-lg md:text-xl font-bold whitespace-nowrap">{pageHeading}</h2>
+                            {pageSubheading ? <p className="text-sm text-muted-foreground">{pageSubheading}</p> : null}
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Dialog open={isDetailedChoreModalOpen} onOpenChange={setIsDetailedChoreModalOpen}>
+                                    {/* +++ Use RestrictedButton Trigger Logic +++ */}
+                                    {canAddChore ? (
+                                        <DialogTrigger asChild>
+                                            <Button variant="default" size="sm">
+                                                <PlusCircle className="mr-2 h-4 w-4" /> Add Chore
+                                            </Button>
+                                        </DialogTrigger>
+                                    ) : (
+                                        <RestrictedButton isRestricted={true} restrictionMessage="Only parents can add chores." variant="default" size="sm">
+                                            <PlusCircle className="mr-2 h-4 w-4" /> Add Chore
+                                        </RestrictedButton>
+                                    )}
+                                    <DialogContent className="sm:max-w-[500px]">
+                                        {' '}
+                                        {/* Adjust width as needed */}
+                                        <DialogHeader>
+                                            <DialogTitle>Add New Chore</DialogTitle>
+                                        </DialogHeader>
+                                        {/* Pass computed currencyOptions and other necessary props */}
+                                        <DetailedChoreForm
+                                            familyMembers={familyMembers}
+                                            onSave={(data) => void addChore(data)}
+                                            initialDate={selectedDate} // Pass the selected date
+                                            unitDefinitions={unitDefinitions} // Pass definitions
+                                            currencyOptions={currencyOptions} // Pass computed options
+                                            availableChoreAnchors={chores}
+                                            completions={completions}
+                                            scheduleSettings={scheduleSettings}
+                                            routineMarkerStatuses={routineMarkerStatuses}
+                                            countdownSettings={countdownSettings}
+                                        />
+                                    </DialogContent>
+                                </Dialog>
+
+                                {pageMode === 'chores' && viewScope === 'daily' ? (
+                                    <Link href="/chores/all">
+                                        <Button variant="outline" size="sm">
+                                            View all chores
+                                        </Button>
+                                    </Link>
+                                ) : null}
+
+                                {pageMode === 'chores' && viewScope === 'all' ? (
+                                    <>
+                                        <div className="flex rounded-lg border border-slate-200 p-0.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => setAllChoresSubView('inventory')}
+                                                className={cn(
+                                                    'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all',
+                                                    allChoresSubView === 'inventory'
+                                                        ? 'bg-slate-900 text-white shadow-sm'
+                                                        : 'text-slate-500 hover:text-slate-700',
+                                                )}
+                                            >
+                                                <LayoutList className="h-3.5 w-3.5" />
+                                                List
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setAllChoresSubView('sequence')}
+                                                className={cn(
+                                                    'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-all',
+                                                    allChoresSubView === 'sequence'
+                                                        ? 'bg-slate-900 text-white shadow-sm'
+                                                        : 'text-slate-500 hover:text-slate-700',
+                                                )}
+                                            >
+                                                <GitBranch className="h-3.5 w-3.5" />
+                                                Sequence
+                                            </button>
+                                        </div>
+                                        <Link href="/chores">
+                                            <Button variant="outline" size="sm">
+                                                Back to day view
+                                            </Button>
+                                        </Link>
+                                    </>
+                                ) : null}
+
+                                {pageMode === 'tasks' ? (
+                                    <Link href={`/my-tasks${selectedMember !== 'All' ? `?member=${selectedMember}` : ''}`}>
+                                        <Button variant="outline" size="sm">
+                                            <ListTodo className="mr-2 h-4 w-4" /> My Task Series
+                                        </Button>
+                                    </Link>
+                                ) : null}
+
+                                {pageMode === 'tasks' && isParent ? (
+                                    <>
+                                        <Link href="/task-series">
+                                            <Button variant="outline" size="sm">
+                                                <ListTodo className="mr-2 h-4 w-4" /> Manage Series
+                                            </Button>
+                                        </Link>
+                                        <Link href={tasksHistoryHref}>
+                                            <Button variant="outline" size="sm">
+                                                <ListTodo className="mr-2 h-4 w-4" /> View History
+                                            </Button>
+                                        </Link>
+                                    </>
+                                ) : null}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 2. DateCarousel (Centered and Flexible) */}
+                    {/* Desktop: Visible / Mobile: Controlled by toggle */}
+                    {viewScope === 'daily' ? (
+                        <div
+                            className={`
+                        absolute md:static top-[120px] left-0 right-0 z-20 bg-background md:bg-transparent shadow-md md:shadow-none p-2 md:p-0
+                        ${isMobileDateVisible ? 'flex' : 'hidden'} md:flex
+                        flex-grow justify-center min-w-0
+                    `}
+                        >
+                            <DateCarousel onDateSelect={handleDateSelect} initialDate={selectedDate} />
+                        </div>
+                    ) : (
+                        <div className="hidden md:block flex-grow" />
+                    )}
+
+                    {/* 3. Settings & Mobile Calendar Toggle (Right side) */}
+                    <div className="flex-shrink-0 flex items-center gap-2">
+                        {/* Mobile Date Toggle */}
+                        {viewScope === 'daily' ? (
+                            <>
+                                <Button
+                                    variant={isMobileDateVisible ? 'secondary' : 'outline'}
+                                    size="icon"
+                                    className="md:hidden"
+                                    onClick={() => setIsMobileDateVisible(!isMobileDateVisible)}
+                                >
+                                    <CalendarIcon className="h-4 w-4" />
+                                </Button>
+
+                                <Popover>
+                                    <PopoverTrigger asChild>
+                                        <Button variant="outline" size="icon">
+                                            <SlidersHorizontal className="h-4 w-4" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-60" align="end">
+                                        <div className="grid gap-4">
+                                            <div className="space-y-2">
+                                                <h4 className="font-medium leading-none">View Options</h4>
+                                                <p className="text-sm text-muted-foreground">Customize your chore list view.</p>
+                                            </div>
+                                            <div className="grid gap-2">
+                                                <div className="flex items-center justify-between">
+                                                    <Label htmlFor="show-descriptions">Chore Descriptions</Label>
+                                                    <Switch
+                                                        id="show-descriptions"
+                                                        checked={showChoreDescriptions}
+                                                        onCheckedChange={(val) => toggleViewSetting('viewShowChoreDescriptions', val)}
+                                                        disabled={!loggedInMember}
+                                                    />
+                                                </div>
+                                                <div className="flex items-center justify-between">
+                                                    <Label htmlFor="show-details">Show Task Details</Label>
+                                                    <Switch
+                                                        id="show-details"
+                                                        checked={showTaskDetails}
+                                                        onCheckedChange={(val) => toggleViewSetting('viewShowTaskDetails', val)}
+                                                        disabled={!loggedInMember}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </PopoverContent>
+                                </Popover>
+                            </>
+                        ) : null}
+                    </div>
+                </div>
+                {/* Chores List Area */}
+                {viewScope === 'all' && pageMode === 'chores' ? (
+                    allChoresSubView === 'sequence' && countdownTimelines && sequencePeople.length > 0 ? (
+                        <SequenceTimeline
+                            output={countdownTimelines}
+                            people={sequencePeople}
+                            familyMembers={sequenceFamilyMembers}
+                            choresRaw={sequenceChoresRaw}
+                            nowMs={nowMs}
+                            onMarkDone={markSequenceChoreDone}
+                            onReorder={handleSequenceReorder}
+                        />
+                    ) : allChoresSubView === 'sequence' ? (
+                        <div className="flex h-40 items-center justify-center rounded-2xl border border-dashed border-slate-200 text-slate-400">
+                            No timed chores with sequence data available for this date
+                        </div>
+                    ) : (
+                        <AllChoresInventory
+                            chores={chores}
+                            completions={completions}
+                            taskSeries={taskSeries}
+                            familyMembers={familyMembers}
+                            referenceDate={selectedDate}
+                            updateChore={updateChore}
+                            updateChoreSchedule={updateChoreSchedule}
+                            unitDefinitions={unitDefinitions}
+                            currencyOptions={currencyOptions}
+                            canEditChores={isParent}
+                            allChores={chores}
+                            scheduleSettings={scheduleSettings}
+                        />
+                    )
+                ) : viewMode === 'list' ? (
+                    <div className="flex flex-col gap-4 grow min-h-0">
+                        {' '}
+                        {/* grow min-h-0 */}
+                        {/* Engine warnings */}
+                        {countdownTimelines && (() => {
+                            const warnings: Array<{ key: string; memberName: string; message: string; severity: string }> = [];
+                            for (const [pid, tl] of Object.entries(countdownTimelines.timelines)) {
+                                const t = tl as PersonCountdownTimeline;
+                                for (const w of t.warnings) {
+                                    const member = familyMembers.find((m) => m.id === pid);
+                                    warnings.push({ key: `${pid}:${w.message}`, memberName: member?.name || 'Unknown', message: w.message, severity: w.severity });
+                                }
+                            }
+                            if (warnings.length === 0) return null;
+                            return (
+                                <div className="space-y-1.5">
+                                    {warnings.map(w => (
+                                        <div key={w.key} className={cn(
+                                            'rounded-lg border px-3 py-1.5 text-xs flex items-center gap-2',
+                                            w.severity === 'error' ? 'border-red-200 bg-red-50 text-red-700' :
+                                            w.severity === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-700' :
+                                            'border-blue-200 bg-blue-50 text-blue-700',
+                                        )}>
+                                            <span className="font-medium">{w.memberName}:</span> {w.message}
+                                        </div>
+                                    ))}
+                                </div>
+                            );
+                        })()}
+                        <RoutineDayRows
+                            routines={routineRows}
+                            canRun={selectedDateKey === todayDateKey}
+                            showMembers={selectedMember === 'All'}
+                            // Today is anyone's to tick; another day's steps are a parent's to backfill.
+                            onToggleStep={
+                                currentUser && (isParent || selectedDateKey === todayDateKey)
+                                    ? (choreId, memberId) => void toggleChoreDone(choreId, memberId)
+                                    : undefined
+                            }
+                        />
+                        {/* Removed simple Add Chore form */}
+                        <div className="flex flex-col gap-6 grow min-h-0">
+                            {' '}
+                            {/* grow min-h-0 */}
+                            <ChoreList
+                                chores={filteredChores}
+                                completions={completions}
+                                taskSeries={taskSeries}
+                                familyMembers={familyMembers}
+                                selectedMember={selectedMember}
+                                selectedDate={selectedDate} // Pass selectedDate
+                                toggleChoreDone={toggleChoreDone}
+                                toggleChoreNotDone={toggleChoreNotDone}
+                                updateChore={updateChore}
+                                updateChoreSchedule={updateChoreSchedule}
+                                deleteChore={deleteChore}
+                                // Pass props needed for DetailedChoreForm within ChoreList's Dialog
+                                unitDefinitions={unitDefinitions}
+                                currencyOptions={currencyOptions}
+                                onEditTaskSeries={(seriesId: string) => setEditingTaskSeriesId(seriesId)}
+                                // +++ NEW PROPS +++
+                                currentUser={currentUser}
+                                canEditChores={isParent} // Only parents can edit/delete
+                                showChoreDescriptions={showChoreDescriptions}
+                                showTaskDetails={showTaskDetails}
+                                pageMode={pageMode}
+                                focusedChoreId={focusedChoreId}
+                                gradeTypes={gradeTypes}
+                                routineMarkerStatuses={routineMarkerStatuses}
+                                selectedDateKey={selectedDateKey}
+                                todayDateKey={todayDateKey}
+                                onRoutineMarkerStart={(markerKey: string) => markRoutineMarkerStarted(markerKey)}
+                                onRoutineMarkerComplete={(markerKey: string) => markRoutineMarkerFinished(markerKey)}
+                                onRoutineMarkerClear={clearRoutineMarkerStatus}
+                                allChores={chores}
+                                scheduleSettings={scheduleSettings}
+                                countdownTimelines={countdownTimelines}
+                                countdownSettings={countdownSettings}
+                            />
+                            {/* Optional: Add back allowance balance display if needed */}
+                            {/* {selectedMember !== 'All' && ( ... allowance display ... )} */}
+                        </div>
+                    </div>
+                ) : (
+                    <div className="flex-grow">Calendar View (Not implemented)</div>
+                )}
+            </div>
+
+            {/* Task Series Editor Modal */}
+            <Dialog open={!!editingTaskSeriesId} onOpenChange={(open) => !open && setEditingTaskSeriesId(null)}>
+                <DialogContent className="w-[90vw] max-w-[1400px] h-[85vh] overflow-y-auto p-0">
+                    {editingTaskSeriesId && (
+                        <TaskSeriesEditor
+                            initialSeriesId={editingTaskSeriesId}
+                            onClose={() => setEditingTaskSeriesId(null)}
+                            className="w-full max-w-none" // <--- FIX: Force full width inside modal
+                        />
+                    )}
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}
+
+// Removed AddChoreForm (using DetailedChoreForm in Dialog)
+// Removed CalendarView placeholder
+
+export default ChoresTracker;

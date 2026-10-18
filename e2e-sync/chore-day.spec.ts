@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { DEVICE_KEY, ELI, FAY, query, resetFamily } from './support/family';
+import { DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
 
 // The app on PowerSync, in a real browser, against the real sync service.
 
@@ -32,56 +32,95 @@ async function signInAs(page: Page, name: string, pin?: string) {
     await expect(page.getByTestId('person-button')).toContainText(name);
 }
 
-const chore = (page: Page, title: string) => page.getByTestId('chore').filter({ hasText: title });
-const person = (page: Page, title: string, memberId: string) => chore(page, title).locator(`[data-testid="chore-person"][data-member-id="${memberId}"]`);
+// The chore page is the old one, drawn the same: a row per chore, with an avatar per person it is for, in the
+// order they are assigned. Eli is first on both chores, Fay second.
+const ORDER: Record<string, number> = { [ELI]: 0, [FAY]: 1 };
+const chore = (page: Page, choreId: string) => page.locator(`#chore-${choreId}`);
+const person = (page: Page, choreId: string, memberId: string) => chore(page, choreId).locator('button[aria-pressed]:visible').nth(ORDER[memberId]);
 const completions = async () => (await query<{ completed_by: string }>(`SELECT completed_by FROM chore_completions WHERE completed_at IS NOT NULL`)).map((row) => row.completed_by);
 
-test('a device with nobody signed in is sent the family and its chores', async ({ page }) => {
+async function openChores(page: Page) {
+    await page.getByTestId('main-nav-link-chores').click();
+    await expect(page).toHaveURL(/\/chores$/);
+    await expect(chore(page, DISHES)).toBeVisible();
+}
+
+test('a device with nobody signed in is sent the family and its chores, and cannot tick one', async ({ page }) => {
     await open(page);
+    await openChores(page);
 
     await expect(page.getByTestId('person-button')).toContainText('Everyone');
-    await expect(chore(page, 'Dishes')).toBeVisible();
-    await expect(chore(page, 'Laundry')).toContainText('Up for grabs');
-    // The shared sign-in is nobody: it can look and cannot tick.
-    await expect(person(page, 'Dishes', ELI)).toBeDisabled();
+    await expect(chore(page, DISHES)).toContainText('Dishes');
+    await expect(chore(page, LAUNDRY)).toContainText('Up for Grabs');
+    // The shared sign-in is nobody: it can look, and is asked to sign in when it tries to tick.
+    await person(page, DISHES, ELI).click();
+    await expect(page.getByText('Please log in to mark chores as complete.').first()).toBeVisible();
+    expect(await completions()).toEqual([]);
 });
 
 test('a kid ticks their chore: it shows at once, reaches the server, and is there in a second tab', async ({ page, context }) => {
     await open(page);
     await signInAs(page, 'Eli');
-    await expect(person(page, 'Dishes', FAY)).toBeDisabled();
+    await openChores(page);
 
-    await person(page, 'Dishes', ELI).click();
+    await person(page, DISHES, ELI).click();
 
-    await expect(person(page, 'Dishes', ELI)).toHaveAttribute('data-done', 'true');
+    await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(completions).toEqual([ELI]);
     await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
 
     const second = await context.newPage();
-    await second.goto('/sync');
+    await second.goto('/chores');
     await expect(second.getByTestId('person-button')).toContainText('Eli');
-    await expect(person(second, 'Dishes', ELI)).toHaveAttribute('data-done', 'true');
+    await expect(person(second, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
 
     // Un-ticked in the second tab, it is un-ticked in the first.
-    await person(second, 'Dishes', ELI).click();
-    await expect(person(page, 'Dishes', ELI)).toHaveAttribute('data-done', 'false');
+    await person(second, DISHES, ELI).click();
+    await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(completions).toEqual([]);
+});
+
+test('a kid ticks a sister\'s chore for her: it is hers, with his name on it', async ({ page }) => {
+    await open(page);
+    await signInAs(page, 'Eli');
+    await openChores(page);
+
+    await person(page, DISHES, FAY).click();
+
+    await expect(person(page, DISHES, FAY)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions WHERE completed_at IS NOT NULL`)).toEqual([{ completed_by: FAY, marked_by: ELI }]);
 });
 
 test('a chore ticked with no network waits on the device and is sent when the network returns', async ({ page, context }) => {
     await open(page);
     await signInAs(page, 'Eli');
+    await openChores(page);
     await context.setOffline(true);
 
-    await person(page, 'Laundry', ELI).click();
+    await person(page, LAUNDRY, ELI).click();
 
-    await expect(person(page, 'Laundry', ELI)).toHaveAttribute('data-done', 'true');
+    await expect(person(page, LAUNDRY, ELI)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('sync-badge')).toContainText('1 change waiting');
     expect(await completions()).toEqual([]);
 
     await context.setOffline(false);
     await expect.poll(completions, { timeout: 30_000 }).toEqual([ELI]);
     await expect(page.getByTestId('sync-badge')).toContainText('Up to date', { timeout: 30_000 });
+});
+
+test('a parent adds a chore with the old form: it is on the day at once and on the server', async ({ page }) => {
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await openChores(page);
+
+    await page.getByRole('button', { name: /add chore/i }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('#title').fill('Water plants');
+    await dialog.getByRole('button', { name: /^Eli$/ }).click();
+    await dialog.getByRole('button', { name: /save chore/i }).click();
+
+    await expect(page.locator('li[id^="chore-"]').filter({ hasText: 'Water plants' })).toBeVisible();
+    await expect.poll(async () => query(`SELECT c.title, a.family_member_id FROM chores c JOIN chore_assignees a ON a.chore_id = c.id WHERE c.title = 'Water plants'`)).toEqual([{ title: 'Water plants', family_member_id: ELI }]);
 });
 
 test('the app starts with no network from what it kept, and a chore ticked then is sent later', async ({ page, context, browserName }) => {
@@ -96,13 +135,13 @@ test('the app starts with no network from what it kept, and a chore ticked then 
     await context.setOffline(true);
 
     // Opened afresh, at the app's home address, with nothing to load it from but what was kept.
-    expect((await page.goto('/'))?.ok()).toBe(true);
-    await expect(page).toHaveURL(/3210\/$/);
+    expect((await page.goto('/chores'))?.ok()).toBe(true);
+    await expect(page).toHaveURL(/3210\/chores$/);
     await expect(page.getByTestId('person-button')).toContainText('Eli');
-    await expect(chore(page, 'Dishes')).toBeVisible();
+    await expect(chore(page, DISHES)).toBeVisible();
 
-    await person(page, 'Dishes', ELI).click();
-    await expect(person(page, 'Dishes', ELI)).toHaveAttribute('data-done', 'true');
+    await person(page, DISHES, ELI).click();
+    await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('sync-badge')).toContainText('1 change waiting');
 
     await context.setOffline(false);
@@ -124,7 +163,7 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
     // A parent may tick for a kid, and the server records who pressed.
     await page.getByTestId('main-nav-link-chores').click();
     await expect(page).toHaveURL(/\/chores$/);
-    await person(page, 'Dishes', FAY).click();
+    await person(page, DISHES, FAY).click();
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: (await query(`SELECT id FROM family_members WHERE name = 'Dana'`))[0].id }]);
 
     await page.getByTestId('person-button').click();
@@ -151,7 +190,7 @@ test('a page that has no new version yet says so, and the rest of the app is one
     await expect(page).toHaveURL(/\/calendar$/);
     await expect(page.getByTestId('not-moved-yet')).toBeVisible();
     await page.getByRole('link', { name: 'Go to today’s chores' }).click();
-    await expect(chore(page, 'Dishes')).toBeVisible();
+    await expect(chore(page, DISHES)).toBeVisible();
 });
 
 test('a parent adds someone on the settings page: they are in the family at once and on the server, with a first envelope', async ({ page }) => {

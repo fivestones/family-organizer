@@ -1,6 +1,6 @@
-import { ChoresPage } from '@/components/sync/ChoresPage';
+import { NotMovedYet } from '@/components/sync/NotMovedYet';
 
-/** Home. It is the day's chores until the dashboards are built, which come last because they read everything else. */
+/** Home is the family dashboard, which comes last because it reads everything else. Until then it says so. */
 export default function HomePage() {
-    return <ChoresPage />;
+    return <NotMovedYet />;
 }

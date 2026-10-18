@@ -4,6 +4,7 @@ export * from './chores';
 export * from './family';
 export * from './finance';
 export * from './grades';
+export * from './messages';
 export * from './settings';
 export * from './sync';
 export * from './tasks';
