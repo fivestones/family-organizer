@@ -41,9 +41,10 @@ function isStaticAsset(pathname) {
     return pathname.startsWith('/_next/static/') || pathname.startsWith(POWERSYNC_ASSETS) || APP_SHELL_URLS.includes(pathname);
 }
 
-// Never answered from here: the server's own routes, and the sync service, which shares the app's address.
-function isLive(pathname) {
-    return pathname.startsWith('/api/') || pathname.startsWith('/powersync/');
+// Never answered from here: the server's own routes, the sync service, which shares the app's address, and signed
+// links to the file store, which may share it too and stop working after an hour.
+function isLive(url) {
+    return url.pathname.startsWith('/api/') || url.pathname.startsWith('/powersync/') || url.searchParams.has('X-Amz-Signature');
 }
 
 function isCacheableResponse(response) {
@@ -55,7 +56,7 @@ self.addEventListener('fetch', (event) => {
     if (!isSameOriginGet(request)) return;
 
     const url = new URL(request.url);
-    if (isLive(url.pathname)) return;
+    if (isLive(url)) return;
 
     if (request.mode === 'navigate') {
         event.respondWith(

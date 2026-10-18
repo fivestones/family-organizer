@@ -74,3 +74,6 @@ public/@powersync/
 # Database dumps from the nightly backup, and the rclone configuration that copies them: the family's data and a secret.
 /backups/
 /rclone/
+# The family's files, in VersityGW's folders.
+/storage/
+/storage-metadata/

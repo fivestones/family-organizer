@@ -79,6 +79,17 @@ describe('public service worker cache policy', () => {
         expect(event.respondWith).not.toHaveBeenCalled();
     });
 
+    it('leaves a signed link to the file store alone, even when it is opened as a page', () => {
+        const { handlers } = loadServiceWorker();
+        const signed = '/media/task-attachment/notes.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=3600&X-Amz-Signature=abc123';
+
+        for (const mode of ['cors', 'navigate']) {
+            const { event } = makeFetchEvent(signed, mode);
+            handlers.get('fetch')?.(event);
+            expect(event.respondWith).not.toHaveBeenCalled();
+        }
+    });
+
     it.each([
         ['an error response', { ok: false }],
         ['a redirected response', { redirected: true }],

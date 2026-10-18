@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Starts and stops the throwaway Postgres and PowerSync service the live sync test runs against.
+// Starts and stops the throwaway Postgres, PowerSync service and file storage the live tests run against.
 //
-//   node scripts/powersync/test-stack.mjs up      start both, with fresh secrets, and apply the migrations
-//   node scripts/powersync/test-stack.mjs down    stop both; nothing is kept
+//   node scripts/powersync/test-stack.mjs up      start them, with fresh secrets, and apply the migrations
+//   node scripts/powersync/test-stack.mjs down    stop them; nothing is kept
 //
 // The secrets and addresses are written to .migration/sync-test/env, which git ignores, for the test to read.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -17,6 +18,7 @@ const directory = path.join(root, '.migration', 'sync-test');
 const envFile = path.join(directory, 'env');
 const postgresPort = process.env.SYNC_TEST_POSTGRES_PORT ?? '55433';
 const powersyncPort = process.env.SYNC_TEST_POWERSYNC_PORT ?? '58081';
+const storagePort = process.env.SYNC_TEST_STORAGE_PORT ?? '58082';
 const compose = (...args) => ['compose', '-p', 'family-organizer-sync-test', '--env-file', envFile, '-f', 'docker-compose.yml', '-f', 'docker-compose.sync-test.yml', '--profile', 'powersync', ...args];
 const docker = (args) => spawnSync('docker', args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
 
@@ -29,12 +31,18 @@ async function up() {
         [
             secrets.replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=postgres://family_organizer:${password}@127.0.0.1:${postgresPort}/family_organizer`),
             `POWERSYNC_URL=http://127.0.0.1:${powersyncPort}`,
+            '# The file storage. The server reaches it at one address and signs links for devices at another, as on a deployment.',
+            `S3_ENDPOINT=http://127.0.0.1:${storagePort}`,
+            `NEXT_PUBLIC_S3_ENDPOINT=http://localhost:${storagePort}`,
+            'S3_BUCKET_NAME=media',
+            `S3_ACCESS_KEY_ID=${randomBytes(12).toString('hex')}`,
+            `S3_SECRET_ACCESS_KEY=${randomBytes(24).toString('hex')}`,
             '# The main compose file reads these for services this test does not start.',
-            'S3_ACCESS_KEY_ID=unused', 'S3_SECRET_ACCESS_KEY=unused', 'DEVICE_ACCESS_KEY=unused', 'MINIO_PORT=0', 'MINIO_CONSOLE_PORT=0', 'NEXT_PUBLIC_S3_ENDPOINT=',
+            'DEVICE_ACCESS_KEY=unused', 'MINIO_PORT=0', 'MINIO_CONSOLE_PORT=0',
             '',
         ].join('\n')
     );
-    if (!docker(compose('up', '-d', '--wait', 'fo-postgres', 'fo-powersync'))) process.exit(1);
+    if (!docker(compose('up', '-d', '--wait', 'fo-postgres', 'fo-powersync', 'fo-storage'))) process.exit(1);
 
     const databaseUrl = /^DATABASE_URL=(.+)$/m.exec(readFileSync(envFile, 'utf8'))[1];
     const client = new pg.Client({ connectionString: databaseUrl });
@@ -45,7 +53,7 @@ async function up() {
     } finally {
         await client.end();
     }
-    console.log(`Ready. Postgres on 127.0.0.1:${postgresPort}, PowerSync on 127.0.0.1:${powersyncPort}.`);
+    console.log(`Ready. Postgres on 127.0.0.1:${postgresPort}, PowerSync on 127.0.0.1:${powersyncPort}, storage on 127.0.0.1:${storagePort}.`);
 }
 
 const command = process.argv[2];

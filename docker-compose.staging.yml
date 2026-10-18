@@ -5,7 +5,7 @@
 #   COMPOSE_PROFILES=powersync
 #
 # It shares nothing with the live app: its own folder and .env, its own image, its own Postgres, its own network.
-# It is reached on two ports of this machine and nowhere else, for a reverse proxy on the host to send a hostname to.
+# It is reached on three ports of this machine and nowhere else, for a reverse proxy on the host to send a hostname to.
 services:
   family-organizer:
     container_name: family-organizer-staging
@@ -19,8 +19,14 @@ services:
     environment:
       # Every page of a deployment on PowerSync leads to /sync, the part of the app that runs on it so far.
       - DATA_BACKEND=powersync
+      # Files are kept by VersityGW, reached inside this project's network. Devices reach the same bucket at
+      # NEXT_PUBLIC_S3_ENDPOINT, the staging address, by way of the reverse proxy.
+      - S3_ENDPOINT=http://fo-storage:7070
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-media}
     depends_on: !override
       fo-postgres:
+        condition: service_healthy
+      fo-storage:
         condition: service_healthy
     ports:
       - "127.0.0.1:${STAGING_APP_PORT:-8440}:3000"
@@ -29,7 +35,12 @@ services:
     ports:
       - "127.0.0.1:${STAGING_POWERSYNC_PORT:-8430}:8080"
 
-  # What has been built on PowerSync so far needs neither file storage nor calendar sync.
+  # The reverse proxy sends /<S3_BUCKET_NAME>/ on the staging address here, with the path and Host header unchanged.
+  fo-storage:
+    ports:
+      - "127.0.0.1:${STAGING_STORAGE_PORT:-8450}:7070"
+
+  # What has been built on PowerSync so far does not need calendar sync, and its files are kept by fo-storage.
   family-organizer-calendar-sync-worker:
     profiles: ["not-in-staging"]
   minio:
@@ -37,7 +48,7 @@ services:
   createbuckets:
     profiles: ["not-in-staging"]
 
-# The main file joins a reverse proxy's Docker network. Staging is reached through its two ports, and has a network
+# The main file joins a reverse proxy's Docker network. Staging is reached through its three ports, and has a network
 # of its own.
 networks:
   default:

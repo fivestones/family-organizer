@@ -12,20 +12,20 @@ What you get at the end is one address. Every page on it leads to `/sync`: a day
 ## What you need
 
 - A hostname for staging, served over HTTPS by a reverse proxy on the same machine. It has to be its own hostname: a browser keeps storage, the service worker and the activation cookie per address, and staging must not share them with the live app.
-- A folder of its own with a checkout of this repository. Staging shares nothing with the live app, which may be on this machine or another: its own folder and `.env`, its own image, its own Postgres, its own Docker network. Its file storage and calendar sync are not started; what is built on PowerSync so far needs neither.
+- A folder of its own with a checkout of this repository. Staging shares nothing with the live app, which may be on this machine or another: its own folder and `.env`, its own image, its own Postgres, its own Docker network. Its calendar sync is not started; what is built on PowerSync so far does not need it. Its files are kept by VersityGW, in an ordinary folder of the staging checkout.
 - The export of the live data, under `.migration/exports/` on the machine it was made on. It holds the family's data in plain text. Copy it to the staging folder by hand and do not commit it.
 
 ## Steps
 
 All commands are run in the staging folder.
 
-**1. Make its `.env`.** The script prints fresh secrets, the two ports staging is reached on, and the two lines that make every `docker compose` command in this folder a staging command. It needs only Node, so a stock image runs it before the app's own image exists.
+**1. Make its `.env`.** The script prints fresh secrets, the three ports staging is reached on, the file storage's settings, and the two lines that make every `docker compose` command in this folder a staging command. It needs only Node, so a stock image runs it before the app's own image exists.
 
 ```bash
 docker run --rm -v "$PWD:/app:ro" -w /app node:24-alpine node scripts/powersync/setup-env.mjs --staging > .env
 ```
 
-Change `STAGING_APP_PORT` and `STAGING_POWERSYNC_PORT` in it if 8440 and 8430 are taken. `.env` is ignored by git.
+Change `STAGING_APP_PORT`, `STAGING_POWERSYNC_PORT` and `STAGING_STORAGE_PORT` in it if 8440, 8430 and 8450 are taken. Put the staging address in `NEXT_PUBLIC_S3_ENDPOINT`, as `https://<staging hostname>`. To own the files yourself rather than root, set `STORAGE_USER` to your `$(id -u):$(id -g)` and make the two folders first: `mkdir storage storage-metadata`. `.env` is ignored by git.
 
 **2. Build and start it.**
 
@@ -33,9 +33,9 @@ Change `STAGING_APP_PORT` and `STAGING_POWERSYNC_PORT` in it if 8440 and 8430 ar
 docker compose up -d --build
 ```
 
-Three containers start: the app as `family-organizer-staging`, Postgres, and the PowerSync service. The app is on `127.0.0.1:8440` and the sync service on `127.0.0.1:8430`, reachable from this machine only. The app creates its tables as it starts. The PowerSync service logs once that its publication is missing and carries on by itself when the tables exist.
+Four containers start: the app as `family-organizer-staging`, Postgres, the PowerSync service and the file storage. The app is on `127.0.0.1:8440`, the sync service on `127.0.0.1:8430` and the file storage on `127.0.0.1:8450`, reachable from this machine only. Files are kept under `storage/<S3_BUCKET_NAME>/`, each a plain file, with what S3 knows about each, such as its type, under `storage-metadata/`. The app creates its tables as it starts. The PowerSync service logs once that its publication is missing and carries on by itself when the tables exist.
 
-**3. Point the reverse proxy at it.** Two rules on the staging hostname: `/powersync/` to the sync service with the prefix removed and response buffering off, and everything else to the app. In Caddy, inside the site that serves the hostname:
+**3. Point the reverse proxy at it.** Three rules on the staging hostname: `/powersync/` to the sync service with the prefix removed and response buffering off, `/media/` (the bucket's name) to the file storage with the path unchanged, and everything else to the app. In Caddy, inside the site that serves the hostname:
 
 ```caddy
 @family-organizer-staging host <staging hostname>
@@ -45,13 +45,17 @@ handle @family-organizer-staging {
             flush_interval -1
         }
     }
+    # Files, with the path left as it is: a signed link covers it
+    handle /media /media/* {
+        reverse_proxy 127.0.0.1:8450
+    }
     handle {
         reverse_proxy 127.0.0.1:8440
     }
 }
 ```
 
-The name after `@` on the first line must be the name `handle` is given on the second. Caddy passes WebSocket upgrades by itself. In nginx the sync service's rule is a `location /powersync/` with `proxy_pass http://127.0.0.1:8430/;`, the `Upgrade` and `Connection` headers passed, `proxy_buffering off` and a long `proxy_read_timeout`; that one has not been run.
+The name after `@` on the first line must be the name `handle` is given on the second. A signed link to a file covers the hostname and the path, so the file storage's rule is `handle`, which keeps the path, not `handle_path`, and Caddy passes the Host header on unchanged by itself. Files come from the app's own address, so no cross-origin settings are needed. Caddy passes WebSocket upgrades by itself. In nginx the sync service's rule is a `location /powersync/` with `proxy_pass http://127.0.0.1:8430/;`, the `Upgrade` and `Connection` headers passed, `proxy_buffering off` and a long `proxy_read_timeout`; that one has not been run.
 
 **4. Load the family's data.** With the export copied to `.migration/exports/` in the staging folder:
 
@@ -96,4 +100,4 @@ It writes a dump under `./backups` and compacts the sync service's storage. Gett
 docker compose down --volumes
 ```
 
-`--volumes` removes staging's Postgres data, which is only ever a copy.
+`--volumes` removes staging's Postgres data, which is only ever a copy. The files stay in `storage/` and `storage-metadata/` until those folders are deleted.
