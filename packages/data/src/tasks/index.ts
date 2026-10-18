@@ -102,3 +102,16 @@ export {
     type TaskSeriesDetails,
 } from './series';
 export { seriesGrade, type SeriesGrade } from './grades';
+export {
+    buildTaskBinEntries,
+    countTasksNeedingReview,
+    groupByAttention,
+    reviewQueue,
+    sortTaskBinEntries,
+    type TaskBinEntry,
+    type TaskBinFilters,
+    type TaskBinSeries,
+    type TaskBinSort,
+    type TaskBinSource,
+    type TaskLatenessInfo,
+} from './bins';
