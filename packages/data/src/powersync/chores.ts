@@ -143,54 +143,57 @@ async function recordInHistory(device: Device, writer: Writer, input: ChoreCompl
 }
 
 function changeCompletion(device: Device, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
-    return mutate(device, done ? 'completeChore' : 'reopenChore', async (writer): Promise<ChoreCompletionResult> => {
-        const chore = await first(writer, sqlFor.selectFrom('chores').select(['id', 'title', 'is_up_for_grabs']).where('id', '=', input.choreId));
-        if (!chore) throw new Error('That chore no longer exists.');
-        const onDay = await all<CompletionRow>(writer, sqlFor.selectFrom('chore_completions').selectAll().where('chore_id', '=', input.choreId).where('date_due', '=', input.day));
-        const mine = onDay.find((row) => row.completed_by === input.memberId) ?? null;
-        const upForGrabs = flag(chore.is_up_for_grabs);
-        const title = chore.title ?? '';
-        const occurredAt = device.now().toISOString();
-        // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
-        const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
+    return mutate(device, done ? 'completeChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
+}
 
-        if (!done) {
-            if (!mine || mine.completed_at === null) return { status: 'unchanged' };
-            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false, marked_by: markedBy });
-            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
-            await recordInHistory(device, writer, input, title, false, occurredAt);
-            return { status: 'reopened', completionId: mine.id };
-        }
+/** Ticks or un-ticks a chore inside a mutation already under way, with its history entry. */
+export async function writeCompletion(device: Device, writer: Writer, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
+    const chore = await first(writer, sqlFor.selectFrom('chores').select(['id', 'title', 'is_up_for_grabs']).where('id', '=', input.choreId));
+    if (!chore) throw new Error('That chore no longer exists.');
+    const onDay = await all<CompletionRow>(writer, sqlFor.selectFrom('chore_completions').selectAll().where('chore_id', '=', input.choreId).where('date_due', '=', input.day));
+    const mine = onDay.find((row) => row.completed_by === input.memberId) ?? null;
+    const upForGrabs = flag(chore.is_up_for_grabs);
+    const title = chore.title ?? '';
+    const occurredAt = device.now().toISOString();
+    // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
+    const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
 
-        // Up for grabs: once someone has done it today, it is done for everyone.
-        const doneByOther = upForGrabs ? onDay.find((row) => row.completed_at !== null && row.completed_by !== input.memberId) : undefined;
-        if (doneByOther && !(mine && mine.completed_at !== null)) return { status: 'claimed', claimedBy: doneByOther.completed_by ?? '' };
-        if (mine && mine.completed_at !== null) return { status: 'unchanged' };
+    if (!done) {
+        if (!mine || mine.completed_at === null) return { status: 'unchanged' };
+        ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false, marked_by: markedBy });
+        await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
+        await recordInHistory(device, writer, input, title, false, occurredAt);
+        return { status: 'reopened', completionId: mine.id };
+    }
 
-        if (mine) {
-            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: occurredAt, not_done: false, marked_by: markedBy });
-            await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: occurredAt, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
-            await recordInHistory(device, writer, input, title, true, occurredAt);
-            return { status: 'completed', completionId: mine.id };
-        }
+    // Up for grabs: once someone has done it today, it is done for everyone.
+    const doneByOther = upForGrabs ? onDay.find((row) => row.completed_at !== null && row.completed_by !== input.memberId) : undefined;
+    if (doneByOther && !(mine && mine.completed_at !== null)) return { status: 'claimed', claimedBy: doneByOther.completed_by ?? '' };
+    if (mine && mine.completed_at !== null) return { status: 'unchanged' };
 
-        // An up-for-grabs completion has an id worked out from its chore and day, so two devices that each make
-        // one offline make the same row and the server can see that they did.
-        const completionId = createChoreCompletionRecordId(input.choreId, input.day, upForGrabs, device.createId);
-        const released = onDay.find((row) => row.id === completionId) ?? null;
-        if (released) {
-            // Someone ticked it and un-ticked it again. It is taken over, not made a second time.
-            const changes = { completed_by: input.memberId, marked_by: markedBy, completed_at: occurredAt, not_done: false };
-            ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', released), changes);
-            await run(writer, sqlFor.updateTable('chore_completions').set({ ...changes, not_done: 0 }).where('id', '=', completionId));
-        } else {
-            const completion = { id: completionId, chore_id: input.choreId, completed_by: input.memberId, marked_by: markedBy, date_due: input.day, completed_at: occurredAt };
-            ensureInsert(device, 'chore_completions', { ...completion, not_done: false, allowance_awarded: false });
-            await run(writer, sqlFor.insertInto('chore_completions').values({ ...completion, not_done: 0, allowance_awarded: 0 }));
-        }
+    if (mine) {
+        ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: occurredAt, not_done: false, marked_by: markedBy });
+        await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: occurredAt, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
         await recordInHistory(device, writer, input, title, true, occurredAt);
-        return { status: 'completed', completionId };
-    });
+        return { status: 'completed', completionId: mine.id };
+    }
+
+    // An up-for-grabs completion has an id worked out from its chore and day, so two devices that each make
+    // one offline make the same row and the server can see that they did.
+    const completionId = createChoreCompletionRecordId(input.choreId, input.day, upForGrabs, device.createId);
+    const released = onDay.find((row) => row.id === completionId) ?? null;
+    if (released) {
+        // Someone ticked it and un-ticked it again. It is taken over, not made a second time.
+        const changes = { completed_by: input.memberId, marked_by: markedBy, completed_at: occurredAt, not_done: false };
+        ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', released), changes);
+        await run(writer, sqlFor.updateTable('chore_completions').set({ ...changes, not_done: 0 }).where('id', '=', completionId));
+    } else {
+        const completion = { id: completionId, chore_id: input.choreId, completed_by: input.memberId, marked_by: markedBy, date_due: input.day, completed_at: occurredAt };
+        ensureInsert(device, 'chore_completions', { ...completion, not_done: false, allowance_awarded: false });
+        await run(writer, sqlFor.insertInto('chore_completions').values({ ...completion, not_done: 0, allowance_awarded: 0 }));
+    }
+    await recordInHistory(device, writer, input, title, true, occurredAt);
+    return { status: 'completed', completionId };
 }
 
 const EMPTY_DAY = (day: Day): ChoreDay => ({ day, chores: [], completions: [] });

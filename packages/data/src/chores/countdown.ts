@@ -1,4 +1,5 @@
 import { getDayBoundaryMinute, getRoutineMarkerPreset, type CountdownSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
+import { assigneesOn, dayKey, isDone } from './schedule';
 import { resolveTiming, type TimingContext, type TimingMode } from './timing';
 import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from './types';
 
@@ -80,6 +81,41 @@ export interface PersonCountdownTimeline {
 export interface CountdownPlan {
     /** By person. */
     timelines: Record<string, PersonCountdownTimeline>;
+}
+
+/**
+ * The chores due on `date` (the family day, at UTC midnight), as the countdown needs them. Every timing is kept:
+ * an anytime or untimed chore is a step the countdown runs, though the plan has no place for it. A chore up for
+ * grabs that someone has done is off everyone else's plate for the day.
+ */
+export function countdownChoresOn(chores: readonly Chore[], completions: readonly ChoreCompletion[], date: Date, now: Date = new Date()): CountdownChore[] {
+    const day = dayKey(date);
+    const result: CountdownChore[] = [];
+    for (const chore of chores) {
+        const assigned = assigneesOn(chore, date);
+        if (assigned.length === 0) continue;
+
+        const memberCompletions: Record<string, string> = {};
+        for (const completion of completions) {
+            if (completion.choreId !== chore.id || completion.dateDue !== day || !isDone(completion)) continue;
+            memberCompletions[completion.completedBy] = completion.completedAt ?? now.toISOString();
+        }
+
+        const claimedBy = chore.isUpForGrabs ? Object.keys(memberCompletions) : [];
+        result.push({
+            id: chore.id,
+            title: chore.title,
+            estimatedDurationSecs: chore.estimatedDurationSecs,
+            weight: chore.weight,
+            sortOrder: chore.sortOrder,
+            isJoint: chore.isJoint,
+            assigneeIds: claimedBy.length > 0 ? claimedBy : assigned,
+            timing: chore.timing,
+            completedAt: null,
+            memberCompletions,
+        });
+    }
+    return result;
 }
 
 /** A moment, from minutes since the start of the family's day on `date` (the calendar day, at UTC midnight). */

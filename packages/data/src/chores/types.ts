@@ -143,3 +143,33 @@ export interface RoutineMarkerStatus {
     completedAt: string | null;
     completedBy: string | null;
 }
+
+export type CountdownRunStatus = 'running' | 'stopped';
+
+/** Why a run ended. `finished` is the queue running out of steps that may be done now; the others stop a run that still had a live step. */
+export type CountdownRunStoppedReason = 'user' | 'timeout' | 'day_boundary' | 'finished';
+
+/** One person's countdown on one family day. */
+export interface CountdownRun {
+    id: string;
+    familyMemberId: string;
+    day: Day;
+    /** `null` for the day's own queue. */
+    routineId: string | null;
+    status: CountdownRunStatus;
+    /** The live step. Kept on a stopped run, so a parent can see where it ended. */
+    currentChoreId: string | null;
+    /** Steps a routine set to `advance` moved past without their being done. */
+    skippedChoreIds: readonly string[];
+    /** ISO 8601. */
+    startedAt: string;
+    /** ISO 8601: when the ring counts from. */
+    stepStartedAt: string | null;
+    stepExtensionSecs: number;
+    stepExtensionCount: number;
+    /** ISO 8601: any tap on any device, for a run belongs to no one device. */
+    lastInteractionAt: string | null;
+    /** ISO 8601. */
+    stoppedAt: string | null;
+    stoppedReason: CountdownRunStoppedReason | null;
+}
