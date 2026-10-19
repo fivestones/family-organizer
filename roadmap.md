@@ -404,7 +404,9 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - The Apple calendar settings moved with Settings on 13 October.
   - Done on 19 October 2026: `/calendar`, the old calendar, its event form and the header's calendar controls with their reads and writes on the data layer, and the views, detail dialog, drag and drop and recurrence dialog used as they are. Run in three browsers: a parent adds, renames and deletes an event, and the history holds all three; a kid sees an event on its day. Fixed: the old page loaded only events starting within a month of the weeks on screen, so a long event that began earlier went missing.
   - **(you)** On staging: drag an event to another day; make a weekly event, then move one occurrence, change "this and following", and delete one, the following, and all; give an event people and a new tag; try the year, day and agenda views, search and the filters; and look at an event brought in from Apple calendar.
-- [ ] What the family posts: announcements, house rules, the content queue.
+- [x] What the family posts: announcements, house rules, the content queue.
+  - Done on 19 October 2026: `/content`, the old page with its reads and writes on the data layer. Run in three browsers: a parent makes a queue and shows its item, posts an announcement, and writes a rule twice. Fixed: a file taken off an announcement or a queue item came back; writing a rule again lost its files; "Skip to next" behaved as if a whole queue length had passed.
+  - **(you)** On staging: add a picture to an announcement and to a queue item, then take one off; let an announcement with an end date expire and show it again; make a queue that loops and skip through it; write a rule with a file, write it again, and look at its history.
 - [ ] History and files.
 - [ ] The dashboards.
 - [ ] The phone, screen by screen, on the same data layer.
