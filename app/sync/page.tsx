@@ -1,6 +1,5 @@
-import { NotMovedYet } from '@/components/sync/NotMovedYet';
+import WebFamilyDashboard from '@/components/sync/dashboard/WebFamilyDashboard';
 
-/** Home is the family dashboard, which comes last because it reads everything else. Until then it says so. */
 export default function HomePage() {
-    return <NotMovedYet />;
+    return <WebFamilyDashboard />;
 }

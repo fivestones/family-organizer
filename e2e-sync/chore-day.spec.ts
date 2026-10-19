@@ -32,6 +32,20 @@ async function signInAs(page: Page, name: string, pin?: string) {
     await expect(page.getByTestId('person-button')).toContainText(name);
 }
 
+/** Opens Settings through the navigation, which folds into one menu when the header has no room for its groups. */
+async function openSettingsFromNav(page: Page) {
+    const overflow = page.getByTestId('main-nav-overflow-trigger');
+    const admin = page.getByTestId('main-nav-group-trigger-admin');
+    await expect(overflow.or(admin).first()).toBeVisible();
+    if (await overflow.isVisible()) {
+        await overflow.click();
+        await page.getByTestId('main-nav-overflow-item-settings').click();
+    } else {
+        await admin.click();
+        await page.getByTestId('main-nav-group-item-settings').click();
+    }
+}
+
 // The chore page is the old one, drawn the same: a row per chore, with an avatar per person it is for, in the
 // order they are assigned. Eli is first on both chores, Fay second.
 const ORDER: Record<string, number> = { [ELI]: 0, [FAY]: 1 };
@@ -152,8 +166,7 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
     await open(page);
     await signInAs(page, 'Eli');
     // Through the navigation, as a person would: the address is the old page's, and the page is the new one.
-    await page.getByTestId('main-nav-group-trigger-admin').click();
-    await page.getByTestId('main-nav-group-item-settings').click();
+    await openSettingsFromNav(page);
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByTestId('parent-only')).toBeVisible();
     await expect(page.getByTestId('settings')).toHaveCount(0);
@@ -183,22 +196,13 @@ test('the wrong PIN signs nobody in', async ({ page }) => {
     expect(await query(`SELECT 1 FROM auth_sessions WHERE family_member_id = $1`, [FAY])).toEqual([]);
 });
 
-test('a page that has no new version yet says so, and the rest of the app is one click away', async ({ page }) => {
-    // Home is the family dashboard, the last page to move.
-    await open(page);
-    await expect(page.getByTestId('not-moved-yet')).toBeVisible();
-    await page.getByRole('link', { name: 'Go to today’s chores' }).click();
-    await expect(chore(page, DISHES)).toBeVisible();
-});
-
 test('a parent adds someone on the settings page: they are in the family at once and on the server, with a first envelope', async ({ page }) => {
     await open(page);
     await signInAs(page, 'Dana', '2468');
-    await page.getByTestId('main-nav-group-trigger-admin').click();
-    await page.getByTestId('main-nav-group-item-settings').click();
+    await openSettingsFromNav(page);
     await expect(page.getByTestId('settings')).toBeVisible();
     // Every section of the old page that has been moved is here.
-    for (const heading of ['Household Scheduling', 'Grade Types']) await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
+    for (const heading of ['Dashboard Widgets', 'Household Scheduling', 'Grade Types']) await expect(page.getByText(heading, { exact: false }).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Add Family Member' }).click();
     await page.locator('#name').fill('Gus');

@@ -3,14 +3,18 @@
 import CountdownSettings from '@/components/CountdownSettings';
 import CurrencySettings from '@/components/CurrencySettings';
 import DashboardThemeSelector from '@/components/freeform-dashboard/DashboardThemeSelector';
+import { useFamilyMembers } from '@/lib/data';
 import FamilyMembersList from './family/FamilyMembersList';
 import { ParentOnly } from './ParentOnly';
+import DashboardSettingsPanel from './settings/DashboardSettingsPanel';
 import AppleCalendarSyncSettings from './settings/AppleCalendarSyncSettings';
 import GradeTypeSettings from './settings/GradeTypeSettings';
 import HouseholdSchedulingSettings from './settings/HouseholdSchedulingSettings';
 
 /** Everything a parent sets up for the household, in the order the old page has it. */
 export function SettingsPage() {
+    const { data: familyMembers } = useFamilyMembers();
+
     return (
         <ParentOnly>
             <div className="container mx-auto max-w-7xl p-8" data-testid="settings">
@@ -18,6 +22,10 @@ export function SettingsPage() {
 
                 <div id="family-member-settings" className="mb-8 scroll-mt-24">
                     <FamilyMembersList alwaysEditMode />
+                </div>
+
+                                <div className="mb-8">
+                    <DashboardSettingsPanel familyMembers={familyMembers} />
                 </div>
 
                 <div className="mb-8">
