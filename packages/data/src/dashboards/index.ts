@@ -155,24 +155,9 @@ export interface WidgetPlacement {
 }
 
 /** Puts a widget on a layout. Answers with its id. */
-export async function addFamilyDashboardWidget(layoutId: string, widget: WidgetPlacement & { widgetType: string; config?: Record<string, unknown> | null }): Promise<string> {
+export async function addFamilyDashboardWidget(layoutId: string, widget: NewFamilyDashboardWidget): Promise<string> {
     const device = currentDevice();
-    return mutate(device, 'addFamilyDashboardWidget', async (writer) => {
-        const now = device.now().toISOString();
-        return insertRow(device, writer, 'family_dashboard_widgets', {
-            id: device.createId(),
-            layout_id: layoutId,
-            widget_type: widget.widgetType,
-            x: widget.x,
-            y: widget.y,
-            w: widget.w,
-            h: widget.h,
-            z: Math.round(widget.z),
-            config: widget.config ?? null,
-            created_at: now,
-            updated_at: now,
-        });
-    });
+    return mutate(device, 'addFamilyDashboardWidget', async (writer) => insertRow(device, writer, 'family_dashboard_widgets', widgetRow(device, layoutId, widget, device.now().toISOString())));
 }
 
 export interface WidgetChange {
@@ -195,6 +180,57 @@ export async function updateFamilyDashboardWidgets(changes: readonly WidgetChang
     return mutate(device, 'updateFamilyDashboardWidgets', async (writer) => {
         const now = device.now().toISOString();
         for (const change of changes) await applyWidgetChange(device, writer, change, now);
+    });
+}
+
+export type NewFamilyDashboardWidget = WidgetPlacement & { widgetType: string; config?: Record<string, unknown> | null };
+
+function widgetRow(device: Device, layoutId: string, widget: NewFamilyDashboardWidget, now: string) {
+    return {
+        id: device.createId(),
+        layout_id: layoutId,
+        widget_type: widget.widgetType,
+        x: widget.x,
+        y: widget.y,
+        w: widget.w,
+        h: widget.h,
+        z: Math.round(widget.z),
+        config: widget.config ?? null,
+        created_at: now,
+        updated_at: now,
+    };
+}
+
+/** Sets up layouts with their widgets, together: the family dashboard as it first appears. */
+export async function addFamilyDashboardLayouts(entries: ReadonlyArray<{ layout: NewFamilyDashboardLayout; widgets: readonly NewFamilyDashboardWidget[] }>): Promise<void> {
+    const device = currentDevice();
+    return mutate(device, 'addFamilyDashboardLayouts', async (writer) => {
+        const now = device.now().toISOString();
+        for (const { layout, widgets } of entries) {
+            const layoutId = await insertRow(device, writer, 'family_dashboard_layouts', {
+                id: device.createId(),
+                breakpoint_key: layout.breakpointKey,
+                label: layout.label,
+                min_width: Math.round(layout.minWidth),
+                max_width: Math.round(layout.maxWidth),
+                is_default: layout.isDefault,
+                sort_order: layout.sortOrder,
+                created_at: now,
+                updated_at: now,
+            });
+            for (const widget of widgets) await insertRow(device, writer, 'family_dashboard_widgets', widgetRow(device, layoutId, widget, now));
+        }
+    });
+}
+
+/** Replaces every widget on a layout with these, in one change. */
+export async function replaceFamilyDashboardWidgets(layoutId: string, widgets: readonly NewFamilyDashboardWidget[]): Promise<void> {
+    const device = currentDevice();
+    return mutate(device, 'replaceFamilyDashboardWidgets', async (writer) => {
+        const now = device.now().toISOString();
+        const held = await all(writer, sqlFor.selectFrom('family_dashboard_widgets').select('id').where('layout_id', '=', layoutId));
+        for (const widget of held) await deleteRow(device, writer, 'family_dashboard_widgets', widget.id);
+        for (const widget of widgets) await insertRow(device, writer, 'family_dashboard_widgets', widgetRow(device, layoutId, widget, now));
     });
 }
 

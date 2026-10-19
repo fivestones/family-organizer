@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     addFamilyDashboardLayout,
+    addFamilyDashboardLayouts,
     addFamilyDashboardWidget,
     removeFamilyDashboardLayout,
     removeFamilyDashboardWidget,
+    replaceFamilyDashboardWidgets,
     saveDashboardConfig,
     updateFamilyDashboardWidgets,
     type Principal,
@@ -58,6 +60,22 @@ describe('the family dashboard', () => {
         expect(await dashboardOn(device)).toEqual([]);
         await home.sync(device);
         expect(await onServer(`SELECT count(*)::int AS n FROM family_dashboard_widgets`)).toEqual([{ n: 0 }]);
+    });
+
+    it('is set up with its layouts and their widgets together, and a layout\'s widgets replaced in one change', async () => {
+        const device = await home.deviceFor(parent);
+        await addFamilyDashboardLayouts([
+            { layout: { breakpointKey: 'phone', label: 'Phone', minWidth: 0, maxWidth: 767, isDefault: true, sortOrder: 0 }, widgets: [{ widgetType: 'clock', x: 0, y: 0, w: 2, h: 1, z: 1 }] },
+            { layout: { breakpointKey: 'desktop', label: 'Desktop', minWidth: 768, maxWidth: 99999, isDefault: true, sortOrder: 1 }, widgets: [] },
+        ]);
+        const [phone, desktop] = await dashboardOn(device);
+        expect([phone?.widgets.length, desktop?.widgets.length]).toEqual([1, 0]);
+
+        await replaceFamilyDashboardWidgets(desktop!.id, [{ widgetType: 'agenda', x: 1, y: 1, w: 3, h: 3, z: 1, config: { days: 4 } }, { widgetType: 'rules', x: 5, y: 1, w: 2, h: 2, z: 2 }]);
+        await replaceFamilyDashboardWidgets(phone!.id, []);
+        expect((await dashboardOn(device)).map((layout) => layout.widgets.map((widget) => widget.widgetType))).toEqual([[], ['agenda', 'rules']]);
+        expect(await home.sync(device)).toEqual(Array(3).fill({ ok: true }));
+        expect(await onServer(`SELECT widget_type FROM family_dashboard_widgets ORDER BY z`)).toEqual([{ widget_type: 'agenda' }, { widget_type: 'rules' }]);
     });
 
     it('is a parent\'s to arrange', async () => {
