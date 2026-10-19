@@ -6,6 +6,7 @@ export * from './content';
 export * from './family';
 export * from './finance';
 export * from './grades';
+export * from './history';
 export * from './messages';
 export * from './settings';
 export * from './sync';
