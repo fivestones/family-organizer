@@ -407,7 +407,9 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 - [x] What the family posts: announcements, house rules, the content queue.
   - Done on 19 October 2026: `/content`, the old page with its reads and writes on the data layer. Run in three browsers: a parent makes a queue and shows its item, posts an announcement, and writes a rule twice. Fixed: a file taken off an announcement or a queue item came back; writing a rule again lost its files; "Skip to next" behaved as if a whole queue length had passed.
   - **(you)** On staging: add a picture to an announcement and to a queue item, then take one off; let an announcement with an end date expire and show it again; make a queue that loops and skip through it; write a rule with a file, write it again, and look at its history.
-- [ ] History and files.
+- [x] History and files.
+  - Done on 19 October 2026: `/history` and `/files`, the old pages with their reads on the data layer and the file manager's server actions under the person's session. Run in three browsers: an entry shows in the history with who did it; a parent uploads a file and it is listed.
+  - **(you)** On staging: filter the history by person and by kind, open a task series' history from its page, and look at a hand-in and its feedback there; in Files, upload a picture, open it, delete one, and run the sweep of unreferenced uploads.
 - [ ] The dashboards.
 - [ ] The phone, screen by screen, on the same data layer.
 - [~] Browsers: the service worker caching PowerSync's files, the storage-persistence request, a plain screen for a browser that cannot run the app, Firefox and WebKit added to Playwright, and the oldest supported browsers tried once. The app must keep working for anyone it works for today.
