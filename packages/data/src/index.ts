@@ -1,5 +1,6 @@
 export { getDataBackend, setDataBackend, type DataBackend } from './backend';
 export type { QueryResult, ReadOptions } from './query-result';
+export * from './calendar';
 export * from './chores';
 export * from './family';
 export * from './finance';
