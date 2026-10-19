@@ -16,6 +16,7 @@ import { principalKey, useFamilyMembers, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
+import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
 import { PersonSwitcher } from './PersonSwitcher';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
@@ -174,6 +175,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                         {children}
                     </ThemedMain>
                 </div>
+                <MessageNotificationBridge />
             </DashboardThemeProvider>
         </SessionProvider>
     );
