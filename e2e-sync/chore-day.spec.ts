@@ -246,3 +246,9 @@ test('a new device is let in from the activation page, which is the app on Power
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 });
+
+test('an address with no page is not found, as in the old app', async ({ page }) => {
+    await open(page);
+    const response = await page.goto('/no-such-page');
+    expect(response?.status()).toBe(404);
+});
