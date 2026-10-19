@@ -12,7 +12,6 @@ The major app areas covered here are:
 6. Family administration and settings
 7. Files, attachments, and media
 8. Cross-cutting sync, PWA, and debug tooling
-9. The `/childwidget` demo route
 
 ## Scope
 
@@ -51,7 +50,6 @@ Important consequence: if behavior is wrong, the fix is usually in client compon
 - `/settings` -> family administration and currency settings
 - `/files` -> web file browser
 - `/activate` -> web/PWA device activation
-- `/childwidget` -> static demo widget
 
 ### iPhone routes
 
@@ -278,15 +276,6 @@ It supports:
 - opening attachment links and task links
 
 This means mobile dashboard behavior overlaps both chores and task series, not just "home."
-
-### Demo widget route
-
-Relevant files:
-
-- `app/childwidget/page.tsx`
-- `components/dashboard/ChildWidget.tsx`
-
-`/childwidget` is currently a static demo route with hardcoded sample data. It is useful as a design/prototype surface but it is not wired to live app data.
 
 ## Family Administration And Settings
 

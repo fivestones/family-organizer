@@ -42,3 +42,15 @@ test('a kid sees the family dashboard a parent set up, and can turn to a person\
     await page.getByRole('button', { name: 'Personal View' }).click();
     await expect(page.getByRole('heading', { name: /'s Day$/, level: 1 })).toBeVisible();
 });
+
+test('the retired dashboards are kept at an address of their own: the family overview and the personal widget dashboard', async ({ page }) => {
+    await openAs(page, 'Dana', '2468');
+    await page.goto('/preview-retired-dashboards');
+
+    await expect(page.getByText('Family Dashboard', { exact: true })).toBeVisible();
+    await expect(page.getByText('Chores today', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /Personal widget dashboard/ }).click();
+    await expect(page.getByText("Today's Chores", { exact: true })).toBeVisible();
+    // In the header, and as a widget of its own.
+    await expect(page.getByText('Daily XP', { exact: true })).toHaveCount(2);
+});

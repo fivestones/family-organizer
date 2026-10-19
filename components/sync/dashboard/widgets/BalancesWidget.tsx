@@ -1,0 +1,68 @@
+'use client';
+
+import React, { useMemo } from 'react';
+import { Wallet2 } from 'lucide-react';
+import { useEnvelopes, useUnitDefinitions } from '@/lib/data';
+import { buildMemberTotalBalances } from '@/components/sync/dashboard/dashboard-utils';
+import type { WidgetProps } from './types';
+import { registerWidget } from './widget-store';
+import WidgetShell from './WidgetShell';
+
+
+function BalancesWidget({ memberId }: WidgetProps) {
+    const { data: envelopes } = useEnvelopes(memberId);
+
+    // The member's envelopes that are in use, which are what their balance is.
+    const member = useMemo(() => ({ id: memberId, name: '', allowanceEnvelopes: envelopes }), [envelopes, memberId]);
+
+    const { data: unitDefinitions } = useUnitDefinitions();
+
+    const balances = useMemo(() => {
+        if (!member) return {} as Record<string, number>;
+        return buildMemberTotalBalances(member);
+    }, [member]);
+
+    const entries = Object.entries(balances).sort(([a], [b]) => a.localeCompare(b));
+
+    return (
+        <WidgetShell meta={BALANCES_META}>
+            {entries.length === 0 ? (
+                <p className="text-sm text-slate-500">No balances.</p>
+            ) : (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {entries.map(([currency, amount]) => {
+                        const unit = unitDefinitions.find((u) => u.code?.toUpperCase() === currency);
+                        const symbol = unit?.symbol || currency;
+                        const decimals = unit?.decimalPlaces ?? (unit?.isMonetary ? 2 : 0);
+                        const formatted = Number(amount).toLocaleString(undefined, {
+                            minimumFractionDigits: decimals,
+                            maximumFractionDigits: decimals,
+                        });
+                        const placement = unit?.symbolPlacement ?? 'before';
+
+                        return (
+                            <div key={currency} className="rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
+                                <p className="text-[10px] uppercase tracking-wide text-slate-500">{unit?.name || currency}</p>
+                                <p className="text-lg font-semibold text-slate-900">
+                                    {placement === 'before' ? `${symbol}${formatted}` : `${formatted} ${symbol}`}
+                                </p>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </WidgetShell>
+    );
+}
+
+const BALANCES_META = {
+    id: 'balances',
+    label: 'Balances',
+    icon: Wallet2,
+    defaultSize: { colSpan: 1 as const },
+    defaultEnabled: false,
+    defaultOrder: 6,
+    description: 'Multi-currency envelope balance totals',
+};
+
+registerWidget({ meta: BALANCES_META, component: BalancesWidget });

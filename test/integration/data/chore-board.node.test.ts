@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clearRoutineMarker, markRoutineMarker, readChoreRemovalImpact, setChoreSortOrders, toggleChoreNotDone, type Principal } from '@family-organizer/data';
 import { readChoreBoard, toChoreBoard } from '@family-organizer/data/chores/board';
+import { readChoreCompletionsBetween } from '@family-organizer/data/chores/completions';
 import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
@@ -45,6 +46,20 @@ describe('the chore board', () => {
         // Another day's board has none of it.
         const tomorrow = toChoreBoard('2026-03-10', await readChoreBoard(device.device.db, '2026-03-10'));
         expect(tomorrow).toMatchObject({ completions: [], markers: [] });
+    });
+
+    it('gives the completions of a run of days, both ends included, for a view that looks back or ahead', async () => {
+        await server.sql.query(
+            `INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES
+                ('00000000-0000-4000-8000-000000000061', $1, $2, '2026-03-01', '2026-03-01T08:00:00Z'),
+                ('00000000-0000-4000-8000-000000000062', $1, $2, '2026-03-02', NULL),
+                ('00000000-0000-4000-8000-000000000063', $1, $2, '2026-03-04', '2026-03-04T08:00:00Z'),
+                ('00000000-0000-4000-8000-000000000064', $1, $2, '2026-03-05', '2026-03-05T08:00:00Z')`,
+            [DISHES, ELI]
+        );
+        const device = await home.deviceFor(parent);
+        const rows = await readChoreCompletionsBetween(device.device.db, '2026-03-02', '2026-03-04');
+        expect(rows.map((row) => row.date_due)).toEqual(['2026-03-02', '2026-03-04']);
     });
 });
 

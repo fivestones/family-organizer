@@ -186,15 +186,6 @@ It supports:
 
 This means mobile dashboard behavior overlaps both chores and task series, not just "home."
 
-### Demo widget route
-
-Relevant files:
-
-- `app/childwidget/page.tsx`
-- `components/dashboard/ChildWidget.tsx`
-
-`/childwidget` is currently a static demo route with hardcoded sample data. It is useful as a design/prototype surface but it is not wired to live app data.
-
 ## Family Administration And Settings
 
 This area covers both household administration and shared app-level settings.

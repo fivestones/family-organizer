@@ -6,7 +6,7 @@ import { saveDashboardConfig, useDashboardConfig } from '@/lib/data';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getPhotoUrl, toInitials, type DashboardFamilyMember } from '@/components/sync/dashboard/dashboard-utils';
 import { resolveDashboardConfig, type DashboardConfig } from '@/lib/dashboard-config';
-import { getAllWidgets, getDefaultWidgetOrder, getDefaultDisabledWidgets } from '@/components/sync/dashboard/personal-widgets';
+import { getAllWidgets, getDefaultWidgetOrder, getDefaultDisabledWidgets } from '@/components/sync/dashboard/widgets/registry';
 
 interface DashboardSettingsPanelProps {
     familyMembers: any[];
