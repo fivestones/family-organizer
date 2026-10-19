@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // The countdown on PowerSync, in a real browser, against the real sync service.
 
@@ -12,13 +13,7 @@ async function open(page: Page) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
-}
-
-async function signInAs(page: Page, name: string) {
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: name }).click();
-    await expect(page.getByTestId('person-button')).toContainText(name);
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 }
 
 const runs = async () => query<{ family_member_id: string; status: string; current_chore_id: string | null }>(`SELECT family_member_id, status, current_chore_id FROM countdown_runs`);
@@ -41,7 +36,7 @@ test('a kid starts their countdown, finishes a step, and the chore is done and t
 
     await panel.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect.poll(runs).toEqual([{ family_member_id: ELI, status: 'stopped', current_chore_id: LAUNDRY }]);
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 });
 
 test('a kid sees a sister’s countdown beside their own, and cannot start it', async ({ page }) => {

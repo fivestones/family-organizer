@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DANA, DEVICE_KEY, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // The calendar on PowerSync, in a real browser, against the real sync service.
 
@@ -12,14 +13,8 @@ async function openAs(page: Page, name: string, pin?: string) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: name }).click();
-    if (pin) {
-        await page.getByTestId('pin-input').fill(pin);
-        await page.getByTestId('pin-submit').click();
-    }
-    await expect(page.getByTestId('person-button')).toContainText(name);
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
+    await signInAs(page, name, pin);
     await page.goto('/calendar');
     await expect(page.locator('table').first()).toBeVisible();
 }

@@ -1,16 +1,40 @@
 'use client';
 
+import React, { useEffect, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { LoginModal } from './auth/LoginModal';
 import { useIsParent } from './session';
 
-/** Shows what it holds to a parent, and to anyone else that the page is a parent's. */
+/**
+ * The old app's parent gate: a parent sees what it holds; anyone else is told the page is a parent's and offered
+ * the sign-in dialog, which opens by itself. Who is signed in is known from the first render, so there is nothing
+ * to wait for.
+ */
 export function ParentOnly({ children }: { children: React.ReactNode }) {
-    if (useIsParent()) return <>{children}</>;
+    const isParentMode = useIsParent();
+    const [isLoginOpen, setIsLoginOpen] = useState(false);
+
+    useEffect(() => {
+        if (!isParentMode) setIsLoginOpen(true);
+    }, [isParentMode]);
+
+    if (isParentMode) {
+        return <>{children}</>;
+    }
+
     return (
-        <div className="flex h-[60vh] flex-col items-center justify-center space-y-4 px-4 text-center" data-testid="parent-only">
-            <ShieldAlert className="h-16 w-16 text-destructive/50" aria-hidden />
+        <div className="flex flex-col items-center justify-center h-[60vh] space-y-4 text-center px-4" data-testid="parent-only">
+            <ShieldAlert className="h-16 w-16 text-destructive/50" />
             <h2 className="text-2xl font-bold">Access Restricted</h2>
-            <p className="max-w-md text-muted-foreground">This area is for parents. Sign in as a parent from the button at the top right to see it.</p>
+            <p className="text-muted-foreground max-w-md">
+                This area is restricted to parents only. You cannot view this page unless you are logged in as a parent.
+            </p>
+            <Button onClick={() => setIsLoginOpen(true)} variant="outline">
+                Open Login
+            </Button>
+
+            <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
         </div>
     );
 }

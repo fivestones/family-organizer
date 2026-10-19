@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
+import { signInAs, signOut } from './support/session';
 
 // The app on PowerSync, in a real browser, against the real sync service.
 
@@ -19,18 +20,10 @@ async function open(page: Page) {
     await page.goto('/');
     await expect(page).toHaveURL(/3210\/$/);
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 }
 
-async function signInAs(page: Page, name: string, pin?: string) {
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: name }).click();
-    if (pin) {
-        await page.getByTestId('pin-input').fill(pin);
-        await page.getByTestId('pin-submit').click();
-    }
-    await expect(page.getByTestId('person-button')).toContainText(name);
-}
+
 
 /** Opens Settings through the navigation, which folds into one menu when the header has no room for its groups. */
 async function openSettingsFromNav(page: Page) {
@@ -63,7 +56,8 @@ test('a device with nobody signed in is sent the family and its chores, and cann
     await open(page);
     await openChores(page);
 
-    await expect(page.getByTestId('person-button')).toContainText('Everyone');
+    // Nobody is signed in: the menu offers to log in.
+    await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', '');
     await expect(chore(page, DISHES)).toContainText('Dishes');
     await expect(chore(page, LAUNDRY)).toContainText('Up for Grabs');
     // The shared sign-in is nobody: it can look, and is asked to sign in when it tries to tick.
@@ -81,11 +75,11 @@ test('a kid ticks their chore: it shows at once, reaches the server, and is ther
 
     await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(completions).toEqual([ELI]);
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 
     const second = await context.newPage();
     await second.goto('/chores');
-    await expect(second.getByTestId('person-button')).toContainText('Eli');
+    await expect(second.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Eli');
     await expect(person(second, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
 
     // Un-ticked in the second tab, it is un-ticked in the first.
@@ -114,12 +108,12 @@ test('a chore ticked with no network waits on the device and is sent when the ne
     await person(page, LAUNDRY, ELI).click();
 
     await expect(person(page, LAUNDRY, ELI)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('sync-badge')).toContainText('1 change waiting');
+    await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-pending', '1');
     expect(await completions()).toEqual([]);
 
     await context.setOffline(false);
     await expect.poll(completions, { timeout: 30_000 }).toEqual([ELI]);
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date', { timeout: 30_000 });
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced', { timeout: 30_000 });
 });
 
 test('a parent adds a chore with the old form: it is on the day at once and on the server', async ({ page }) => {
@@ -151,12 +145,12 @@ test('the app starts with no network from what it kept, and a chore ticked then 
     // Opened afresh, at the app's home address, with nothing to load it from but what was kept.
     expect((await page.goto('/chores'))?.ok()).toBe(true);
     await expect(page).toHaveURL(/3210\/chores$/);
-    await expect(page.getByTestId('person-button')).toContainText('Eli');
+    await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Eli');
     await expect(chore(page, DISHES)).toBeVisible();
 
     await person(page, DISHES, ELI).click();
     await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('sync-badge')).toContainText('1 change waiting');
+    await expect(page.getByTestId('sync-badge')).toHaveAttribute('data-pending', '1');
 
     await context.setOffline(false);
     await expect.poll(completions, { timeout: 30_000 }).toEqual([ELI]);
@@ -179,20 +173,21 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
     await person(page, DISHES, FAY).click();
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: (await query(`SELECT id FROM family_members WHERE name = 'Dana'`))[0].id }]);
 
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('sign-out').click();
-    await expect(page.getByTestId('person-button')).toContainText('Eli');
+    await signOut(page);
+    await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Eli');
     await expect.poll(async () => (await query(`SELECT state FROM auth_sessions WHERE principal_type = 'parent'`))[0]?.state).toBe('ended');
 });
 
 test('the wrong PIN signs nobody in', async ({ page }) => {
     await open(page);
     await page.getByTestId('person-button').click();
+    await page.getByTestId('log-in').click();
     await page.getByTestId('person-option').filter({ hasText: 'Fay' }).click();
     await page.getByTestId('pin-input').fill('0000');
     await page.getByTestId('pin-submit').click();
 
-    await expect(page.getByRole('alert')).toContainText('not right');
+    await expect(page.getByText('That PIN is not right.').first()).toBeVisible();
+    await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', '');
     expect(await query(`SELECT 1 FROM auth_sessions WHERE family_member_id = $1`, [FAY])).toEqual([]);
 });
 
@@ -211,8 +206,9 @@ test('a parent adds someone on the settings page: they are in the family at once
     await expect.poll(async () => (await query<{ name: string }>(`SELECT name FROM family_members ORDER BY sort_order`)).map((row) => row.name)).toEqual(['Dana', 'Eli', 'Fay', 'Gus']);
     // The envelope is the server's to make, and is made once the member has reached it.
     await expect.poll(async () => query(`SELECT e.name FROM allowance_envelopes e JOIN family_members m ON m.id = e.family_member_id AND m.default_envelope_id = e.id WHERE m.name = 'Gus'`), { timeout: 20_000 }).toEqual([{ name: 'Savings' }]);
-    // The person switcher reads the same roster.
+    // The sign-in dialog reads the same roster.
     await page.getByTestId('person-button').click();
+    await page.getByTestId('switch-user').click();
     await expect(page.getByTestId('person-option').filter({ hasText: 'Gus' })).toBeVisible();
 });
 
@@ -238,3 +234,15 @@ test('money: a kid\'s first envelope is made by the server, a deposit shows in i
     await expect(money.getByRole('button', { name: /Eli/ })).toContainText('12.50');
 });
 
+
+test('a new device is let in from the activation page, which is the app on PowerSync\'s, and then opens the app', async ({ page, browserName }) => {
+    // The production build marks the activation cookie secure, and Playwright's WebKit keeps no secure cookie over
+    // plain http; every other test sets the cookie itself for the same reason.
+    test.fixme(browserName === 'webkit', 'Playwright\'s WebKit keeps no secure cookie over plain http.');
+    await page.goto('/activate');
+    await page.getByPlaceholder('Paste key').fill(DEVICE_KEY);
+    await page.locator('form').getByRole('button', { name: /activate/i }).click();
+
+    await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
+});

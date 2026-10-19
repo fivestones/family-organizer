@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DANA, DEVICE_KEY, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // The content page on PowerSync, in a real browser, against the real sync service.
 
@@ -12,11 +13,7 @@ async function openAsParent(page: Page) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: 'Dana' }).click();
-    await page.getByTestId('pin-input').fill('2468');
-    await page.getByTestId('pin-submit').click();
-    await expect(page.getByTestId('person-button')).toContainText('Dana');
+    await signInAs(page, 'Dana', '2468');
     await page.goto('/content');
     await expect(page.getByRole('heading', { name: /Content & Culture/ })).toBeVisible();
 }

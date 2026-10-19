@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DEVICE_KEY, DISHES, ELI, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // Allowance distribution on PowerSync, in a real browser, against the real sync service and finance route.
 
@@ -22,16 +23,12 @@ async function open(page: Page) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await expect(page.getByTestId('sync-badge')).toContainText('Up to date');
+    await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 }
 
 test('a parent pays a finished week of allowance, and the chore it paid for is marked paid', async ({ page }) => {
     await open(page);
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: 'Dana' }).click();
-    await page.getByTestId('pin-input').fill('2468');
-    await page.getByTestId('pin-submit').click();
-    await expect(page.getByTestId('person-button')).toContainText('Dana');
+    await signInAs(page, 'Dana', '2468');
     await page.goto('/allowance-distribution');
 
     await expect(page.getByText('Allowance Distribution')).toBeVisible();

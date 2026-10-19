@@ -115,6 +115,7 @@ describe('middleware device auth gate', () => {
 
         // On InstantDB, as every deployment was: each page is its own.
         expect(await shown('/calendar')).toBeNull();
+        expect((await middleware(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBeNull();
 
         process.env.DATA_BACKEND = 'powersync';
         try {
@@ -125,8 +126,9 @@ describe('middleware device auth gate', () => {
             expect(await shown('/sync/settings')).toBeNull();
             expect(await shown('/api/client-config')).toBeNull();
             expect(await shown('/@powersync/worker.js')).toBeNull();
-            // An unactivated device still gets nothing.
+            // An unactivated device still gets nothing, but the activation page, which is the new app's too.
             expect((await middleware(new NextRequest('http://localhost:3000/calendar'))).status).toBe(404);
+            expect((await middleware(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/sync/activate');
         } finally {
             delete process.env.DATA_BACKEND;
         }

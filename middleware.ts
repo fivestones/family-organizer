@@ -12,6 +12,8 @@ const PUBLIC_ALLOWLIST_PATHS = [
     '/manifest.webmanifest',
     '/offline.html',
     '/activate',
+    // The activation page as the app on PowerSync has it, which /activate is shown from on such a deployment.
+    '/sync/activate',
     '/api/health',
     '/api/device-activate',
 ];
@@ -37,6 +39,10 @@ export async function middleware(request: NextRequest) {
         isSelfAuthenticatingApiPath(pathname) ||
         PUBLIC_FILE_EXTENSIONS.some((ext) => pathname.endsWith(ext))
     ) {
+        // The activation page too is the app on PowerSync's on a deployment whose clients are on it.
+        if (pathname === '/activate' && process.env.DATA_BACKEND === 'powersync') {
+            return NextResponse.rewrite(new URL(`${POWERSYNC_HOME}/activate`, request.url));
+        }
         return NextResponse.next();
     }
 

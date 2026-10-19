@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // Messages on PowerSync, in two real browsers at once, against the real sync service and message routes.
 
@@ -12,13 +13,7 @@ async function openAs(page: Page, name: string, pin?: string) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: name }).click();
-    if (pin) {
-        await page.getByTestId('pin-input').fill(pin);
-        await page.getByTestId('pin-submit').click();
-    }
-    await expect(page.getByTestId('person-button')).toContainText(name);
+    await signInAs(page, name, pin);
     await page.goto('/messages');
     // The family thread, made when the page first opens, reaches the device and is opened. Two WebKit browsers at
     // once start their databases slowly on one machine, so this waits longer than the default.

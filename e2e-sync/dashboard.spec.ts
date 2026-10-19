@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { DEVICE_KEY, query, resetFamily } from './support/family';
+import { signInAs } from './support/session';
 
 // The dashboards on PowerSync, in a real browser, against the real sync service.
 
@@ -12,13 +13,7 @@ async function openAs(page: Page, name: string, pin?: string) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
-    await page.getByTestId('person-button').click();
-    await page.getByTestId('person-option').filter({ hasText: name }).click();
-    if (pin) {
-        await page.getByTestId('pin-input').fill(pin);
-        await page.getByTestId('pin-submit').click();
-    }
-    await expect(page.getByTestId('person-button')).toContainText(name);
+    await signInAs(page, name, pin);
 }
 
 test('the family dashboard is set up the first time a parent opens it, and shows the day\'s chores and the family chat', async ({ page }) => {

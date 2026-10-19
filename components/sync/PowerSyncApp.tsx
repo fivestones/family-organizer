@@ -8,6 +8,7 @@ import { SessionManager, type SessionSnapshot } from '@family-organizer/data/ses
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
 import { MainNav } from '@/components/MainNav';
 import NavbarDate from '@/components/NavbarDate';
+import DebugTimeWidget from '@/components/debug/DebugTimeWidget';
 import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegistration';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,8 @@ import DashboardRouteViewPill from '@/components/dashboard/DashboardRouteViewPil
 import CalendarHeaderControls from './calendar/CalendarHeaderControls';
 import DashboardEditButton from './freeform-dashboard/DashboardEditButton';
 import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
-import { PersonSwitcher } from './PersonSwitcher';
+import { UserMenu } from './auth/UserMenu';
+import { IDLE_SIGN_OUT_MS, isRememberedOnThisBrowser, SHARED_DEVICE_IDLE_MS } from './auth/sign-in-timing';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
@@ -37,8 +39,6 @@ type Started =
     | { phase: 'failed'; message: string };
 
 const CONFIG_KEY = 'family-organizer.client-config';
-/** How long a parent who stepped in on a shared device may leave it alone before being signed out. */
-const SHARED_DEVICE_IDLE_MS = 15 * 60 * 1000;
 
 /** What the server says this deployment runs on. The last answer is kept, so the app can start with no network. */
 async function loadConfig(): Promise<(InstallationConfig & { backend: string }) | { backend: 'instant' } | null> {
@@ -101,22 +101,28 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
     const { data: members } = useFamilyMembers();
     const names = useMemo(() => new Map(members.map((member) => [member.id, member.name])), [members]);
 
-    // A parent who stepped in on a shared device is signed out again after a while without touching it.
+    // Someone left signed in is signed out after a while without the device being touched: a parent who stepped in on
+    // a shared device after a quarter of an hour, anyone else after an hour unless they asked to be remembered on this
+    // browser, as the old app had it.
     useEffect(() => {
-        if (!snapshot.steppedIn) return undefined;
-        let timer = window.setTimeout(() => void manager.signOut(), SHARED_DEVICE_IDLE_MS);
+        if (!principal.familyMemberId) return undefined;
+        const idleMs = snapshot.steppedIn ? SHARED_DEVICE_IDLE_MS : IDLE_SIGN_OUT_MS;
+        const expire = () => {
+            if (!snapshot.steppedIn && isRememberedOnThisBrowser()) return;
+            void manager.signOut();
+        };
+        let timer = window.setTimeout(expire, idleMs);
         const touched = () => {
             window.clearTimeout(timer);
-            timer = window.setTimeout(() => void manager.signOut(), SHARED_DEVICE_IDLE_MS);
+            timer = window.setTimeout(expire, idleMs);
         };
-        window.addEventListener('pointerdown', touched);
-        window.addEventListener('keydown', touched);
+        const events = ['pointerdown', 'keydown', 'mousemove', 'touchstart'] as const;
+        for (const name of events) window.addEventListener(name, touched);
         return () => {
             window.clearTimeout(timer);
-            window.removeEventListener('pointerdown', touched);
-            window.removeEventListener('keydown', touched);
+            for (const name of events) window.removeEventListener(name, touched);
         };
-    }, [manager, snapshot.steppedIn]);
+    }, [manager, principal.familyMemberId, snapshot.steppedIn]);
 
     const notices = (
         <>
@@ -170,7 +176,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                             <DashboardEditButton />
                             <SyncBadge db={device.db} />
                             <NavbarDate />
-                            <PersonSwitcher manager={manager} principal={principal} steppedIn={snapshot.steppedIn} />
+                            <UserMenu />
                         </div>
                     </ThemedHeader>
                     <ThemedMain>
@@ -273,7 +279,8 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
                     <p>{started.message}</p>
                 </Centered>
             )}
-            <Toaster />
+                        <Toaster />
+            <DebugTimeWidget />
             <PwaServiceWorkerRegistration />
         </div>
     );
