@@ -727,7 +727,7 @@ The three backfill scripts repair Instant data and are retired with it. The two 
 
 PowerSync has no equivalent of Instant's rooms. The message screens use one for "who has this thread open" and the typing indicator.
 
-The messaging area gains `useThreadPresence(threadId)`. Behind it is a small in-memory module in the Next server with one route: a device posts a heartbeat while a thread is open, saying whether it is composing, and reads back who else is there, polling every few seconds while the thread is on screen. It is correct for a single app instance, which is what this deployment runs.
+The messaging area gains `useThreadPresence(threadId)`. Behind it is a small in-memory module in the Next server with one route: a device posts a heartbeat while a thread is open, saying whether it is composing, and reads back who else is there, every second while the thread is on screen (each device hears of the others only when it asks, and writing counts as writing for a second and a half after the last key, so a slower beat would miss a few words typed). It is correct for a single app instance, which is what this deployment runs.
 
 ## The web client
 

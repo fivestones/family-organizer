@@ -5,6 +5,18 @@ import { DELETE as signOutEverywhereRoute } from '@/app/api/auth/members/[member
 import { PUT as pinRoute } from '@/app/api/auth/pin/route';
 import { GET as exchangeRatesRoute } from '@/app/api/exchange-rates/route';
 import { POST as financeRoute } from '@/app/api/finance/mutations/route';
+import { POST as bootstrapRoute } from '@/app/api/messages/bootstrap/route';
+import { POST as acknowledgeRoute } from '@/app/api/messages/messages/[messageId]/acknowledge/route';
+import { POST as editRoute } from '@/app/api/messages/messages/[messageId]/edit/route';
+import { POST as reactionRoute } from '@/app/api/messages/messages/[messageId]/reactions/route';
+import { POST as removeRoute } from '@/app/api/messages/messages/[messageId]/remove/route';
+import { POST as sendRoute } from '@/app/api/messages/messages/route';
+import { GET as serverTimeRoute } from '@/app/api/messages/server-time/route';
+import { POST as preferencesRoute } from '@/app/api/messages/threads/[threadId]/preferences/route';
+import { DELETE as leavePresenceRoute, POST as presenceRoute } from '@/app/api/messages/threads/[threadId]/presence/route';
+import { POST as readRoute } from '@/app/api/messages/threads/[threadId]/read/route';
+import { DELETE as stopWatchingRoute, POST as watchRoute } from '@/app/api/messages/threads/[threadId]/watch/route';
+import { POST as openThreadRoute } from '@/app/api/messages/threads/route';
 import { createSession } from '@/lib/server/sessions';
 import { applyUpload, type UploadOutcome } from '@/lib/server/upload';
 import { openTestDevice, type TestDevice, type TestServer } from './device';
@@ -61,6 +73,20 @@ const ROUTES: Array<[string, RegExp, (request: any, context: any) => Promise<Res
     ['PUT', /^\/api\/auth\/pin$/, pinRoute],
     ['DELETE', /^\/api\/auth\/members\/([^/]+)\/sessions$/, signOutEverywhereRoute, 'memberId'],
     ['GET', /^\/api\/exchange-rates$/, exchangeRatesRoute],
+    ['POST', /^\/api\/messages\/bootstrap$/, bootstrapRoute],
+    ['GET', /^\/api\/messages\/server-time$/, serverTimeRoute],
+    ['POST', /^\/api\/messages\/messages$/, sendRoute],
+    ['POST', /^\/api\/messages\/messages\/([^/]+)\/edit$/, editRoute, 'messageId'],
+    ['POST', /^\/api\/messages\/messages\/([^/]+)\/remove$/, removeRoute, 'messageId'],
+    ['POST', /^\/api\/messages\/messages\/([^/]+)\/reactions$/, reactionRoute, 'messageId'],
+    ['POST', /^\/api\/messages\/messages\/([^/]+)\/acknowledge$/, acknowledgeRoute, 'messageId'],
+    ['POST', /^\/api\/messages\/threads$/, openThreadRoute],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/read$/, readRoute, 'threadId'],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/preferences$/, preferencesRoute, 'threadId'],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/watch$/, watchRoute, 'threadId'],
+    ['DELETE', /^\/api\/messages\/threads\/([^/]+)\/watch$/, stopWatchingRoute, 'threadId'],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/presence$/, presenceRoute, 'threadId'],
+    ['DELETE', /^\/api\/messages\/threads\/([^/]+)\/presence$/, leavePresenceRoute, 'threadId'],
 ];
 
 /** A server for a test device that is the real one: each request goes to the route's own handler, under a real session of that person's. */
@@ -72,7 +98,7 @@ export function realServer(server: () => TestDatabase, principal: Principal): Te
         for (const [routeMethod, pattern, handler, parameter] of ROUTES) {
             const match = routeMethod === method ? pattern.exec(path) : null;
             if (!match) continue;
-            const response = await handler(deviceRequest(path, { method, body: init.body, sessionToken: token }), { params: Promise.resolve(parameter ? { [parameter]: match[1] } : {}) });
+            const response = await handler(deviceRequest(path, { method, body: init.body, sessionToken: token }), { params: Promise.resolve(parameter ? { [parameter]: decodeURIComponent(match[1]) } : {}) });
             return { status: response.status, body: await response.json().catch(() => ({})) };
         }
         return { status: 404, body: { error: `The tests have no route for ${method} ${path}` } };

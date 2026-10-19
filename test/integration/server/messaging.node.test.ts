@@ -4,9 +4,11 @@ import { POST as postBootstrap } from '@/app/api/messages/bootstrap/route';
 import { POST as postMessage } from '@/app/api/messages/messages/route';
 import { POST as postReaction } from '@/app/api/messages/messages/[messageId]/reactions/route';
 import { GET as getServerTime } from '@/app/api/messages/server-time/route';
+import { DELETE as leavePresence, POST as postPresence } from '@/app/api/messages/threads/[threadId]/presence/route';
 import { DELETE as stopWatching, POST as startWatching } from '@/app/api/messages/threads/[threadId]/watch/route';
 import { MessageServiceError } from '@/lib/message-errors';
 import * as messaging from '@/lib/server/messaging';
+import { __resetPresenceForTests } from '@/lib/server/presence';
 import { createSession } from '@/lib/server/sessions';
 import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
@@ -35,7 +37,10 @@ beforeEach(async () => {
     eli = await messaging.messagingActor(database.db, { type: 'kid', familyMemberId: ELI });
     fay = await messaging.messagingActor(database.db, { type: 'kid', familyMemberId: FAY });
 });
-afterEach(() => database.close());
+afterEach(async () => {
+    __resetPresenceForTests();
+    await database.close();
+});
 
 const rows = async <T = Record<string, any>>(text: string, params: unknown[] = []) => (await database.sql.query<T>(text, params as any[])).rows;
 const peopleIn = async (threadId: string) => (await rows(`SELECT m.name FROM message_thread_members t JOIN family_members m ON m.id = t.family_member_id WHERE t.thread_id = $1 ORDER BY m.sort_order`, [threadId])).map((row) => row.name);
@@ -307,6 +312,23 @@ describe('how someone keeps a thread', () => {
     });
 });
 
+describe('who is in a thread', () => {
+    it('is everyone else who has it open, with their name and whether they are writing', async () => {
+        expect(await messaging.threadPresence(database.db, eli, { threadId: family, composing: true, avatarUrl: '/files/eli.png' })).toEqual({ peers: [] });
+        expect(await messaging.threadPresence(database.db, fay, { threadId: family })).toEqual({
+            peers: [{ familyMemberId: ELI, name: 'Eli', avatarUrl: '/files/eli.png', composing: true }],
+        });
+        await messaging.leaveThreadPresence(database.db, eli, { threadId: family });
+        expect(await messaging.threadPresence(database.db, fay, { threadId: family })).toEqual({ peers: [] });
+    });
+
+    it('is told only by someone who could read the thread', async () => {
+        await refused(messaging.threadPresence(database.db, eli, { threadId: parents }), 404);
+        await refused(messaging.threadPresence(database.db, eli, { threadId: id(99) }), 404);
+        expect(await messaging.threadPresence(database.db, dana, { threadId: parents })).toEqual({ peers: [] });
+    });
+});
+
 describe('the routes', () => {
     const token = async (principal: Principal) => (await createSession(database.db, principal)).token;
     const withThread = (threadId: string) => ({ params: Promise.resolve({ threadId }) });
@@ -322,6 +344,10 @@ describe('the routes', () => {
 
         const reacted = await postReaction(deviceRequest(`/api/messages/messages/${messageId}/reactions`, { sessionToken: eliToken, body: { emoji: '👋' } }), { params: Promise.resolve({ messageId }) });
         expect(await reacted.json()).toEqual({ active: true });
+
+        const here = await postPresence(deviceRequest(`/api/messages/threads/${family}/presence`, { sessionToken: eliToken, body: { composing: true } }), withThread(family));
+        expect(await here.json()).toEqual({ peers: [] });
+        expect((await leavePresence(deviceRequest(`/api/messages/threads/${family}/presence`, { sessionToken: eliToken, method: 'DELETE' }), withThread(family))).status).toBe(200);
 
         const time = await getServerTime(deviceRequest('/api/messages/server-time', { sessionToken: eliToken }));
         expect(Number.isNaN(Date.parse((await time.json()).serverNow))).toBe(false);

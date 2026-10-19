@@ -38,7 +38,7 @@ export async function resetFamily(): Promise<void> {
     await client.connect();
     try {
         await client.query(`UPDATE family_members SET default_envelope_id = NULL`);
-        for (const table of ['write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chore_assignees', 'chores', 'family_members', 'unit_definitions', 'settings']) {
+        for (const table of ['write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'message_acknowledgements', 'message_reactions', 'message_attachments', 'messages', 'message_thread_members', 'message_threads', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chore_assignees', 'chores', 'family_members', 'unit_definitions', 'settings']) {
             await client.query(`DELETE FROM ${table}`);
         }
         await client.query(`UPDATE installation SET backend = 'powersync', writes_frozen = false`);

@@ -24,6 +24,7 @@ import {
 } from '@/lib/messaging-types';
 import { jsonb, type AppDatabase } from './db';
 import { recordHistory } from './history';
+import { heartbeat, leave, type ThreadPeer } from './presence';
 
 // Messages (docs/powersync-migration.md, "The server on Postgres").
 //
@@ -429,6 +430,26 @@ export async function watchThread(db: AppDatabase, actor: MessagingActor, input:
             .execute();
         return { threadId: thread.id };
     });
+}
+
+/**
+ * Says someone has a thread open, writing or not, and answers with everyone else who has. Someone in the thread
+ * may, and a parent, who can look into any thread.
+ */
+export async function threadPresence(db: AppDatabase, actor: MessagingActor, input: { threadId?: unknown; composing?: unknown; avatarUrl?: unknown }): Promise<{ peers: ThreadPeer[] }> {
+    return db.transaction().execute(async (trx) => {
+        const thread = await threadOr404(trx, input?.threadId);
+        if (!actor.isParent && !(await membershipOf(trx, thread.id, actor.id))) refuse(404, 'Thread not found');
+        const avatarUrl = typeof input?.avatarUrl === 'string' ? input.avatarUrl.slice(0, 500) : '';
+        return { peers: heartbeat(thread.id, { familyMemberId: actor.id, name: actor.name, avatarUrl, composing: input?.composing === true }) };
+    });
+}
+
+/** Someone has closed a thread. */
+export async function leaveThreadPresence(_db: AppDatabase, actor: MessagingActor, input: { threadId?: unknown }): Promise<{ threadId: string }> {
+    const threadId = idOr404(input?.threadId, 'Thread not found');
+    leave(threadId, actor.id);
+    return { threadId };
 }
 
 /** A parent who was only looking in leaves; someone who belongs to the thread puts it away instead. */
