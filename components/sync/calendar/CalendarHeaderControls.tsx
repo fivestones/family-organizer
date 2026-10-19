@@ -703,7 +703,7 @@ export default function CalendarHeaderControls() {
     }
 
     return (
-        <div className="flex items-center gap-2">
+        <div className="themed-controls flex items-center gap-2">
             {currentPeriodLabel?.visible ? (
                 <div className="min-w-0 max-w-[min(44vw,18rem)] rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-right shadow-sm">
                     <div className="truncate text-sm font-semibold text-slate-900">{currentPeriodLabel.title}</div>

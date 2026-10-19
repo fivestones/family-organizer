@@ -184,6 +184,35 @@
   background-color: var(--fd-panel-elevated) !important;
 }
 
+/* Controls on a dark-themed page or header, such as the calendar's, with the popovers that open inside them. The
+   theme makes every button's text light, so the controls' outline buttons, popovers, fields and checkboxes take dark
+   colours from the theme's own palette to match, instead of the light ones they would otherwise keep. */
+.fd-dark .themed-controls {
+  --background: 221 39% 11%;
+  --foreground: 228 100% 99%;
+  --card: 221 39% 11%;
+  --card-foreground: 228 100% 99%;
+  --popover: 221 32% 15%;
+  --popover-foreground: 228 100% 99%;
+  --primary: 242 50% 60%;
+  --primary-foreground: 228 100% 99%;
+  --secondary: 221 32% 15%;
+  --secondary-foreground: 228 100% 99%;
+  --muted: 221 32% 15%;
+  --muted-foreground: 228 21% 77%;
+  --accent: 221 32% 15%;
+  --accent-foreground: 228 100% 99%;
+  --border: 226 25% 27%;
+  --input: 226 25% 27%;
+  --ring: 242 100% 77%;
+}
+.fd-dark .themed-controls .bg-white\/90 {
+  background-color: var(--fd-panel) !important;
+}
+.fd-dark .themed-controls .border-slate-200 {
+  border-color: hsl(226 25% 27%) !important;
+}
+
 /* Prose overrides inside dark dashboard */
 .fd-dark .prose {
   --tw-prose-body: var(--fd-ink);
