@@ -400,7 +400,10 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - Done on 18 October 2026: the checklist, its update panel and history, and the editor, which the chore day opens.
   - Done on 19 October 2026: the manager (`/task-series`), the editor's own pages, the review bins (`/task-series/review`) and `/my-tasks`, as the old components, with removing, copying, the series grade and the bins' logic on the data layer. Run in three browsers: a parent copies a series, opens the copy and deletes it, approves a hand-in from the bins; a kid sees their series on My Task Series. Fixed as obvious bugs: the manager showed a grade on a stand-in 0 to 100 scale whatever scale it was given on, and My Task Series took yesterday for today west of Greenwich.
   - **(you)** On staging: open `/task-series`, make a series, give it a person and a chore, copy one and delete the copy; review a hand-in from the bins with a grade; note a late task; as a kid, open My Task Series and bring a sitting forward, then undo it.
-- [ ] The calendar, with adding and editing events and the Apple Calendar settings.
+- [x] The calendar, with adding and editing events and the Apple calendar settings.
+  - The Apple calendar settings moved with Settings on 13 October.
+  - Done on 19 October 2026: `/calendar`, the old calendar, its event form and the header's calendar controls with their reads and writes on the data layer, and the views, detail dialog, drag and drop and recurrence dialog used as they are. Run in three browsers: a parent adds, renames and deletes an event, and the history holds all three; a kid sees an event on its day. Fixed: the old page loaded only events starting within a month of the weeks on screen, so a long event that began earlier went missing.
+  - **(you)** On staging: drag an event to another day; make a weekly event, then move one occurrence, change "this and following", and delete one, the following, and all; give an event people and a new tag; try the year, day and agenda views, search and the filters; and look at an event brought in from Apple calendar.
 - [ ] What the family posts: announcements, house rules, the content queue.
 - [ ] History and files.
 - [ ] The dashboards.
