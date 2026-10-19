@@ -16,6 +16,7 @@ import { principalKey, useFamilyMembers, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
+import CalendarHeaderControls from './calendar/CalendarHeaderControls';
 import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
 import { PersonSwitcher } from './PersonSwitcher';
 import { RefusalList } from './RefusalList';
@@ -162,6 +163,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                             <MainNav className="min-w-0 flex-1" />
                         </div>
                         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                            <CalendarHeaderControls />
                             <SyncBadge db={device.db} />
                             <NavbarDate />
                             <PersonSwitcher manager={manager} principal={principal} steppedIn={snapshot.steppedIn} />

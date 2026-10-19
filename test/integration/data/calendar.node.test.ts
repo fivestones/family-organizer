@@ -83,6 +83,7 @@ describe('the calendar', () => {
         expect(await home.sync(device)).toEqual([{ ok: true }]);
         expect(await onServer(`SELECT count(*)::int AS n FROM calendar_items`)).toEqual([{ n: 0 }]);
         expect(await onServer(`SELECT count(*)::int AS n FROM calendar_item_members`)).toEqual([{ n: 0 }]);
+        expect(await onServer(`SELECT action_type, calendar_item_id FROM history_events`)).toEqual([{ action_type: 'calendar_event_deleted', calendar_item_id: LESSON }]);
     });
 
     it('is a parent\'s to change', async () => {

@@ -185,9 +185,10 @@ test('the wrong PIN signs nobody in', async ({ page }) => {
 
 test('a page that has no new version yet says so, and the rest of the app is one click away', async ({ page }) => {
     await open(page);
-    await page.getByTestId('main-nav-link-calendar').click();
+    await page.getByTestId('main-nav-group-trigger-admin').click();
+    await page.getByTestId('main-nav-group-item-history').click();
 
-    await expect(page).toHaveURL(/\/calendar$/);
+    await expect(page).toHaveURL(/\/history$/);
     await expect(page.getByTestId('not-moved-yet')).toBeVisible();
     await page.getByRole('link', { name: 'Go to today’s chores' }).click();
     await expect(chore(page, DISHES)).toBeVisible();
