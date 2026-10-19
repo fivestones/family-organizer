@@ -18,10 +18,11 @@ export interface CalendarFilterTagOption {
     name?: string | null;
 }
 
-export const useCalendarFilterOptions = () => {
-    const familyQuery = useFamilyMembers();
-    const choresQuery = useChores();
-    const tagsQuery = useCalendarTags();
+/** `enabled: false` holds the reads back, for the header off the calendar, where the controls are not drawn. */
+export const useCalendarFilterOptions = ({ enabled = true }: { enabled?: boolean } = {}) => {
+    const familyQuery = useFamilyMembers({ enabled });
+    const choresQuery = useChores({ enabled });
+    const tagsQuery = useCalendarTags({ enabled });
     const query = {
         isLoading: familyQuery.isLoading || choresQuery.isLoading || tagsQuery.isLoading,
         error: familyQuery.error || choresQuery.error || tagsQuery.error,

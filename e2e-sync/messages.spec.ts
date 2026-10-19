@@ -20,8 +20,9 @@ async function openAs(page: Page, name: string, pin?: string) {
     }
     await expect(page.getByTestId('person-button')).toContainText(name);
     await page.goto('/messages');
-    // The family thread, made when the page first opens, reaches the device and is opened.
-    await expect(page.getByRole('heading', { name: 'Family', level: 2 })).toBeVisible();
+    // The family thread, made when the page first opens, reaches the device and is opened. Two WebKit browsers at
+    // once start their databases slowly on one machine, so this waits longer than the default.
+    await expect(page.getByRole('heading', { name: 'Family', level: 2 })).toBeVisible({ timeout: 45_000 });
 }
 
 test('one kid writes in the family thread while another watches it: the other sees them typing, then the message', async ({ page: fay, playwright, browserName }) => {

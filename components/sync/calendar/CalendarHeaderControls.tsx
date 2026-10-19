@@ -220,7 +220,7 @@ export default function CalendarHeaderControls() {
     const [isAdvancedFilterLogicOpen, setIsAdvancedFilterLogicOpen] = useState(false);
     const [draftTagGroupCount, setDraftTagGroupCount] = useState(1);
 
-    const filterOptionsQuery = useCalendarFilterOptions();
+    const filterOptionsQuery = useCalendarFilterOptions({ enabled: isCalendarRoute });
     const { familyMembers, familyMemberIds, chores, choreIds, tags, tagIds } = filterOptionsQuery;
     const normalizedTagExpression = useMemo(() => normalizeCalendarTagExpression(filters.tagExpression), [filters.tagExpression]);
     const renderedTagGroupCount = useMemo(

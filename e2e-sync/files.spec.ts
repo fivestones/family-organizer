@@ -19,7 +19,9 @@ test('a parent uploads a file, and it is listed', async ({ page }) => {
     await expect(page.getByTestId('person-button')).toContainText('Dana');
     await page.goto('/files');
 
-    await page.locator('input[type="file"]').setInputFiles({ name: 'packing-list.txt', mimeType: 'text/plain', buffer: Buffer.from('socks\n') });
+    // The test storage keeps what earlier runs put in it, so each run's file has a name of its own.
+    const name = `packing-list-${Date.now()}.txt`;
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('socks\n') });
     await page.getByRole('button', { name: 'Start Upload' }).click();
-    await expect(page.getByText(/packing-list\.txt/)).toBeVisible();
+    await expect(page.getByText(name)).toBeVisible();
 });
