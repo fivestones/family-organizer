@@ -28,6 +28,7 @@ import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { useToast } from '@/components/ui/use-toast';
 import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
+import { FamilyReview } from './FamilyReview';
 import RoutineDayRows from './RoutineDayRows';
 import { useCurrentMember, useIsParent } from '@/components/sync/session';
 import { RestrictedButton } from '@/components/ui/RestrictedButton';
@@ -790,6 +791,8 @@ function ChoresTracker({
                 </div>}
                 {isParent && pageMode === 'chores' && chores.filter(c => c.timeOff?.length && !c.isUpForGrabs && occurrencesBetween(c,selectedDate,selectedDate).length && !assigneesOn(c,selectedDate).length).map(c=>
                     <div key={c.id} className="rounded-lg border border-amber-300 p-3 text-sm">Uncovered · {c.title} · Everyone is away. No weight assigned.</div>)}
+                {isParent && pageMode==='chores' && viewScope==='daily' && selectedMember==='All' &&
+                    <FamilyReview key={selectedDateKey} day={selectedDateKey} chores={chores} completions={completions} family={familyMembers}/>}
                 {undo && <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
                     Recorded for {familyMembers.find(m=>m.id===undo.memberId)?.name} · {chores.find(c=>c.id===undo.choreId)?.title}
                     <Button size="sm" variant="outline" onClick={async()=>{

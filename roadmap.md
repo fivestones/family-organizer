@@ -15,7 +15,7 @@ This file says **what to do next and how far along it is**. It does not define b
 - [x] **[7.7C.5 · Shared devices and names](docs/chore-walkthroughs/implementation-plan.md#5-shared-devices-and-names)** Fix switching, wrong-person defaults, ambiguous taps and phone layout. Keep assisted checkoffs.
 - [x] **[7.7C.6 · Early completion](docs/chore-walkthroughs/implementation-plan.md#6-early-completion)** Confirm future credit explicitly and count it on the due day.
 - [x] **[7.7C.7 · Time off and advancing rotations](docs/chore-walkthroughs/implementation-plan.md#7-time-off-and-advancing-rotations)** Exclude people for a period, pass turns to available participants and advance from the substitute.
-- [ ] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
+- [x] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
 - [ ] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons.
 
 After the comparisons, return to the remaining Scope 7.7 migration work. Carry the new behavior into the PowerSync phone screens as they are built.

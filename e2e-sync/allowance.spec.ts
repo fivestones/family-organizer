@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { DEVICE_KEY, DISHES, ELI, query, resetFamily } from './support/family';
+import { DEVICE_KEY, DISHES, ELI, FAY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // Allowance distribution on PowerSync, in a real browser, against the real sync service and finance route.
@@ -135,7 +135,7 @@ test('a parent skips a week through the server, and nothing is paid for it', asy
 });
 
 test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after a backdated base', async ({ page }) => {
-    await page.setViewportSize({width: 1600, height: 1000});
+    await page.setViewportSize({ width: 1600, height: 1000 });
     await query('DELETE FROM allowance_terms');
     await query('DELETE FROM chore_completions');
     await query("UPDATE chores SET reward_type='fixed', reward_amount=20, reward_currency='NPR', weight=0 WHERE is_up_for_grabs");
@@ -188,4 +188,50 @@ test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after 
     await page.getByRole('button', { name: 'Deposit Correction' }).click();
     await expect.poll(() => query("SELECT amount FROM envelope_balances WHERE currency='NPR'")).toEqual([{ amount: 55 }]);
     await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
+});
+
+test('a ten-person household pays five children and retries only the unpaid one', async ({ page }) => {
+    await weekFromMonday();
+    await query("INSERT INTO family_members (id,name,role,sort_order) SELECT gen_random_uuid(),'Child '||n,'child',n FROM generate_series(3,9) n");
+    await query(
+        'INSERT INTO chore_assignees(chore_id,family_member_id,position) SELECT $1,id,sort_order FROM family_members WHERE sort_order BETWEEN 3 AND 5',
+        [DISHES]
+    );
+    await query(
+        "INSERT INTO allowance_terms (id,family_member_id,version,effective_from,amount,unit,rrule,start_date,payout_delay_days,created_at,request_id) SELECT gen_random_uuid(),id,1,'2026-11-02',7,'USD','FREQ=WEEKLY;BYDAY=MO','2026-11-02',0,now(),gen_random_uuid() FROM family_members WHERE sort_order BETWEEN 2 AND 5"
+    );
+    await query(
+        "INSERT INTO chore_completions(id,chore_id,completed_by,date_due,completed_at) SELECT gen_random_uuid(),$1,id,'2026-11-03',now() FROM family_members WHERE sort_order BETWEEN 2 AND 5",
+        [DISHES]
+    );
+    await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto('/allowance-distribution');
+    const review = page.getByRole('region', { name: 'Payday review' });
+    await expect(review).toContainText('Ready to deposit · 5');
+    await page
+        .locator('#pay-' + FAY)
+        .getByLabel('Period amount for the period ending 2026-11-08')
+        .fill('2');
+    await review.getByRole('button', { name: 'Select all' }).click();
+    await review.getByRole('button', { name: /Review payments/ }).click();
+    // A late checkoff on a second device changes just Eli's amount after the parent opens the confirmation.
+    // The server must refuse his old preview, let the others through, and require the new total on retry.
+    await query("INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(),$1,$2,'2026-11-04',now())", [
+        DISHES,
+        ELI,
+    ]);
+    await page.getByRole('button', { name: 'Pay selected' }).click();
+    const count = async () => query('SELECT count(*)::int AS n FROM allowance_settlements');
+    await expect.poll(count).toEqual([{ n: 4 }]);
+    await expect(review.getByRole('checkbox')).toHaveCount(1);
+    await expect(review.getByLabel('Pay Eli')).toBeChecked();
+    await expect(review.getByRole('button', { name: /Review retry/ })).toContainText('2.86');
+    const prior = await query('SELECT id FROM allowance_settlements ORDER BY id');
+    await review.getByRole('button', { name: /Review retry/ }).click();
+    await page.getByRole('button', { name: 'Pay selected' }).click();
+    await expect.poll(count).toEqual([{ n: 5 }]);
+    expect(await query('SELECT id FROM allowance_settlements WHERE family_member_id<>$1 ORDER BY id', [ELI])).toEqual(prior);
+    expect(await query("SELECT amount FROM envelope_balances WHERE currency='USD' ORDER BY amount")).toEqual([1, 1, 1, 2, 2.86].map((amount) => ({ amount })));
 });

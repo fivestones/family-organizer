@@ -13,7 +13,9 @@ import type { AllowanceScheduleInput, AllowanceSettlementPeriod, AllowanceSettle
  * never came, it is answered as before and nothing is paid twice.
  */
 export async function settleAllowance(memberId: string, requestId: string, periods: AllowanceSettlementPeriod[]): Promise<AllowanceSettlementResult> {
-    await waitUntilSent(currentDevice());
+    const device = currentDevice();
+    await waitUntilSent(device);
+    if (device !== currentDevice()) throw new Error('The signed-in person changed. Review the payments again.');
     return requestFinance<AllowanceSettlementResult>({ operation: 'allowance-settle', memberId, requestId, periods });
 }
 

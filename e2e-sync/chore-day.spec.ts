@@ -419,3 +419,20 @@ test('a parent previews a joint chore absence and the return date stays eligible
     for(let i=0;i<3;i++) await page.getByRole('button',{name:'Next day'}).click();
     await expect(chore(page,DISHES).locator('button[aria-pressed]:visible')).toHaveCount(2);
 });
+
+test('family review distinguishes missed work and records both joint participants once', async ({page})=>{
+    await query("INSERT INTO chore_completions (id,chore_id,completed_by,date_due,not_done) VALUES (gen_random_uuid(),$1,$2,'2026-11-09',true)",[DISHES,ELI]);
+    await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'));
+    await open(page);
+    await signInAs(page,'Dana','2468');
+    await openChores(page);
+    const panel=page.getByRole('region',{name:'Family review'});
+    await expect(panel).toContainText('1 pending');
+    await expect(panel).toContainText('1 Marked not done');
+    await chore(page,DISHES).getByRole('button',{name:'Mark together'}).click();
+    await page.getByRole('button',{name:'Confirm checkoffs'}).click();
+    await expect(panel).toContainText('2 done');
+    await expect.poll(completions).toEqual(expect.arrayContaining([ELI,FAY]));
+    expect(await query('SELECT count(*)::int AS count FROM chore_completions WHERE marked_by IS NOT NULL')).toEqual([{count:2}]);
+    await expect(page.getByRole('button',{name:'Mark together'})).toHaveCount(0);
+});

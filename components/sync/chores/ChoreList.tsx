@@ -5,6 +5,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Loader2, Trash2 } from 'lucide-react';
 import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
+import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';
@@ -1328,6 +1329,8 @@ function ChoreList({
                             )}
 
                             {/* --- Task Series (Shared across views, just rendered below) --- */}
+                            {canEditChores && currentUser && chore.isJoint && !chore.isUpForGrabs && !hasTaskSeries &&
+                                <JointCheckoff versions={versions} key={formattedSelectedDate} chore={chore} day={formattedSelectedDate} today={todayDateKey || formattedSelectedDate} completions={completions} family={familyMembers} recorder={currentUser.id}/>}
                             {taskSeriesContent}
                             </li>
                         </React.Fragment>

@@ -139,3 +139,23 @@ it('edits and cancels a multi-chore break across devices without removing existi
     expect(await home.sync(phone)).toEqual([{ok:true}]);
     expect((await boardOn(phone)).chores.every(c=>!c.timeOff?.length)).toBe(true);
 });
+
+it('records only the remaining eligible joint participants once, keeping separate histories', async () => {
+    const {completeJointChore,saveTimeOff,reviewDay}=await import('@family-organizer/data');
+    await server.sql.query('UPDATE chores SET is_joint=true WHERE id=$1',[DISHES]);
+    const tablet=await home.deviceFor(parent);
+    const input={choreId:DISHES,memberIds:[ELI,FAY,FAY],day:'2026-03-09',recorder:DANA};
+    expect(await completeJointChore(input)).toEqual([FAY]);
+    expect(await completeJointChore(input)).toEqual([]);
+    await expect(completeJointChore({...input,choreId:LAUNDRY})).rejects.toThrow(/joint/);
+    expect(await home.sync(tablet)).toEqual([{ok:true}]);
+    expect((await server.sql.query('SELECT actor_id FROM history_events')).rows).toEqual([{actor_id:DANA}]);
+    await saveTimeOff({memberId:FAY,choreIds:[DISHES],firstDay:'2026-03-11',returnDay:'2026-03-12'});
+    await expect(completeJointChore({...input,day:'2026-03-11'})).rejects.toThrow(/Confirm/);
+    expect(await completeJointChore({...input,day:'2026-03-11',earlyFor:'2026-03-11'})).toEqual([ELI]);
+    expect(await home.sync(tablet)).toEqual([{ok:true},{ok:true}]);
+    const phone=await home.deviceFor({type:'kid',familyMemberId:ELI});
+    const board=await boardOn(phone);
+    expect(reviewDay(board.chores,board.completions,input.day).done.filter(id=>id===DISHES)).toHaveLength(2);
+    await expect(completeJointChore({...input,recorder:ELI})).rejects.toThrow(/parent/);
+});

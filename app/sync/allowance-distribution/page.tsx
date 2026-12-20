@@ -19,7 +19,6 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { formatBalances } from '@/lib/money-format';
 import PeriodBreakdown from '@/components/sync/money/PeriodBreakdown';
@@ -133,6 +132,24 @@ function describeAmountWarning(warning: AllowanceAmountWarning, currency: string
 
 export default function AllowanceDistributionPage() {
     const { toast } = useToast();
+    const [results, setResults] = useState<Record<string, { ok: boolean; message: string }>>({});
+    const [selected, setSelected] = useState<string[]>([]);
+    const [payingGroup, setPayingGroup] = useState(false);
+    const [expanded, setExpanded] = useState<string[]>([]);
+    const active = useRef(true);
+    React.useEffect(() => {
+        active.current = true;
+        return () => {
+            active.current = false;
+        };
+    }, []);
+    const paymentFocus = useRef<HTMLElement | null>(null);
+    React.useLayoutEffect(() => {
+        const card = paymentFocus.current;
+        if (!card || !card.isConnected) return;
+        if (document.activeElement === document.body) card.focus({preventScroll:true});
+        if (!card.contains(document.activeElement)) paymentFocus.current = null;
+    }, [results]);
     const [processingMemberId, setProcessingMemberId] = useState<string | null>(null);
     // The family's today, and the day the page works out what is due as of: today, unless a parent picks another.
     const { today, isLoading: isTodayLoading } = useFamilyDay();
@@ -155,7 +172,11 @@ export default function AllowanceDistributionPage() {
         (unit: string) =>
             unitPrecision(
                 unit,
-                unitDefinitions.map((definition) => ({ code: definition.code, isMonetary: Boolean(definition.isMonetary), decimalPlaces: definition.decimalPlaces ?? null }))
+                unitDefinitions.map((definition) => ({
+                    code: definition.code,
+                    isMonetary: Boolean(definition.isMonetary),
+                    decimalPlaces: definition.decimalPlaces ?? null,
+                }))
             ),
         [unitDefinitions]
     );
@@ -169,8 +190,11 @@ export default function AllowanceDistributionPage() {
         if (isDataLoading) return results;
         for (const member of memberQuery.data) {
             const reviews = reviewAllowance(member, boardQuery.data, precision);
-            const terms = versionOn(boardQuery.data.terms.filter(t => t.memberId === member.id), simulatedDay);
-            const unit = terms?.unit ?? reviews.find(r => r.unit)?.unit ?? reviews.flatMap(r=>Object.keys(r.due))[0] ?? '';
+            const terms = versionOn(
+                boardQuery.data.terms.filter((t) => t.memberId === member.id),
+                simulatedDay
+            );
+            const unit = terms?.unit ?? reviews.find((r) => r.unit)?.unit ?? reviews.flatMap((r) => Object.keys(r.due))[0] ?? '';
             results.push({
                 member,
                 unit,
@@ -213,8 +237,20 @@ export default function AllowanceDistributionPage() {
         setEdits((previous) => ({ ...previous, [periodKey(review)]: { value, against: figureOf(review) } }));
     };
 
-    const settle = async (allowance: MemberAllowance, chosen: BoardReview[], outcome: 'paid' | 'skipped', confirmDebit: boolean, successToast: (moved: UnitAmounts) => { title: string; description: string }) => {
+    const settle = async (
+        allowance: MemberAllowance,
+        chosen: BoardReview[],
+        outcome: 'paid' | 'skipped',
+        confirmDebit: boolean,
+        successToast: (moved: UnitAmounts) => { title: string; description: string }
+    ) => {
         const { member, unit } = allowance;
+        const card = document.getElementById('pay-' + member.id);
+        if (card?.contains(document.activeElement)) paymentFocus.current = card;
+        const report = (ok: boolean, message: string) => {
+            if (active.current) setResults((prev) => ({ ...prev, [member.id]: { ok, message } }));
+            return ok;
+        };
         setProcessingMemberId(member.id);
         let periods: AllowanceSettlementPeriod[];
         try {
@@ -232,9 +268,8 @@ export default function AllowanceDistributionPage() {
                 };
             });
         } catch (error: any) {
-            toast({ title: 'Invalid Amount', description: error.message, variant: 'destructive' });
             setProcessingMemberId(null);
-            return;
+            return report(false, error.message);
         }
 
         const signature = JSON.stringify([member.id, periods]);
@@ -243,32 +278,18 @@ export default function AllowanceDistributionPage() {
         try {
             const result = await settleAllowance(member.id, requestId, periods);
             requestIds.current.delete(signature);
-            if (result.repeated) {
-                toast({ title: 'Already Recorded', description: 'This was recorded when it was first sent. No money moved again.' });
-                return;
-            }
-            toast(successToast(result.amountsByCurrency));
+            const notice = successToast(result.amountsByCurrency);
+            return report(true, result.repeated ? 'Already recorded. No money moved again.' : notice.title + ' · ' + notice.description);
         } catch (error: any) {
             if (!isOfflineError(error)) requestIds.current.delete(signature);
-            if (isStaleSettlement(error)) {
-                toast({
-                    title: 'The Figures Have Changed',
-                    description: error.message,
-                    action: (
-                        <ToastAction altText="Refresh the figures" onClick={() => window.location.reload()}>
-                            Refresh
-                        </ToastAction>
-                    ),
-                });
-            } else {
-                toast({ title: outcome === 'skipped' ? 'Error Skipping Period' : 'Processing Failed', description: error.message, variant: 'destructive' });
-            }
+            return report(false, (isStaleSettlement(error) ? 'Figures changed. Review the updated amounts. ' : '') + error.message);
         } finally {
             setProcessingMemberId(null);
         }
     };
 
-    const movedText = (moved: UnitAmounts) => formatBalances(Object.fromEntries(Object.entries(moved).map(([unit, amount]) => [unit, Math.abs(amount)])), unitDefinitions);
+    const movedText = (moved: UnitAmounts) =>
+        formatBalances(Object.fromEntries(Object.entries(moved).map(([unit, amount]) => [unit, Math.abs(amount)])), unitDefinitions);
     const tookBack = (moved: UnitAmounts) => Object.values(moved).some((amount) => amount < 0);
 
     const handleSkipPeriod = (allowance: MemberAllowance, review: BoardReview) => {
@@ -320,28 +341,40 @@ export default function AllowanceDistributionPage() {
     };
 
     const handleSettlePeriod = (allowance: MemberAllowance, review: BoardReview) => {
-        confirmThen(allowance, [review], (confirmDebit) =>
-            void settle(allowance, [review], 'paid', confirmDebit, (moved) => ({
-                title: tookBack(moved) ? 'Period Processed' : 'Period Deposited',
-                description: `${movedText(moved)} for period ending ${review.periodEnd} processed.`,
-            }))
+        confirmThen(
+            allowance,
+            [review],
+            (confirmDebit) =>
+                void settle(allowance, [review], 'paid', confirmDebit, (moved) => ({
+                    title: tookBack(moved) ? 'Period Processed' : 'Period Deposited',
+                    description: `${movedText(moved)} for period ending ${review.periodEnd} processed.`,
+                }))
         );
     };
 
     /** What the footer pays together: periods now due and corrections that only add, none a parent must look at first. */
     const payableTogether = (allowance: MemberAllowance) => [
-        ...allowance.corrections.filter((review) => review.priorWeight == null && review.reviewReason === null && (!review.unit || review.unit === allowance.unit) && !isDebitPlan(planFor(review, allowance.unit))),
+        ...allowance.corrections.filter(
+            (review) =>
+                review.priorWeight == null &&
+                review.reviewReason === null &&
+                (!review.unit || review.unit === allowance.unit) &&
+                !isDebitPlan(planFor(review, allowance.unit))
+        ),
         ...allowance.pending.filter((review) => review.state === 'due' && !review.scheduleReview && (!review.unit || review.unit === allowance.unit)),
     ];
 
     const handleSettleAll = (allowance: MemberAllowance) => {
         const chosen = payableTogether(allowance);
         if (chosen.length === 0) return;
-        confirmThen(allowance, chosen, (confirmDebit) =>
-            void settle(allowance, chosen, 'paid', confirmDebit, (moved) => ({
-                title: tookBack(moved) ? 'Allowance Processed' : 'Allowance Deposited',
-                description: `${movedText(moved)} processed successfully.`,
-            }))
+        confirmThen(
+            allowance,
+            chosen,
+            (confirmDebit) =>
+                void settle(allowance, chosen, 'paid', confirmDebit, (moved) => ({
+                    title: tookBack(moved) ? 'Allowance Processed' : 'Allowance Deposited',
+                    description: `${movedText(moved)} processed successfully.`,
+                }))
         );
     };
 
@@ -353,6 +386,53 @@ export default function AllowanceDistributionPage() {
     // --- Render ---
     const showLoading = isDataLoading;
     const offline = !connection.connected;
+
+    // A batch contains only straightforward deposits. Debits, unusual edits and ambiguous corrections
+    // keep the existing individual confirmation. Freeze the selected figures in the confirmation callback.
+    const queue = allowances.flatMap((allowance) => {
+        const chosen = payableTogether(allowance);
+        if (!chosen.length) return [];
+        const amounts: UnitAmounts = {};
+        let edited = false;
+        for (const review of chosen) {
+            const plan = planFor(review, allowance.unit);
+            if (!plan.valid || isDebitPlan(plan) || (plan.edited !== null && getAllowanceAmountWarning(plan.calculated, plan.edited))) return [];
+            edited ||= plan.edited !== null;
+            for (const [unit, amount] of Object.entries({ ...plan.other, [allowance.unit]: plan.amountInUnit })) {
+                if (amount) amounts[unit] = roundAmount((amounts[unit] ?? 0) + amount, precision(unit));
+            }
+        }
+        if (!Object.keys(amounts).length) return [];
+        return [{ allowance, chosen, amounts, edited }];
+    });
+    const checked = queue.filter((row) => selected.includes(row.allowance.member.id));
+    const sum = (rows: typeof queue) => {
+        const totals: UnitAmounts = {};
+        for (const row of rows)
+            for (const [unit, amount] of Object.entries(row.amounts)) totals[unit] = roundAmount((totals[unit] ?? 0) + amount, precision(unit));
+        return formatBalances(totals, unitDefinitions);
+    };
+    const payGroup = async (rows: typeof queue) => {
+        setPayingGroup(true);
+        for (const row of rows) {
+            if (!active.current) return;
+            const ok = await settle(row.allowance, row.chosen, 'paid', false, (moved) => ({ title: 'Paid', description: movedText(moved) }));
+            if (ok) setSelected((ids) => ids.filter((id) => id !== row.allowance.member.id));
+        }
+        if (active.current) setPayingGroup(false);
+    };
+    const confirmGroup = () =>
+        setPendingConfirmation({
+            title: 'Confirm payments',
+            description:
+                checked.map((r) => r.allowance.member.name + ' · ' + formatBalances(r.amounts, unitDefinitions) + (r.edited ? ' (edited)' : '')).join(' / ') +
+                '. Total ' +
+                sum(checked) +
+                '. Each recipient is processed separately.',
+            confirmLabel: 'Pay selected',
+            run: () => void payGroup(checked),
+        });
+    const locked = payingGroup || processingMemberId !== null;
 
     const amountBox = (allowance: MemberAllowance, review: BoardReview) => {
         const { member, unit } = allowance;
@@ -371,7 +451,7 @@ export default function AllowanceDistributionPage() {
                         value={review.unit ? typedFor(review, unit) : plan.amountInUnit}
                         onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
                         className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
-                        disabled={isBusy || !review.unit}
+                        disabled={locked || !review.unit}
                         aria-label={`${label} amount for the period ending ${review.periodEnd}`}
                     />
                 </div>
@@ -380,10 +460,16 @@ export default function AllowanceDistributionPage() {
                     className="h-8"
                     onClick={() => handleSettlePeriod(allowance, review)}
                     // A period never settled with nothing to pay waits; a correction that nets to nothing can still be closed.
-                    disabled={isBusy || offline || !plan.valid || (review.kind === 'new' && isEmptyPlan(plan))}
+                    disabled={locked || offline || !plan.valid || (review.kind === 'new' && isEmptyPlan(plan))}
                     variant={isDebit ? 'destructive' : 'default'}
                 >
-                    {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : isDebit ? <TrendingDown className="h-4 w-4" /> : <DollarSign className="h-4 w-4" />}
+                    {isBusy ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : isDebit ? (
+                        <TrendingDown className="h-4 w-4" />
+                    ) : (
+                        <DollarSign className="h-4 w-4" />
+                    )}
                     <span className="sr-only">
                         {isDebit ? 'Withdraw' : 'Deposit'} {label}
                     </span>
@@ -398,8 +484,10 @@ export default function AllowanceDistributionPage() {
             size="sm"
             className="text-xs text-muted-foreground hover:text-destructive"
             onClick={() => handleSkipPeriod(allowance, review)}
-            disabled={processingMemberId === allowance.member.id || offline || disabledReason !== null}
-            title={disabledReason ?? (review.kind === 'new' ? 'Mark period as processed without deposit/withdrawal' : 'Close this correction without moving money')}
+            disabled={locked || offline || disabledReason !== null}
+            title={
+                disabledReason ?? (review.kind === 'new' ? 'Mark period as processed without deposit/withdrawal' : 'Close this correction without moving money')
+            }
         >
             <XCircle className="h-4 w-4 mr-1" /> Skip
         </Button>
@@ -465,7 +553,11 @@ export default function AllowanceDistributionPage() {
                                 <Calendar
                                     mode="single"
                                     selected={onLocalClock(simulatedDay)}
-                                    onSelect={(date) => chooseSimulatedDay(date ? wallClock(date).day : today)}
+                                    onSelect={(date) => {
+                                        setSelected([]);
+                                        setResults({});
+                                        chooseSimulatedDay(date ? wallClock(date).day : today);
+                                    }}
                                     initialFocus
                                 />
                             </PopoverContent>
@@ -473,23 +565,108 @@ export default function AllowanceDistributionPage() {
                     </div>
                 </div>
 
+                {!showLoading && !dataError && (queue.length > 0 || Object.keys(results).length > 0) && (
+                    <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm" aria-label="Payday review">
+                        {queue.length > 0 && (
+                            <>
+                                <header className="flex flex-wrap items-center justify-between gap-2">
+                                    <h2 className="text-lg font-semibold">Ready to deposit · {queue.length}</h2>
+                                    <strong className="text-lg tabular-nums">{sum(queue)}</strong>
+                                </header>
+                                <div className="divide-y">
+                                    {queue.map(({ allowance, amounts, chosen, edited }) => {
+                                        const { id, name } = allowance.member;
+                                        return (
+                                            <div key={id} className="flex flex-wrap items-center gap-3 py-2">
+                                                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                                                    <input
+                                                        type="checkbox"
+                                                        disabled={locked}
+                                                        className="h-4 w-4"
+                                                        aria-label={'Pay ' + name}
+                                                        checked={selected.includes(id)}
+                                                        onChange={(e) => setSelected(e.target.checked ? [...selected, id] : selected.filter((v) => v !== id))}
+                                                    />
+                                                    <span className="break-words font-medium">
+                                                        {name}
+                                                        <span className="block text-xs text-muted-foreground">
+                                                            {chosen.length} {chosen.length === 1 ? 'period' : 'periods'}
+                                                            {chosen.some((r) => r.kind !== 'new') ? ' · Correction' : ''}
+                                                            {chosen.some((r) => Object.keys(r.fixedRewards).length) ? ' · Fixed rewards' : ''}
+                                                            {edited ? ' · Edited' : ''}
+                                                        </span>
+                                                    </span>
+                                                </label>
+                                                <span className="font-semibold tabular-nums">{formatBalances(amounts, unitDefinitions)}</span>
+                                                <a className="text-sm underline underline-offset-4" href={'#pay-' + id}>
+                                                    Review
+                                                </a>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <Button
+                                        disabled={locked}
+                                        variant="outline"
+                                        onClick={() => setSelected(checked.length === queue.length ? [] : queue.map((r) => r.allowance.member.id))}
+                                    >
+                                        {checked.length === queue.length ? 'Clear selection' : 'Select all'}
+                                    </Button>
+                                    <Button disabled={locked || offline || !checked.length} onClick={confirmGroup}>
+                                        {payingGroup
+                                            ? 'Paying…'
+                                            : checked.some((r) => results[r.allowance.member.id]?.ok === false)
+                                              ? 'Review retry'
+                                              : 'Review payments'}
+                                        {checked.length ? ' · ' + sum(checked) : ''}
+                                    </Button>
+                                </div>
+                            </>
+                        )}
+                        <div aria-live="polite" className="space-y-1 text-sm" data-testid="payment-outcomes">
+                            {Object.entries(results).map(([id, result]) => (
+                                <p key={id} className={result.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-destructive'}>
+                                    <strong>{memberNames.get(id)}</strong> · {result.message}
+                                    {!result.ok && (
+                                        <button className="ml-2 underline" onClick={() => window.location.reload()}>
+                                            Refresh
+                                        </button>
+                                    )}
+                                </p>
+                            ))}
+                        </div>
+                    </section>
+                )}
                 <PendingAllowancePolicyNotice />
 
                 {!showLoading && offline && (
-                    <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="allowance-offline">
+                    <div
+                        className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+                        data-testid="allowance-offline"
+                    >
                         <CloudOff className="h-4 w-4 flex-shrink-0" />
                         <span>
                             Paying needs a connection. Chores ticked here are kept
-                            {connection.pendingChanges > 0 ? `, ${connection.pendingChanges === 1 ? 'one change is' : `${connection.pendingChanges} changes are`} waiting to send,` : ''} and the
-                            figures catch up when this device is back online.
+                            {connection.pendingChanges > 0
+                                ? `, ${connection.pendingChanges === 1 ? 'one change is' : `${connection.pendingChanges} changes are`} waiting to send,`
+                                : ''}{' '}
+                            and the figures catch up when this device is back online.
                         </span>
                     </div>
                 )}
 
-                {!showLoading && !boardQuery.data.paydays.length && <a className="block rounded-lg border p-4 text-sm underline" href="/settings#family-payday">Set a family payday to include everyone’s fixed rewards</a>}
-                {boardQuery.data.unscheduled.map(item => <a key={item.choreId+item.day} className="block rounded-lg border border-amber-300 p-4 text-sm" href="/settings#family-payday">
-                    {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {item.unit} {item.amount} — <u>Choose a payday covering {item.day}</u>
-                </a>)}
+                {!showLoading && !boardQuery.data.paydays.length && (
+                    <a className="block rounded-lg border p-4 text-sm underline" href="/settings#family-payday">
+                        Set a family payday to include everyone’s fixed rewards
+                    </a>
+                )}
+                {boardQuery.data.unscheduled.map((item) => (
+                    <a key={item.choreId + item.day} className="block rounded-lg border border-amber-300 p-4 text-sm" href="/settings#family-payday">
+                        {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {item.unit} {item.amount} —{' '}
+                        <u>Choose a payday covering {item.day}</u>
+                    </a>
+                ))}
                 {showLoading && (
                     <div className="p-4 flex items-center justify-center ">
                         <Loader2 className="h-8 w-8 animate-spin mr-2" /> Loading allowance data...
@@ -514,11 +691,17 @@ export default function AllowanceDistributionPage() {
                             const totals = together.reduce<{ inUnit: number; other: UnitAmounts; fixedInUnit: number; fixedOther: UnitAmounts }>(
                                 (sum, review) => {
                                     const plan = planFor(review, unit);
-                                    const next = { inUnit: sum.inUnit + plan.amountInUnit, other: { ...sum.other }, fixedInUnit: sum.fixedInUnit, fixedOther: { ...sum.fixedOther } };
+                                    const next = {
+                                        inUnit: sum.inUnit + plan.amountInUnit,
+                                        other: { ...sum.other },
+                                        fixedInUnit: sum.fixedInUnit,
+                                        fixedOther: { ...sum.fixedOther },
+                                    };
                                     for (const [code, amount] of Object.entries(plan.other)) next.other[code] = (next.other[code] ?? 0) + amount;
                                     if (review.kind === 'new') {
                                         next.fixedInUnit += review.fixedRewards[unit] ?? 0;
-                                        for (const [code, amount] of Object.entries(review.fixedRewards)) if (code !== unit) next.fixedOther[code] = (next.fixedOther[code] ?? 0) + amount;
+                                        for (const [code, amount] of Object.entries(review.fixedRewards))
+                                            if (code !== unit) next.fixedOther[code] = (next.fixedOther[code] ?? 0) + amount;
                                     }
                                     return next;
                                 },
@@ -528,232 +711,331 @@ export default function AllowanceDistributionPage() {
                             const hasOtherUnits = Object.values(totals.other).some((amount) => amount !== 0);
                             const hasOtherFixed = Object.keys(totals.fixedOther).length > 0;
 
-                            const terms = versionOn(boardQuery.data.terms.filter(t => t.memberId === member.id), simulatedDay);
-                            const memberBaseAllowanceText = terms?.amount && terms.unit
-                                ? formatBalances({ [terms.unit]: terms.amount }, unitDefinitions) + ' / period' : 'Rewards only';
-                            const paid = boardQuery.data.settlements.filter(s => s.familyMemberId === member.id && s.outcome === 'paid');
+                            const terms = versionOn(
+                                boardQuery.data.terms.filter((t) => t.memberId === member.id),
+                                simulatedDay
+                            );
+                            const memberBaseAllowanceText =
+                                terms?.amount && terms.unit ? formatBalances({ [terms.unit]: terms.amount }, unitDefinitions) + ' / period' : 'Rewards only';
+                            const paid = boardQuery.data.settlements.filter((s) => s.familyMemberId === member.id && s.outcome === 'paid');
                             return (
-                                <Card key={member.id} className="overflow-hidden shadow-md mb-6">
-                                    <CardHeader className="bg-gray-50 dark:bg-gray-800">
-                                        <CardTitle className="text-xl">{member.name}</CardTitle>
-                                        <p className="text-sm text-muted-foreground">{memberBaseAllowanceText} · {terms?.schedule ? 'Individual payday' : 'Uses family payday'}</p>
-                                    </CardHeader>
-                                    <CardContent className="p-4 space-y-4">
-                                        {paid.length > 0 && <details className="rounded-md bg-muted/50 p-3 text-sm"><summary className="cursor-pointer font-medium">Already paid ({paid.length})</summary>
-                                            {paid.slice().reverse().map(s=><p key={s.id}>{dateRange(s.periodStart,s.periodEnd)} · {s.revision ? 'Correction · ' : ''}{formatBalances(s.paid,unitDefinitions)}</p>)}</details>}
-                                        <h3 className="text-lg font-semibold mb-2 border-b pb-2">Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})</h3>
-                                        {!hasAnyPeriodsToShow || !allowance ? (
-                                            <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
-                                                <Info className="h-4 w-4 mr-2 flex-shrink-0" />
-                                                <span>No allowance periods due for {member.name} based on the current settings and simulated date.</span>
-                                            </div>
-                                        ) : (
-                                            periods.map((review) => {
-                                                const unit = review.unit ?? Object.keys(review.due)[0] ?? memberUnit;
-                                                const allowance = { ...memberAllowance, unit };
-                                                const isCorrection = review.kind !== 'new';
-                                                const isInProgress = review.kind === 'new' && review.state !== 'due';
-                                                const hasEnded = review.periodEnd < simulatedDay;
-                                                const plan = planFor(review, allowance.unit);
-                                                const fixedPrimary = review.fixedRewards[allowance.unit] ?? 0;
-                                                const fixedOther = Object.fromEntries(Object.entries(review.fixedRewards).filter(([code]) => code !== allowance.unit));
-                                                const hasFixedOther = Object.keys(fixedOther).length > 0;
-                                                const paidRewards: UnpaidReward[] = review.covered
-                                                    .filter((item) => item.rewardPaid && item.rewardAmount !== null && item.rewardUnit)
-                                                    .map((item) => ({
-                                                        completionId: item.completionId,
-                                                        choreTitle: choreTitles.get(item.choreId) || 'A chore',
-                                                        dateDue: item.dateDue,
-                                                        amount: item.rewardAmount!,
-                                                        unit: item.rewardUnit!,
-                                                    }));
-
-                                                return (
-                                                    <div
-                                                        key={periodKey(review)}
-                                                        className={cn(
-                                                            'p-3 border rounded bg-white dark:bg-gray-700 space-y-1 flex justify-between items-start gap-2',
-                                                            isCorrection && 'border-l-4 border-l-amber-400'
-                                                        )}
-                                                        data-testid={isCorrection ? 'allowance-correction' : 'allowance-period'}
-                                                    >
-                                                        <div className="flex-grow">
-                                                            <p className="font-medium text-base">
-                                                                {dateRange(review.periodStart, review.periodEnd)}{' '}
-                                                                {isInProgress && (
-                                                                    <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">({hasEnded ? 'Ended' : 'In Progress'})</span>
-                                                                )}
-                                                                {isCorrection && (
-                                                                    <span className="text-xs font-normal text-amber-700 dark:text-amber-300 italic ml-1">
-                                                                        ({review.reviewReason ? 'Needs review' : 'Correction'})
-                                                                    </span>
-                                                                )}
-                                                            </p>
-                                                            {review.scheduleReview && <p className="rounded-md bg-amber-100 p-2 text-sm text-amber-950">Needs review · Partial period ({Math.round(review.fraction*100)}% of a cycle). Base {review.allowanceAmount} {review.unit}. Pay separately after checking these dates.</p>}
-                                                            {review.priorWeight != null && <p className="text-sm text-amber-700">Review time off · Assigned weight changed from {review.priorWeight} to {review.totalWeight}.</p>}
-                                                            {review.baseChange && <p className="text-sm">Base changed from {review.baseChange.from} {review.baseChange.fromUnit} to {review.baseChange.to} {review.baseChange.toUnit}</p>}
-                                                            {isInProgress && review.payableOn ? (
-                                                                <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
-                                                                    Ready to pay {format(onLocalClock(review.payableOn), 'EEE, MMM d')}
+                                <Card key={member.id} tabIndex={-1} aria-label={member.name + ' allowance'} id={'pay-' + member.id} className="scroll-mt-24 overflow-hidden shadow-sm mb-4">
+                                    {results[member.id] && <p className={cn('px-4 py-2 text-sm font-medium',results[member.id]?.ok?'bg-emerald-50 text-emerald-900':'bg-red-50 text-red-900')}>{results[member.id]?.message}</p>}
+                                    {!hasAnyPeriodsToShow && !allowance?.skipped.length && (
+                                        <button
+                                            className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm"
+                                            aria-expanded={expanded.includes(member.id)}
+                                            onClick={() =>
+                                                setExpanded((ids) => (ids.includes(member.id) ? ids.filter((id) => id !== member.id) : [...ids, member.id]))
+                                            }
+                                        >
+                                            <strong>{member.name}</strong>
+                                            <span>
+                                                {paid.length ? 'Already paid · ' + paid.length : 'Nothing due'} ·{' '}
+                                                {expanded.includes(member.id) ? 'Hide' : 'Details'}
+                                            </span>
+                                        </button>
+                                    )}
+                                    {(hasAnyPeriodsToShow || !!allowance?.skipped.length || expanded.includes(member.id)) && (
+                                        <>
+                                            <CardHeader className="bg-gray-50 dark:bg-gray-800">
+                                                <CardTitle className="text-xl">{member.name}</CardTitle>
+                                                <p className="text-sm text-muted-foreground">
+                                                    {memberBaseAllowanceText} · {terms?.schedule ? 'Individual payday' : 'Uses family payday'}
+                                                </p>
+                                            </CardHeader>
+                                            <CardContent className="p-4 space-y-4">
+                                                {paid.length > 0 && (
+                                                    <details className="rounded-md bg-muted/50 p-3 text-sm">
+                                                        <summary className="cursor-pointer font-medium">Already paid ({paid.length})</summary>
+                                                        {paid
+                                                            .slice()
+                                                            .reverse()
+                                                            .map((s) => (
+                                                                <p key={s.id}>
+                                                                    {dateRange(s.periodStart, s.periodEnd)} · {s.revision ? 'Correction · ' : ''}
+                                                                    {formatBalances(s.paid, unitDefinitions)}
                                                                 </p>
-                                                            ) : null}
-                                                            {isCorrection ? (
-                                                                <SettledPeriodReview
-                                                                    review={review}
-                                                                    currency={unit}
-                                                                    unitDefinitions={unitDefinitions}
-                                                                    editedAmount={plan.edited}
-                                                                    precision={precision(allowance.unit)}
-                                                                    choreTitles={choreTitles}
-                                                                    memberNames={memberNames}
-                                                                />
-                                                            ) : (
-                                                                <>
-                                                                    <PeriodBreakdown
-                                                                        period={{
-                                                                            totalWeight: review.totalWeight,
-                                                                            completedWeight: review.completedWeight,
-                                                                            percentage: review.totalWeight === 0 ? 0 : (review.completedWeight / review.totalWeight) * 100,
-                                                                            calculatedAmount: review.share,
-                                                                            fixedRewardsEarned: review.fixedRewards,
-                                                                            upForGrabsContributionPercentage: review.totalWeight === 0 ? 0 : (review.upForGrabsWeight / review.totalWeight) * 100,
-                                                                        }}
-                                                                        currency={unit}
-                                                                        unitDefinitions={unitDefinitions}
-                                                                        editedAmount={isInProgress ? null : plan.edited}
-                                                                        isInProgress={isInProgress}
-                                                                        precision={precision(allowance.unit)}
-                                                                    />
-                                                                    {review.heldRewards.map((held) => (
-                                                                        <p key={`${held.choreId}:${held.dateDue}`} className="mt-1 text-xs text-muted-foreground">
-                                                                            {choreTitles.get(held.choreId) || 'A chore'}: its {formatBalances({ [held.unit]: held.amount }, unitDefinitions)} reward was paid to{' '}
-                                                                            {memberNames.get(held.paidTo) || 'someone else'} first. It can be paid here once that is put right.
-                                                                        </p>
-                                                                    ))}
-                                                                    {!isInProgress && paidRewards.length > 0 && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                                                                            onClick={() => setRewardDialog({ member, rewards: paidRewards })}
-                                                                            disabled={offline}
-                                                                        >
-                                                                            Already paid a reward by hand?
-                                                                        </button>
-                                                                    )}
-                                                                </>
-                                                            )}
-                                                        </div>
-
-                                                        <div className="flex flex-col items-end gap-1">
-                                                            {!isInProgress && amountBox(allowance, review)}
-                                                            {!isInProgress && !isCorrection && (fixedPrimary > 0 || hasFixedOther) && (
-                                                                <div className="text-xs text-muted-foreground text-right w-full pr-1 mt-0.5">
-                                                                    {fixedPrimary > 0 && hasFixedOther && (
-                                                                        <span>
-                                                                            (Deposit includes {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)}. Also includes{' '}
-                                                                            {formatBalances(fixedOther, unitDefinitions)}.)
-                                                                        </span>
-                                                                    )}
-                                                                    {fixedPrimary > 0 && !hasFixedOther && (
-                                                                        <span>(Deposit includes {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)} from fixed rewards.)</span>
-                                                                    )}
-                                                                    {fixedPrimary === 0 && hasFixedOther && <span>(Also includes {formatBalances(fixedOther, unitDefinitions)} from fixed rewards.)</span>}
-                                                                </div>
-                                                            )}
-                                                            {skipButton(allowance, review, isInProgress ? 'Cannot skip period in progress' : null)}
-                                                        </div>
+                                                            ))}
+                                                    </details>
+                                                )}
+                                                <h3 className="text-lg font-semibold mb-2 border-b pb-2">
+                                                    Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})
+                                                </h3>
+                                                {!hasAnyPeriodsToShow || !allowance ? (
+                                                    <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
+                                                        <Info className="h-4 w-4 mr-2 flex-shrink-0" />
+                                                        <span>
+                                                            No allowance periods due for {member.name} based on the current settings and simulated date.
+                                                        </span>
                                                     </div>
-                                                );
-                                            })
-                                        )}
-
-                                        {allowance && allowance.skipped.length > 0 && (
-                                            <details className="rounded-md border border-dashed p-3 text-sm" data-testid="allowance-skipped-changes">
-                                                <summary className="cursor-pointer select-none font-medium text-muted-foreground">
-                                                    Skipped periods with later changes ({allowance.skipped.length})
-                                                </summary>
-                                                <div className="mt-3 space-y-3">
-                                                    {allowance.skipped.map((review) => {
+                                                ) : (
+                                                    periods.map((review) => {
+                                                        const unit = review.unit ?? Object.keys(review.due)[0] ?? memberUnit;
+                                                        const allowance = { ...memberAllowance, unit };
+                                                        const isCorrection = review.kind !== 'new';
+                                                        const isInProgress = review.kind === 'new' && review.state !== 'due';
+                                                        const hasEnded = review.periodEnd < simulatedDay;
                                                         const plan = planFor(review, allowance.unit);
-                                                        const isDebit = isDebitPlan(plan);
+                                                        const fixedPrimary = review.fixedRewards[allowance.unit] ?? 0;
+                                                        const fixedOther = Object.fromEntries(
+                                                            Object.entries(review.fixedRewards).filter(([code]) => code !== allowance.unit)
+                                                        );
+                                                        const hasFixedOther = Object.keys(fixedOther).length > 0;
+                                                        const paidRewards: UnpaidReward[] = review.covered
+                                                            .filter((item) => item.rewardPaid && item.rewardAmount !== null && item.rewardUnit)
+                                                            .map((item) => ({
+                                                                completionId: item.completionId,
+                                                                choreTitle: choreTitles.get(item.choreId) || 'A chore',
+                                                                dateDue: item.dateDue,
+                                                                amount: item.rewardAmount!,
+                                                                unit: item.rewardUnit!,
+                                                            }));
+
                                                         return (
-                                                            <div key={periodKey(review)} className="rounded border bg-white p-3 dark:bg-gray-700">
-                                                                <p className="font-medium">{dateRange(review.periodStart, review.periodEnd)}</p>
-                                                                <SettledPeriodReview
-                                                                    review={review}
-                                                                    currency={unit}
-                                                                    unitDefinitions={unitDefinitions}
-                                                                    precision={precision(allowance.unit)}
-                                                                    choreTitles={choreTitles}
-                                                                    memberNames={memberNames}
-                                                                />
-                                                                <div className="mt-2 flex justify-end">
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="outline"
-                                                                        onClick={() => handleSettlePeriod(allowance, review)}
-                                                                        disabled={processingMemberId === member.id || offline}
-                                                                    >
-                                                                        <RotateCcw className="mr-1 h-4 w-4" />
-                                                                        {isDebit ? 'Reopen and take back' : 'Reopen and pay'} {movedText({ [allowance.unit]: plan.amountInUnit, ...plan.other })}
-                                                                    </Button>
+                                                            <div
+                                                                key={periodKey(review)}
+                                                                className={cn(
+                                                                    'p-3 border rounded bg-white dark:bg-gray-700 space-y-1 flex flex-wrap justify-between items-start gap-2',
+                                                                    isCorrection && 'border-l-4 border-l-amber-400'
+                                                                )}
+                                                                data-testid={isCorrection ? 'allowance-correction' : 'allowance-period'}
+                                                            >
+                                                                <div className="flex-grow">
+                                                                    <p className="font-medium text-base">
+                                                                        {dateRange(review.periodStart, review.periodEnd)}{' '}
+                                                                        {isInProgress && (
+                                                                            <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">
+                                                                                ({hasEnded ? 'Ended' : 'In Progress'})
+                                                                            </span>
+                                                                        )}
+                                                                        {isCorrection && (
+                                                                            <span className="text-xs font-normal text-amber-700 dark:text-amber-300 italic ml-1">
+                                                                                ({review.reviewReason ? 'Needs review' : 'Correction'})
+                                                                            </span>
+                                                                        )}
+                                                                    </p>
+                                                                    {review.scheduleReview && (
+                                                                        <p className="rounded-md bg-amber-100 p-2 text-sm text-amber-950">
+                                                                            Needs review · Partial period ({Math.round(review.fraction * 100)}% of a cycle).
+                                                                            Base {review.allowanceAmount} {review.unit}. Pay separately after checking these
+                                                                            dates.
+                                                                        </p>
+                                                                    )}
+                                                                    {review.priorWeight != null && (
+                                                                        <p className="text-sm text-amber-700">
+                                                                            Review time off · Assigned weight changed from {review.priorWeight} to{' '}
+                                                                            {review.totalWeight}.
+                                                                        </p>
+                                                                    )}
+                                                                    {review.baseChange && (
+                                                                        <p className="text-sm">
+                                                                            Base changed from {review.baseChange.from} {review.baseChange.fromUnit} to{' '}
+                                                                            {review.baseChange.to} {review.baseChange.toUnit}
+                                                                        </p>
+                                                                    )}
+                                                                    {isInProgress && review.payableOn ? (
+                                                                        <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
+                                                                            Ready to pay {format(onLocalClock(review.payableOn), 'EEE, MMM d')}
+                                                                        </p>
+                                                                    ) : null}
+                                                                    {isCorrection ? (
+                                                                        <SettledPeriodReview
+                                                                            review={review}
+                                                                            currency={unit}
+                                                                            unitDefinitions={unitDefinitions}
+                                                                            editedAmount={plan.edited}
+                                                                            precision={precision(allowance.unit)}
+                                                                            choreTitles={choreTitles}
+                                                                            memberNames={memberNames}
+                                                                        />
+                                                                    ) : (
+                                                                        <>
+                                                                            <PeriodBreakdown
+                                                                                period={{
+                                                                                    totalWeight: review.totalWeight,
+                                                                                    completedWeight: review.completedWeight,
+                                                                                    percentage:
+                                                                                        review.totalWeight === 0
+                                                                                            ? 0
+                                                                                            : (review.completedWeight / review.totalWeight) * 100,
+                                                                                    calculatedAmount: review.share,
+                                                                                    fixedRewardsEarned: review.fixedRewards,
+                                                                                    upForGrabsContributionPercentage:
+                                                                                        review.totalWeight === 0
+                                                                                            ? 0
+                                                                                            : (review.upForGrabsWeight / review.totalWeight) * 100,
+                                                                                }}
+                                                                                currency={unit}
+                                                                                unitDefinitions={unitDefinitions}
+                                                                                editedAmount={isInProgress ? null : plan.edited}
+                                                                                isInProgress={isInProgress}
+                                                                                precision={precision(allowance.unit)}
+                                                                            />
+                                                                            {review.heldRewards.map((held) => (
+                                                                                <p
+                                                                                    key={`${held.choreId}:${held.dateDue}`}
+                                                                                    className="mt-1 text-xs text-muted-foreground"
+                                                                                >
+                                                                                    {choreTitles.get(held.choreId) || 'A chore'}: its{' '}
+                                                                                    {formatBalances({ [held.unit]: held.amount }, unitDefinitions)} reward was
+                                                                                    paid to {memberNames.get(held.paidTo) || 'someone else'} first. It can be
+                                                                                    paid here once that is put right.
+                                                                                </p>
+                                                                            ))}
+                                                                            {!isInProgress && paidRewards.length > 0 && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                                                                    onClick={() => setRewardDialog({ member, rewards: paidRewards })}
+                                                                                    disabled={offline}
+                                                                                >
+                                                                                    Already paid a reward by hand?
+                                                                                </button>
+                                                                            )}
+                                                                        </>
+                                                                    )}
+                                                                </div>
+
+                                                                <div className="flex flex-col items-end gap-1">
+                                                                    {!isInProgress && amountBox(allowance, review)}
+                                                                    {!isInProgress && !isCorrection && (fixedPrimary > 0 || hasFixedOther) && (
+                                                                        <div className="text-xs text-muted-foreground text-right w-full pr-1 mt-0.5">
+                                                                            {fixedPrimary > 0 && hasFixedOther && (
+                                                                                <span>
+                                                                                    (Deposit includes{' '}
+                                                                                    {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)}. Also includes{' '}
+                                                                                    {formatBalances(fixedOther, unitDefinitions)}.)
+                                                                                </span>
+                                                                            )}
+                                                                            {fixedPrimary > 0 && !hasFixedOther && (
+                                                                                <span>
+                                                                                    (Deposit includes{' '}
+                                                                                    {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)} from fixed
+                                                                                    rewards.)
+                                                                                </span>
+                                                                            )}
+                                                                            {fixedPrimary === 0 && hasFixedOther && (
+                                                                                <span>
+                                                                                    (Also includes {formatBalances(fixedOther, unitDefinitions)} from fixed
+                                                                                    rewards.)
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+                                                                    {skipButton(allowance, review, isInProgress ? 'Cannot skip period in progress' : null)}
                                                                 </div>
                                                             </div>
                                                         );
-                                                    })}
-                                                </div>
-                                            </details>
-                                        )}
-                                    </CardContent>
-                                    {hasAnyPeriodsToShow && allowance && (
-                                        <CardFooter className="bg-gray-100 dark:bg-gray-800/50 p-4 flex flex-col items-start space-y-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
-                                            <div className="flex flex-col items-start gap-1">
-                                                <div className="flex items-center gap-2 flex-wrap">
-                                                    <Label htmlFor={`editAmount-${member.id}`} className="font-semibold text-lg whitespace-nowrap">
-                                                        Total Due:
-                                                    </Label>
-                                                    <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden">
-                                                        <span className="pl-2 pr-1 text-lg font-semibold">{unit}</span>
-                                                        <Input
-                                                            id={`editAmount-${member.id}`}
-                                                            type="number"
-                                                            value={displayTotal}
-                                                            className="w-28 text-lg font-semibold border-0 rounded-none focus-visible:ring-0"
-                                                            readOnly
-                                                            aria-label={`Submitted total for ${member.name}`}
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="text-xs text-muted-foreground pl-1 h-4">
-                                                    {totals.fixedInUnit === 0 && !hasOtherFixed ? (
-                                                        <span>&nbsp;</span>
-                                                    ) : (
-                                                        <>
-                                                            {'('}
-                                                            {totals.fixedInUnit > 0 && <span>Deposit amount includes {formatBalances({ [unit]: totals.fixedInUnit }, unitDefinitions)}</span>}
-                                                            {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
-                                                            {hasOtherFixed && <span>Also depositing {formatBalances(totals.fixedOther, unitDefinitions)}</span>}
-                                                            {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}
-                                                        </>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <Button
-                                                onClick={() => handleSettleAll(allowance)}
-                                                disabled={processingMemberId === member.id || offline || together.length === 0 || (parseFloat(displayTotal || '0') === 0 && !hasOtherUnits)}
-                                                variant={parseFloat(displayTotal || '0') < 0 ? 'destructive' : 'default'}
-                                                size="lg"
-                                            >
-                                                {processingMemberId === member.id ? (
-                                                    <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                                                ) : parseFloat(displayTotal || '0') < 0 ? (
-                                                    <TrendingDown className="h-5 w-5 mr-2" />
-                                                ) : (
-                                                    <DollarSign className="h-5 w-5 mr-2" />
+                                                    })
                                                 )}
-                                                {processingMemberId === member.id ? 'Processing...' : parseFloat(displayTotal || '0') < 0 ? 'Withdraw Amount' : 'Deposit Amount'}
-                                            </Button>
-                                        </CardFooter>
+
+                                                {allowance && allowance.skipped.length > 0 && (
+                                                    <details className="rounded-md border border-dashed p-3 text-sm" data-testid="allowance-skipped-changes">
+                                                        <summary className="cursor-pointer select-none font-medium text-muted-foreground">
+                                                            Skipped periods with later changes ({allowance.skipped.length})
+                                                        </summary>
+                                                        <div className="mt-3 space-y-3">
+                                                            {allowance.skipped.map((review) => {
+                                                                const plan = planFor(review, allowance.unit);
+                                                                const isDebit = isDebitPlan(plan);
+                                                                return (
+                                                                    <div key={periodKey(review)} className="rounded border bg-white p-3 dark:bg-gray-700">
+                                                                        <p className="font-medium">{dateRange(review.periodStart, review.periodEnd)}</p>
+                                                                        <SettledPeriodReview
+                                                                            review={review}
+                                                                            currency={unit}
+                                                                            unitDefinitions={unitDefinitions}
+                                                                            precision={precision(allowance.unit)}
+                                                                            choreTitles={choreTitles}
+                                                                            memberNames={memberNames}
+                                                                        />
+                                                                        <div className="mt-2 flex justify-end">
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="outline"
+                                                                                onClick={() => handleSettlePeriod(allowance, review)}
+                                                                                disabled={locked || offline}
+                                                                            >
+                                                                                <RotateCcw className="mr-1 h-4 w-4" />
+                                                                                {isDebit ? 'Reopen and take back' : 'Reopen and pay'}{' '}
+                                                                                {movedText({ [allowance.unit]: plan.amountInUnit, ...plan.other })}
+                                                                            </Button>
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </details>
+                                                )}
+                                            </CardContent>
+                                            {hasAnyPeriodsToShow && allowance && (
+                                                <CardFooter className="bg-gray-100 dark:bg-gray-800/50 p-4 flex flex-col items-start space-y-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                            <Label htmlFor={`editAmount-${member.id}`} className="font-semibold text-lg whitespace-nowrap">
+                                                                Total Due:
+                                                            </Label>
+                                                            <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden">
+                                                                <span className="pl-2 pr-1 text-lg font-semibold">{unit}</span>
+                                                                <Input
+                                                                    id={`editAmount-${member.id}`}
+                                                                    type="number"
+                                                                    value={displayTotal}
+                                                                    className="w-28 text-lg font-semibold border-0 rounded-none focus-visible:ring-0"
+                                                                    readOnly
+                                                                    aria-label={`Submitted total for ${member.name}`}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                        <div className="text-xs text-muted-foreground pl-1 h-4">
+                                                            {totals.fixedInUnit === 0 && !hasOtherFixed ? (
+                                                                <span>&nbsp;</span>
+                                                            ) : (
+                                                                <>
+                                                                    {'('}
+                                                                    {totals.fixedInUnit > 0 && (
+                                                                        <span>
+                                                                            Deposit amount includes{' '}
+                                                                            {formatBalances({ [unit]: totals.fixedInUnit }, unitDefinitions)}
+                                                                        </span>
+                                                                    )}
+                                                                    {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
+                                                                    {hasOtherFixed && (
+                                                                        <span>Also depositing {formatBalances(totals.fixedOther, unitDefinitions)}</span>
+                                                                    )}
+                                                                    {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                    <Button
+                                                        onClick={() => handleSettleAll(allowance)}
+                                                        disabled={
+                                                            locked ||
+                                                            offline ||
+                                                            together.length === 0 ||
+                                                            (parseFloat(displayTotal || '0') === 0 && !hasOtherUnits)
+                                                        }
+                                                        variant={parseFloat(displayTotal || '0') < 0 ? 'destructive' : 'default'}
+                                                        size="lg"
+                                                    >
+                                                        {processingMemberId === member.id ? (
+                                                            <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+                                                        ) : parseFloat(displayTotal || '0') < 0 ? (
+                                                            <TrendingDown className="h-5 w-5 mr-2" />
+                                                        ) : (
+                                                            <DollarSign className="h-5 w-5 mr-2" />
+                                                        )}
+                                                        {processingMemberId === member.id
+                                                            ? 'Processing...'
+                                                            : parseFloat(displayTotal || '0') < 0
+                                                              ? 'Withdraw Amount'
+                                                              : 'Deposit Amount'}
+                                                    </Button>
+                                                </CardFooter>
+                                            )}
+                                        </>
                                     )}
                                 </Card>
                             );
