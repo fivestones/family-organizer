@@ -7,13 +7,13 @@ import { bindDevice } from '@family-organizer/data/powersync';
 import { SessionManager, type SessionSnapshot } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
 import { MainNav } from '@/components/MainNav';
-import NavbarDate from '@/components/NavbarDate';
+import { useFamilyDay } from './useFamilyDay';
 import DebugTimeWidget from '@/components/debug/DebugTimeWidget';
 import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegistration';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/toaster';
-import { principalKey, useFamilyMembers, type Principal } from '@/lib/data';
+import { formatDay, principalKey, useFamilyMembers, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
@@ -99,6 +99,9 @@ const personName = (principal: Principal, names: ReadonlyMap<string, string>) =>
 function SignedIn({ manager, snapshot, storageMode, children }: { manager: SessionManager; snapshot: SessionSnapshot; storageMode: StorageMode; children: React.ReactNode }) {
     const device = snapshot.device!;
     const { principal } = device;
+    // This frame is client-only. Include the date on the first layout so that mounting it does not
+    // change the navigation slot during the first ResizeObserver delivery in WebKit.
+    const { today } = useFamilyDay();
     const { data: members } = useFamilyMembers();
     const names = useMemo(() => new Map(members.map((member) => [member.id, member.name])), [members]);
 
@@ -169,14 +172,16 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                             Family Organizer
                         </Link>
                         {/* Constrain the invisible navigation measurement strip to its slot on narrow screens. */}
-                        <MainNav className="min-w-0 flex-1 [&>div[aria-hidden=true]]:max-w-full [&>div[aria-hidden=true]]:overflow-hidden" />
+                        <MainNav className="h-9 min-w-0 flex-1 [contain:size] [&>div[aria-hidden=true]]:max-w-full [&>div[aria-hidden=true]]:overflow-hidden" />
                     </div>
                     <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                         <CalendarHeaderControls />
                         <DashboardRouteViewPill />
                         <DashboardEditButton />
                         <SyncBadge db={device.db} />
-                        <NavbarDate />
+                        <time dateTime={today} className="mr-4 hidden text-sm font-medium sm:inline-block">
+                            {formatDay(today, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }, 'en-US')}
+                        </time>
                         <UserMenu />
                     </div>
                 </ThemedHeader>
