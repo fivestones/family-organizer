@@ -1906,7 +1906,7 @@ const Calendar = ({
             if (choreId) {
                 const occurrenceDate = getCalendarOccurrenceDateKey(calendarEvent);
                 setChoreDetailChoreId(choreId);
-                setChoreDetailDate(parseISO(`${occurrenceDate}T00:00:00`));
+                setChoreDetailDate(new Date(`${occurrenceDate}T00:00:00Z`)); // The detail reads a day at UTC midnight.
             }
         } else {
             setEventDetailOpen(true);
@@ -3871,7 +3871,7 @@ const Calendar = ({
                     const choreId = String((item as any).sourceChoreId || '').trim();
                     if (choreId) {
                         setChoreDetailChoreId(choreId);
-                        setChoreDetailDate(parseISO(`${occurrenceDateKey}T00:00:00`));
+                        setChoreDetailDate(new Date(`${occurrenceDateKey}T00:00:00Z`)); // The detail reads a day at UTC midnight.
                     }
                 } else {
                     setEventDetailOpen(true);

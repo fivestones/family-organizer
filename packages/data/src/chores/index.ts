@@ -37,6 +37,19 @@ export {
     type NotDoneInput,
     type NotDoneResult,
 } from './marking';
+export {
+    addDays,
+    dateToDay,
+    dayToDate,
+    daysBetween,
+    deviceTimeZone,
+    familyDay,
+    formatDay,
+    isDay,
+    isTimeZone,
+    wallClock,
+    weekdayOf,
+} from './family-day';
 export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
 export { nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
@@ -119,10 +132,12 @@ export {
     allowancePeriodDetails,
     allowancePeriodForDate,
     allowanceRule,
+    allowanceWindows,
     choreDaysForMemberInPeriod,
     expandUpForGrabsAwardIds,
     upForGrabsClaims,
     type AllowancePeriod,
+    type AllowanceWindow,
     type UpForGrabsClaims,
 } from './allowance';
 export { readAllowanceBoard, toAllowanceBoard, useAllowanceBoard, type AllowanceBoard } from './allowance-board';

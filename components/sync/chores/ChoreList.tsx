@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Loader2, Trash2 } from 'lucide-react';
-import { choreOccursOnDate, type ChoreSchedulePatch } from '@/lib/chore-schedule';
+import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';
@@ -17,6 +17,8 @@ import ChoreDetailDialog from './ChoreDetailDialog';
 import type { CountdownSettings, SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
     assigneesOn,
+    familyDay,
+    formatDay,
     hasScheduledChildren,
     hasVisibleTaskSeriesContent,
     isActionableTask,
@@ -24,6 +26,7 @@ import {
     isSeriesActiveForDate,
     isTaskDone,
     newId,
+    occurrencesBetween,
     readChoreRemovalImpact,
     sortForDay,
     taskSeriesProgress,
@@ -262,11 +265,8 @@ function ChoreList({
         return date1.getUTCFullYear() === date2.getUTCFullYear() && date1.getUTCMonth() === date2.getUTCMonth() && date1.getUTCDate() === date2.getUTCDate();
     };
 
-    // FIX: Calculate "Today" based on Local Time mapped to UTC, not raw UTC timestamp.
-    // This matches how 'selectedDate' is created in ChoresTracker and prevents timezone overlap issues (e.g. late night CST vs UTC).
-    const now = new Date();
-    // The family's day runs past midnight to its boundary, and until then it is still today, not yesterday.
-    const localToday = todayDateKey ? new Date(`${todayDateKey}T00:00:00Z`) : new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    // The family's today, from the board, which reads it by the household's day boundary and time zone.
+    const localToday = new Date(`${todayDateKey || familyDay(new Date(), scheduleSettings)}T00:00:00Z`);
     const isToday = isSameDay(safeSelectedDate, localToday);
     const isPastDate = safeSelectedDate.getTime() < localToday.getTime();
     const canBackfillTaskProgress = isPastDate && canEditChores;
@@ -274,6 +274,7 @@ function ChoreList({
     const canBackfillChoreCompletion = isPastDate && canEditChores;
     const isChoreCompletionReadOnly = isPastDate && !canEditChores;
     const formattedSelectedDate = selectedDateKey || safeSelectedDate.toISOString().slice(0, 10);
+    const longSelectedDateLabel = formatDay(formattedSelectedDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
     const selectedDateIsToday = todayDateKey ? formattedSelectedDate === todayDateKey : isToday;
 
     // Each chore's task series, and whose each one is.
@@ -290,14 +291,9 @@ function ChoreList({
     const seriesOf = (chore: Chore) => seriesByChore.get(chore.id) ?? [];
     const completionsOf = (chore: Chore) => completions.filter((completion) => completion.choreId === chore.id);
 
-    const shouldShowChore = (chore: Chore) => {
-        try {
-            return choreOccursOnDate(chore, safeSelectedDate);
-        } catch (error) {
-            console.error(`Error processing RRULE for chore ${chore.id}:`, error);
-            return false;
-        }
-    };
+    // Whether a chore falls due on the day, by the same schedule that says whose turn it is: one decision, on the
+    // day's own key.
+    const shouldShowChore = (chore: Chore) => occurrencesBetween(chore, safeSelectedDate, safeSelectedDate).length > 0;
 
     const isSeriesPulledForwardToday = (chore: Chore, series: TaskSeries) =>
         pageMode === 'tasks' &&
@@ -688,18 +684,8 @@ function ChoreList({
                         </div>
                         <p className="mt-1 text-sm leading-5">
                             {canBackfillChoreCompletion
-                                ? `You are editing chore completion for ${safeSelectedDate.toLocaleDateString(undefined, {
-                                      weekday: 'long',
-                                      month: 'long',
-                                      day: 'numeric',
-                                      year: 'numeric',
-                                  })}. Changes are credited to the selected member and recorded as marked by you.`
-                                : `You can review chore completion for ${safeSelectedDate.toLocaleDateString(undefined, {
-                                      weekday: 'long',
-                                      month: 'long',
-                                      day: 'numeric',
-                                      year: 'numeric',
-                                  })}, but only a parent can change a past date.`}
+                                ? `You are editing chore completion for ${longSelectedDateLabel}. Changes are credited to the selected member and recorded as marked by you.`
+                                : `You can review chore completion for ${longSelectedDateLabel}, but only a parent can change a past date.`}
                         </p>
                     </li>
                 ) : null}
@@ -1208,7 +1194,7 @@ function ChoreList({
                                                 </div>
                                             )}
 
-                                            {(series.pullForwardCount || 0) > 0 && !choreOccursOnDate(chore, safeSelectedDate) && (
+                                            {(series.pullForwardCount || 0) > 0 && !shouldShowChore(chore) && (
                                                 <div className="mb-2 flex items-center gap-1.5 rounded bg-blue-50 border border-blue-200 px-2 py-1 text-xs text-blue-700">
                                                     <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
                                                     Pulled forward
@@ -1235,12 +1221,12 @@ function ChoreList({
                                                 currentMemberId={currentUser?.id || null}
                                                 currentMemberName={currentUser?.id ? familyMemberNamesById[currentUser.id] : undefined}
                                                 showDetails={showDetails}
-                                                selectedDateKey={safeSelectedDate.toISOString().slice(0, 10)}
+                                                selectedDateKey={formattedSelectedDate}
                                                 detailContext={{
                                                     choreTitle: chore.title,
                                                     seriesName: series.name,
                                                     ownerName,
-                                                    selectedDateLabel: safeSelectedDate.toLocaleDateString(undefined, {
+                                                    selectedDateLabel: formatDay(formattedSelectedDate, {
                                                         weekday: 'short',
                                                         month: 'short',
                                                         day: 'numeric',

@@ -49,3 +49,25 @@ test('the retired dashboards are kept at an address of their own: the family ove
     // In the header, and as a widget of its own.
     await expect(page.getByText('Daily XP', { exact: true })).toHaveCount(2);
 });
+
+// East of UTC the old date strip under Home's date drew each day's midnight as the UTC date before it, so every card
+// was labelled a day early. Home now opens on the family's today and its strip steps through the family's days.
+test.describe('in Kathmandu', () => {
+    test.use({ timezoneId: 'Asia/Kathmandu' });
+
+    test("Home opens on the family's today, and its date strip shows and picks the right days", async ({ page }) => {
+        // Sunday Nov 8, 8 pm in Kathmandu.
+        await page.clock.setFixedTime(new Date('2026-11-08T14:15:00Z'));
+        await openAs(page, 'Dana', '2468');
+        await expect(page.getByRole('heading', { name: "Dana's Day", level: 1 })).toBeVisible();
+
+        const dateButton = page.locator('button:visible', { hasText: 'Sun, Nov 8, 2026' });
+        await expect(dateButton).toContainText('Today');
+        await dateButton.click();
+        await expect(page.getByRole('button', { name: 'Sunday, November 8' })).toHaveAttribute('aria-pressed', 'true');
+        await page.getByRole('button', { name: 'Monday, November 9' }).click();
+
+        const picked = page.locator('button:visible', { hasText: 'Mon, Nov 9, 2026' });
+        await expect(picked).toContainText('Selected date');
+    });
+});

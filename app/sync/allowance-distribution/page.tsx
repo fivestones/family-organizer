@@ -2,8 +2,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { RRuleSet } from 'rrule';
-import { format, startOfDay, endOfDay, isBefore, isEqual, addDays } from 'date-fns'; // For formatting dates
+import { format } from 'date-fns';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,11 +34,17 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
 import { ParentOnly } from '@/components/sync/ParentOnly';
+import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { PendingAllowancePolicyNotice } from '@/components/allowance/PendingAllowancePolicyNotice';
 import {
     allowancePeriodDetails as calculatePeriodDetails,
     allowancePeriodForDate as getAllowancePeriodForDate,
     allowanceRule as createRRuleWithStartDate,
+    addDays as addDayKeys,
+    allowanceWindows,
+    dateToDay,
+    dayToDate,
+    wallClock,
     expandUpForGrabsAwardIds as expandUpForGrabsAwardCompletionIds,
     markCompletionsPaid,
     requestFinance,
@@ -49,9 +54,20 @@ import {
     useFamilyMembers,
     useUnitDefinitions,
     type AllowancePayoutResult,
+    type Day,
     type AllowancePeriod,
     type FamilyMember,
 } from '@/lib/data';
+
+/**
+ * A family day, or a period's day at UTC midnight, on this device's clock at midnight, for date-fns to write out as
+ * the old page did. Written straight from a UTC midnight, a day west of UTC came out as the day before.
+ */
+function onLocalClock(day: Day | Date): Date {
+    const key = typeof day === 'string' ? day : dateToDay(day);
+    const [year, month, date] = key.split('-').map(Number);
+    return new Date(year, month - 1, date);
+}
 
 // --- Component Types ---
 
@@ -82,7 +98,7 @@ interface PendingAmountConfirmation {
 function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, periodEndDate: Date) {
     const calculated = `${currency.toUpperCase()} ${warning.calculatedAmount.toFixed(2)}`;
     const edited = `${currency.toUpperCase()} ${warning.editedAmount.toFixed(2)}`;
-    const periodLabel = format(periodEndDate, 'yyyy-MM-dd');
+    const periodLabel = dateToDay(periodEndDate);
 
     if (warning.kind === 'direction-change') {
         return `The period ending ${periodLabel} was calculated as ${calculated}, but the edit changes its direction to ${edited}.`;
@@ -102,7 +118,9 @@ export default function AllowanceDistributionPage() {
     // State still holds only members WITH pending periods after processing
     const [processedAllowances, setProcessedAllowances] = useState<MemberAllowanceInfo[]>([]);
     const [processingMemberId, setProcessingMemberId] = useState<string | null>(null); // Track processing state for specific member actions
-    const [simulatedDate, setSimulatedDate] = useState<Date>(() => startOfDay(new Date()));
+    // The family's today, and the day the page works out what is due as of: today, unless a parent picks another.
+    const { today, isLoading: isTodayLoading } = useFamilyDay();
+    const [simulatedDay, chooseSimulatedDay] = useShownDay(today);
     const [locallyProcessedPeriodIds, setLocallyProcessedPeriodIds] = useState<ReadonlySet<string>>(() => new Set());
     const [pendingAmountConfirmation, setPendingAmountConfirmation] = useState<PendingAmountConfirmation | null>(null);
 
@@ -113,7 +131,7 @@ export default function AllowanceDistributionPage() {
     // Fetch necessary data for calculations
     const memberQuery = useFamilyMembers();
     const boardQuery = useAllowanceBoard();
-    const isDataLoading = memberQuery.isLoading || boardQuery.isLoading;
+    const isDataLoading = memberQuery.isLoading || boardQuery.isLoading || isTodayLoading;
     const dataError = memberQuery.error || boardQuery.error;
 
     const typedData = useMemo(
@@ -132,7 +150,7 @@ export default function AllowanceDistributionPage() {
 
     // --- Calculation and Processing Logic ---
     const processAllowanceData = useCallback(
-        async (currentSimulatedDate: Date) => {
+        async (currentDay: Day) => {
             if (isDataLoading || !typedData) {
                 console.log('Data still loading or not available for processing.');
                 return;
@@ -176,7 +194,7 @@ export default function AllowanceDistributionPage() {
                         const lastAwardedPeriod = getAllowancePeriodForDate(lastAwardedDate, member.allowanceRrule, allowanceStartDate);
                         if (lastAwardedPeriod) {
                             // Start searching for the *next* period boundary after the last processed one ended
-                            searchStartDate = addDays(lastAwardedPeriod.endDate, 1);
+                            searchStartDate = dayToDate(addDayKeys(dateToDay(lastAwardedPeriod.endDate), 1));
                         }
                     }
                     // Never past work that is still unpaid, whichever period was paid last.
@@ -185,119 +203,34 @@ export default function AllowanceDistributionPage() {
                         searchStartDate = toUTCDate(`${earliestUnpaid}T00:00:00Z`);
                     }
 
-                    // 2. Generate relevant RRULE occurrences (period boundaries)
-                    const rruleSet = new RRuleSet();
-                    rruleSet.rrule(rule as unknown as Parameters<RRuleSet['rrule']>[0]);
-
-                    // Add allowanceStartDate as a potential boundary if it's not already an occurrence
-                    // and if our search needs to start there.
-                    // This ensures the very first period starts correctly.
-                    rruleSet.rdate(allowanceStartDate);
-
-                    // Generate occurrences from the allowance start up to a bit past the simulated date + delay
-                    // to ensure we capture the end boundary of the current or last relevant period.
-                    const futureBuffer = addDays(currentSimulatedDate, Math.max(7, delayDays + 1)); // Look ahead a bit
-                    const occurrences = rruleSet.between(
-                        allowanceStartDate, // Always start from the absolute beginning for boundary finding
-                        toUTCDate(futureBuffer), // Look into the future
-                        true // inc=true
-                    );
-
-                    // Ensure occurrences are sorted and unique, and include the effective start date implicitly via allowanceStartDate
-                    let periodBoundaries = [...occurrences] // Start with generated occurrences
-                        .map((d) => toUTCDate(d).getTime()) // Convert to milliseconds for unique check
-                        .filter((value, index, self) => self.indexOf(value) === index) // Get unique timestamps
-                        .map((ts) => new Date(ts)) // Convert back to Date objects
-                        .sort((a, b) => a.getTime() - b.getTime()); // Sort chronologically
-
-                    // Prepend allowanceStartDate if it's not the first boundary already
-                    if (periodBoundaries.length === 0 || periodBoundaries[0].getTime() > allowanceStartDate.getTime()) {
-                        periodBoundaries.unshift(allowanceStartDate);
-                    }
+                    // 2. Its periods from there to the one the day in view is in, by the family's days. A period whose
+                    // payday has not come is shown with the day it can be paid, while it runs and through any delay.
+                    const windows = allowanceWindows(member.allowanceRrule, allowanceStartDate, delayDays, searchStartDate, currentDay);
 
                     const memberPendingPeriods: CalculatedPeriod[] = [];
-
-                    // 3. Iterate through boundaries to define periods
-                    for (let i = 0; i < periodBoundaries.length; i++) {
-                        let periodStartDate = periodBoundaries[i];
-                        // The next boundary defines the end of the *current* period.
-                        const nextBoundary = periodBoundaries[i + 1];
-
-                        // If there's no next boundary, we can't define the end yet.
-                        if (!nextBoundary && periodBoundaries.length > 0) {
-                            // If only one boundary (start date), need to calc potential end based on rule
-                            // This case might need refinement depending on desired behavior for single-occurrence rules
-                            console.log(`Only one boundary found (${periodStartDate.toISOString()}), cannot define end for member ${member.id}`);
-                            break;
-                        }
-                        if (!nextBoundary) break; // Exit if no next boundary
-
-                        // Period ends the day BEFORE the next boundary.
-                        const periodEndDate = addDays(nextBoundary, -1);
-
-                        // Skip periods that entirely finished before our searchStartDate logic needs adjustment
-                        // We need to *generate* all periods from start, but only consider *processing* those ending after searchStartDate
-                        if (periodEndDate < searchStartDate) {
-                            continue;
-                        }
-
-                        // Ensure start date is not after end date (can happen with boundary logic)
-                        if (periodStartDate > periodEndDate) {
-                            console.warn('Calculated period start date is after end date, adjusting start.', {
-                                periodStartDate,
-                                periodEndDate,
-                            });
-                            periodStartDate = periodEndDate; // Adjust for single day period if needed
-                        }
-
-                        // Filter completions for THIS specific period
-                        const periodStartMillis = periodStartDate.getTime();
-                        const periodEndMillis = addDays(periodEndDate, 1).getTime(); // Use day *after* end date for comparison
-
+                    for (const window of windows) {
+                        const periodStartMillis = window.startDate.getTime();
+                        const periodEndMillis = dayToDate(addDayKeys(dateToDay(window.endDate), 1)).getTime(); // The day after it ends.
                         const completionsForThisPeriod = memberUnawardedCompletions.filter((comp) => {
                             if (!comp.dateDue) return false;
                             const dueMillis = toUTCDate(`${comp.dateDue}T00:00:00Z`).getTime();
-                            // Completion due date must be >= period start AND < day after period end
                             return dueMillis >= periodStartMillis && dueMillis < periodEndMillis;
                         });
 
-                        // Calculate details
                         const details = calculatePeriodDetails(
                             member.id,
-                            periodStartDate,
-                            periodEndDate,
+                            window.startDate,
+                            window.endDate,
                             member.allowanceAmount,
                             chores,
                             completionsForThisPeriod
                         );
-
-                        if (details) {
-                            details.completionsToMark = expandUpForGrabsAwardCompletionIds(
-                                details.completionsToMark,
-                                upForGrabsClaims.completionIdsByWinnerId
-                            );
-                            // Determine payout due date and status
-                            const payoutDueDate = addDays(periodEndDate, delayDays);
-                            const isDue = isBefore(payoutDueDate, currentSimulatedDate) || isEqual(payoutDueDate, currentSimulatedDate);
-                            // Check if simulated date falls within the period (inclusive start, inclusive end)
-                            const isInProgress =
-                                (isBefore(periodStartDate, currentSimulatedDate) || isEqual(periodStartDate, currentSimulatedDate)) &&
-                                isBefore(currentSimulatedDate, addDays(periodEndDate, 1));
-
-                            if (isInProgress && !isDue) {
-                                // If it's currently in progress AND not yet due for payout
-                                details.status = 'in-progress';
-                            } else if (isDue) {
-                                // If the payout due date has passed or is today
-                                details.status = 'pending'; // Mark as pending payout calculation/action
-                            } else {
-                                // Period ends in the future and payout isn't due yet - skip display for now
-                                continue;
-                            }
-
-                            memberPendingPeriods.push(details);
-                        }
-                    } // End loop through boundaries
+                        details.completionsToMark = expandUpForGrabsAwardCompletionIds(details.completionsToMark, upForGrabsClaims.completionIdsByWinnerId);
+                        details.payableOn = window.payableOn;
+                        // Running, or ended and waiting out its delay: not yet to be paid. Due from its payday on.
+                        details.status = window.state === 'due' ? 'pending' : 'in-progress';
+                        memberPendingPeriods.push(details);
+                    }
 
                     if (memberPendingPeriods.length > 0) {
                         // No need to sort again if boundaries were sorted
@@ -379,13 +312,13 @@ export default function AllowanceDistributionPage() {
     // Trigger processing when fetched data changes OR simulatedDate changes
     useEffect(() => {
         if (!isDataLoading && typedData) {
-            processAllowanceData(simulatedDate); // Pass the simulated date
+            processAllowanceData(simulatedDay);
         }
         if (dataError) {
             setError(dataError as Error);
             setIsLoading(false);
         }
-    }, [isDataLoading, typedData, dataError, processAllowanceData, simulatedDate]);
+    }, [isDataLoading, typedData, dataError, processAllowanceData, simulatedDay]);
 
     // --- Event Handlers ---
 
@@ -396,7 +329,7 @@ export default function AllowanceDistributionPage() {
             setLocallyProcessedPeriodIds((current) => addProcessedPeriodIds(current, [period.id]));
             toast({
                 title: 'Period Skipped',
-                description: `Allowance period ending ${format(period.periodEndDate, 'yyyy-MM-dd')} marked as skipped.`,
+                description: `Allowance period ending ${dateToDay(period.periodEndDate)} marked as skipped.`,
             });
         } catch (err: any) {
             console.error('Error skipping period:', err);
@@ -461,7 +394,7 @@ export default function AllowanceDistributionPage() {
             primaryCurrency
         );
 
-        const description = `Allowance distribution for period ending ${format(period.periodEndDate, 'yyyy-MM-dd')}`;
+        const description = `Allowance distribution for period ending ${dateToDay(period.periodEndDate)}`;
 
         try {
             const result = await requestFinance<AllowancePayoutResult>({
@@ -484,7 +417,7 @@ export default function AllowanceDistributionPage() {
             if (result.processedPeriodIds.length === 0) {
                 toast({
                     title: 'Period Already Processed',
-                    description: `The period ending ${format(period.periodEndDate, 'yyyy-MM-dd')} was already recorded. No money moved.`,
+                    description: `The period ending ${dateToDay(period.periodEndDate)} was already recorded. No money moved.`,
                 });
                 return;
             }
@@ -496,10 +429,7 @@ export default function AllowanceDistributionPage() {
             );
             toast({
                 title: Object.values(result.amountsByCurrency).some((amount) => amount < 0) ? 'Period Processed' : 'Period Deposited',
-                description: `${formatBalances(processedAmounts, unitDefinitions)} for period ending ${format(
-                    period.periodEndDate,
-                    'yyyy-MM-dd'
-                )} processed.`,
+                description: `${formatBalances(processedAmounts, unitDefinitions)} for period ending ${dateToDay(period.periodEndDate)} processed.`,
             });
         } catch (err: any) {
             console.error('Error processing period deposit/withdrawal:', err);
@@ -557,19 +487,21 @@ export default function AllowanceDistributionPage() {
             return;
         }
 
-        const description = `Allowance distribution covering periods up to ${format(
-            allowanceInfo.pendingPeriods[allowanceInfo.pendingPeriods.length - 1].periodEndDate,
-            'yyyy-MM-dd'
-        )}`;
+        // Named for the last period this payment covers, never one still running.
+        const payable = allowanceInfo.pendingPeriods.filter((period) => period.status === 'pending');
+        const lastPayable = payable[payable.length - 1];
+        if (!lastPayable) {
+            setProcessingMemberId(null);
+            return;
+        }
+        const description = `Allowance distribution covering periods up to ${dateToDay(lastPayable.periodEndDate)}`;
 
         try {
-            const periods = allowanceInfo.pendingPeriods
-                .filter((period) => period.status === 'pending')
-                .map((period) => {
+            const periods = payable.map((period) => {
                     const amountString = editablePeriodAmounts[period.id];
                     const editableAmount = amountString?.trim() ? Number(amountString) : Number.NaN;
                     if (!Number.isFinite(editableAmount)) {
-                        throw new Error(`Enter a valid amount for the period ending ${format(period.periodEndDate, 'yyyy-MM-dd')}.`);
+                        throw new Error(`Enter a valid amount for the period ending ${dateToDay(period.periodEndDate)}.`);
                     }
                     return {
                         id: period.id,
@@ -697,17 +629,17 @@ export default function AllowanceDistributionPage() {
                             <PopoverTrigger asChild>
                                 <Button
                                     variant={'outline'}
-                                    className={cn('w-[200px] justify-start text-left font-normal', !simulatedDate && 'text-muted-foreground')}
+                                    className={cn('w-[200px] justify-start text-left font-normal')}
                                 >
                                     <CalendarIcon className="mr-2 h-4 w-4" />
-                                    {simulatedDate ? format(simulatedDate, 'PPP') : <span>Pick a date</span>}
+                                    {format(onLocalClock(simulatedDay), 'PPP')}
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-auto p-0">
                                 <Calendar
                                     mode="single"
-                                    selected={simulatedDate}
-                                    onSelect={(date) => setSimulatedDate(date ? startOfDay(date) : startOfDay(new Date()))}
+                                    selected={onLocalClock(simulatedDay)}
+                                    onSelect={(date) => chooseSimulatedDay(date ? wallClock(date).day : today)}
                                     initialFocus
                                 />
                             </PopoverContent>
@@ -762,7 +694,7 @@ export default function AllowanceDistributionPage() {
                                     </CardHeader>
                                     <CardContent className="p-4 space-y-4">
                                         <h3 className="text-lg font-semibold mb-2 border-b pb-2">
-                                            Pending Allowance Periods (up to {format(simulatedDate, 'PPP')})
+                                            Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})
                                         </h3>
                                         {!hasAnyPeriodsToShow ? (
                                             <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
@@ -771,28 +703,19 @@ export default function AllowanceDistributionPage() {
                                             </div>
                                         ) : (
                                             allowanceInfo.pendingPeriods.map((period) => {
-                                                // +++ UPDATED Date Formatting Logic +++
-                                                const startYear = period.periodStartDate.getFullYear();
-                                                const endYear = period.periodEndDate.getFullYear();
-                                                let displayDateRange = '';
-
-                                                if (isEqual(startOfDay(period.periodStartDate), startOfDay(period.periodEndDate))) {
-                                                    // Single-day period
-                                                    displayDateRange = format(period.periodStartDate, 'MMM d, yyyy');
-                                                } else {
-                                                    // Multi-day period
-                                                    const startDateFormatted = format(period.periodStartDate, 'MMM d');
-                                                    // Format end date, adding year conditionally
-                                                    const endDateFormatted = format(
-                                                        period.periodEndDate,
-                                                        startYear === endYear ? 'MMM d, yyyy' : 'MMM d, yyyy'
-                                                    );
-                                                    displayDateRange = `${startDateFormatted}${
-                                                        startYear !== endYear ? ', ' + startYear : ''
-                                                    } - ${endDateFormatted}`;
-                                                }
+                                                // The period's own days, written as the family's dates.
+                                                const periodStart = onLocalClock(period.periodStartDate);
+                                                const periodEnd = onLocalClock(period.periodEndDate);
+                                                const startYear = periodStart.getFullYear();
+                                                const endYear = periodEnd.getFullYear();
+                                                const displayDateRange =
+                                                    dateToDay(period.periodStartDate) === dateToDay(period.periodEndDate)
+                                                        ? format(periodStart, 'MMM d, yyyy')
+                                                        : `${format(periodStart, 'MMM d')}${startYear !== endYear ? ', ' + startYear : ''} - ${format(periodEnd, 'MMM d, yyyy')}`;
 
                                                 const isInProgress = period.status === 'in-progress';
+                                                // Not yet payable: still running, or ended and waiting out the member's delay.
+                                                const hasEnded = dateToDay(period.periodEndDate) < simulatedDay;
                                                 const periodFixedPrimary = allowanceInfo.member.allowanceCurrency
                                                     ? period.fixedRewardsEarned?.[allowanceInfo.member.allowanceCurrency.toUpperCase()] || 0
                                                     : 0;
@@ -814,10 +737,15 @@ export default function AllowanceDistributionPage() {
                                                                 {displayDateRange}{' '}
                                                                 {isInProgress && (
                                                                     <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">
-                                                                        (In Progress)
+                                                                        ({hasEnded ? 'Ended' : 'In Progress'})
                                                                     </span>
                                                                 )}
                                                             </p>
+                                                            {isInProgress && period.payableOn ? (
+                                                                <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
+                                                                    Ready to pay {format(onLocalClock(period.payableOn), 'EEE, MMM d')}
+                                                                </p>
+                                                            ) : null}
                                                             <PeriodBreakdown
                                                                 period={period}
                                                                 currency={allowanceInfo.member.allowanceCurrency!}

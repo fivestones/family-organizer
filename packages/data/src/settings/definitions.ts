@@ -12,6 +12,7 @@ import {
     type SettingKey,
     type SettingValues,
 } from './types';
+import { isTimeZone } from '../chores/family-day';
 
 /**
  * How one setting is stored: the name it is stored under, and how its stored JSON becomes a value.
@@ -36,6 +37,10 @@ export const SETTING_DEFINITIONS: { [K in SettingKey]: SettingDefinition<Setting
     householdSchedule: {
         name: HOUSEHOLD_SCHEDULE_SETTINGS_NAME,
         decode: (stored) => parseSharedScheduleSettings(stored ?? null),
+    },
+    householdTimeZone: {
+        name: 'householdTimeZone',
+        decode: (stored) => (isTimeZone(stored) ? stored : null),
     },
     countdown: {
         name: COUNTDOWN_SETTINGS_NAME,

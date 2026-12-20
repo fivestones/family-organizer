@@ -21,6 +21,8 @@ export const DEFAULT_ENABLED_CURRENCIES: readonly string[] = ['USD'];
 /** Every household-wide setting and the type of its value. */
 export interface SettingValues {
     householdSchedule: SharedScheduleSettings;
+    /** The IANA time zone a parent confirmed the family keeps its days in. `null` until one has: each device uses its own. */
+    householdTimeZone: string | null;
     countdown: CountdownSettings;
     enabledCurrencies: string[];
     /** `null` when the family has no photo. */

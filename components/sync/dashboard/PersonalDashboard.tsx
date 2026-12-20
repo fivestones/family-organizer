@@ -6,14 +6,17 @@ import { addDays, format } from 'date-fns';
 import { CalendarDays, CheckCircle2, ChevronDown, ListTodo, MessageCircle } from 'lucide-react';
 import Calendar from '@/components/sync/calendar/Calendar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import DateCarousel from '@/components/ui/DateCarousel';
+import DateCarousel from '@/components/sync/DateCarousel';
+import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { formatDateKeyUTC, localDateToUTC } from '@family-organizer/shared-core';
 import {
+    addDays as addDayKeys,
     assigneesOn,
     firstCompletion,
     hasFeedbackContent,
     hasScheduledChildren,
+    isDay,
     isDone,
     tasksForDate,
     useCalendar,
@@ -450,7 +453,9 @@ function DashboardSectionHeader({
 export default function PersonalDashboard() {
     const isDesktop = useIsDesktop();
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
-    const [selectedDateKey, setSelectedDateKey] = useState(() => formatDateKeyUTC(localDateToUTC(new Date())));
+    // The family's today, and the day the dashboard shows: today, unless someone picked another.
+    const { today: todayKey } = useFamilyDay();
+    const [selectedDateKey, chooseDateKey] = useShownDay(todayKey);
     const [datePickerOpen, setDatePickerOpen] = useState(false);
     const [memberPickerOpen, setMemberPickerOpen] = useState(false);
     const [layoutRef, layoutWidth] = useElementWidth<HTMLDivElement>();
@@ -465,8 +470,9 @@ export default function PersonalDashboard() {
         try {
             const savedMemberId = localStorage.getItem(SELECTED_MEMBER_KEY);
             if (savedMemberId) setSelectedMemberId(savedMemberId);
-            const savedDateKey = localStorage.getItem(SELECTED_DATE_KEY);
-            if (savedDateKey) setSelectedDateKey(savedDateKey);
+            // A day picked earlier is kept for the rest of that family day, and forgotten when the next one starts.
+            const saved = JSON.parse(localStorage.getItem(SELECTED_DATE_KEY) || 'null') as { day?: unknown; today?: unknown } | null;
+            if (saved && isDay(saved.day) && saved.today === todayKey) chooseDateKey(saved.day);
         } catch {
             // Ignore storage access issues.
         }
@@ -477,11 +483,11 @@ export default function PersonalDashboard() {
             if (selectedMemberId) {
                 localStorage.setItem(SELECTED_MEMBER_KEY, selectedMemberId);
             }
-            localStorage.setItem(SELECTED_DATE_KEY, selectedDateKey);
+            localStorage.setItem(SELECTED_DATE_KEY, JSON.stringify({ day: selectedDateKey, today: todayKey }));
         } catch {
             // Ignore storage access issues.
         }
-    }, [selectedDateKey, selectedMemberId]);
+    }, [selectedDateKey, selectedMemberId, todayKey]);
 
     const familyQuery = useFamilyMembers();
     const threadsQuery = useMessageThreads();
@@ -502,8 +508,7 @@ export default function PersonalDashboard() {
 
     const selectedDateUtc = useMemo(() => dateKeyToUtcDate(selectedDateKey), [selectedDateKey]);
     const selectedDateLocal = useMemo(() => dateKeyToLocalDate(selectedDateKey), [selectedDateKey]);
-    const nextSelectedDateKey = useMemo(() => format(addDays(selectedDateLocal, 1), 'yyyy-MM-dd'), [selectedDateLocal]);
-    const todayKey = formatDateKeyUTC(localDateToUTC(new Date()));
+    const nextSelectedDateKey = useMemo(() => addDayKeys(selectedDateKey, 1), [selectedDateKey]);
     const isSelectedToday = selectedDateKey === todayKey;
 
     const memberNamesById = useMemo(
@@ -1013,9 +1018,10 @@ export default function PersonalDashboard() {
                                 </PopoverTrigger>
                                 <PopoverContent align="end" className="w-[min(92vw,640px)] p-2">
                                     <DateCarousel
-                                        initialDate={selectedDateLocal}
-                                        onDateSelect={(nextDate) => {
-                                            setSelectedDateKey(formatDateKeyUTC(localDateToUTC(nextDate)));
+                                        day={selectedDateKey}
+                                        today={todayKey}
+                                        onSelect={(day) => {
+                                            chooseDateKey(day);
                                             setDatePickerOpen(false);
                                         }}
                                     />

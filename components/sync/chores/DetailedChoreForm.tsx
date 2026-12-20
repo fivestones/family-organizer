@@ -10,6 +10,7 @@ import CurrencySelector from '@/components/CurrencySelector';
 import ChoreRecurrenceFields from '@/components/ChoreRecurrenceFields';
 import ChoreScheduleActions from '@/components/ChoreScheduleActions';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
+import { firstOccurrences, followStartDate, formatOccurrence } from './recurrence-start';
 import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import { getChorePauseStatus } from '@/lib/chore-schedule';
 import { getDefaultRecurrenceUiState, normalizeRrule, parseRecurrenceUiStateFromRrule, serializeRecurrenceToRrule, type RecurrenceUiState } from '@/lib/recurrence';
@@ -589,6 +590,9 @@ function DetailedChoreForm({
         ((assignees.length > 0 || (useRotation && rotationOrder.length > 0)) && choreForPreview.rrule) // Only show if recurrence is set
     );
     const startDateValue = startDate instanceof Date && !Number.isNaN(startDate.getTime()) ? startDate.toISOString().slice(0, 10) : '';
+    // The first two days the chore falls due as the form stands, so a repeat that begins later than its start date
+    // is seen before it is saved.
+    const firstDue = choreForPreview.rrule && startDateValue ? firstOccurrences(choreForPreview) : null;
     const activePauseStatus = initialChore ? getChorePauseStatus(initialChore) : { kind: 'none' as const, pauseState: null };
     const recurrenceEditingDisabled = activePauseStatus.kind === 'scheduled' || activePauseStatus.kind === 'paused' || activePauseStatus.kind === 'ended';
     const familyDayStartsAt = scheduleSettings?.dayBoundaryTime || '03:00';
@@ -809,6 +813,9 @@ function DetailedChoreForm({
                         if (dateValue) {
                             const [year, month, day] = dateValue.split('-').map(Number);
                             setStartDate(new Date(Date.UTC(year, month - 1, day)));
+                            // A new chore's weekday, monthday and month follow the date until someone sets them. A
+                            // saved chore's repeat is kept as it was saved.
+                            if (!initialChore) setRecurrenceUi((current) => followStartDate(current, startDateValue, dateValue));
                         }
                     }}
                     required
@@ -824,6 +831,31 @@ function DetailedChoreForm({
                 setRecurrenceUi={setRecurrenceUi}
                 disableEditing={recurrenceEditingDisabled}
             />
+
+            {firstDue && firstDue.days.length > 0 ? (
+                <div
+                    data-testid="chore-first-occurrences"
+                    className={
+                        firstDue.firstIsLater
+                            ? 'flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'
+                            : 'flex gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700'
+                    }
+                >
+                    {firstDue.firstIsLater ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> : null}
+                    <div className="space-y-0.5">
+                        <p>
+                            <span className="font-medium">First due</span> {formatOccurrence(firstDue.days[0])}
+                            {firstDue.days[1] ? <span className="text-muted-foreground"> · then {formatOccurrence(firstDue.days[1])}</span> : null}
+                        </p>
+                        {firstDue.firstIsLater ? (
+                            <p className="text-xs">
+                                It starts {formatOccurrence(startDateValue)}, but this repeat first falls on {formatOccurrence(firstDue.days[0])}. Check
+                                the days before saving.
+                            </p>
+                        ) : null}
+                    </div>
+                </div>
+            ) : null}
 
             {initialChore && onScheduleAction ? (
                 <ChoreScheduleActions

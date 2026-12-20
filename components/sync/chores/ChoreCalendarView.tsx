@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getChoreOccurrencesInRange } from '@/lib/chore-schedule';
-import { assigneesOn, isDone, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
+import { assigneesOn, dayToDate, isDone, occurrencesBetween, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { cn } from '@/lib/utils';
 import { useDebouncedCallback } from 'use-debounce';
 
@@ -30,7 +30,7 @@ const DOT_CLASSES: Record<DotStatus, string> = {
 /** Who the chore falls to on each day it is due between two dates, and which of them have done it. */
 function assignmentGrid(chore: Chore, completions: readonly ChoreCompletion[], startDate: Date, endDate: Date): Grid {
   const grid: Grid = {};
-  for (const date of getChoreOccurrencesInRange(chore, toUTCDate(startDate), toUTCDate(endDate))) {
+  for (const date of occurrencesBetween(chore, toUTCDate(startDate), toUTCDate(endDate))) {
     const day = toUTCDate(date);
     const dateStr = day.toISOString().split('T')[0];
     grid[dateStr] = {};
@@ -55,7 +55,8 @@ interface ChoreCalendarViewProps {
 const NO_COMPLETIONS: readonly ChoreCompletion[] = [];
 
 const ChoreCalendarView: React.FC<ChoreCalendarViewProps> = ({ chore, completions = NO_COMPLETIONS, familyMembers: everyone, anchorDate }) => {
-  const today = useMemo(() => toUTCDate(new Date()), []);
+  const { today: todayKey } = useFamilyDay();
+  const today = useMemo(() => dayToDate(todayKey), [todayKey]);
   const scrollAnchorDate = useMemo(() => {
     if (anchorDate instanceof Date && !Number.isNaN(anchorDate.getTime())) {
       return toUTCDate(anchorDate);

@@ -39,3 +39,41 @@ test('a parent pays a finished week of allowance, and the chore it paid for is m
         .toEqual([{ amount: 1.43, currency: 'USD' }]);
     expect(await query(`SELECT allowance_awarded FROM chore_completions WHERE completed_by = $1`, [ELI])).toEqual([{ allowance_awarded: true }]);
 });
+
+// Paydays by the family's days. With no delay, a Monday-to-Sunday week can be paid on its Sunday in every zone; the
+// walkthrough's Kathmandu family still saw it In Progress on Sunday evening, and Chicago's deposits named Saturday.
+
+async function weekFromMonday() {
+    await query(`UPDATE family_members SET allowance_start_date = '2026-11-02', allowance_payout_delay_days = 0 WHERE id = $1`, [ELI]);
+    await query(`DELETE FROM chore_completions`);
+    await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-11-03', now())`, [DISHES, ELI]);
+}
+
+const deposits = () =>
+    query(`SELECT t.amount, t.description FROM allowance_transactions t JOIN allowance_envelopes e ON e.id = t.envelope_id WHERE e.family_member_id = $1 AND t.transaction_type <> 'init'`, [ELI]);
+
+for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
+    test.describe(`in ${zone}`, () => {
+        test.use({ timezoneId: zone });
+
+        test('a week with no delay shows its payday while it runs and can be paid on its Sunday, named for Sunday', async ({ page }) => {
+            await weekFromMonday();
+            // Saturday evening, local time: still running, ready on Sunday.
+            await page.clock.setFixedTime(zone === 'Asia/Kathmandu' ? new Date('2026-11-07T14:15:00Z') : new Date('2026-11-08T02:00:00Z'));
+            await open(page);
+            await signInAs(page, 'Dana', '2468');
+            await page.goto('/allowance-distribution');
+            await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+            await expect(page.getByText('(In Progress)')).toBeVisible();
+            await expect(page.getByTestId('allowance-period-payable-on')).toHaveText('Ready to pay Sun, Nov 8');
+
+            // Sunday evening, local time.
+            await page.clock.setFixedTime(zone === 'Asia/Kathmandu' ? new Date('2026-11-08T14:15:00Z') : new Date('2026-11-09T02:00:00Z'));
+            await page.reload();
+            await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+            await expect(page.getByText('(In Progress)')).toHaveCount(0);
+            await page.getByRole('button', { name: 'Deposit Amount' }).click();
+            await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution covering periods up to 2026-11-08' }]);
+        });
+    });
+}

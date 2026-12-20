@@ -252,3 +252,99 @@ test('an address with no page is not found, as in the old app', async ({ page })
     const response = await page.goto('/no-such-page');
     expect(response?.status()).toBe(404);
 });
+
+// The family's days, west and east of UTC. The walkthroughs ran these dates in Chicago and Kathmandu and found a
+// chore missing on its first day, a Saturday chore missing on Saturday, Nov 1 missing from the date strip and the
+// heading a day behind the strip. The browser's clock and zone are set; the server keeps its own.
+
+const dueDays = () => query<{ date_due: string }>(`SELECT date_due::text FROM chore_completions WHERE completed_at IS NOT NULL ORDER BY date_due`);
+
+/** The days on the strip, in order. */
+const stripDays = (page: Page) => page.locator('[data-day]').evaluateAll((cards) => cards.map((card) => (card as HTMLElement).dataset.day));
+
+test.describe('in Chicago, where the clocks go back on Nov 1', () => {
+    test.use({ timezoneId: 'America/Chicago' });
+
+    test('a daily chore is on its first day, a Saturday chore on Saturday, and each day once on the strip', async ({ page }) => {
+        await query(`UPDATE chores SET start_date = '2026-11-02' WHERE id = $1`, [DISHES]);
+        await query(`UPDATE chores SET start_date = '2026-11-07', rrule = 'FREQ=WEEKLY;BYDAY=SA' WHERE id = $1`, [LAUNDRY]);
+        // Monday Nov 2, 6:30 pm in Chicago: already Tuesday in UTC.
+        await page.clock.setFixedTime(new Date('2026-11-03T00:30:00Z'));
+        await open(page);
+        await signInAs(page, 'Eli');
+        await openChores(page);
+
+        await expect(page.getByRole('heading', { name: 'Chores for Mon, Nov 2' })).toBeVisible();
+        const days = await stripDays(page);
+        expect(days).toContain('2026-11-01');
+        expect(new Set(days).size).toBe(days.length);
+        await expect(page.locator('[data-day="2026-11-02"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(chore(page, LAUNDRY)).toHaveCount(0);
+
+        await person(page, DISHES, ELI).click();
+        await expect.poll(dueDays).toEqual([{ date_due: '2026-11-02' }]);
+
+        // Saturday is five days on, one civil day at a time.
+        for (let step = 0; step < 5; step += 1) await page.getByRole('button', { name: 'Next day' }).click();
+        await expect(page.getByRole('heading', { name: 'Chores for Sat, Nov 7' })).toBeVisible();
+        await expect(chore(page, LAUNDRY)).toBeVisible();
+        await page.getByRole('button', { name: 'Next day' }).click();
+        await expect(page.getByRole('heading', { name: 'Chores for Sun, Nov 8' })).toBeVisible();
+        await expect(chore(page, LAUNDRY)).toHaveCount(0);
+    });
+});
+
+test.describe('on a device in Kathmandu, in a family that keeps Chicago time', () => {
+    test.use({ timezoneId: 'Asia/Kathmandu' });
+
+    test("the day is the family's, not the device's", async ({ page }) => {
+        await query(`INSERT INTO settings (name, value) VALUES ('householdTimeZone', to_jsonb('America/Chicago'::text))`);
+        // Saturday Nov 7, 9 pm in Chicago; Sunday morning in Kathmandu.
+        await page.clock.setFixedTime(new Date('2026-11-08T03:00:00Z'));
+        await open(page);
+        await signInAs(page, 'Eli');
+        await openChores(page);
+
+        await expect(page.getByRole('heading', { name: 'Chores for Sat, Nov 7' })).toBeVisible();
+        await person(page, DISHES, ELI).click();
+        await expect.poll(dueDays).toEqual([{ date_due: '2026-11-07' }]);
+    });
+});
+
+test.describe('the chore form in Chicago', () => {
+    test.use({ timezoneId: 'America/Chicago' });
+
+    test("a new weekly chore's weekday follows its start date, and a repeat that begins later is pointed out", async ({ page }) => {
+        // Monday Nov 2, 6:30 pm in Chicago.
+        await page.clock.setFixedTime(new Date('2026-11-03T00:30:00Z'));
+        await open(page);
+        await signInAs(page, 'Dana', '2468');
+        await openChores(page);
+
+        await page.getByRole('button', { name: /add chore/i }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.locator('#title').fill('Saturday sweep');
+        await dialog.getByRole('button', { name: /^Eli$/ }).click();
+        await dialog.locator('#chore-repeat-mode').selectOption('weekly');
+        await expect(dialog.getByTestId('chore-first-occurrences')).toContainText('First due Mon, Nov 2');
+
+        // The walkthrough moved the start to Saturday and kept a hidden Monday repeat.
+        await dialog.locator('#startDate').fill('2026-11-07');
+        const firstDue = dialog.getByTestId('chore-first-occurrences');
+        await expect(firstDue).toContainText('First due Sat, Nov 7');
+        await expect(firstDue).toContainText('then Sat, Nov 14');
+        await expect(firstDue).not.toContainText('Check the days');
+
+        // A repeat written out by hand that misses the start date is shown with its real first day.
+        await dialog.locator('#chore-repeat-mode').selectOption('rrule');
+        await dialog.locator('#chore-advanced-rrule').fill('FREQ=WEEKLY;BYDAY=MO');
+        await expect(firstDue).toContainText('First due Mon, Nov 9');
+        await expect(firstDue).toContainText('It starts Sat, Nov 7, but this repeat first falls on Mon, Nov 9');
+
+        await dialog.locator('#chore-repeat-mode').selectOption('weekly');
+        await dialog.getByRole('button', { name: /save chore/i }).click();
+        await expect
+            .poll(async () => query<{ start_date: string; rrule: string }>(`SELECT start_date::text, rrule FROM chores WHERE title = 'Saturday sweep'`))
+            .toEqual([{ start_date: '2026-11-07', rrule: expect.stringContaining('BYDAY=SA') }]);
+    });
+});

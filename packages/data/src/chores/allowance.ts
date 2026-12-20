@@ -1,4 +1,5 @@
 import { Frequency, RRule } from 'rrule';
+import { addDays, dateToDay } from './family-day';
 import { assigneesOn, isDone, occurrencesBetween, toUtcDay } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
 
@@ -28,6 +29,8 @@ export interface AllowancePeriod {
     fixedRewardsEarned: Record<string, number>;
     /** How much of the percentage chores up for grabs earned. */
     upForGrabsContributionPercentage: number;
+    /** The first family day a parent can pay it: its last day plus the member's delay. */
+    payableOn?: Day;
 }
 
 /** A recurrence rule on a start day, without its `RRULE:` label. `null` when there is none or it cannot be read. */
@@ -84,6 +87,58 @@ export function allowancePeriodForDate(date: Date, rrule: string | null | undefi
     } catch {
         return null;
     }
+}
+
+export interface AllowanceWindow {
+    /** UTC midnight. */
+    startDate: Date;
+    /** UTC midnight, inclusive. */
+    endDate: Date;
+    /** The first family day it can be paid: its last day plus the delay, so its last day itself when there is none. */
+    payableOn: Day;
+    /** `running` while the day given is in it, `waiting` once it has ended until it can be paid, `due` from then on. */
+    state: 'running' | 'waiting' | 'due';
+}
+
+/**
+ * A member's allowance periods, by the paydays their rule gives from its start date, up to the one `asOf` falls in.
+ * Each runs from a payday to the day before the next, the first from the start date, and is left out when it ended
+ * before `from`. Days are family days, compared as keys, so the answer is the same in every time zone; and the period
+ * `asOf` is in is always found, however far off its end, a month away or more.
+ */
+export function allowanceWindows(rrule: string | null | undefined, startDate: Day | Date, delayDays: number, from: Date, asOf: Day): AllowanceWindow[] {
+    const rule = allowanceRule(rrule, startDate);
+    if (!rule) return [];
+    const start = toUtcDay(startDate);
+    const today = toUtcDay(`${asOf}T00:00:00Z`);
+    if (today < start) return [];
+    const delay = Math.max(0, Math.floor(Number(delayDays) || 0));
+
+    let paydays: Date[];
+    try {
+        // Every payday to the day given, and the first after it, which closes the period it is in.
+        const after = rule.after(today, false);
+        paydays = [...rule.between(start, today, true), ...(after ? [after] : [])];
+    } catch {
+        return [];
+    }
+    const boundaries = Array.from(new Set([start, ...paydays].map((day) => toUtcDay(day).getTime())))
+        .sort((left, right) => left - right)
+        .map((time) => new Date(time));
+
+    const windows: AllowanceWindow[] = [];
+    for (let index = 0; index + 1 < boundaries.length; index += 1) {
+        const periodStart = boundaries[index];
+        const nextPayday = boundaries[index + 1];
+        if (!periodStart || !nextPayday || periodStart > today) break;
+        const lastDay = addDays(dateToDay(nextPayday), -1);
+        const periodEnd = toUtcDay(`${lastDay}T00:00:00Z`);
+        if (periodEnd < from) continue;
+        const payableOn = addDays(lastDay, delay);
+        const state = asOf >= payableOn ? 'due' : asOf <= lastDay ? 'running' : 'waiting';
+        windows.push({ startDate: periodStart, endDate: periodEnd, payableOn, state });
+    }
+    return windows;
 }
 
 /** The days of a period a chore falls to a member on. */

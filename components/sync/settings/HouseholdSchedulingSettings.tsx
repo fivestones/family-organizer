@@ -5,10 +5,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/components/ui/use-toast';
 import { getDefaultScheduleSettings, parseTimeOfDayToMinutes, type SharedScheduleSettings } from '@family-organizer/shared-core';
-import { PlusCircle, RefreshCcw, Trash2 } from 'lucide-react';
-import { saveSetting, setChoresTiming, useChores, useSetting } from '@/lib/data';
+import { Globe2, PlusCircle, RefreshCcw, Trash2 } from 'lucide-react';
+import { deviceTimeZone, saveSetting, setChoresTiming, useChores, useSetting } from '@/lib/data';
 
 type WindowDeleteState = {
     key: string;
@@ -33,6 +34,20 @@ function minutesToTimeInput(value: number | null) {
     return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
 }
 
+/** Every zone this browser knows, for the family's to be chosen from; at least the device's own and UTC. */
+function knownTimeZones(): string[] {
+    const own = deviceTimeZone();
+    let zones: string[] = [];
+    try {
+        zones = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+    } catch {
+        zones = [];
+    }
+    return Array.from(new Set([...zones, ...(own ? [own] : []), 'UTC'])).sort();
+}
+
+const zoneLabel = (zone: string) => zone.replace(/_/g, ' ');
+
 function toFamilyDayOffset(minute: number, boundaryMinute: number) {
     return minute >= boundaryMinute ? minute - boundaryMinute : 1440 - boundaryMinute + minute;
 }
@@ -40,19 +55,28 @@ function toFamilyDayOffset(minute: number, boundaryMinute: number) {
 export default function HouseholdSchedulingSettings() {
     const { toast } = useToast();
     const schedule = useSetting('householdSchedule');
+    const savedZone = useSetting('householdTimeZone');
     const choresRead = useChores();
-    const isLoading = schedule.isLoading || choresRead.isLoading;
-    const error = schedule.error || choresRead.error;
+    const isLoading = schedule.isLoading || savedZone.isLoading || choresRead.isLoading;
+    const error = schedule.error || savedZone.error || choresRead.error;
 
     const chores = choresRead.data;
     const parsedSettings = schedule.data;
     const [draft, setDraft] = useState<SharedScheduleSettings>(() => getDefaultScheduleSettings());
     const [isSaving, setIsSaving] = useState(false);
     const [windowToDelete, setWindowToDelete] = useState<WindowDeleteState>(null);
+    // The family's time zone. Nothing is set until a parent confirms one; this device's zone is offered.
+    const [zoneDraft, setZoneDraft] = useState<string | null>(null);
+    const thisDeviceZone = useMemo(() => deviceTimeZone(), []);
+    const timeZones = useMemo(() => knownTimeZones(), []);
 
     useEffect(() => {
         setDraft(parsedSettings);
     }, [parsedSettings]);
+
+    useEffect(() => {
+        setZoneDraft(savedZone.data);
+    }, [savedZone.data]);
 
     const choresUsingNamedWindow = useMemo(() => {
         const map = new Map<string, Array<{ id: string; title?: string | null }>>();
@@ -332,10 +356,11 @@ export default function HouseholdSchedulingSettings() {
         setIsSaving(true);
         try {
             await saveSetting('householdSchedule', normalizedDraft);
+            if (zoneDraft && zoneDraft !== savedZone.data) await saveSetting('householdTimeZone', zoneDraft);
 
             toast({
                 title: 'Scheduling settings saved',
-                description: 'Named windows, markers, and family-day start are updated.',
+                description: 'Named windows, markers, family-day start and time zone are updated.',
             });
         } catch (saveError: any) {
             console.error('Failed to save household scheduling settings:', saveError);
@@ -379,14 +404,44 @@ export default function HouseholdSchedulingSettings() {
                                 This is when a new chore day starts. `Anytime` chores stay in `Now` from this time until the next family day starts.
                             </p>
                         </div>
-                        <div className="max-w-xs space-y-2">
-                            <Label htmlFor="dayBoundaryTime">Day starts at</Label>
-                            <Input
-                                id="dayBoundaryTime"
-                                type="time"
-                                value={draft.dayBoundaryTime}
-                                onChange={(event) => setDraft((current) => ({ ...current, dayBoundaryTime: event.target.value }))}
-                            />
+                        <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,22rem)]">
+                            <div className="space-y-2">
+                                <Label htmlFor="dayBoundaryTime">Day starts at</Label>
+                                <Input
+                                    id="dayBoundaryTime"
+                                    type="time"
+                                    value={draft.dayBoundaryTime}
+                                    onChange={(event) => setDraft((current) => ({ ...current, dayBoundaryTime: event.target.value }))}
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="householdTimeZone">Time zone</Label>
+                                <Select value={zoneDraft ?? ''} onValueChange={(value) => setZoneDraft(value || null)}>
+                                    <SelectTrigger id="householdTimeZone" aria-label="Family time zone">
+                                        <SelectValue placeholder="Not set: each device uses its own clock" />
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-72">
+                                        {timeZones.map((zone) => (
+                                            <SelectItem key={zone} value={zone}>
+                                                {zoneLabel(zone)}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                            <Globe2 className="h-4 w-4 shrink-0" aria-hidden />
+                            <span>
+                                {zoneDraft
+                                    ? `Every device counts chore days and paydays on ${zoneLabel(zoneDraft)} time, wherever it is.`
+                                    : 'Until a zone is set, each device counts the family day on its own clock.'}
+                            </span>
+                            {thisDeviceZone && thisDeviceZone !== zoneDraft ? (
+                                <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => setZoneDraft(thisDeviceZone)}>
+                                    Use this device&apos;s zone ({zoneLabel(thisDeviceZone)})
+                                </Button>
+                            ) : null}
                         </div>
                     </section>
 

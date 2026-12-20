@@ -23,7 +23,8 @@ import ChoreList from './ChoreList';
 import AllChoresInventory from './AllChoresInventory';
 import SequenceTimeline from './SequenceTimeline';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
-import DateCarousel from '@/components/ui/DateCarousel';
+import DateCarousel from '@/components/sync/DateCarousel';
+import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { useToast } from '@/components/ui/use-toast';
 import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
@@ -36,7 +37,6 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import { getFamilyDayDateUTC } from '@family-organizer/shared-core';
 import { applicableCurrencyCodes } from '@/lib/money';
 import {
     addChore as saveNewChore,
@@ -44,6 +44,9 @@ import {
     choresInRoutines,
     clearRoutineMarker,
     completeChore,
+    dayToDate,
+    formatDay,
+    isDay,
     isDone,
     isHiddenFromDayList,
     markRoutineMarker,
@@ -54,7 +57,6 @@ import {
     sortForDay,
     summarizeRoutinesForDay,
     toggleChoreNotDone as saveNotDone,
-    toUtcDay as toUTCDate,
     updateChore as saveChore,
     updateFamilyMember,
     useChoreBoard,
@@ -94,15 +96,12 @@ function ChoresTracker({
     // const [newChoreAssignee, setNewChoreAssignee] = useState<string>('');
     const [isDetailedChoreModalOpen, setIsDetailedChoreModalOpen] = useState(false);
     const [editingTaskSeriesId, setEditingTaskSeriesId] = useState<string | null>(null);
-    const [selectedDate, setSelectedDate] = useState<Date>(() => {
-        if (initialSelectedDate) {
-            const parsed = new Date(`${initialSelectedDate}T00:00:00Z`);
-            if (!Number.isNaN(parsed.getTime())) {
-                return parsed;
-            }
-        }
-        return getFamilyDayDateUTC(new Date());
-    });
+    // The family's today, by its own day boundary and time zone, and the day on the screen: today, until someone
+    // picks another day from the strip or arrives with one in the address.
+    const familyDayState = useFamilyDay();
+    const todayDateKey = familyDayState.today;
+    const initialDay = initialSelectedDate && isDay(initialSelectedDate) ? initialSelectedDate : null;
+    const [shownDay, chooseDay] = useShownDay(todayDateKey, viewScope === 'all' ? null : initialDay);
     // +++ MOBILE STATE +++
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isMobileDateVisible, setIsMobileDateVisible] = useState(false);
@@ -123,20 +122,16 @@ function ChoresTracker({
         }
     }, [initialSelectedMember, viewScope]);
 
+    // A day given in the address is chosen as it arrives, as following a link to another day does.
+    const chooseDayRef = React.useRef(chooseDay);
+    chooseDayRef.current = chooseDay;
     React.useEffect(() => {
-        if (viewScope === 'all') {
-            const now = new Date();
-            setSelectedDate(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
-            return;
-        }
-        if (!initialSelectedDate) return;
-        const parsed = new Date(`${initialSelectedDate}T00:00:00Z`);
-        if (!Number.isNaN(parsed.getTime())) {
-            setSelectedDate(parsed);
-        }
-    }, [initialSelectedDate, viewScope]);
+        if (viewScope !== 'all' && initialDay) chooseDayRef.current(initialDay);
+    }, [initialDay, viewScope]);
 
-    const selectedDateKey = selectedDate.toISOString().slice(0, 10);
+    // Everything below works from this one day key. The list of every chore is always as of today.
+    const selectedDateKey = viewScope === 'all' ? todayDateKey : shownDay;
+    const selectedDate = useMemo(() => dayToDate(selectedDateKey), [selectedDateKey]);
 
     // Everything the day is drawn from, at one moment each.
     const membersResult = useFamilyMembers();
@@ -144,14 +139,13 @@ function ChoresTracker({
     const boardResult = useChoreBoard(selectedDateKey);
     const taskSeriesResult = useTaskSeriesWithTasks();
     const gradeTypesResult = useGradeTypes({ enabled: pageMode === 'tasks' });
-    const scheduleSetting = useSetting('householdSchedule');
     const countdownSetting = useSetting('countdown');
     const unitsResult = useUnitDefinitions();
     // The day is drawn against the family's own day boundary, so it waits for the settings as it always has.
     const isLoading =
-        membersResult.isLoading || boardResult.isLoading || taskSeriesResult.isLoading || scheduleSetting.isLoading || countdownSetting.isLoading || unitsResult.isLoading;
+        membersResult.isLoading || boardResult.isLoading || taskSeriesResult.isLoading || familyDayState.isLoading || countdownSetting.isLoading || unitsResult.isLoading;
     const error =
-        membersResult.error || envelopesResult.error || boardResult.error || taskSeriesResult.error || scheduleSetting.error || countdownSetting.error || unitsResult.error;
+        membersResult.error || envelopesResult.error || boardResult.error || taskSeriesResult.error || familyDayState.error || countdownSetting.error || unitsResult.error;
 
     // --- Derived Data ---
     const familyMembers = membersResult.data;
@@ -163,7 +157,7 @@ function ChoresTracker({
     const unitDefinitions = unitsResult.data;
     const gradeTypes = gradeTypesResult.data;
     const allEnvelopes = envelopesResult.data;
-    const scheduleSettings = scheduleSetting.data;
+    const scheduleSettings = familyDayState.schedule;
     const countdownSettings = countdownSetting.data;
 
     // --- Compute Balances (existing logic) ---
@@ -228,8 +222,6 @@ function ChoresTracker({
             { value: '__DEFINE_NEW__', label: 'Define New Unit...' }, // Add define new option
         ];
     }, [unitDefinitions, allMonetaryCurrenciesInUse]);
-
-    const todayDateKey = getFamilyDayDateUTC(new Date(), scheduleSettings).toISOString().slice(0, 10);
 
     // --- Countdown engine ---
     const countdownTimelines: CountdownPlan | null = useMemo(() => {
@@ -394,7 +386,7 @@ function ChoresTracker({
 
     const toggleChoreDone = async (choreId: string, familyMemberId: string) => {
         const chore = chores.find((c) => c.id === choreId);
-        const formattedDate = selectedDate.toISOString().slice(0, 10);
+        const formattedDate = selectedDateKey;
 
         if (!chore) {
             console.error('Chore not found:', choreId);
@@ -462,7 +454,7 @@ function ChoresTracker({
     // Toggle "not done" status on a chore completion for a given family member
     const toggleChoreNotDone = async (choreId: string, familyMemberId: string) => {
         const chore = chores.find((c) => c.id === choreId);
-        const formattedDate = selectedDate.toISOString().slice(0, 10);
+        const formattedDate = selectedDateKey;
 
         if (!chore) {
             console.error('Chore not found:', choreId);
@@ -540,11 +532,6 @@ function ChoresTracker({
         }
     };
 
-    const handleDateSelect = (date: Date) => {
-        // Ensure the selected date is UTC midnight for consistency
-        setSelectedDate(toUTCDate(date));
-    };
-
     const seriesForChore = useMemo(() => {
         const map = new Map<string, typeof taskSeries>();
         for (const entry of taskSeries) {
@@ -611,7 +598,7 @@ function ChoresTracker({
     const canAddChore = isParent;
     const pageTitle = pageMode === 'tasks' ? 'Tasks' : 'Chores';
     const selectedMemberName = familyMembers.find((m) => m.id === selectedMember)?.name;
-    const selectedDateLabel = selectedDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    const selectedDateLabel = formatDay(selectedDateKey, { weekday: 'short', month: 'short', day: 'numeric' });
     const pageHeading =
         viewScope === 'all' && pageMode === 'chores'
             ? 'All Chores'
@@ -900,7 +887,7 @@ function ChoresTracker({
                         flex-grow justify-center min-w-0
                     `}
                         >
-                            <DateCarousel onDateSelect={handleDateSelect} initialDate={selectedDate} />
+                            <DateCarousel day={selectedDateKey} today={todayDateKey} onSelect={chooseDay} />
                         </div>
                     ) : (
                         <div className="hidden md:block flex-grow" />
