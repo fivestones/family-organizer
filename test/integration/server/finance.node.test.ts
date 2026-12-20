@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FinanceRequest } from '@family-organizer/data/finance/types';
 import type { Principal } from '@family-organizer/data';
 import { POST } from '@/app/api/finance/mutations/route';
-import { createAllowanceDistributionHistoryId, createAllowanceDistributionTransactionId } from '@/lib/allowance-distribution-key';
 import { executeFinanceRequest, FinanceError } from '@/lib/server/finance';
 import { createSession, drainSession } from '@/lib/server/sessions';
 import { applyUpload } from '@/lib/server/upload';
-import { DANA, deviceRequest, DISHES, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
+import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 // Money on Postgres: every request is one transaction that writes the ledger and the balance together, as the
@@ -281,69 +280,6 @@ describe('archiving an envelope', () => {
         const upload = { uploadId: 'upload-000000000001', dataGeneration: 1, mutation: 'setDefaultEnvelope', operations: [{ op: 'PATCH' as const, table: 'family_members', id: ELI, data: { default_envelope_id: spending } }] };
         expect((await applyUpload(database.db, session, upload)).outcome).toMatchObject({ ok: false, reason: 'conflict' });
         expect(await defaultOf(ELI)).toBe(savings);
-    });
-});
-
-describe('paying an allowance', () => {
-    const week = (n: number, amount: number, extra: Partial<{ additionalAmountsByCurrency: Record<string, number>; completionsToMark: string[]; description: string }> = {}) => ({
-        id: `week-${n}`,
-        periodStartDate: `2026-03-0${n}T00:00:00.000Z`,
-        periodEndDate: `2026-03-0${n + 6 > 9 ? 9 : n + 6}T00:00:00.000Z`,
-        amount,
-        completionsToMark: [],
-        ...extra,
-    });
-    const pay = (periods: ReturnType<typeof week>[], principal: Principal = PARENT) => ask(principal, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'usd', periods });
-
-    it('pays each period into the default envelope, once, and marks what it paid for', async () => {
-        const savings = await firstEnvelope(ELI);
-        await database.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-02', '2026-03-02T09:00:00Z')`, [id(40), DISHES, ELI]);
-
-        const first = await pay([week(1, 5, { completionsToMark: [id(40)], additionalAmountsByCurrency: { stars: 2 } })]);
-
-        expect(first).toEqual({ processedPeriodIds: ['week-1'], skippedPeriodIds: [], amountsByCurrency: { USD: 5, STARS: 2 }, envelopeId: savings });
-        expect(await holds(savings)).toEqual({ STARS: 2, USD: 5 });
-        const entryId = createAllowanceDistributionTransactionId(ELI, '2026-03-01', '2026-03-07', 'USD');
-        expect(await rows(`SELECT id, transaction_type, amount, description, distribution_key FROM allowance_transactions WHERE currency = 'USD' AND transaction_type <> 'init'`)).toEqual([
-            { id: entryId, transaction_type: 'allowance-distribution', amount: 5, description: 'Allowance distribution for period ending 2026-03-07', distribution_key: `allowance:${ELI}:2026-03-01:2026-03-07:USD` },
-        ]);
-        expect(await rows(`SELECT summary, allowance_transaction_id FROM history_events WHERE id = $1`, [createAllowanceDistributionHistoryId(entryId)])).toEqual([{ summary: 'Deposited $5.00 for Eli', allowance_transaction_id: entryId }]);
-        expect(await rows(`SELECT allowance_awarded FROM chore_completions WHERE id = $1`, [id(40)])).toEqual([{ allowance_awarded: true }]);
-
-        // Asked again, with a new period beside the old: only the new one is paid.
-        const second = await pay([week(1, 5), week(2, 3)]);
-        expect(second).toEqual({ processedPeriodIds: ['week-2'], skippedPeriodIds: ['week-1'], amountsByCurrency: { USD: 3 }, envelopeId: savings });
-        expect(await holds(savings)).toEqual({ STARS: 2, USD: 8 });
-        expect(await pay([week(1, 5), week(2, 3)])).toEqual({ processedPeriodIds: [], skippedPeriodIds: ['week-1', 'week-2'], amountsByCurrency: {}, envelopeId: savings });
-    });
-
-    it('makes the member an envelope if they have none, and records a period that pays nothing', async () => {
-        const result = (await pay([week(1, 0)])) as { envelopeId: string };
-
-        expect(await rows(`SELECT id, name FROM allowance_envelopes`)).toEqual([{ id: result.envelopeId, name: 'Savings' }]);
-        expect(await defaultOf(ELI)).toBe(result.envelopeId);
-        expect(await ledger(result.envelopeId)).toEqual([{ type: 'allowance-distribution', amount: 0, currency: 'USD', description: 'Allowance distribution for period ending 2026-03-07', by: DANA }]);
-        expect(await holds(result.envelopeId)).toEqual({});
-    });
-
-    it('takes back what a period owes, if it is there to take', async () => {
-        const savings = await firstEnvelope(ELI);
-        await deposit(savings, 4);
-
-        await refused(PARENT, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [week(1, -5)] }, 400, 'Insufficient funds. Available: 4 USD.');
-        await pay([week(1, -4, { description: 'A hard week' })]);
-
-        expect(await holds(savings)).toEqual({});
-        expect((await ledger(savings)).at(-1)).toEqual({ type: 'allowance-withdrawal', amount: -4, currency: 'USD', description: 'A hard week', by: DANA });
-    });
-
-    it('is a parent\'s to do, for someone who exists, for periods that are periods', async () => {
-        await refused(ELI_HIMSELF, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [week(1, 5)] }, 403);
-        await refused(PARENT, { operation: 'allowance-payout', memberId: id(999), primaryCurrency: 'USD', periods: [week(1, 5)] }, 404);
-        await refused(PARENT, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [] }, 400, 'At least one allowance period');
-        await refused(PARENT, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [week(1, 5), { ...week(1, 2), id: 'again' }] }, 400, 'same period more than once');
-        await refused(PARENT, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [{ ...week(1, 5), periodEndDate: 'whenever' }] }, 400, 'invalid date');
-        await refused(PARENT, { operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [{ ...week(1, 5), amount: Number.POSITIVE_INFINITY }] }, 400);
     });
 });
 

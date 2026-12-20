@@ -1,0 +1,375 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AllowanceSettlementPeriod, AllowanceSettlementResult, FinanceRequest } from '@family-organizer/data/finance/types';
+import type { Principal } from '@family-organizer/data';
+import { POST } from '@/app/api/finance/mutations/route';
+import { createAllowanceDistributionTransactionId, createAllowanceSettlementTransactionId } from '@/lib/allowance-distribution-key';
+import { executeFinanceRequest, FinanceError } from '@/lib/server/finance';
+import { createSession } from '@/lib/server/sessions';
+import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
+import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
+
+// Settling allowance periods on the server, on the Bristol walkthrough's figures with the test family: Eli is paid
+// £5 a week from Monday 2 November 2026 for feeding the cat every day and folding towels on Mondays, and a sweep on
+// the 4th is up for grabs for £2. The server works every period out again from its own rows before it pays.
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const CAT = id(20);
+const TOWELS = id(21);
+const SWEEP = id(22);
+const STARS_JOB = id(23);
+const TUESDAY_AFTER = new Date('2026-11-10T12:00:00.000Z');
+const PARENT: Principal = { type: 'parent', familyMemberId: DANA };
+const ELI_HIMSELF: Principal = { type: 'kid', familyMemberId: ELI };
+const WEEK = { periodStart: '2026-11-02', periodEnd: '2026-11-08' } as const;
+
+let database: TestDatabase;
+let completionNumber = 100;
+beforeEach(async () => {
+    database = await createTestDatabase();
+    await seedFamily(database);
+    completionNumber = 100;
+    await database.sql.query(
+        `UPDATE family_members SET allowance_amount = 5, allowance_currency = 'GBP', allowance_rrule = 'FREQ=WEEKLY;BYDAY=MO', allowance_start_date = '2026-11-02' WHERE id IN ($1, $2)`,
+        [ELI, FAY]
+    );
+    await database.sql.query(
+        `INSERT INTO chores (id, title, start_date, rrule, weight, is_up_for_grabs, reward_type, reward_amount, reward_currency) VALUES
+            ($1, 'Cat', '2026-11-02', 'FREQ=DAILY', 1, false, NULL, NULL, NULL),
+            ($2, 'Towels', '2026-11-02', 'FREQ=WEEKLY;BYDAY=MO', 1, false, NULL, NULL, NULL),
+            ($3, 'Sweep', '2026-11-04', NULL, NULL, true, 'fixed', 2, 'GBP')`,
+        [CAT, TOWELS, SWEEP]
+    );
+    await database.sql.query(
+        `INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ($1, $4, 0), ($2, $4, 0), ($3, $4, 0), ($3, $5, 1)`,
+        [CAT, TOWELS, SWEEP, ELI, FAY]
+    );
+});
+afterEach(() => database.close());
+
+const ask = <Result = unknown>(principal: Principal, request: FinanceRequest, at = TUESDAY_AFTER) => executeFinanceRequest(database.db, principal, request, at) as Promise<Result>;
+const rows = async <T = Record<string, any>>(text: string, params: unknown[] = []) => (await database.sql.query<T>(text, params as any[])).rows;
+
+async function done(choreId: string, by: string, day: string, at = `${day}T08:00:00.000Z`): Promise<string> {
+    const completionId = id(completionNumber++);
+    await database.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, $4, $5)`, [completionId, choreId, by, day, at]);
+    return completionId;
+}
+
+/** Eli's first week as he did it: the cat every day but Thursday, towels, and the sweep. */
+async function elisWeek() {
+    for (const day of ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-06', '2026-11-07', '2026-11-08']) await done(CAT, ELI, day);
+    await done(TOWELS, ELI, '2026-11-02');
+    return done(SWEEP, ELI, '2026-11-04', '2026-11-04T16:00:00.000Z');
+}
+
+const settle = (periods: Array<Partial<AllowanceSettlementPeriod>>, requestId = id(900 + completionNumber++), memberId = ELI, principal: Principal = PARENT) =>
+    ask<AllowanceSettlementResult>(principal, {
+        operation: 'allowance-settle',
+        memberId,
+        requestId,
+        periods: periods.map((period) => ({ ...WEEK, basis: -1, expected: {}, outcome: 'paid', ...period })) as AllowanceSettlementPeriod[],
+    });
+
+/** Asks, expecting to be turned down with a reason, and that nothing at all was written. */
+async function refused(request: () => Promise<unknown>, status: number, message?: string | RegExp, code?: string) {
+    const before = await everything();
+    const error = await request().then(
+        () => null,
+        (thrown) => thrown
+    );
+    expect(error).toBeInstanceOf(FinanceError);
+    expect((error as FinanceError).status).toBe(status);
+    if (message) expect((error as FinanceError).message).toMatch(message);
+    if (code) expect((error as FinanceError).code).toBe(code);
+    expect(await everything()).toEqual(before);
+}
+const everything = async () => ({
+    ledger: await rows(`SELECT id, amount FROM allowance_transactions ORDER BY id`),
+    balances: await rows(`SELECT envelope_id, currency, amount FROM envelope_balances ORDER BY 1, 2`),
+    settlements: await rows(`SELECT id FROM allowance_settlements ORDER BY id`),
+    rewards: await rows(`SELECT chore_id, family_member_id FROM allowance_reward_payments ORDER BY 1, 2`),
+    awarded: await rows(`SELECT id FROM chore_completions WHERE allowance_awarded ORDER BY id`),
+    history: await rows(`SELECT count(*)::integer AS n FROM history_events`),
+});
+
+const holds = async (memberId: string) =>
+    Object.fromEntries(
+        (
+            await rows(
+                `SELECT balance.currency, balance.amount FROM envelope_balances balance JOIN allowance_envelopes envelope ON envelope.id = balance.envelope_id WHERE envelope.family_member_id = $1 ORDER BY 1`,
+                [memberId]
+            )
+        ).map((row) => [row.currency, row.amount])
+    );
+const ledgerOf = (memberId: string) =>
+    rows(
+        `SELECT entry.id, entry.transaction_type AS type, entry.amount, entry.currency, entry.description, entry.distribution_key AS key
+         FROM allowance_transactions entry JOIN allowance_envelopes envelope ON envelope.id = entry.envelope_id
+         WHERE envelope.family_member_id = $1 AND entry.transaction_type <> 'init' ORDER BY entry.created_at, entry.distribution_key NULLS FIRST`,
+        [memberId]
+    );
+
+describe('settling a period', () => {
+    it("pays Eli's week, and puts it right with one correction when Thursday's cat is ticked afterwards", async () => {
+        const sweep = await elisWeek();
+
+        const first = await settle([{ expected: { GBP: 6.38 } }], id(800));
+        expect(first).toMatchObject({ settled: [{ periodStart: '2026-11-02', revision: 0, outcome: 'paid', paid: { GBP: 6.38 } }], repeated: false, amountsByCurrency: { GBP: 6.38 } });
+        expect(await holds(ELI)).toEqual({ GBP: 6.38 });
+        expect(await ledgerOf(ELI)).toEqual([
+            {
+                id: createAllowanceDistributionTransactionId(ELI, '2026-11-02', '2026-11-08', 'GBP'),
+                type: 'allowance-distribution',
+                amount: 6.38,
+                currency: 'GBP',
+                description: 'Allowance distribution for period ending 2026-11-08',
+                key: `allowance:${ELI}:2026-11-02:2026-11-08:GBP`,
+            },
+        ]);
+        expect(await rows(`SELECT revision, outcome, unit, allowance_amount, total_weight, completed_weight, entitlement, paid, edited FROM allowance_settlements`)).toEqual([
+            { revision: 0, outcome: 'paid', unit: 'GBP', allowance_amount: 5, total_weight: 8, completed_weight: 7, entitlement: { GBP: 6.38 }, paid: { GBP: 6.38 }, edited: false },
+        ]);
+        expect(await rows(`SELECT count(*)::integer AS n, bool_and(done) AS done FROM allowance_settlement_items`)).toEqual([{ n: 8, done: true }]);
+        expect(await rows(`SELECT completion_id, family_member_id, amount, unit, transaction_id FROM allowance_reward_payments`)).toEqual([
+            { completion_id: sweep, family_member_id: ELI, amount: 2, unit: 'GBP', transaction_id: null },
+        ]);
+        expect(await rows(`SELECT count(*)::integer AS n FROM chore_completions WHERE NOT allowance_awarded`)).toEqual([{ n: 0 }]);
+
+        // The same request, sent again after its answer was lost, is answered as before and pays nothing more.
+        expect(await settle([{ expected: { GBP: 6.38 } }], id(800))).toMatchObject({ repeated: true, amountsByCurrency: { GBP: 6.38 } });
+        // A second parent's page from before the first paid is out of date, and is told so.
+        await refused(() => settle([{ expected: { GBP: 6.38 } }], id(801)), 409, /settled since\. Refresh/, 'stale');
+
+        const thursday = await done(CAT, ELI, '2026-11-05');
+        await refused(() => settle([{ basis: 0, expected: { GBP: 0.5 } }]), 409, /has changed\. Refresh/, 'stale');
+        expect(await settle([{ basis: 0, expected: { GBP: 0.62 } }])).toMatchObject({ settled: [{ revision: 1, paid: { GBP: 0.62 } }] });
+        expect(await holds(ELI)).toEqual({ GBP: 7 });
+        expect((await ledgerOf(ELI)).at(-1)).toEqual({
+            id: createAllowanceSettlementTransactionId(`allowance:${ELI}:2026-11-02:2026-11-08:GBP:correction:1`),
+            type: 'allowance-distribution',
+            amount: 0.62,
+            currency: 'GBP',
+            description: 'Allowance correction for period ending 2026-11-08',
+            key: `allowance:${ELI}:2026-11-02:2026-11-08:GBP:correction:1`,
+        });
+        expect(await rows(`SELECT allowance_awarded FROM chore_completions WHERE id = $1`, [thursday])).toEqual([{ allowance_awarded: true }]);
+        // Nothing is left to put right.
+        await refused(() => settle([{ basis: 1, expected: {} }]), 409, /Nothing is owed/);
+
+        // The next week pays its own £4.38, named for its own last day.
+        for (const day of ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14']) await done(CAT, ELI, day);
+        await done(TOWELS, ELI, '2026-11-09');
+        const nextWeek = { periodStart: '2026-11-09', periodEnd: '2026-11-15', expected: { GBP: 4.38 } };
+        await refused(() => settle([nextWeek]), 409, /can be paid from 2026-11-15/, 'not_due');
+        await ask(PARENT, { operation: 'allowance-settle', memberId: ELI, requestId: id(802), periods: [{ ...nextWeek, basis: -1, outcome: 'paid' }] }, new Date('2026-11-16T12:00:00Z'));
+        expect(await holds(ELI)).toEqual({ GBP: 11.38 });
+        expect((await ledgerOf(ELI)).at(-1)).toMatchObject({ amount: 4.38, description: 'Allowance distribution for period ending 2026-11-15' });
+    });
+
+    it('takes money back only when a parent confirms it, and only what is there', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        await database.sql.query(`UPDATE chore_completions SET completed_at = NULL WHERE chore_id = $1 AND date_due = '2026-11-08'`, [CAT]);
+
+        await refused(() => settle([{ basis: 0, expected: { GBP: -0.63 } }]), 409, /Confirm taking money back/, 'confirm_debit');
+        const envelope = (await rows(`SELECT id FROM allowance_envelopes WHERE family_member_id = $1`, [ELI]))[0].id;
+        await ask(PARENT, { operation: 'withdraw', envelopeId: envelope, amount: 6, currency: 'GBP' });
+        await refused(() => settle([{ basis: 0, expected: { GBP: -0.63 }, confirmDebit: true }]), 400, 'Insufficient funds. Available: 0.38 GBP.');
+
+        await ask(PARENT, { operation: 'deposit', envelopeId: envelope, amount: 1, currency: 'GBP' });
+        await settle([{ basis: 0, expected: { GBP: -0.63 }, confirmDebit: true }]);
+        expect(await holds(ELI)).toEqual({ GBP: 0.75 });
+        expect((await ledgerOf(ELI)).at(-1)).toMatchObject({ type: 'allowance-withdrawal', amount: -0.63, description: 'Allowance correction for period ending 2026-11-08' });
+    });
+
+    it("keeps a parent's own amount, and puts it right afterwards by the change in the work alone", async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 }, amount: 7 }], id(810));
+        expect(await rows(`SELECT paid, entitlement, edited FROM allowance_settlements`)).toEqual([{ paid: { GBP: 7 }, entitlement: { GBP: 6.38 }, edited: true }]);
+        expect(await settle([{ expected: { GBP: 6.38 }, amount: 7 }], id(810))).toMatchObject({ repeated: true, settled: [{ paid: { GBP: 7 } }] });
+
+        await done(CAT, ELI, '2026-11-05');
+        await settle([{ basis: 0, expected: { GBP: 0.62 } }]);
+        expect(await holds(ELI)).toEqual({ GBP: 7.62 });
+    });
+
+    it('records a skip, which pays nothing and stays closed until a parent reopens it', async () => {
+        await elisWeek();
+        expect(await settle([{ expected: { GBP: 6.38 }, outcome: 'skipped' }], id(820))).toMatchObject({ settled: [{ outcome: 'skipped', paid: {} }], amountsByCurrency: {} });
+        expect(await ledgerOf(ELI)).toEqual([]);
+        expect(await rows(`SELECT outcome, paid FROM allowance_settlements`)).toEqual([{ outcome: 'skipped', paid: {} }]);
+        expect(await rows(`SELECT action_type, summary FROM history_events WHERE domain = 'finance'`)).toEqual([{ action_type: 'allowance-skipped', summary: "Skipped Eli's allowance, Nov 2 – Nov 8" }]);
+        expect(await rows(`SELECT count(*)::integer AS n FROM allowance_reward_payments`)).toEqual([{ n: 0 }]);
+        expect(await settle([{ expected: { GBP: 6.38 }, outcome: 'skipped' }], id(820))).toMatchObject({ repeated: true });
+
+        // Work ticked later is shown against what was skipped; paying it is a parent's deliberate choice.
+        await done(CAT, ELI, '2026-11-05');
+        await settle([{ basis: 0, expected: { GBP: 0.62 } }]);
+        expect(await holds(ELI)).toEqual({ GBP: 0.62 });
+    });
+
+    it('settles a period with nothing to pay, and makes no ledger row for it', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 }, amount: 0 }]);
+        expect(await ledgerOf(ELI)).toEqual([]);
+        expect(await rows(`SELECT paid, edited FROM allowance_settlements`)).toEqual([{ paid: {}, edited: true }]);
+        expect(await rows(`SELECT action_type FROM history_events WHERE domain = 'finance' AND action_type LIKE 'allowance%'`)).toEqual([{ action_type: 'allowance-settled' }]);
+    });
+
+    it('pays a fixed reward in another unit alongside, each with its own ledger row', async () => {
+        await database.sql.query(
+            `INSERT INTO chores (id, title, start_date, rrule, is_up_for_grabs, reward_type, reward_amount, reward_currency) VALUES ($1, 'Stars job', '2026-11-03', NULL, true, 'fixed', 3, 'stars')`,
+            [STARS_JOB]
+        );
+        await database.sql.query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ($1, $2, 0)`, [STARS_JOB, ELI]);
+        await elisWeek();
+        await done(STARS_JOB, ELI, '2026-11-03');
+
+        await settle([{ expected: { GBP: 6.38, STARS: 3 } }]);
+        expect(await holds(ELI)).toEqual({ GBP: 6.38, STARS: 3 });
+        expect((await ledgerOf(ELI)).map((entry) => [entry.currency, entry.amount, entry.key])).toEqual([
+            ['GBP', 6.38, `allowance:${ELI}:2026-11-02:2026-11-08:GBP`],
+            ['STARS', 3, `allowance:${ELI}:2026-11-02:2026-11-08:STARS`],
+        ]);
+    });
+
+    it('settles several periods together or none of them', async () => {
+        await elisWeek();
+        for (const day of ['2026-11-09', '2026-11-10']) await done(CAT, ELI, day);
+        const at = new Date('2026-11-16T12:00:00Z');
+        const both = (second: Record<string, number>) =>
+            ask(PARENT, {
+                operation: 'allowance-settle',
+                memberId: ELI,
+                requestId: id(830),
+                periods: [
+                    { ...WEEK, basis: -1, expected: { GBP: 6.38 }, outcome: 'paid' },
+                    { periodStart: '2026-11-09', periodEnd: '2026-11-15', basis: -1, expected: second, outcome: 'paid' },
+                ],
+            }, at);
+
+        await refused(() => both({ GBP: 9 }), 409, /period ending 2026-11-15 has changed/);
+        expect(await both({ GBP: 1.25 })).toMatchObject({ settled: [{ revision: 0 }, { revision: 0 }], amountsByCurrency: { GBP: 7.63 } });
+        expect((await ledgerOf(ELI)).map((entry) => entry.description)).toEqual(['Allowance distribution for period ending 2026-11-08', 'Allowance distribution for period ending 2026-11-15']);
+    });
+});
+
+describe('a fixed reward', () => {
+    it('goes to the first claim, and moves to it from a later one only by taking it back first', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        // Fay's claim, made offline earlier in the day, reaches the server after Eli was paid.
+        await done(SWEEP, FAY, '2026-11-04', '2026-11-04T09:00:00.000Z');
+
+        // Fay's own period: her claim wins, but the reward is held while it is still Eli's.
+        await settle([{ expected: {} }], id(840), FAY);
+        expect(await rows(`SELECT family_member_id FROM allowance_reward_payments`)).toEqual([{ family_member_id: ELI }]);
+
+        // Eli's correction takes the £2 back, and gives the reward up.
+        await settle([{ basis: 0, expected: { GBP: -2 }, confirmDebit: true }]);
+        expect(await holds(ELI)).toEqual({ GBP: 4.38 });
+        expect(await rows(`SELECT count(*)::integer AS n FROM allowance_reward_payments`)).toEqual([{ n: 0 }]);
+
+        // Now Fay's period owes it to her.
+        await settle([{ basis: 0, expected: { GBP: 2 } }], id(841), FAY);
+        expect(await holds(FAY)).toEqual({ GBP: 2 });
+        expect(await rows(`SELECT family_member_id, amount FROM allowance_reward_payments`)).toEqual([{ family_member_id: FAY, amount: 2 }]);
+    });
+
+    it('can be recorded as paid by a deposit made by hand, which no settlement then pays again', async () => {
+        const sweep = await elisWeek();
+        const envelope = (await ask(PARENT, { operation: 'create-initial', familyMemberId: ELI })) as string;
+        await ask(PARENT, { operation: 'deposit', envelopeId: envelope, amount: 2, currency: 'GBP', description: 'Sweeping' });
+        const deposit = (await rows(`SELECT id FROM allowance_transactions WHERE transaction_type = 'deposit'`))[0].id;
+
+        const link = (completionId: string, transactionId: string) => ask(PARENT, { operation: 'allowance-reward-link', completionId, transactionId });
+        await refused(() => link(id(100), deposit), 409, 'That job has no fixed reward.');
+        await link(sweep, deposit);
+        expect(await rows(`SELECT family_member_id, completion_id, transaction_id, settlement_id FROM allowance_reward_payments`)).toEqual([
+            { family_member_id: ELI, completion_id: sweep, transaction_id: deposit, settlement_id: null },
+        ]);
+        await refused(() => link(sweep, deposit), 409, /paid already/);
+
+        await settle([{ expected: { GBP: 4.38 } }]);
+        expect(await holds(ELI)).toEqual({ GBP: 6.38 });
+    });
+
+    it('is linked only to a deposit by hand, in the reward\'s unit, into the claimant\'s own envelope', async () => {
+        const sweep = await elisWeek();
+        const elis = (await ask(PARENT, { operation: 'create-initial', familyMemberId: ELI })) as string;
+        const fays = (await ask(PARENT, { operation: 'create-initial', familyMemberId: FAY })) as string;
+        await ask(PARENT, { operation: 'deposit', envelopeId: fays, amount: 2, currency: 'GBP' });
+        await ask(PARENT, { operation: 'deposit', envelopeId: elis, amount: 2, currency: 'USD' });
+        const [fayDeposit, dollars] = (await rows(`SELECT id FROM allowance_transactions WHERE transaction_type = 'deposit' ORDER BY envelope_id = $1`, [elis])).map((row) => row.id);
+        const link = (transactionId: string, principal: Principal = PARENT) => ask(principal, { operation: 'allowance-reward-link', completionId: sweep, transactionId });
+
+        await refused(() => link(fayDeposit!), 409, /not in one of Eli's envelopes/);
+        await refused(() => link(dollars!), 409, 'The reward is in GBP, and that deposit is not.');
+        await refused(() => link(dollars!, ELI_HIMSELF), 403);
+    });
+});
+
+describe('a period paid before settlements were kept', () => {
+    it('is put right against what its ledger row paid, and its old payment goes on record first', async () => {
+        await elisWeek();
+        const envelope = (await ask(PARENT, { operation: 'create-initial', familyMemberId: ELI })) as string;
+        const oldKey = `allowance:${ELI}:2026-11-02:2026-11-08:GBP`;
+        await database.sql.query(
+            `INSERT INTO allowance_transactions (id, envelope_id, transaction_type, amount, currency, description, created_by, distribution_key, created_at)
+             VALUES ($1, $2, 'allowance-distribution', 6.38, 'GBP', 'Allowance distribution for period ending 2026-11-08', $3, $4, '2026-11-09T18:00:00Z')`,
+            [createAllowanceDistributionTransactionId(ELI, '2026-11-02', '2026-11-08', 'GBP'), envelope, DANA, oldKey]
+        );
+        await database.sql.query(`INSERT INTO envelope_balances (envelope_id, currency, amount) VALUES ($1, 'GBP', 6.38)`, [envelope]);
+        await database.sql.query(`UPDATE chore_completions SET allowance_awarded = true`);
+
+        await done(CAT, ELI, '2026-11-05');
+        await settle([{ expected: { GBP: 0.62 } }]);
+
+        expect(await rows(`SELECT revision, outcome, paid FROM allowance_settlements ORDER BY revision`)).toEqual([
+            { revision: 0, outcome: 'legacy', paid: { GBP: 6.38 } },
+            { revision: 1, outcome: 'paid', paid: { GBP: 0.62 } },
+        ]);
+        expect(await holds(ELI)).toEqual({ GBP: 7 });
+        expect((await ledgerOf(ELI)).map((entry) => entry.description)).toEqual(['Allowance distribution for period ending 2026-11-08', 'Allowance correction for period ending 2026-11-08']);
+    });
+});
+
+describe('who may settle, and what', () => {
+    it("is a parent's to do, for someone who exists, for the member's own periods once they are due", async () => {
+        await elisWeek();
+        await refused(() => settle([{ expected: { GBP: 6.38 } }], id(850), ELI, ELI_HIMSELF), 403);
+        await refused(() => settle([{ expected: {} }], id(851), id(999)), 404);
+        await refused(() => settle([]), 400, 'At least one allowance period');
+        await refused(() => settle([{ expected: { GBP: 6.38 } }, { expected: { GBP: 6.38 } }]), 400, 'each period once');
+        await refused(() => settle([{ periodEnd: 'whenever', expected: {} }]), 400, 'not a day');
+        await refused(() => settle([{ expected: { GBP: Number.POSITIVE_INFINITY } }]), 400);
+        await refused(() => settle([{ periodStart: '2026-11-03', periodEnd: '2026-11-09', expected: {} }]), 409, /no period Nov 3 – Nov 9/, 'stale');
+        await refused(() => settle([{ periodStart: '2026-11-09', periodEnd: '2026-11-15', expected: {} }]), 409, undefined, 'not_due');
+
+        // Once a period is settled, a correction names its days, and no other period may share them.
+        await settle([{ expected: { GBP: 6.38 } }]);
+        await done(CAT, ELI, '2026-11-05');
+        await refused(() => settle([{ periodEnd: '2026-11-07', basis: 0, expected: { GBP: 0.62 } }]), 409, /was settled as Nov 2 – Nov 8/, 'stale');
+        await database.sql.query(`UPDATE family_members SET allowance_rrule = 'FREQ=WEEKLY;BYDAY=WE', allowance_start_date = '2026-11-04' WHERE id = $1`, [ELI]);
+        await refused(
+            () => ask(PARENT, { operation: 'allowance-settle', memberId: ELI, requestId: id(852), periods: [{ periodStart: '2026-11-04', periodEnd: '2026-11-10', basis: -1, expected: {}, outcome: 'paid' }] }, new Date('2026-11-12T12:00:00Z')),
+            409,
+            /overlaps Nov 2 – Nov 8, which was settled already/,
+            'stale'
+        );
+    });
+
+    it('passes the reason for a refusal on to the page', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        const parent = await createSession(database.db, PARENT);
+        const response = await POST(
+            deviceRequest('/api/finance/mutations', {
+                sessionToken: parent.token,
+                body: { operation: 'allowance-settle', memberId: ELI, requestId: id(860), periods: [{ ...WEEK, basis: -1, expected: { GBP: 6.38 }, outcome: 'paid' }] },
+            })
+        );
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({ error: 'The period ending 2026-11-08 has been settled since. Refresh to see where it stands now.', code: 'stale' });
+    });
+});

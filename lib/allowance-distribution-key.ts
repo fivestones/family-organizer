@@ -38,3 +38,8 @@ export function createAllowanceDistributionTransactionId(memberId: string, perio
 export function createAllowanceDistributionHistoryId(transactionId: string): string {
     return uuidv5(transactionId, DISTRIBUTION_HISTORY_NAMESPACE);
 }
+
+/** The ledger row id for an allowance settlement's key. A period's first settlement keeps the id its key always gave. */
+export function createAllowanceSettlementTransactionId(distributionKey: string): string {
+    return uuidv5(distributionKey, DISTRIBUTION_TRANSACTION_NAMESPACE);
+}

@@ -73,7 +73,63 @@ for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
             await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
             await expect(page.getByText('(In Progress)')).toHaveCount(0);
             await page.getByRole('button', { name: 'Deposit Amount' }).click();
-            await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution covering periods up to 2026-11-08' }]);
+            await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution for period ending 2026-11-08' }]);
         });
     });
 }
+
+// Settlement and corrections (implementation plan, section 3): late work after payday is put right by one correction
+// for the difference, a skip goes through the server, and neither is ever offered twice. The week in progress stays on
+// the page throughout, as it does on the old screen.
+
+const weekOne = (page: Page) => page.getByTestId('allowance-period').filter({ hasText: 'Nov 2 - Nov 8, 2026' });
+
+test('a chore ticked after payday is put right with one correction for the difference, and not offered again', async ({ page }) => {
+    await weekFromMonday();
+    await page.clock.setFixedTime(new Date('2026-11-09T18:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto('/allowance-distribution');
+    await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+    await page.getByRole('button', { name: 'Deposit Amount' }).click();
+    await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution for period ending 2026-11-08' }]);
+    await expect(weekOne(page)).toHaveCount(0);
+    await expect(page.getByText('Nov 9 - Nov 15, 2026')).toBeVisible();
+
+    // Wednesday's dishes are ticked on another device after the week was paid.
+    await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-11-04', now())`, [DISHES, ELI]);
+    const correction = page.getByTestId('allowance-correction');
+    await expect(correction).toBeVisible();
+    await expect(correction).toContainText('(Correction)');
+    await expect(page.getByTestId('settled-period-difference')).toHaveText('$1.43');
+    await correction.getByRole('button', { name: 'Deposit Correction' }).click();
+
+    await expect.poll(deposits).toEqual([
+        { amount: 1.43, description: 'Allowance distribution for period ending 2026-11-08' },
+        { amount: 1.43, description: 'Allowance correction for period ending 2026-11-08' },
+    ]);
+    await expect(correction).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('Nov 9 - Nov 15, 2026')).toBeVisible();
+    await expect(weekOne(page)).toHaveCount(0);
+    await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
+    expect(await query(`SELECT revision, outcome FROM allowance_settlements ORDER BY revision`)).toEqual([
+        { revision: 0, outcome: 'paid' },
+        { revision: 1, outcome: 'paid' },
+    ]);
+});
+
+test('a parent skips a week through the server, and nothing is paid for it', async ({ page }) => {
+    await weekFromMonday();
+    await page.clock.setFixedTime(new Date('2026-11-09T18:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto('/allowance-distribution');
+    await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+    await weekOne(page).getByRole('button', { name: 'Skip' }).click();
+
+    await expect.poll(() => query(`SELECT outcome, paid FROM allowance_settlements`)).toEqual([{ outcome: 'skipped', paid: {} }]);
+    await expect(weekOne(page)).toHaveCount(0);
+    expect(await deposits()).toEqual([]);
+    expect(await query(`SELECT allowance_awarded FROM chore_completions WHERE completed_by = $1`, [ELI])).toEqual([{ allowance_awarded: true }]);
+});

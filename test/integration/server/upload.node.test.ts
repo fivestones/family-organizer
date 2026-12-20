@@ -397,9 +397,9 @@ describe('POST /api/sync/upload', () => {
 
         const draining = await tokenFor({ type: 'parent', familyMemberId: DANA });
         await drainSession(database.db, draining.session.id);
-        const sent = await post(draining.token, transaction(completing(ELI, { completionId: id(40), markedBy: DANA, awarded: 1 })));
+        const sent = await post(draining.token, transaction(completing(ELI, { completionId: id(40), markedBy: DANA })));
         expect(await sent.json()).toMatchObject({ ok: true });
-        expect(await completion(id(40))).toMatchObject({ marked_by: DANA, allowance_awarded: true });
+        expect(await completion(id(40))).toMatchObject({ marked_by: DANA, allowance_awarded: false });
 
         await endSession(database.db, draining.session.id);
         const ended = await post(draining.token, transaction(completing(ELI)));

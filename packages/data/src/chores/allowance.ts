@@ -156,6 +156,18 @@ export function choreDaysForMemberInPeriod(chore: Chore, memberId: string, perio
     }
 }
 
+/** The weight of every chore given a member in a period, each day it falls to them: what their share is out of. */
+export function assignedWeight(memberId: string, periodStart: Date, periodEnd: Date, chores: readonly Chore[]): number {
+    let total = 0;
+    for (const chore of chores) {
+        if (chore.isUpForGrabs) continue;
+        const weight = chore.weight ?? 0;
+        if (weight === 0) continue;
+        total += choreDaysForMemberInPeriod(chore, memberId, periodStart, periodEnd).length * weight;
+    }
+    return total;
+}
+
 /**
  * A period's sums for a member: the weight of every chore given them in it (not those up for grabs), the weight of
  * what they did, what that earns of `allowanceAmount`, and fixed rewards. `completions` are the member's unpaid
@@ -169,19 +181,12 @@ export function allowancePeriodDetails(
     chores: readonly Chore[],
     completions: readonly ChoreCompletion[]
 ): AllowancePeriod {
-    let totalWeight = 0;
+    const totalWeight = assignedWeight(memberId, periodStart, periodEnd, chores);
     let completedWeight = 0;
     let upForGrabsCompletedWeight = 0;
     const completionsToMark: string[] = [];
     const fixedRewardsEarned: Record<string, number> = {};
     const choresById = new Map(chores.map((chore) => [chore.id, chore]));
-
-    for (const chore of chores) {
-        if (chore.isUpForGrabs) continue;
-        const weight = chore.weight ?? 0;
-        if (weight === 0) continue;
-        totalWeight += choreDaysForMemberInPeriod(chore, memberId, periodStart, periodEnd).length * weight;
-    }
 
     const startMs = periodStart.getTime();
     const dayAfterEnd = new Date(periodEnd);

@@ -37,6 +37,8 @@ const KEY: Record<string, readonly string[]> = {
     history_event_members: ['history_event_id', 'family_member_id'],
     envelope_balances: ['envelope_id', 'currency'],
     exchange_rates: ['base_currency', 'target_currency'],
+    allowance_settlement_items: ['settlement_id', 'completion_id'],
+    allowance_reward_payments: ['chore_id', 'date_due'],
     message_thread_members: ['thread_id', 'family_member_id'],
     message_reactions: ['message_id', 'family_member_id', 'emoji'],
     message_acknowledgements: ['message_id', 'family_member_id', 'kind'],

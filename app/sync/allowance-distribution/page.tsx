@@ -1,14 +1,14 @@
 // app/sync/allowance-distribution/page.tsx
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
-import { Loader2, CheckCircle, XCircle, DollarSign, TrendingDown, Info, CalendarIcon, AlertTriangle } from 'lucide-react';
+import { Loader2, XCircle, DollarSign, TrendingDown, Info, CalendarIcon, AlertTriangle, CloudOff, RotateCcw } from 'lucide-react';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -19,17 +19,13 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { ToastAction } from '@/components/ui/toast';
 import { useToast } from '@/components/ui/use-toast';
 import { formatBalances } from '@/lib/money-format';
 import PeriodBreakdown from '@/components/sync/money/PeriodBreakdown';
-import {
-    addProcessedPeriodIds,
-    buildPeriodPayoutAmounts,
-    calculateEditableAllowanceTotal,
-    excludeProcessedPeriods,
-    getAllowanceAmountWarning,
-    type AllowanceAmountWarning,
-} from '@/lib/allowance-distribution-state';
+import SettledPeriodReview from '@/components/sync/money/SettledPeriodReview';
+import RewardAlreadyPaidDialog, { type UnpaidReward } from '@/components/sync/money/RewardAlreadyPaidDialog';
+import { getAllowanceAmountWarning, type AllowanceAmountWarning } from '@/lib/allowance-distribution-state';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { cn } from '@/lib/utils';
@@ -37,26 +33,25 @@ import { ParentOnly } from '@/components/sync/ParentOnly';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { PendingAllowancePolicyNotice } from '@/components/allowance/PendingAllowancePolicyNotice';
 import {
-    allowancePeriodDetails as calculatePeriodDetails,
-    allowancePeriodForDate as getAllowancePeriodForDate,
-    allowanceRule as createRRuleWithStartDate,
-    addDays as addDayKeys,
-    allowanceWindows,
     dateToDay,
-    dayToDate,
     wallClock,
-    expandUpForGrabsAwardIds as expandUpForGrabsAwardCompletionIds,
-    markCompletionsPaid,
-    requestFinance,
-    toUtcDay as toUTCDate,
-    upForGrabsClaims as buildUpForGrabsClaimDeduplication,
+    isOfflineError,
+    isStaleSettlement,
+    linkAllowanceReward,
+    newId,
+    reviewAllowance,
+    roundAmount,
+    settleAllowance,
+    unitPrecision,
     useAllowanceBoard,
     useFamilyMembers,
+    useSettlementConnection,
     useUnitDefinitions,
-    type AllowancePayoutResult,
+    type AllowanceSettlementPeriod,
+    type BoardReview,
     type Day,
-    type AllowancePeriod,
     type FamilyMember,
+    type UnitAmounts,
 } from '@/lib/data';
 
 /**
@@ -69,556 +64,389 @@ function onLocalClock(day: Day | Date): Date {
     return new Date(year, month - 1, date);
 }
 
+function dateRange(start: Day, end: Day): string {
+    const periodStart = onLocalClock(start);
+    const periodEnd = onLocalClock(end);
+    if (start === end) return format(periodStart, 'MMM d, yyyy');
+    return `${format(periodStart, 'MMM d')}${periodStart.getFullYear() !== periodEnd.getFullYear() ? ', ' + periodStart.getFullYear() : ''} - ${format(periodEnd, 'MMM d, yyyy')}`;
+}
+
 // --- Component Types ---
 
-// The period worked out by the data layer's allowancePeriodDetails.
-type CalculatedPeriod = AllowancePeriod;
-
-type FamilyMemberWithAllowance = FamilyMember;
-
-interface MemberAllowanceInfo {
-    member: FamilyMemberWithAllowance;
-    pendingPeriods: CalculatedPeriod[]; // Includes pending AND in-progress
-    // +++ Add storage for fixed rewards +++
-    totalFixedRewardsInPrimaryCurrency: number;
-    totalFixedRewardsInOtherCurrencies: { [currency: string]: number };
+interface MemberAllowance {
+    member: FamilyMember;
+    unit: string;
+    /** Never settled: due, still running, or waiting out the member's delay. */
+    pending: BoardReview[];
+    /** Settled, and the work has changed since. */
+    corrections: BoardReview[];
+    /** Skipped, and the work has changed since. Closed unless a parent reopens one. */
+    skipped: BoardReview[];
 }
 
-// +++ NEW STATE: Store editable amounts per period +++
-interface EditablePeriodAmounts {
-    [periodId: string]: string;
+/** What the parent has typed for a period, and the figure it was typed against: a new figure replaces it. */
+interface PeriodEdit {
+    value: string;
+    against: string;
 }
 
-interface PendingAmountConfirmation {
+interface PendingConfirmation {
+    title: string;
     description: string;
     confirmLabel: string;
     run: () => void;
 }
 
-function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, periodEndDate: Date) {
+/** What settling a period now moves, from the figures and what the parent typed. */
+interface PeriodPlan {
+    /** In the member's own currency, all of it. */
+    amountInUnit: number;
+    /** In any other unit. */
+    other: UnitAmounts;
+    /** What the parent typed instead, in the member's currency with its fixed rewards, or `null` when unchanged. */
+    amount: number | null;
+    /** The figure the box shows the parent's amount against: the chore share, or a correction's difference. */
+    calculated: number;
+    edited: number | null;
+    valid: boolean;
+}
+
+const periodKey = (review: BoardReview) => `${review.memberId}:${review.periodStart}`;
+const isDebitPlan = (plan: PeriodPlan) => plan.amountInUnit < 0 || Object.values(plan.other).some((amount) => amount < 0);
+const isEmptyPlan = (plan: PeriodPlan) => plan.amountInUnit === 0 && Object.values(plan.other).every((amount) => amount === 0);
+
+function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, periodEnd: Day) {
     const calculated = `${currency.toUpperCase()} ${warning.calculatedAmount.toFixed(2)}`;
     const edited = `${currency.toUpperCase()} ${warning.editedAmount.toFixed(2)}`;
-    const periodLabel = dateToDay(periodEndDate);
 
     if (warning.kind === 'direction-change') {
-        return `The period ending ${periodLabel} was calculated as ${calculated}, but the edit changes its direction to ${edited}.`;
+        return `The period ending ${periodEnd} was calculated as ${calculated}, but the edit changes its direction to ${edited}.`;
     }
     if (warning.kind === 'zero-baseline') {
-        return `The period ending ${periodLabel} was calculated as zero, but the edit will move ${edited}.`;
+        return `The period ending ${periodEnd} was calculated as zero, but the edit will move ${edited}.`;
     }
-    return `The period ending ${periodLabel} was calculated as ${calculated}, but the edit is ${edited} (${warning.multiplier?.toFixed(1)}× larger).`;
+    return `The period ending ${periodEnd} was calculated as ${calculated}, but the edit is ${edited} (${warning.multiplier?.toFixed(1)}× larger).`;
 }
 
 // --- Component ---
 
 export default function AllowanceDistributionPage() {
     const { toast } = useToast();
-    const [isLoading, setIsLoading] = useState(true); // Overall processing state
-    const [error, setError] = useState<Error | null>(null);
-    // State still holds only members WITH pending periods after processing
-    const [processedAllowances, setProcessedAllowances] = useState<MemberAllowanceInfo[]>([]);
-    const [processingMemberId, setProcessingMemberId] = useState<string | null>(null); // Track processing state for specific member actions
+    const [processingMemberId, setProcessingMemberId] = useState<string | null>(null);
     // The family's today, and the day the page works out what is due as of: today, unless a parent picks another.
     const { today, isLoading: isTodayLoading } = useFamilyDay();
     const [simulatedDay, chooseSimulatedDay] = useShownDay(today);
-    const [locallyProcessedPeriodIds, setLocallyProcessedPeriodIds] = useState<ReadonlySet<string>>(() => new Set());
-    const [pendingAmountConfirmation, setPendingAmountConfirmation] = useState<PendingAmountConfirmation | null>(null);
-
-    // +++ NEW STATE: Add state for editable period amounts +++
-    const [editablePeriodAmounts, setEditablePeriodAmounts] = useState<EditablePeriodAmounts>({});
+    const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+    const [edits, setEdits] = useState<Record<string, PeriodEdit>>({});
+    const [rewardDialog, setRewardDialog] = useState<{ member: FamilyMember; rewards: UnpaidReward[] } | null>(null);
+    // A request whose answer never came is sent again as itself, so that it is never paid twice.
+    const requestIds = useRef(new Map<string, string>());
 
     // --- Data Fetching ---
-    // Fetch necessary data for calculations
     const memberQuery = useFamilyMembers();
-    const boardQuery = useAllowanceBoard();
+    const boardQuery = useAllowanceBoard(simulatedDay, { enabled: /^\d{4}-\d{2}-\d{2}$/.test(simulatedDay) });
+    const { data: unitDefinitions } = useUnitDefinitions();
+    const connection = useSettlementConnection();
     const isDataLoading = memberQuery.isLoading || boardQuery.isLoading || isTodayLoading;
     const dataError = memberQuery.error || boardQuery.error;
 
-    const typedData = useMemo(
-        () =>
-            isDataLoading
-                ? undefined
-                : {
-                      familyMembers: memberQuery.data,
-                      choreCompletions: boardQuery.data.unpaidCompletions,
-                      chores: boardQuery.data.chores,
-                      lastPaidDayByMember: boardQuery.data.lastPaidDayByMember,
-                  },
-        [isDataLoading, memberQuery.data, boardQuery.data]
+    const precision = useCallback(
+        (unit: string) =>
+            unitPrecision(
+                unit,
+                unitDefinitions.map((definition) => ({ code: definition.code, isMonetary: Boolean(definition.isMonetary), decimalPlaces: definition.decimalPlaces ?? null }))
+            ),
+        [unitDefinitions]
     );
-    const { data: unitDefinitions } = useUnitDefinitions();
 
-    // --- Calculation and Processing Logic ---
-    const processAllowanceData = useCallback(
-        async (currentDay: Day) => {
-            if (isDataLoading || !typedData) {
-                console.log('Data still loading or not available for processing.');
-                return;
-            }
-            setIsLoading(true);
-            setError(null);
+    const choreTitles = useMemo(() => new Map(boardQuery.data.chores.map((chore) => [chore.id, chore.title])), [boardQuery.data.chores]);
+    const memberNames = useMemo(() => new Map(memberQuery.data.map((member) => [member.id, member.name])), [memberQuery.data]);
 
-            const { familyMembers, choreCompletions: allUnawardedCompletions, chores, lastPaidDayByMember } = typedData;
-            const upForGrabsClaims = buildUpForGrabsClaimDeduplication(allUnawardedCompletions, chores);
-            const results: MemberAllowanceInfo[] = [];
-            // +++ NEW: Reset period amounts on each process run +++
-            const newEditablePeriodAmounts: EditablePeriodAmounts = {};
-
-            try {
-                for (const member of familyMembers) {
-                    // Skip members without necessary allowance configuration
-                    if (!member.allowanceRrule || !member.allowanceStartDate || !member.allowanceAmount || !member.allowanceCurrency) {
-                        continue;
-                    }
-
-                    const allowanceStartDate = toUTCDate(member.allowanceStartDate); // Ensure UTC start
-                    const rule = createRRuleWithStartDate(member.allowanceRrule, allowanceStartDate);
-                    if (!rule) {
-                        console.warn(`Invalid RRULE for member ${member.id}`);
-                        continue;
-                    }
-                    const delayDays = member.allowancePayoutDelayDays ?? 0; // Get delay days
-
-                    const memberUnawardedCompletions = allUnawardedCompletions.filter(
-                        (c) => c.completedBy === member.id && !upForGrabsClaims.supersededCompletionIds.has(c.id)
-                    );
-
-                    // 1. Determine the date to start searching for relevant periods
-                    const lastPaidDay = lastPaidDayByMember[member.id];
-                    let searchStartDate: Date = allowanceStartDate; // Default to allowance start
-
-                    if (lastPaidDay) {
-                        const lastAwardedDate = toUTCDate(`${lastPaidDay}T00:00:00Z`);
-                        // Find the *allowance period* the last awarded completion fell into
-                        // Note: getAllowancePeriodForDate should correctly use the rule occurrences now
-                        const lastAwardedPeriod = getAllowancePeriodForDate(lastAwardedDate, member.allowanceRrule, allowanceStartDate);
-                        if (lastAwardedPeriod) {
-                            // Start searching for the *next* period boundary after the last processed one ended
-                            searchStartDate = dayToDate(addDayKeys(dateToDay(lastAwardedPeriod.endDate), 1));
-                        }
-                    }
-                    // Never past work that is still unpaid, whichever period was paid last.
-                    const earliestUnpaid = memberUnawardedCompletions[0]?.dateDue;
-                    if (earliestUnpaid && toUTCDate(`${earliestUnpaid}T00:00:00Z`) < searchStartDate) {
-                        searchStartDate = toUTCDate(`${earliestUnpaid}T00:00:00Z`);
-                    }
-
-                    // 2. Its periods from there to the one the day in view is in, by the family's days. A period whose
-                    // payday has not come is shown with the day it can be paid, while it runs and through any delay.
-                    const windows = allowanceWindows(member.allowanceRrule, allowanceStartDate, delayDays, searchStartDate, currentDay);
-
-                    const memberPendingPeriods: CalculatedPeriod[] = [];
-                    for (const window of windows) {
-                        const periodStartMillis = window.startDate.getTime();
-                        const periodEndMillis = dayToDate(addDayKeys(dateToDay(window.endDate), 1)).getTime(); // The day after it ends.
-                        const completionsForThisPeriod = memberUnawardedCompletions.filter((comp) => {
-                            if (!comp.dateDue) return false;
-                            const dueMillis = toUTCDate(`${comp.dateDue}T00:00:00Z`).getTime();
-                            return dueMillis >= periodStartMillis && dueMillis < periodEndMillis;
-                        });
-
-                        const details = calculatePeriodDetails(
-                            member.id,
-                            window.startDate,
-                            window.endDate,
-                            member.allowanceAmount,
-                            chores,
-                            completionsForThisPeriod
-                        );
-                        details.completionsToMark = expandUpForGrabsAwardCompletionIds(details.completionsToMark, upForGrabsClaims.completionIdsByWinnerId);
-                        details.payableOn = window.payableOn;
-                        // Running, or ended and waiting out its delay: not yet to be paid. Due from its payday on.
-                        details.status = window.state === 'due' ? 'pending' : 'in-progress';
-                        memberPendingPeriods.push(details);
-                    }
-
-                    if (memberPendingPeriods.length > 0) {
-                        // No need to sort again if boundaries were sorted
-
-                        // +++ FILTERING STEP: Remove periods that are 'pending' but have no unawarded completions +++
-                        const displayablePeriods = excludeProcessedPeriods(memberPendingPeriods, locallyProcessedPeriodIds).filter((p) => {
-                            // Always keep 'in-progress' periods for display
-                            if (p.status === 'in-progress') return true;
-                            // Keep 'pending' periods ONLY if they still have completions to mark OR fixed rewards earned
-                            if (p.status === 'pending' && (p.completionsToMark.length > 0 || Object.keys(p.fixedRewardsEarned || {}).length > 0)) return true;
-                            // Filter out 'pending' periods with no work done
-                            return false;
-                        });
-
-                        // +++ Proceed only if there are displayable periods left +++
-                        if (displayablePeriods.length > 0) {
-                            // +++ Populate initial editable period amounts ONLY for displayable periods +++
-                            displayablePeriods.forEach((p) => {
-                                // Populate for pending or in-progress
-                                if (p.status === 'pending' || p.status === 'in-progress') {
-                                    newEditablePeriodAmounts[p.id] = String(p.calculatedAmount.toFixed(2));
-                                }
-                            });
-
-                            // Aggregate non-editable fixed rewards for the submitted totals.
-                            const aggregatedFixedRewards: {
-                                [currency: string]: number;
-                            } = {};
-                            displayablePeriods
-                                .filter((p) => p.status === 'pending') // Only sum pending ones
-                                .forEach((p) => {
-                                    // Aggregate fixed rewards
-                                    for (const [currency, amount] of Object.entries(p.fixedRewardsEarned || {})) {
-                                        aggregatedFixedRewards[currency] = (aggregatedFixedRewards[currency] || 0) + amount;
-                                    }
-                                });
-
-                            const primaryCurrency = member.allowanceCurrency?.toUpperCase();
-                            const totalFixedPrimary = primaryCurrency ? aggregatedFixedRewards[primaryCurrency] || 0 : 0;
-                            const totalFixedOther: {
-                                [currency: string]: number;
-                            } = {};
-                            for (const [currency, amount] of Object.entries(aggregatedFixedRewards)) {
-                                if (currency !== primaryCurrency) {
-                                    totalFixedOther[currency] = amount;
-                                }
-                            }
-
-                            // +++ Push filtered periods and calculated totals to results +++
-                            results.push({
-                                member,
-                                pendingPeriods: displayablePeriods,
-                                totalFixedRewardsInPrimaryCurrency: totalFixedPrimary,
-                                totalFixedRewardsInOtherCurrencies: totalFixedOther,
-                            });
-                        } // End check for displayable periods length
-                    }
-                } // End loop through members
-
-                // +++ Update state variables (editablePeriodAmounts should now only contain entries for displayable periods) +++
-
-                setProcessedAllowances(results);
-                setEditablePeriodAmounts(newEditablePeriodAmounts);
-            } catch (e: any) {
-                console.error('Error processing allowance data:', e);
-                setError(e);
-                toast({
-                    title: 'Error Calculating Allowances',
-                    description: e.message,
-                    variant: 'destructive',
-                });
-            } finally {
-                setIsLoading(false);
-            }
-        },
-        [isDataLoading, typedData, locallyProcessedPeriodIds, toast]
-    ); // Dependencies
-
-    // Trigger processing when fetched data changes OR simulatedDate changes
-    useEffect(() => {
-        if (!isDataLoading && typedData) {
-            processAllowanceData(simulatedDay);
+    // --- Each member's periods, worked out from the board ---
+    const allowances = useMemo(() => {
+        const results: MemberAllowance[] = [];
+        if (isDataLoading) return results;
+        for (const member of memberQuery.data) {
+            if (!member.allowanceRrule || !member.allowanceStartDate || !member.allowanceAmount || !member.allowanceCurrency) continue;
+            const unit = member.allowanceCurrency.trim().toUpperCase();
+            const reviews = reviewAllowance({ id: member.id, allowanceAmount: member.allowanceAmount, unit }, boardQuery.data, precision);
+            results.push({
+                member,
+                unit,
+                pending: reviews.filter((review) => review.kind === 'new'),
+                corrections: reviews.filter((review) => review.kind === 'correction' || review.kind === 'legacy'),
+                // A skipped period whose changes come to nothing has nothing to reopen it for.
+                skipped: reviews.filter((review) => review.kind === 'skipped' && Object.keys(review.due).length > 0),
+            });
         }
-        if (dataError) {
-            setError(dataError as Error);
-            setIsLoading(false);
-        }
-    }, [isDataLoading, typedData, dataError, processAllowanceData, simulatedDay]);
+        return results;
+    }, [isDataLoading, memberQuery.data, boardQuery.data, precision]);
+
+    /** The figure a period's box starts at, in the member's currency: the chore share, or a correction's difference. */
+    const calculatedFor = useCallback(
+        (review: BoardReview, unit: string) => roundAmount(review.kind === 'new' ? review.share : (review.due[unit] ?? 0), precision(unit)),
+        [precision]
+    );
+    const figureOf = (review: BoardReview) => JSON.stringify([review.basis, review.due, review.share]);
+    const typedFor = (review: BoardReview, unit: string): string => {
+        const edit = edits[periodKey(review)];
+        return edit && edit.against === figureOf(review) ? edit.value : calculatedFor(review, unit).toFixed(precision(unit));
+    };
+
+    const planFor = (review: BoardReview, unit: string): PeriodPlan => {
+        const places = precision(unit);
+        const calculated = calculatedFor(review, unit);
+        const typed = typedFor(review, unit);
+        const value = typed.trim() ? Number(typed) : Number.NaN;
+        const valid = Number.isFinite(value);
+        const edited = valid && Math.abs(value - calculated) >= 0.5 * 10 ** -places ? roundAmount(value, places) : null;
+        const fixedInUnit = review.kind === 'new' ? (review.fixedRewards[unit] ?? 0) : 0;
+        const other = Object.fromEntries(Object.entries(review.due).filter(([code]) => code !== unit));
+        const amountInUnit = roundAmount((edited ?? calculated) + fixedInUnit, places);
+        return { amountInUnit, other, amount: edited === null ? null : amountInUnit, calculated, edited, valid };
+    };
 
     // --- Event Handlers ---
 
-    const handleSkipPeriod = async (memberId: string, period: CalculatedPeriod) => {
-        setProcessingMemberId(memberId);
-        try {
-            await markCompletionsPaid(period.completionsToMark);
-            setLocallyProcessedPeriodIds((current) => addProcessedPeriodIds(current, [period.id]));
-            toast({
-                title: 'Period Skipped',
-                description: `Allowance period ending ${dateToDay(period.periodEndDate)} marked as skipped.`,
-            });
-        } catch (err: any) {
-            console.error('Error skipping period:', err);
-            toast({
-                title: 'Error Skipping Period',
-                description: err.message,
-                variant: 'destructive',
-            });
-        } finally {
-            setProcessingMemberId(null);
-        }
+    const handlePeriodAmountChange = (review: BoardReview, value: string) => {
+        setEdits((previous) => ({ ...previous, [periodKey(review)]: { value, against: figureOf(review) } }));
     };
 
-    // +++ NEW: Handler for individual period amount changes +++
-    const handlePeriodAmountChange = (periodId: string, value: string) => {
-        setEditablePeriodAmounts((prev) => ({ ...prev, [periodId]: value }));
-    };
-
-    // +++ NEW: Handler for depositing/withdrawing a single period +++
-    const executeDepositWithdrawPeriod = async (memberId: string, period: CalculatedPeriod) => {
-        setProcessingMemberId(memberId); // Use member ID to disable all buttons for that member
-
-        // The amount being deposited/withdrawn for a *single* period should be the editable weight-based amount
-        // PLUS any fixed rewards earned *in that specific period*.
-        const editableAmountString = editablePeriodAmounts[period.id];
-        const editableAmount = editableAmountString?.trim() ? Number(editableAmountString) : Number.NaN;
-        if (isNaN(editableAmount)) {
-            toast({
-                title: 'Invalid Amount',
-                description: "Please enter a valid number for the period's calculated amount.",
-                variant: 'destructive',
-            });
-            setProcessingMemberId(null);
-            return;
-        }
-
-        const member = processedAllowances.find((pa) => pa.member.id === memberId)?.member;
-        if (!member) {
-            toast({
-                title: 'Error',
-                description: 'Could not find member data.',
-                variant: 'destructive',
-            });
-            setProcessingMemberId(null);
-            return;
-        }
-        const primaryCurrency = member.allowanceCurrency;
-        if (!primaryCurrency) {
-            toast({
-                title: 'Missing Configuration',
-                description: 'Allowance currency is not set for this member.',
-                variant: 'destructive',
-            });
-            setProcessingMemberId(null);
-            return;
-        }
-
-        // Fixed rewards in the allowance currency join the period total; any other unit is paid alongside it.
-        const { amount: finalPeriodTotal, additionalAmountsByCurrency } = buildPeriodPayoutAmounts(
-            editableAmount,
-            period.fixedRewardsEarned,
-            primaryCurrency
-        );
-
-        const description = `Allowance distribution for period ending ${dateToDay(period.periodEndDate)}`;
-
+    const settle = async (allowance: MemberAllowance, chosen: BoardReview[], outcome: 'paid' | 'skipped', confirmDebit: boolean, successToast: (moved: UnitAmounts) => { title: string; description: string }) => {
+        const { member, unit } = allowance;
+        setProcessingMemberId(member.id);
+        let periods: AllowanceSettlementPeriod[];
         try {
-            const result = await requestFinance<AllowancePayoutResult>({
-                operation: 'allowance-payout',
-                memberId,
-                primaryCurrency,
-                periods: [
-                    {
-                        id: period.id,
-                        periodStartDate: period.periodStartDate,
-                        periodEndDate: period.periodEndDate,
-                        amount: finalPeriodTotal,
-                        additionalAmountsByCurrency,
-                        completionsToMark: period.completionsToMark,
-                        description,
-                    },
-                ],
+            periods = chosen.map((review) => {
+                const plan = planFor(review, unit);
+                if (outcome === 'paid' && !plan.valid) throw new Error(`Enter a valid amount for the period ending ${review.periodEnd}.`);
+                return {
+                    periodStart: review.periodStart,
+                    periodEnd: review.periodEnd,
+                    basis: review.basis,
+                    expected: review.due,
+                    outcome,
+                    amount: outcome === 'paid' ? plan.amount : null,
+                    confirmDebit,
+                };
             });
+        } catch (error: any) {
+            toast({ title: 'Invalid Amount', description: error.message, variant: 'destructive' });
+            setProcessingMemberId(null);
+            return;
+        }
 
-            if (result.processedPeriodIds.length === 0) {
-                toast({
-                    title: 'Period Already Processed',
-                    description: `The period ending ${dateToDay(period.periodEndDate)} was already recorded. No money moved.`,
-                });
+        const signature = JSON.stringify([member.id, periods]);
+        const requestId = requestIds.current.get(signature) ?? newId();
+        requestIds.current.set(signature, requestId);
+        try {
+            const result = await settleAllowance(member.id, requestId, periods);
+            requestIds.current.delete(signature);
+            if (result.repeated) {
+                toast({ title: 'Already Recorded', description: 'This was recorded when it was first sent. No money moved again.' });
                 return;
             }
-
-            setLocallyProcessedPeriodIds((current) => addProcessedPeriodIds(current, result.processedPeriodIds));
-
-            const processedAmounts = Object.fromEntries(
-                Object.entries(result.amountsByCurrency).map(([currency, amount]) => [currency, Math.abs(amount)])
-            );
-            toast({
-                title: Object.values(result.amountsByCurrency).some((amount) => amount < 0) ? 'Period Processed' : 'Period Deposited',
-                description: `${formatBalances(processedAmounts, unitDefinitions)} for period ending ${dateToDay(period.periodEndDate)} processed.`,
-            });
-        } catch (err: any) {
-            console.error('Error processing period deposit/withdrawal:', err);
-            toast({
-                title: 'Period Processing Failed',
-                description: err.message,
-                variant: 'destructive',
-            });
-        } finally {
-            setProcessingMemberId(null);
-        }
-    };
-
-    const handleDepositWithdrawPeriod = (memberId: string, period: CalculatedPeriod) => {
-        const allowanceInfo = processedAllowances.find((entry) => entry.member.id === memberId);
-        const currency = allowanceInfo?.member.allowanceCurrency;
-        const rawAmount = editablePeriodAmounts[period.id];
-        const editedAmount = rawAmount?.trim() ? Number(rawAmount) : Number.NaN;
-        const warning = currency ? getAllowanceAmountWarning(period.calculatedAmount, editedAmount) : null;
-
-        if (warning && currency) {
-            setPendingAmountConfirmation({
-                description: describeAmountWarning(warning, currency, period.periodEndDate),
-                confirmLabel: warning.editedAmount < 0 ? 'Confirm withdrawal' : 'Confirm amount',
-                run: () => void executeDepositWithdrawPeriod(memberId, period),
-            });
-            return;
-        }
-
-        void executeDepositWithdrawPeriod(memberId, period);
-    };
-
-    const executeDepositWithdraw = async (memberId: string) => {
-        setProcessingMemberId(memberId);
-
-        const allowanceInfo = processedAllowances.find((pa) => pa.member.id === memberId);
-        if (!allowanceInfo) {
-            toast({
-                title: 'Error',
-                description: 'Could not find allowance data for this member.',
-                variant: 'destructive',
-            });
-            setProcessingMemberId(null);
-            return;
-        }
-
-        const currency = allowanceInfo.member.allowanceCurrency;
-        if (!currency) {
-            toast({
-                title: 'Missing Configuration',
-                description: 'Allowance currency is not set for this member.',
-                variant: 'destructive',
-            });
-            setProcessingMemberId(null);
-            return;
-        }
-
-        // Named for the last period this payment covers, never one still running.
-        const payable = allowanceInfo.pendingPeriods.filter((period) => period.status === 'pending');
-        const lastPayable = payable[payable.length - 1];
-        if (!lastPayable) {
-            setProcessingMemberId(null);
-            return;
-        }
-        const description = `Allowance distribution covering periods up to ${dateToDay(lastPayable.periodEndDate)}`;
-
-        try {
-            const periods = payable.map((period) => {
-                    const amountString = editablePeriodAmounts[period.id];
-                    const editableAmount = amountString?.trim() ? Number(amountString) : Number.NaN;
-                    if (!Number.isFinite(editableAmount)) {
-                        throw new Error(`Enter a valid amount for the period ending ${dateToDay(period.periodEndDate)}.`);
-                    }
-                    return {
-                        id: period.id,
-                        periodStartDate: period.periodStartDate,
-                        periodEndDate: period.periodEndDate,
-                        ...buildPeriodPayoutAmounts(editableAmount, period.fixedRewardsEarned, currency),
-                        completionsToMark: period.completionsToMark,
-                        description,
-                    };
-                });
-            const result = await requestFinance<AllowancePayoutResult>({
-                operation: 'allowance-payout',
-                memberId,
-                primaryCurrency: currency,
-                periods,
-            });
-
-            if (result.processedPeriodIds.length === 0) {
+            toast(successToast(result.amountsByCurrency));
+        } catch (error: any) {
+            if (!isOfflineError(error)) requestIds.current.delete(signature);
+            if (isStaleSettlement(error)) {
                 toast({
-                    title: 'Allowance Already Processed',
-                    description: 'Every selected period was already recorded. No money moved.',
+                    title: 'The Figures Have Changed',
+                    description: error.message,
+                    action: (
+                        <ToastAction altText="Refresh the figures" onClick={() => window.location.reload()}>
+                            Refresh
+                        </ToastAction>
+                    ),
                 });
-                return;
+            } else {
+                toast({ title: outcome === 'skipped' ? 'Error Skipping Period' : 'Processing Failed', description: error.message, variant: 'destructive' });
             }
-
-            setLocallyProcessedPeriodIds((current) => addProcessedPeriodIds(current, result.processedPeriodIds));
-
-            const processedAmounts = Object.fromEntries(
-                Object.entries(result.amountsByCurrency).map(([processedCurrency, amount]) => [processedCurrency, Math.abs(amount)])
-            );
-            toast({
-                title: Object.values(result.amountsByCurrency).some((amount) => amount < 0)
-                    ? 'Allowance Processed'
-                    : 'Allowance Deposited',
-                description: `${formatBalances(processedAmounts, unitDefinitions)} processed successfully.`,
-            });
-
-        } catch (err: any) {
-            console.error('Error processing deposit/withdrawal:', err);
-            toast({
-                title: 'Processing Failed',
-                description: err.message,
-                variant: 'destructive',
-            });
         } finally {
             setProcessingMemberId(null);
         }
     };
 
-    const handleDepositWithdraw = (memberId: string) => {
-        const allowanceInfo = processedAllowances.find((entry) => entry.member.id === memberId);
-        const currency = allowanceInfo?.member.allowanceCurrency;
-        if (!allowanceInfo || !currency) {
-            void executeDepositWithdraw(memberId);
-            return;
-        }
+    const movedText = (moved: UnitAmounts) => formatBalances(Object.fromEntries(Object.entries(moved).map(([unit, amount]) => [unit, Math.abs(amount)])), unitDefinitions);
+    const tookBack = (moved: UnitAmounts) => Object.values(moved).some((amount) => amount < 0);
 
-        const warnings = allowanceInfo.pendingPeriods
-            .filter((period) => period.status === 'pending')
-            .map((period) => {
-                const rawAmount = editablePeriodAmounts[period.id];
-                const editedAmount = rawAmount?.trim() ? Number(rawAmount) : Number.NaN;
-                const warning = getAllowanceAmountWarning(period.calculatedAmount, editedAmount);
-                return warning ? { period, warning } : null;
+    const handleSkipPeriod = (allowance: MemberAllowance, review: BoardReview) => {
+        void settle(allowance, [review], 'skipped', false, () => ({
+            title: 'Period Skipped',
+            description: `Allowance period ending ${review.periodEnd} marked as skipped.`,
+        }));
+    };
+
+    /** Asks first when the amount looks wrong or takes money back; then settles. */
+    const confirmThen = (allowance: MemberAllowance, chosen: BoardReview[], run: (confirmDebit: boolean) => void) => {
+        const { member, unit } = allowance;
+        const warnings = chosen
+            .map((review) => {
+                const plan = planFor(review, unit);
+                const warning = plan.edited === null ? null : getAllowanceAmountWarning(plan.calculated, plan.edited);
+                return warning ? { review, warning } : null;
             })
-            .filter((entry): entry is { period: CalculatedPeriod; warning: AllowanceAmountWarning } => Boolean(entry));
+            .filter((entry): entry is { review: BoardReview; warning: AllowanceAmountWarning } => Boolean(entry));
+        const debits = chosen.map((review) => ({ review, plan: planFor(review, unit) })).filter(({ plan }) => isDebitPlan(plan));
 
         if (warnings.length > 0) {
-            const firstWarning = warnings[0];
-            const extraWarningText = warnings.length > 1 ? ` ${warnings.length - 1} other period amount(s) also look unusual.` : '';
-            setPendingAmountConfirmation({
-                description: `${describeAmountWarning(firstWarning.warning, currency, firstWarning.period.periodEndDate)}${extraWarningText}`,
-                confirmLabel: warnings.some(({ warning }) => warning.editedAmount < 0) ? 'Confirm adjustments' : 'Confirm amounts',
-                run: () => void executeDepositWithdraw(memberId),
+            const [first] = warnings;
+            const extra = warnings.length > 1 ? ` ${warnings.length - 1} other period amount(s) also look unusual.` : '';
+            setPendingConfirmation({
+                title: 'Confirm unusual allowance amount',
+                description: `${describeAmountWarning(first.warning, unit, first.review.periodEnd)}${extra} Check the period amount before continuing; this action writes the ledger and updates the envelope balance.`,
+                confirmLabel: debits.length > 0 ? 'Confirm withdrawal' : 'Confirm amount',
+                run: () => run(debits.length > 0),
             });
             return;
         }
+        if (debits.length > 0) {
+            const taken = debits.reduce<UnitAmounts>((total, { plan }) => {
+                const next = { ...total };
+                if (plan.amountInUnit < 0) next[unit] = (next[unit] ?? 0) + plan.amountInUnit;
+                for (const [code, amount] of Object.entries(plan.other)) if (amount < 0) next[code] = (next[code] ?? 0) + amount;
+                return next;
+            }, {});
+            setPendingConfirmation({
+                title: 'Take money back?',
+                description: `This takes ${movedText(taken)} back from ${member.name}'s envelope, for work that no longer counts. Nothing is taken back unless you confirm.`,
+                confirmLabel: 'Take it back',
+                run: () => run(true),
+            });
+            return;
+        }
+        run(false);
+    };
 
-        void executeDepositWithdraw(memberId);
+    const handleSettlePeriod = (allowance: MemberAllowance, review: BoardReview) => {
+        confirmThen(allowance, [review], (confirmDebit) =>
+            void settle(allowance, [review], 'paid', confirmDebit, (moved) => ({
+                title: tookBack(moved) ? 'Period Processed' : 'Period Deposited',
+                description: `${movedText(moved)} for period ending ${review.periodEnd} processed.`,
+            }))
+        );
+    };
+
+    /** What the footer pays together: periods now due and corrections that only add, none a parent must look at first. */
+    const payableTogether = (allowance: MemberAllowance) => [
+        ...allowance.corrections.filter((review) => review.reviewReason === null && !isDebitPlan(planFor(review, allowance.unit))),
+        ...allowance.pending.filter((review) => review.state === 'due'),
+    ];
+
+    const handleSettleAll = (allowance: MemberAllowance) => {
+        const chosen = payableTogether(allowance);
+        if (chosen.length === 0) return;
+        confirmThen(allowance, chosen, (confirmDebit) =>
+            void settle(allowance, chosen, 'paid', confirmDebit, (moved) => ({
+                title: tookBack(moved) ? 'Allowance Processed' : 'Allowance Deposited',
+                description: `${movedText(moved)} processed successfully.`,
+            }))
+        );
+    };
+
+    const handleLinkReward = async (completionId: string, transactionId: string) => {
+        await linkAllowanceReward(completionId, transactionId);
+        toast({ title: 'Reward Recorded as Paid', description: 'It is left out of every payment from now on.' });
     };
 
     // --- Render ---
-    const showLoading = isLoading || isDataLoading;
+    const showLoading = isDataLoading;
+    const offline = !connection.connected;
+
+    const amountBox = (allowance: MemberAllowance, review: BoardReview) => {
+        const { member, unit } = allowance;
+        const plan = planFor(review, unit);
+        const isDebit = isDebitPlan(plan);
+        const isBusy = processingMemberId === member.id;
+        const label = review.kind === 'new' ? 'Period' : 'Correction';
+        return (
+            <div className="flex items-center gap-1 justify-end">
+                <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden h-8">
+                    <span className="pl-1.5 pr-0.5 text-sm font-semibold">{member.allowanceCurrency}</span>
+                    <Input
+                        id={`periodAmount-${periodKey(review)}`}
+                        type="number"
+                        step={10 ** -precision(unit)}
+                        value={typedFor(review, unit)}
+                        onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
+                        className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
+                        disabled={isBusy}
+                        aria-label={`${label} amount for the period ending ${review.periodEnd}`}
+                    />
+                </div>
+                <Button
+                    size="sm"
+                    className="h-8"
+                    onClick={() => handleSettlePeriod(allowance, review)}
+                    // A period never settled with nothing to pay waits; a correction that nets to nothing can still be closed.
+                    disabled={isBusy || offline || !plan.valid || (review.kind === 'new' && isEmptyPlan(plan))}
+                    variant={isDebit ? 'destructive' : 'default'}
+                >
+                    {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : isDebit ? <TrendingDown className="h-4 w-4" /> : <DollarSign className="h-4 w-4" />}
+                    <span className="sr-only">
+                        {isDebit ? 'Withdraw' : 'Deposit'} {label}
+                    </span>
+                </Button>
+            </div>
+        );
+    };
+
+    const skipButton = (allowance: MemberAllowance, review: BoardReview, disabledReason: string | null) => (
+        <Button
+            variant="ghost"
+            size="sm"
+            className="text-xs text-muted-foreground hover:text-destructive"
+            onClick={() => handleSkipPeriod(allowance, review)}
+            disabled={processingMemberId === allowance.member.id || offline || disabledReason !== null}
+            title={disabledReason ?? (review.kind === 'new' ? 'Mark period as processed without deposit/withdrawal' : 'Close this correction without moving money')}
+        >
+            <XCircle className="h-4 w-4 mr-1" /> Skip
+        </Button>
+    );
 
     return (
         <ParentOnly>
             <div className="container mx-auto p-4 md:p-8 space-y-6">
                 <AlertDialog
-                    open={Boolean(pendingAmountConfirmation)}
+                    open={Boolean(pendingConfirmation)}
                     onOpenChange={(open) => {
-                        if (!open) setPendingAmountConfirmation(null);
+                        if (!open) setPendingConfirmation(null);
                     }}
                 >
                     <AlertDialogContent>
                         <AlertDialogHeader>
                             <AlertDialogTitle className="flex items-center gap-2">
-                                <AlertTriangle className="h-5 w-5 text-amber-500" /> Confirm unusual allowance amount
+                                <AlertTriangle className="h-5 w-5 text-amber-500" /> {pendingConfirmation?.title}
                             </AlertDialogTitle>
-                            <AlertDialogDescription>
-                                {pendingAmountConfirmation?.description} Check the period amount before continuing; this action writes the ledger and
-                                updates the envelope balance.
-                            </AlertDialogDescription>
+                            <AlertDialogDescription>{pendingConfirmation?.description}</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                             <AlertDialogCancel>Go back</AlertDialogCancel>
                             <AlertDialogAction
                                 onClick={() => {
-                                    const run = pendingAmountConfirmation?.run;
-                                    setPendingAmountConfirmation(null);
+                                    const run = pendingConfirmation?.run;
+                                    setPendingConfirmation(null);
                                     run?.();
                                 }}
                             >
-                                {pendingAmountConfirmation?.confirmLabel || 'Confirm amount'}
+                                {pendingConfirmation?.confirmLabel || 'Confirm amount'}
                             </AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>
+                {rewardDialog && (
+                    <RewardAlreadyPaidDialog
+                        open
+                        onOpenChange={(open) => {
+                            if (!open) setRewardDialog(null);
+                        }}
+                        memberId={rewardDialog.member.id}
+                        memberName={rewardDialog.member.name}
+                        rewards={rewardDialog.rewards}
+                        unitDefinitions={unitDefinitions}
+                        onLink={handleLinkReward}
+                    />
+                )}
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                     <h1 className="text-3xl font-bold">Allowance Distribution</h1>
                     <div className="flex items-center gap-2">
@@ -627,10 +455,7 @@ export default function AllowanceDistributionPage() {
                         </Label>
                         <Popover>
                             <PopoverTrigger asChild>
-                                <Button
-                                    variant={'outline'}
-                                    className={cn('w-[200px] justify-start text-left font-normal')}
-                                >
+                                <Button variant={'outline'} className={cn('w-[200px] justify-start text-left font-normal')}>
                                     <CalendarIcon className="mr-2 h-4 w-4" />
                                     {format(onLocalClock(simulatedDay), 'PPP')}
                                 </Button>
@@ -649,41 +474,56 @@ export default function AllowanceDistributionPage() {
 
                 <PendingAllowancePolicyNotice />
 
+                {!showLoading && offline && (
+                    <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200" data-testid="allowance-offline">
+                        <CloudOff className="h-4 w-4 flex-shrink-0" />
+                        <span>
+                            Paying needs a connection. Chores ticked here are kept
+                            {connection.pendingChanges > 0 ? `, ${connection.pendingChanges === 1 ? 'one change is' : `${connection.pendingChanges} changes are`} waiting to send,` : ''} and the
+                            figures catch up when this device is back online.
+                        </span>
+                    </div>
+                )}
+
                 {showLoading && (
                     <div className="p-4 flex items-center justify-center ">
                         <Loader2 className="h-8 w-8 animate-spin mr-2" /> Loading allowance data...
                     </div>
                 )}
 
-                {!showLoading && (error || dataError) && (
-                    <div className="p-4 text-red-600 text-center">Error loading data: {error?.message || dataError?.message}</div>
-                )}
+                {!showLoading && dataError && <div className="p-4 text-red-600 text-center">Error loading data: {dataError.message}</div>}
 
                 {!showLoading &&
-                    !(error || dataError) &&
-                    ((typedData?.familyMembers || []).length === 0 ? (
+                    !dataError &&
+                    (memberQuery.data.length === 0 ? (
                         <p className="text-muted-foreground italic text-center py-10">No family members found.</p>
                     ) : (
-                        (typedData?.familyMembers || []).map((member) => {
-                            const allowanceInfo = processedAllowances.find((pa) => pa.member.id === member.id);
-                            const hasAnyPeriodsToShow = allowanceInfo && allowanceInfo.pendingPeriods.length > 0;
-                            const displayEditableAmount = calculateEditableAllowanceTotal(
-                                allowanceInfo?.pendingPeriods || [],
-                                editablePeriodAmounts,
-                                allowanceInfo?.totalFixedRewardsInPrimaryCurrency || 0
-                            ).toFixed(2);
-                            const hasOtherCurrencyRewards = Object.values(
-                                allowanceInfo?.totalFixedRewardsInOtherCurrencies || {}
-                            ).some((amount) => amount !== 0);
+                        memberQuery.data.map((member) => {
+                            const allowance = allowances.find((entry) => entry.member.id === member.id);
+                            const periods = allowance ? [...allowance.corrections, ...allowance.pending] : [];
+                            const hasAnyPeriodsToShow = periods.length > 0;
+                            const together = allowance ? payableTogether(allowance) : [];
+                            const unit = allowance?.unit ?? '';
+                            const totals = together.reduce<{ inUnit: number; other: UnitAmounts; fixedInUnit: number; fixedOther: UnitAmounts }>(
+                                (sum, review) => {
+                                    const plan = planFor(review, unit);
+                                    const next = { inUnit: sum.inUnit + plan.amountInUnit, other: { ...sum.other }, fixedInUnit: sum.fixedInUnit, fixedOther: { ...sum.fixedOther } };
+                                    for (const [code, amount] of Object.entries(plan.other)) next.other[code] = (next.other[code] ?? 0) + amount;
+                                    if (review.kind === 'new') {
+                                        next.fixedInUnit += review.fixedRewards[unit] ?? 0;
+                                        for (const [code, amount] of Object.entries(review.fixedRewards)) if (code !== unit) next.fixedOther[code] = (next.fixedOther[code] ?? 0) + amount;
+                                    }
+                                    return next;
+                                },
+                                { inUnit: 0, other: {}, fixedInUnit: 0, fixedOther: {} }
+                            );
+                            const displayTotal = allowance ? roundAmount(totals.inUnit, precision(unit)).toFixed(precision(unit)) : '0.00';
+                            const hasOtherUnits = Object.values(totals.other).some((amount) => amount !== 0);
+                            const hasOtherFixed = Object.keys(totals.fixedOther).length > 0;
 
                             const memberBaseAllowanceText =
                                 member.allowanceAmount && member.allowanceCurrency
-                                    ? `${formatBalances(
-                                          {
-                                              [member.allowanceCurrency]: member.allowanceAmount,
-                                          },
-                                          unitDefinitions
-                                      )} / period`
+                                    ? `${formatBalances({ [member.allowanceCurrency]: member.allowanceAmount }, unitDefinitions)} / period`
                                     : 'Not Configured';
 
                             return (
@@ -693,281 +533,212 @@ export default function AllowanceDistributionPage() {
                                         <p className="text-sm text-muted-foreground">Base Allowance: {memberBaseAllowanceText}</p>
                                     </CardHeader>
                                     <CardContent className="p-4 space-y-4">
-                                        <h3 className="text-lg font-semibold mb-2 border-b pb-2">
-                                            Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})
-                                        </h3>
-                                        {!hasAnyPeriodsToShow ? (
+                                        <h3 className="text-lg font-semibold mb-2 border-b pb-2">Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})</h3>
+                                        {!hasAnyPeriodsToShow || !allowance ? (
                                             <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
                                                 <Info className="h-4 w-4 mr-2 flex-shrink-0" />
                                                 <span>No allowance periods due for {member.name} based on the current settings and simulated date.</span>
                                             </div>
                                         ) : (
-                                            allowanceInfo.pendingPeriods.map((period) => {
-                                                // The period's own days, written as the family's dates.
-                                                const periodStart = onLocalClock(period.periodStartDate);
-                                                const periodEnd = onLocalClock(period.periodEndDate);
-                                                const startYear = periodStart.getFullYear();
-                                                const endYear = periodEnd.getFullYear();
-                                                const displayDateRange =
-                                                    dateToDay(period.periodStartDate) === dateToDay(period.periodEndDate)
-                                                        ? format(periodStart, 'MMM d, yyyy')
-                                                        : `${format(periodStart, 'MMM d')}${startYear !== endYear ? ', ' + startYear : ''} - ${format(periodEnd, 'MMM d, yyyy')}`;
-
-                                                const isInProgress = period.status === 'in-progress';
-                                                // Not yet payable: still running, or ended and waiting out the member's delay.
-                                                const hasEnded = dateToDay(period.periodEndDate) < simulatedDay;
-                                                const periodFixedPrimary = allowanceInfo.member.allowanceCurrency
-                                                    ? period.fixedRewardsEarned?.[allowanceInfo.member.allowanceCurrency.toUpperCase()] || 0
-                                                    : 0;
-                                                const periodFixedOther = {
-                                                    ...period.fixedRewardsEarned,
-                                                };
-                                                if (allowanceInfo.member.allowanceCurrency)
-                                                    delete periodFixedOther[allowanceInfo.member.allowanceCurrency.toUpperCase()];
-                                                const hasOtherCurrencyReward = Object.values(periodFixedOther).some((amount) => amount !== 0);
+                                            periods.map((review) => {
+                                                const isCorrection = review.kind !== 'new';
+                                                const isInProgress = review.kind === 'new' && review.state !== 'due';
+                                                const hasEnded = review.periodEnd < simulatedDay;
+                                                const plan = planFor(review, allowance.unit);
+                                                const fixedPrimary = review.fixedRewards[allowance.unit] ?? 0;
+                                                const fixedOther = Object.fromEntries(Object.entries(review.fixedRewards).filter(([code]) => code !== allowance.unit));
+                                                const hasFixedOther = Object.keys(fixedOther).length > 0;
+                                                const paidRewards: UnpaidReward[] = review.covered
+                                                    .filter((item) => item.rewardPaid && item.rewardAmount !== null && item.rewardUnit)
+                                                    .map((item) => ({
+                                                        completionId: item.completionId,
+                                                        choreTitle: choreTitles.get(item.choreId) || 'A chore',
+                                                        dateDue: item.dateDue,
+                                                        amount: item.rewardAmount!,
+                                                        unit: item.rewardUnit!,
+                                                    }));
 
                                                 return (
                                                     <div
-                                                        key={period.id}
-                                                        className="p-3 border rounded bg-white dark:bg-gray-700 space-y-1 flex justify-between items-start gap-2"
+                                                        key={periodKey(review)}
+                                                        className={cn(
+                                                            'p-3 border rounded bg-white dark:bg-gray-700 space-y-1 flex justify-between items-start gap-2',
+                                                            isCorrection && 'border-l-4 border-l-amber-400'
+                                                        )}
+                                                        data-testid={isCorrection ? 'allowance-correction' : 'allowance-period'}
                                                     >
                                                         <div className="flex-grow">
-                                                            {/* Use the calculated displayDateRange */}
                                                             <p className="font-medium text-base">
-                                                                {displayDateRange}{' '}
+                                                                {dateRange(review.periodStart, review.periodEnd)}{' '}
                                                                 {isInProgress && (
-                                                                    <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">
-                                                                        ({hasEnded ? 'Ended' : 'In Progress'})
+                                                                    <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">({hasEnded ? 'Ended' : 'In Progress'})</span>
+                                                                )}
+                                                                {isCorrection && (
+                                                                    <span className="text-xs font-normal text-amber-700 dark:text-amber-300 italic ml-1">
+                                                                        ({review.reviewReason ? 'Needs review' : 'Correction'})
                                                                     </span>
                                                                 )}
                                                             </p>
-                                                            {isInProgress && period.payableOn ? (
+                                                            {isInProgress && review.payableOn ? (
                                                                 <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
-                                                                    Ready to pay {format(onLocalClock(period.payableOn), 'EEE, MMM d')}
+                                                                    Ready to pay {format(onLocalClock(review.payableOn), 'EEE, MMM d')}
                                                                 </p>
                                                             ) : null}
-                                                            <PeriodBreakdown
-                                                                period={period}
-                                                                currency={allowanceInfo.member.allowanceCurrency!}
-                                                                unitDefinitions={unitDefinitions}
-                                                                editedAmount={
-                                                                    isInProgress || !editablePeriodAmounts[period.id]?.trim()
-                                                                        ? null
-                                                                        : Number(editablePeriodAmounts[period.id])
-                                                                }
-                                                                isInProgress={isInProgress}
-                                                            />
+                                                            {isCorrection ? (
+                                                                <SettledPeriodReview
+                                                                    review={review}
+                                                                    currency={member.allowanceCurrency!}
+                                                                    unitDefinitions={unitDefinitions}
+                                                                    editedAmount={plan.edited}
+                                                                    precision={precision(allowance.unit)}
+                                                                    choreTitles={choreTitles}
+                                                                    memberNames={memberNames}
+                                                                />
+                                                            ) : (
+                                                                <>
+                                                                    <PeriodBreakdown
+                                                                        period={{
+                                                                            totalWeight: review.totalWeight,
+                                                                            completedWeight: review.completedWeight,
+                                                                            percentage: review.totalWeight === 0 ? 0 : (review.completedWeight / review.totalWeight) * 100,
+                                                                            calculatedAmount: review.share,
+                                                                            fixedRewardsEarned: review.fixedRewards,
+                                                                            upForGrabsContributionPercentage: review.totalWeight === 0 ? 0 : (review.upForGrabsWeight / review.totalWeight) * 100,
+                                                                        }}
+                                                                        currency={member.allowanceCurrency!}
+                                                                        unitDefinitions={unitDefinitions}
+                                                                        editedAmount={isInProgress ? null : plan.edited}
+                                                                        isInProgress={isInProgress}
+                                                                        precision={precision(allowance.unit)}
+                                                                    />
+                                                                    {review.heldRewards.map((held) => (
+                                                                        <p key={`${held.choreId}:${held.dateDue}`} className="mt-1 text-xs text-muted-foreground">
+                                                                            {choreTitles.get(held.choreId) || 'A chore'}: its {formatBalances({ [held.unit]: held.amount }, unitDefinitions)} reward was paid to{' '}
+                                                                            {memberNames.get(held.paidTo) || 'someone else'} first. It can be paid here once that is put right.
+                                                                        </p>
+                                                                    ))}
+                                                                    {!isInProgress && paidRewards.length > 0 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="mt-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                                                                            onClick={() => setRewardDialog({ member, rewards: paidRewards })}
+                                                                            disabled={offline}
+                                                                        >
+                                                                            Already paid a reward by hand?
+                                                                        </button>
+                                                                    )}
+                                                                </>
+                                                            )}
                                                         </div>
 
-                                                        {/* +++ NEW: Per-period Edit/Deposit/Skip controls (Right Aligned) +++ */}
                                                         <div className="flex flex-col items-end gap-1">
-                                                            {' '}
-                                                            {/* Wrap controls in flex-col for alignment */}
-                                                            {!isInProgress && ( // Only show edit/deposit for pending periods
-                                                                <div className="flex items-center gap-1 justify-end">
-                                                                    {/* +++ Input now only shows the calculated weight-based amount +++ */}
-                                                                    <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden h-8">
-                                                                        <span className="pl-1.5 pr-0.5 text-sm font-semibold">
-                                                                            {allowanceInfo.member.allowanceCurrency}
-                                                                        </span>
-                                                                        <Input
-                                                                            id={`periodAmount-${period.id}`}
-                                                                            type="number"
-                                                                            step="0.01"
-                                                                            value={editablePeriodAmounts[period.id] ?? '0'} // Editable part
-                                                                            onChange={(e) => handlePeriodAmountChange(period.id, e.target.value)}
-                                                                            className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1" // Adjust size/padding
-                                                                            disabled={processingMemberId === member.id}
-                                                                        />
-                                                                    </div>
-                                                                    <Button
-                                                                        size="sm" // Smaller button
-                                                                        className="h-8" // Match input height
-                                                                        onClick={() => handleDepositWithdrawPeriod(member.id, period)} // Use updated handler
-                                                                        // Deposit button considers editable amount + fixed primary amount for enabling/styling
-                                                                        disabled={
-                                                                            processingMemberId === member.id ||
-                                                                            (parseFloat(editablePeriodAmounts[period.id] || '0') +
-                                                                                periodFixedPrimary ===
-                                                                                0 &&
-                                                                                !hasOtherCurrencyReward)
-                                                                        }
-                                                                        variant={
-                                                                            parseFloat(editablePeriodAmounts[period.id] || '0') + periodFixedPrimary < 0
-                                                                                ? 'destructive'
-                                                                                : 'default'
-                                                                        }
-                                                                    >
-                                                                        {processingMemberId === member.id ? (
-                                                                            <Loader2 className="h-4 w-4 animate-spin" />
-                                                                        ) : // Check combined amount for icon
-                                                                        parseFloat(editablePeriodAmounts[period.id] || '0') + periodFixedPrimary < 0 ? (
-                                                                            <TrendingDown className="h-4 w-4" />
-                                                                        ) : (
-                                                                            <DollarSign className="h-4 w-4" />
-                                                                        )}
-                                                                        <span className="sr-only">
-                                                                            {parseFloat(editablePeriodAmounts[period.id] || '0') + periodFixedPrimary < 0
-                                                                                ? 'Withdraw'
-                                                                                : 'Deposit'}{' '}
-                                                                            Period
-                                                                        </span>
-                                                                    </Button>
-                                                                </div>
-                                                            )}
-                                                            {/* +++ Add Per-Period Breakdown Text Here +++ */}
-                                                            {!isInProgress && (periodFixedPrimary > 0 || Object.keys(periodFixedOther).length > 0) && (
+                                                            {!isInProgress && amountBox(allowance, review)}
+                                                            {!isInProgress && !isCorrection && (fixedPrimary > 0 || hasFixedOther) && (
                                                                 <div className="text-xs text-muted-foreground text-right w-full pr-1 mt-0.5">
-                                                                    {' '}
-                                                                    {/* Align text right, add slight margin-top */}
-                                                                    {/* Case 1: Both primary and other currency fixed rewards */}
-                                                                    {periodFixedPrimary > 0 && Object.keys(periodFixedOther).length > 0 && (
+                                                                    {fixedPrimary > 0 && hasFixedOther && (
                                                                         <span>
-                                                                            (Deposit includes{' '}
-                                                                            {formatBalances(
-                                                                                { [allowanceInfo.member.allowanceCurrency!]: periodFixedPrimary },
-                                                                                unitDefinitions
-                                                                            )}
-                                                                            . Also includes {formatBalances(periodFixedOther, unitDefinitions)}
-                                                                            .)
+                                                                            (Deposit includes {formatBalances({ [member.allowanceCurrency!]: fixedPrimary }, unitDefinitions)}. Also includes{' '}
+                                                                            {formatBalances(fixedOther, unitDefinitions)}.)
                                                                         </span>
                                                                     )}
-                                                                    {/* Case 2: Only primary currency fixed rewards */}
-                                                                    {periodFixedPrimary > 0 && Object.keys(periodFixedOther).length === 0 && (
-                                                                        <span>
-                                                                            (Deposit includes{' '}
-                                                                            {formatBalances(
-                                                                                { [allowanceInfo.member.allowanceCurrency!]: periodFixedPrimary },
-                                                                                unitDefinitions
-                                                                            )}{' '}
-                                                                            from fixed rewards.)
-                                                                        </span>
+                                                                    {fixedPrimary > 0 && !hasFixedOther && (
+                                                                        <span>(Deposit includes {formatBalances({ [member.allowanceCurrency!]: fixedPrimary }, unitDefinitions)} from fixed rewards.)</span>
                                                                     )}
-                                                                    {/* Case 3: Only other currency fixed rewards */}
-                                                                    {periodFixedPrimary === 0 && Object.keys(periodFixedOther).length > 0 && (
-                                                                        <span>
-                                                                            (Also includes {formatBalances(periodFixedOther, unitDefinitions)}{' '}
-                                                                            from fixed rewards.)
-                                                                        </span>
-                                                                    )}
+                                                                    {fixedPrimary === 0 && hasFixedOther && <span>(Also includes {formatBalances(fixedOther, unitDefinitions)} from fixed rewards.)</span>}
                                                                 </div>
                                                             )}
-                                                            {/* Original Skip Button */}
-                                                            <Button
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                className="text-xs text-muted-foreground hover:text-destructive"
-                                                                onClick={() => handleSkipPeriod(member.id, period)}
-                                                                disabled={processingMemberId === member.id || isInProgress} // Disable skip for in-progress
-                                                                title={
-                                                                    isInProgress
-                                                                        ? 'Cannot skip period in progress'
-                                                                        : 'Mark period as processed without deposit/withdrawal'
-                                                                }
-                                                            >
-                                                                <XCircle className="h-4 w-4 mr-1" /> Skip
-                                                            </Button>
+                                                            {skipButton(allowance, review, isInProgress ? 'Cannot skip period in progress' : null)}
                                                         </div>
                                                     </div>
                                                 );
                                             })
                                         )}
+
+                                        {allowance && allowance.skipped.length > 0 && (
+                                            <details className="rounded-md border border-dashed p-3 text-sm" data-testid="allowance-skipped-changes">
+                                                <summary className="cursor-pointer select-none font-medium text-muted-foreground">
+                                                    Skipped periods with later changes ({allowance.skipped.length})
+                                                </summary>
+                                                <div className="mt-3 space-y-3">
+                                                    {allowance.skipped.map((review) => {
+                                                        const plan = planFor(review, allowance.unit);
+                                                        const isDebit = isDebitPlan(plan);
+                                                        return (
+                                                            <div key={periodKey(review)} className="rounded border bg-white p-3 dark:bg-gray-700">
+                                                                <p className="font-medium">{dateRange(review.periodStart, review.periodEnd)}</p>
+                                                                <SettledPeriodReview
+                                                                    review={review}
+                                                                    currency={member.allowanceCurrency!}
+                                                                    unitDefinitions={unitDefinitions}
+                                                                    precision={precision(allowance.unit)}
+                                                                    choreTitles={choreTitles}
+                                                                    memberNames={memberNames}
+                                                                />
+                                                                <div className="mt-2 flex justify-end">
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        onClick={() => handleSettlePeriod(allowance, review)}
+                                                                        disabled={processingMemberId === member.id || offline}
+                                                                    >
+                                                                        <RotateCcw className="mr-1 h-4 w-4" />
+                                                                        {isDebit ? 'Reopen and take back' : 'Reopen and pay'} {movedText({ [allowance.unit]: plan.amountInUnit, ...plan.other })}
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </details>
+                                        )}
                                     </CardContent>
-                                    {/* Footer only shown if there are ANY periods to show (pending or in-progress) */}
-                                    {hasAnyPeriodsToShow && allowanceInfo && (
+                                    {hasAnyPeriodsToShow && allowance && (
                                         <CardFooter className="bg-gray-100 dark:bg-gray-800/50 p-4 flex flex-col items-start space-y-3 sm:flex-row sm:items-center sm:justify-between sm:space-y-0">
                                             <div className="flex flex-col items-start gap-1">
-                                                {' '}
-                                                {/* Use flex-col for label and breakdown */}
                                                 <div className="flex items-center gap-2 flex-wrap">
-                                                    {' '}
-                                                    {/* Keep amount/input horizontal */}
                                                     <Label htmlFor={`editAmount-${member.id}`} className="font-semibold text-lg whitespace-nowrap">
                                                         Total Due:
                                                     </Label>
                                                     <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden">
-                                                        <span className="pl-2 pr-1 text-lg font-semibold">{allowanceInfo.member.allowanceCurrency}</span>
+                                                        <span className="pl-2 pr-1 text-lg font-semibold">{member.allowanceCurrency}</span>
                                                         <Input
                                                             id={`editAmount-${member.id}`}
                                                             type="number"
-                                                            step="0.01"
-                                                            value={displayEditableAmount}
+                                                            value={displayTotal}
                                                             className="w-28 text-lg font-semibold border-0 rounded-none focus-visible:ring-0"
                                                             readOnly
                                                             aria-label={`Submitted total for ${member.name}`}
                                                         />
                                                     </div>
                                                 </div>
-                                                {/* +++ Enhanced Footer Breakdown Text Logic +++ */}
                                                 <div className="text-xs text-muted-foreground pl-1 h-4">
-                                                    {' '}
-                                                    {/* Ensure consistent height */}
-                                                    {/* Check if there are ANY fixed rewards (primary or other) */}
-                                                    {allowanceInfo.totalFixedRewardsInPrimaryCurrency === 0 &&
-                                                    Object.keys(allowanceInfo.totalFixedRewardsInOtherCurrencies).length === 0 ? (
-                                                        <span>&nbsp;</span> // Render nothing or placeholder if no fixed rewards
+                                                    {totals.fixedInUnit === 0 && !hasOtherFixed ? (
+                                                        <span>&nbsp;</span>
                                                     ) : (
                                                         <>
-                                                            {'('} {/* Opening parenthesis */}
-                                                            {allowanceInfo.totalFixedRewardsInPrimaryCurrency > 0 && (
-                                                                <span>
-                                                                    Deposit amount includes{' '}
-                                                                    {formatBalances(
-                                                                        {
-                                                                            [allowanceInfo.member.allowanceCurrency!]:
-                                                                                allowanceInfo.totalFixedRewardsInPrimaryCurrency,
-                                                                        },
-                                                                        unitDefinitions
-                                                                    )}
-                                                                </span>
-                                                            )}
-                                                            {allowanceInfo.totalFixedRewardsInPrimaryCurrency > 0 &&
-                                                                Object.keys(allowanceInfo.totalFixedRewardsInOtherCurrencies).length > 0 && <span>. </span>}
-                                                            {/* Separator */}
-                                                            {Object.keys(allowanceInfo.totalFixedRewardsInOtherCurrencies).length > 0 && (
-                                                                <span>
-                                                                    Also depositing{' '}
-                                                                    {formatBalances(
-                                                                        allowanceInfo.totalFixedRewardsInOtherCurrencies,
-                                                                        unitDefinitions
-                                                                    )}
-                                                                </span>
-                                                            )}
-                                                            {/* Add closing text only if there were rewards */}
-                                                            {allowanceInfo.totalFixedRewardsInPrimaryCurrency > 0 ||
-                                                            Object.keys(allowanceInfo.totalFixedRewardsInOtherCurrencies).length > 0 ? (
-                                                                allowanceInfo.totalFixedRewardsInPrimaryCurrency > 0 ? (
-                                                                    <span> from fixed rewards.)</span>
-                                                                ) : (
-                                                                    <span>.)</span>
-                                                                )
-                                                            ) : null}
+                                                            {'('}
+                                                            {totals.fixedInUnit > 0 && <span>Deposit amount includes {formatBalances({ [member.allowanceCurrency!]: totals.fixedInUnit }, unitDefinitions)}</span>}
+                                                            {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
+                                                            {hasOtherFixed && <span>Also depositing {formatBalances(totals.fixedOther, unitDefinitions)}</span>}
+                                                            {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}
                                                         </>
                                                     )}
                                                 </div>
                                             </div>
                                             <Button
-                                                onClick={() => handleDepositWithdraw(member.id)} // Pass memberId only
-                                                // Disable button based on the PARSED value of the editable amount
-                                                disabled={
-                                                    processingMemberId === member.id ||
-                                                    (parseFloat(displayEditableAmount || '0') === 0 && !hasOtherCurrencyRewards)
-                                                }
-                                                variant={parseFloat(displayEditableAmount || '0') < 0 ? 'destructive' : 'default'}
+                                                onClick={() => handleSettleAll(allowance)}
+                                                disabled={processingMemberId === member.id || offline || together.length === 0 || (parseFloat(displayTotal || '0') === 0 && !hasOtherUnits)}
+                                                variant={parseFloat(displayTotal || '0') < 0 ? 'destructive' : 'default'}
                                                 size="lg"
                                             >
                                                 {processingMemberId === member.id ? (
                                                     <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                                                ) : parseFloat(displayEditableAmount || '0') < 0 ? (
+                                                ) : parseFloat(displayTotal || '0') < 0 ? (
                                                     <TrendingDown className="h-5 w-5 mr-2" />
                                                 ) : (
                                                     <DollarSign className="h-5 w-5 mr-2" />
                                                 )}
-                                                {processingMemberId === member.id
-                                                    ? 'Processing...'
-                                                    : parseFloat(displayEditableAmount || '0') < 0
-                                                    ? 'Withdraw Amount'
-                                                    : 'Deposit Amount'}
+                                                {processingMemberId === member.id ? 'Processing...' : parseFloat(displayTotal || '0') < 0 ? 'Withdraw Amount' : 'Deposit Amount'}
                                             </Button>
                                         </CardFooter>
                                     )}

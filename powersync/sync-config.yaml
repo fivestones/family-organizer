@@ -79,6 +79,18 @@ streams:
         created_at
         FROM allowance_transactions
       - SELECT base_currency || '.' || target_currency AS id, base_currency, target_currency, rate, fetched_at FROM exchange_rates
+      # What each paid or skipped allowance period covered, and who each fixed reward went to.
+      - >-
+        SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_amount, allowance_rrule, allowance_start_date,
+        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id
+        FROM allowance_settlements
+      - >-
+        SELECT settlement_id || '.' || completion_id AS id, settlement_id, completion_id, chore_id, date_due, done, weight, reward_amount, reward_unit, reward_paid
+        FROM allowance_settlement_items
+      - >-
+        SELECT chore_id || '.' || date_due AS id, chore_id, date_due, family_member_id, completion_id, amount, unit, settlement_id, transaction_id,
+        created_by, created_at
+        FROM allowance_reward_payments
       # What the family posts for itself, the dashboards, and the files on a history entry.
       - SELECT id, title, rich_text_content, link_url, created_by, expires_at, archived_at, created_at, updated_at FROM announcements
       - SELECT id, slug, name, default_duration_ms, loop_when_empty, created_at, updated_at FROM content_categories

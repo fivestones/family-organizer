@@ -27,7 +27,6 @@ export { useChoreCompletionsBetween } from './completions';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';
 export {
     clearRoutineMarker,
-    markCompletionsPaid,
     markRoutineMarker,
     readChoreRemovalImpact,
     setChoreSortOrders,
@@ -133,6 +132,7 @@ export {
     allowancePeriodForDate,
     allowanceRule,
     allowanceWindows,
+    assignedWeight,
     choreDaysForMemberInPeriod,
     expandUpForGrabsAwardIds,
     upForGrabsClaims,
@@ -140,4 +140,37 @@ export {
     type AllowanceWindow,
     type UpForGrabsClaims,
 } from './allowance';
-export { readAllowanceBoard, toAllowanceBoard, useAllowanceBoard, type AllowanceBoard } from './allowance-board';
+export {
+    ALLOWANCE_BOARD_TABLES,
+    readAllowanceBoard,
+    reviewAllowance,
+    toAllowanceBoard,
+    useAllowanceBoard,
+    type AllowanceBoard,
+    type AllowanceMember,
+    type BoardPeriod,
+    type BoardReview,
+} from './allowance-board';
+export {
+    addAmounts,
+    readSettlementLedgerKey,
+    reviewPeriod,
+    roundAmount,
+    sameAmounts,
+    settlementLedgerKey,
+    subtractAmounts,
+    tidyAmounts,
+    unitPrecision,
+    type CoveredItem,
+    type PeriodChange,
+    type PeriodEvidence,
+    type PeriodReview,
+    type ReviewKind,
+    type RewardPayment,
+    type Settlement,
+    type SettlementItem,
+    type SettlementMember,
+    type UnitAmounts,
+    type UnitRule,
+} from './settlement';
+export { isOfflineError, isStaleSettlement, linkAllowanceReward, settleAllowance, useSettlementConnection, type SettlementConnection } from './settling';

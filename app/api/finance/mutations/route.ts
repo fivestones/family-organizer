@@ -47,7 +47,7 @@ async function postUnderSession(request: NextRequest) {
     try {
         return jsonOk({ result: await executeFinanceRequest(context.db, context.session.principal, body as FinanceRequest) });
     } catch (error) {
-        if (error instanceof FinanceError) return jsonError(error.status, 'finance_refused', error.message);
+        if (error instanceof FinanceError) return jsonError(error.status, error.code ?? 'finance_refused', error.message);
         console.error('Finance request failed:', error);
         return jsonError(500, 'finance_failed', 'Finance change failed.');
     }

@@ -349,6 +349,8 @@ describe('a row someone may change, but not every part of it', () => {
     it.each([
         ['whose a countdown run is', { op: 'PATCH', table: 'countdown_runs', id: RUN, data: { family_member_id: FAY } }, 'column_not_allowed'],
         ['which day a completion was for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { date_due: '2026-03-10' } }, 'column_not_allowed'],
+        // Whether it was paid for is recorded by the finance route, when a parent settles its period.
+        ['that a completion has been paid for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { allowance_awarded: 1 } }, 'column_not_allowed'],
         // The one rule that is stricter than today for a parent, on purpose: it is what makes the first claim win.
         ['who did a chore, while the completion stands', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { completed_by: FAY } }, 'already_claimed'],
     ] as Array<[string, DeviceOperation, string]>)('nor does a parent change %s', async (_what, operation, expected) => {
@@ -361,7 +363,7 @@ describe('a row someone may change, but not every part of it', () => {
         expect((await database.sql.query(`SELECT family_member_id, day::text AS day FROM countdown_runs WHERE id = $1`, [RUN])).rows).toEqual([{ family_member_id: ELI, day: DAY }]);
         expect((await database.sql.query(`SELECT task_series_id FROM tasks WHERE id = $1`, [TASK])).rows).toEqual([{ task_series_id: SERIES }]);
         // Each refusal was recorded for the person who was refused.
-        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(10);
+        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(11);
     });
 });
 

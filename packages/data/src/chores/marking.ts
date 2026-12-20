@@ -150,15 +150,3 @@ export async function readChoreRemovalImpact(choreId: string): Promise<ChoreRemo
     });
 }
 
-/**
- * Marks completions as paid without paying anything, as when a parent skips an allowance period: no later payout
- * counts them. A parent's to do.
- */
-export async function markCompletionsPaid(completionIds: readonly string[]): Promise<void> {
-    const ids = completionIds.filter((id, index) => typeof id === 'string' && id && completionIds.indexOf(id) === index);
-    if (ids.length === 0) return;
-    const device = currentDevice();
-    return mutate(device, 'markCompletionsPaid', async (writer) => {
-        for (const id of ids) await updateRow(device, writer, 'chore_completions', id, { allowance_awarded: true });
-    });
-}

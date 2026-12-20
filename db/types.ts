@@ -366,6 +366,53 @@ export interface ExchangeRatesTable {
     fetched_at: Instant;
 }
 
+export interface AllowanceSettlementsTable {
+    id: string;
+    family_member_id: string;
+    period_start: Day;
+    period_end: Day;
+    revision: number;
+    outcome: 'paid' | 'skipped' | 'legacy';
+    unit: string;
+    allowance_amount: number | null;
+    allowance_rrule: string | null;
+    allowance_start_date: Day | null;
+    payout_delay_days: number | null;
+    total_weight: number | null;
+    completed_weight: number | null;
+    entitlement: Json;
+    paid: Json;
+    edited: Generated<boolean>;
+    created_by: string | null;
+    created_at: Instant;
+    request_id: string;
+}
+
+export interface AllowanceSettlementItemsTable {
+    settlement_id: string;
+    completion_id: string;
+    chore_id: string;
+    date_due: Day;
+    done: boolean;
+    weight: number;
+    reward_amount: number | null;
+    reward_unit: string | null;
+    reward_paid: Generated<boolean>;
+}
+
+export interface AllowanceRewardPaymentsTable {
+    chore_id: string;
+    date_due: Day;
+    family_member_id: string;
+    completion_id: string;
+    amount: number;
+    unit: string;
+    settlement_id: string | null;
+    transaction_id: string | null;
+    created_by: string | null;
+    created_at: Instant;
+}
+
 export interface AnnouncementsTable {
     id: string;
     title: string;
@@ -822,6 +869,9 @@ export interface Database {
     envelope_balances: EnvelopeBalancesTable;
     allowance_transactions: AllowanceTransactionsTable;
     exchange_rates: ExchangeRatesTable;
+    allowance_settlements: AllowanceSettlementsTable;
+    allowance_settlement_items: AllowanceSettlementItemsTable;
+    allowance_reward_payments: AllowanceRewardPaymentsTable;
     announcements: AnnouncementsTable;
     content_categories: ContentCategoriesTable;
     content_queue_items: ContentQueueItemsTable;
@@ -938,6 +988,18 @@ export const DATABASE_COLUMNS = {
         description: true, created_by: true, distribution_key: true, created_at: true,
     },
     exchange_rates: { base_currency: true, target_currency: true, rate: true, fetched_at: true },
+    allowance_settlements: {
+        id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true, allowance_amount: true,
+        allowance_rrule: true, allowance_start_date: true, payout_delay_days: true, total_weight: true, completed_weight: true, entitlement: true,
+        paid: true, edited: true, created_by: true, created_at: true, request_id: true,
+    },
+    allowance_settlement_items: {
+        settlement_id: true, completion_id: true, chore_id: true, date_due: true, done: true, weight: true, reward_amount: true, reward_unit: true, reward_paid: true,
+    },
+    allowance_reward_payments: {
+        chore_id: true, date_due: true, family_member_id: true, completion_id: true, amount: true, unit: true, settlement_id: true,
+        transaction_id: true, created_by: true, created_at: true,
+    },
     announcements: {
         id: true, title: true, rich_text_content: true, link_url: true, created_by: true, expires_at: true, archived_at: true, created_at: true,
         updated_at: true,

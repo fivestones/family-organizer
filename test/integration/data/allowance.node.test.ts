@@ -1,25 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-    allowancePeriodDetails,
-    ensureFirstEnvelope,
-    markCompletionsPaid,
-    requestFinance,
-    type AllowancePayoutResult,
-    type Principal,
-} from '@family-organizer/data';
+import { isStaleSettlement, reviewAllowance, settleAllowance, unitPrecision, type Principal } from '@family-organizer/data';
 import { readAllowanceBoard, toAllowanceBoard, type AllowanceBoard } from '@family-organizer/data/chores/allowance-board';
-import { WriteRefusedError } from '@family-organizer/data/powersync/mutate';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
-// Allowance distribution on a device: what it works periods out from, skipping a period, and paying one through
-// the real finance route, which marks what it paid for.
+// Allowance distribution on a parent's device: which periods it offers, worked out from the device's own copy of
+// the family's rows, and settling one through the real finance route, which every device then hears of by sync.
 
 const parent: Principal = { type: 'parent', familyMemberId: DANA };
-const eli: Principal = { type: 'kid', familyMemberId: ELI };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const eli = { id: ELI, allowanceAmount: 7, unit: 'USD' };
+const precision = (unit: string) => unitPrecision(unit);
 
 let server: TestDatabase;
 let home: Household;
@@ -27,6 +20,11 @@ beforeEach(async () => {
     server = await createTestDatabase();
     await seedFamily(server);
     await server.sql.query(`UPDATE chores SET weight = 1 WHERE id = $1`, [DISHES]);
+    // Eli is paid $7 on Sundays from 1 March; the week to the 7th was paid before settlements were kept.
+    await server.sql.query(
+        `UPDATE family_members SET allowance_amount = 7, allowance_currency = 'USD', allowance_rrule = 'FREQ=WEEKLY;BYDAY=SU', allowance_start_date = '2026-03-01' WHERE id = $1`,
+        [ELI]
+    );
     await server.sql.query(
         `INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at, allowance_awarded) VALUES
             ($1, $5, $7, '2026-03-02', '2026-03-02T08:00:00Z', true),
@@ -42,55 +40,67 @@ afterEach(async () => {
     await server.close();
 });
 
-const onServer = async <Row = Record<string, any>>(text: string, params: unknown[] = []) => (await server.sql.query<Row>(text, params as any[])).rows;
-const boardOn = async (device: TestDevice): Promise<AllowanceBoard> => toAllowanceBoard(await readAllowanceBoard(device.device.db));
+const boardOn = async (device: TestDevice, asOf = '2026-03-16'): Promise<AllowanceBoard> => toAllowanceBoard(await readAllowanceBoard(device.device.db, asOf));
+const reviewsOn = async (device: TestDevice, asOf?: string) =>
+    reviewAllowance(eli, await boardOn(device, asOf), precision).map((review) => ({ period: `${review.periodStart}..${review.periodEnd}`, kind: review.kind, state: review.state, due: review.due }));
 
 describe('allowance distribution', () => {
-    it('works from every chore, the completions not yet paid for, and the last day each member was paid for', async () => {
+    it("offers a member's periods from the last one paid, and reads only the days it needs", async () => {
         const device = await home.deviceFor(parent);
         const board = await boardOn(device);
-        expect(board.chores.map((chore) => chore.id)).toEqual([DISHES, LAUNDRY]);
-        expect(board.unpaidCompletions.map((completion) => completion.id)).toEqual([id(62), id(64), id(63)]);
-        expect(board.lastPaidDayByMember).toEqual({ [ELI]: '2026-03-02' });
+
+        expect(board.periods.filter((period) => period.memberId === ELI)).toEqual([
+            { memberId: ELI, periodStart: '2026-03-08', periodEnd: '2026-03-14', payableOn: '2026-03-14', state: 'due' },
+            { memberId: ELI, periodStart: '2026-03-15', periodEnd: '2026-03-21', payableOn: '2026-03-21', state: 'running' },
+        ]);
+        expect(board.completions.map((completion) => completion.id)).toEqual([id(62), id(64), id(63)]);
+        expect(await reviewsOn(device)).toEqual([
+            { period: '2026-03-08..2026-03-14', kind: 'new', state: 'due', due: { USD: 1 } },
+            { period: '2026-03-15..2026-03-21', kind: 'new', state: 'running', due: {} },
+        ]);
     });
 
-    it('skips a period by marking what it would have paid for, which a kid may not do', async () => {
-        const device = await home.deviceFor(parent);
-        await markCompletionsPaid([id(62), id(63)]);
-        expect(await home.sync(device)).toEqual([{ ok: true }]);
-        expect(await onServer(`SELECT id FROM chore_completions WHERE allowance_awarded ORDER BY id`)).toEqual([{ id: id(61) }, { id: id(62) }, { id: id(63) }]);
-
-        await home.deviceFor(eli);
-        await expect(markCompletionsPaid([id(64)])).rejects.toBeInstanceOf(WriteRefusedError);
-    });
-
-    it('pays a period through the finance route, which marks its completions paid and writes the ledger', async () => {
+    it('settles through the finance route, then offers the period again only when its work changes', async () => {
         const device = await home.deviceFor(parent, { online: true });
-        await ensureFirstEnvelope(ELI);
-        const board = await boardOn(device);
-        const start = new Date('2026-03-09T00:00:00Z');
-        const end = new Date('2026-03-15T00:00:00Z');
-        const period = allowancePeriodDetails(
-            ELI,
-            start,
-            end,
-            10,
-            board.chores,
-            board.unpaidCompletions.filter((completion) => completion.completedBy === ELI)
-        );
-        expect(period).toMatchObject({ totalWeight: 7, completedWeight: 1, completionsToMark: [id(62), id(63)] });
 
-        const result = await requestFinance<AllowancePayoutResult>({
-            operation: 'allowance-payout',
-            memberId: ELI,
-            primaryCurrency: 'USD',
-            periods: [{ id: period.id, periodStartDate: start, periodEndDate: end, amount: Number(period.calculatedAmount.toFixed(2)), completionsToMark: period.completionsToMark }],
-        });
-        expect(result.processedPeriodIds).toEqual([period.id]);
-        expect(await onServer(`SELECT id FROM chore_completions WHERE allowance_awarded ORDER BY id`)).toEqual([{ id: id(61) }, { id: id(62) }, { id: id(63) }]);
-        expect(await onServer(`SELECT amount, currency FROM allowance_transactions WHERE transaction_type <> 'init'`)).toEqual([{ amount: 1.43, currency: 'USD' }]);
+        await settleAllowance(ELI, id(900), [{ periodStart: '2026-03-08', periodEnd: '2026-03-14', basis: -1, expected: { USD: 1 }, outcome: 'paid' }]);
+        expect(await server.sql.query(`SELECT amount, currency, description FROM allowance_transactions WHERE transaction_type <> 'init'`).then((result) => result.rows)).toEqual([
+            { amount: 1, currency: 'USD', description: 'Allowance distribution for period ending 2026-03-14' },
+        ]);
+
+        // Until this device hears of it, a second payment from what it shows is turned away as out of date.
+        const again = await settleAllowance(ELI, id(901), [{ periodStart: '2026-03-08', periodEnd: '2026-03-14', basis: -1, expected: { USD: 1 }, outcome: 'paid' }]).catch((error) => error);
+        expect(isStaleSettlement(again)).toBe(true);
 
         await home.sync(device);
-        expect((await boardOn(device)).unpaidCompletions.map((completion) => completion.id)).toEqual([id(64)]);
+        expect(await reviewsOn(device)).toEqual([{ period: '2026-03-15..2026-03-21', kind: 'new', state: 'running', due: {} }]);
+
+        // Wednesday is ticked late: the settled week is offered again, for the difference.
+        await server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-11', '2026-03-16T08:00:00Z')`, [id(65), DISHES, ELI]);
+        await home.sync(device);
+        expect(await reviewsOn(device)).toEqual([
+            { period: '2026-03-08..2026-03-14', kind: 'correction', state: 'due', due: { USD: 1 } },
+            { period: '2026-03-15..2026-03-21', kind: 'new', state: 'running', due: {} },
+        ]);
+    });
+
+    it('offers work done late in a period paid before settlements were kept for a parent to review', async () => {
+        const device = await home.deviceFor(parent);
+        await server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-04', '2026-03-12T08:00:00Z')`, [id(66), DISHES, ELI]);
+        await home.sync(device);
+
+        const [legacy] = reviewAllowance(eli, await boardOn(device), precision);
+        expect(legacy).toMatchObject({ periodStart: '2026-03-01', kind: 'legacy', reviewReason: 'legacy-unrecorded', due: { USD: 1 } });
+    });
+
+    it('leaves out a claim someone else won, so it never holds the board open', async () => {
+        const device = await home.deviceFor(parent);
+        await server.sql.query(`UPDATE chores SET weight = 1, reward_type = 'weight' WHERE id = $1`, [LAUNDRY]);
+        // Eli claimed the laundry Fay had already done that morning.
+        await server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-09', '2026-03-09T18:00:00Z')`, [id(67), LAUNDRY, ELI]);
+        await home.sync(device);
+
+        const [week] = reviewAllowance(eli, await boardOn(device), precision);
+        expect(week).toMatchObject({ periodStart: '2026-03-08', kind: 'new', upForGrabsWeight: 0, due: { USD: 1 } });
     });
 });

@@ -158,6 +158,29 @@ const allowance_transactions = new Table(
 
 const exchange_rates = new Table({ base_currency: text, target_currency: text, rate: real, fetched_at: text });
 
+// What each paid or skipped allowance period covered, and who each fixed reward went to. Written by the server.
+const allowance_settlements = new Table(
+    {
+        family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text, allowance_amount: real,
+        allowance_rrule: text, allowance_start_date: text, payout_delay_days: integer, total_weight: real, completed_weight: real, entitlement: text,
+        paid: text, edited: integer, created_by: text, created_at: text, request_id: text,
+    },
+    { indexes: { period: ['family_member_id', 'period_start', 'revision'] } }
+);
+
+const allowance_settlement_items = new Table(
+    { settlement_id: text, completion_id: text, chore_id: text, date_due: text, done: integer, weight: real, reward_amount: real, reward_unit: text, reward_paid: integer },
+    { indexes: { settlement: ['settlement_id'], completion: ['completion_id'] } }
+);
+
+const allowance_reward_payments = new Table(
+    {
+        chore_id: text, date_due: text, family_member_id: text, completion_id: text, amount: real, unit: text, settlement_id: text, transaction_id: text,
+        created_by: text, created_at: text,
+    },
+    { indexes: { member: ['family_member_id'] } }
+);
+
 const announcements = new Table({
     title: text, rich_text_content: text, link_url: text, created_by: text, expires_at: text, archived_at: text, created_at: text, updated_at: text,
 });
@@ -282,7 +305,7 @@ export const AppSchema = new Schema({
     settings, unit_definitions, family_members, chores, chore_assignees, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
-    allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates,
+    allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,
     announcements, content_categories, content_queue_items, family_rules, family_rule_versions, content_attachments, family_dashboard_layouts, family_dashboard_widgets, dashboard_configs, history_event_attachments,
     message_threads, message_thread_members, messages, message_attachments, message_reactions, message_acknowledgements,
     calendar_tags, calendar_items, calendar_item_members, calendar_item_tags,

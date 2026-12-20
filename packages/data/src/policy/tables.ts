@@ -113,16 +113,16 @@ export const POLICY = {
         // stays the person's whose chore it is, and `marked_by` names whoever else made the change, so there is
         // always a record of who did it. David decided this on 18 October 2026.
         insert(principal, next) {
+            // Whether it has been paid for is the server's to say, when a parent settles its period.
+            if (next.allowance_awarded === true) return 'column_not_allowed';
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
             if (self === null) return 'not_allowed';
-            if (!markedHonestly(self, next)) return 'not_yours';
-            // Nor can a kid say it has been paid for.
-            return next.allowance_awarded === true ? 'column_not_allowed' : null;
+            return markedHonestly(self, next) ? null : 'not_yours';
         },
         update(principal, current, next, changed) {
-            // Which chore and which day a completion is for never change.
-            if (changed.includes('chore_id') || changed.includes('date_due')) return 'column_not_allowed';
+            // Which chore and which day a completion is for never change, and nor does whether it was paid for.
+            if (changed.includes('chore_id') || changed.includes('date_due') || changed.includes('allowance_awarded')) return 'column_not_allowed';
             // A completion that stands belongs to whoever completed it, whoever is asking. This is what makes the
             // first claim on an up-for-grabs chore win: a second device's claim finds the first's row here.
             if (current.completed_at != null && changed.includes('completed_by')) return 'already_claimed';

@@ -558,15 +558,26 @@ describe('money asked for by several at the same moment', () => {
         await everyBalanceMatchesItsLedger();
     });
 
-    it('pays an allowance period once, and makes a first envelope once', async () => {
-        const period = { id: 'week', periodStartDate: '2026-03-01', periodEndDate: '2026-03-07', amount: 5, completionsToMark: [] };
+    it('pays an allowance period once, however many parents ask at once, and makes a first envelope once', async () => {
+        await serverRows(
+            `UPDATE family_members SET allowance_amount = 7, allowance_currency = 'USD', allowance_rrule = 'FREQ=WEEKLY;BYDAY=SU', allowance_start_date = '2026-03-01' WHERE id = '${ELI}'`
+        );
+        await serverRows(`UPDATE chores SET weight = 1 WHERE id = '${DISHES}'`);
+        await serverRows(
+            `INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ('00000000-0000-4000-8000-000000000960', '${DISHES}', '${ELI}', '2026-03-02', '2026-03-02T09:00:00Z')`
+        );
+        const period = { periodStart: '2026-03-01', periodEnd: '2026-03-07', basis: -1, expected: { USD: 1 }, outcome: 'paid' as const };
+        const retried = '00000000-0000-4000-8000-000000000961';
+        const taps = Array.from({ length: 6 }, (_, turn) => (turn < 3 ? retried : `00000000-0000-4000-8000-00000000097${turn}`));
 
-        const results = await Promise.all(Array.from({ length: 6 }, () => ask({ operation: 'allowance-payout', memberId: ELI, primaryCurrency: 'USD', periods: [period] })));
+        const went = await settled(taps.map((requestId) => ask({ operation: 'allowance-settle', memberId: ELI, requestId, periods: [period] })));
         const envelopes = await Promise.all(Array.from({ length: 6 }, () => ask({ operation: 'create-initial', familyMemberId: FAY })));
 
-        expect(results.filter((result) => (result as { processedPeriodIds: string[] }).processedPeriodIds.length === 1)).toHaveLength(1);
+        // The three sends of one request are answered alike; any other tap finds the period settled, or was first.
+        expect(went.filter(Boolean).length).toBeGreaterThanOrEqual(1);
+        expect(await serverRows(`SELECT count(*)::int AS n FROM allowance_settlements`)).toEqual([{ n: 1 }]);
         expect(await serverRows(`SELECT count(*)::int AS n FROM allowance_envelopes WHERE family_member_id = '${ELI}'`)).toEqual([{ n: 1 }]);
-        expect(await serverRows(`SELECT amount FROM envelope_balances`)).toEqual([{ amount: 5 }]);
+        expect(await serverRows(`SELECT amount FROM envelope_balances`)).toEqual([{ amount: 1 }]);
         expect(new Set(envelopes).size).toBe(1);
         expect(await serverRows(`SELECT count(*)::int AS n FROM allowance_envelopes WHERE family_member_id = '${FAY}'`)).toEqual([{ n: 1 }]);
     });

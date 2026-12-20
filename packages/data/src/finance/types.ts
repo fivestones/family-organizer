@@ -4,18 +4,23 @@
  * own database like anything else; it writes none of them but an envelope's name, description and goal.
  */
 
-/** One period of an allowance being paid out. Its dates are days, or instants whose UTC day is meant. */
-export interface AllowancePayoutPeriod {
-    id: string;
-    periodStartDate: Date | string;
-    periodEndDate: Date | string;
-    /** In the payout's own currency. Negative when the period ends owing. */
-    amount: number;
-    /** Fixed rewards earned in other currencies. */
-    additionalAmountsByCurrency?: Record<string, number>;
-    /** The chore completions this period pays for, marked as paid with it. */
-    completionsToMark: string[];
-    description?: string;
+/**
+ * One allowance period a parent settles: paid, or skipped. The server works the period out again from its own rows
+ * and refuses the request, changing nothing, if it no longer comes to what the page showed.
+ */
+export interface AllowanceSettlementPeriod {
+    /** `YYYY-MM-DD`. */
+    periodStart: string;
+    periodEnd: string;
+    /** The latest settlement of the period the page knew of, or -1 for none. */
+    basis: number;
+    /** What the page offered to pay, by unit; negative to take back. */
+    expected: Record<string, number>;
+    outcome: 'paid' | 'skipped';
+    /** What the parent chose to pay in the member's own unit instead, fixed rewards in it included. */
+    amount?: number | null;
+    /** The parent agreed to take money back. */
+    confirmDebit?: boolean;
 }
 
 export type FinanceRequest =
@@ -38,15 +43,19 @@ export type FinanceRequest =
     | { operation: 'transfer-person'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string; description?: string }
     /** Everything in the envelope moves to another of the same member's, and the envelope is put away. */
     | { operation: 'archive'; envelopeId: string; transferToEnvelopeId: string; newDefaultEnvelopeId?: string | null }
-    | { operation: 'allowance-payout'; memberId: string; primaryCurrency: string; periods: AllowancePayoutPeriod[] }
+    /** Settles a member's periods together, or none of them. Sent again with the same `requestId`, it is answered as before. */
+    | { operation: 'allowance-settle'; memberId: string; requestId: string; periods: AllowanceSettlementPeriod[] }
+    /** Records that a deposit already paid a fixed reward, so that no settlement pays it again. */
+    | { operation: 'allowance-reward-link'; completionId: string; transactionId: string }
     /** Replays each of a member's ledgers and puts right a balance that disagrees with it. */
     | { operation: 'reconcile'; familyMemberId: string };
 
-export interface AllowancePayoutResult {
-    /** The periods paid by this request. */
-    processedPeriodIds: string[];
-    /** The periods that had already been paid, and were left alone. */
-    skippedPeriodIds: string[];
+export interface AllowanceSettlementResult {
+    /** Each period settled, at the revision written for it. */
+    settled: Array<{ periodStart: string; revision: number; outcome: 'paid' | 'skipped'; paid: Record<string, number> }>;
+    /** The request had been carried out already, and nothing more was done. */
+    repeated: boolean;
+    /** What moved, by unit, all periods together. */
     amountsByCurrency: Record<string, number>;
     envelopeId: string | null;
 }
@@ -59,7 +68,7 @@ export interface ReconcileResult {
 }
 
 /** An envelope's id from the two operations that make one; nothing from those that only move money. */
-export type FinanceResult = string | null | AllowancePayoutResult | ReconcileResult;
+export type FinanceResult = string | null | AllowanceSettlementResult | ReconcileResult;
 
 /** A place a member keeps money, or anything else the family counts. */
 export interface Envelope {

@@ -1,9 +1,8 @@
 import 'server-only';
 
 import { createHash, randomBytes, randomUUID } from 'crypto';
-import { HOUSEHOLD_SCHEDULE_SETTINGS_NAME, parseSharedScheduleSettings } from '@family-organizer/shared-core';
-import { familyDay, isTimeZone } from '@family-organizer/data/chores/family-day';
 import type { AppDatabase } from './db';
+import { householdDay } from './family-day';
 
 // iOS Shortcuts. A parent issues a token on their phone; a shortcut holding it may list the family and add a
 // chore for today, and nothing else. Only the token's hash is kept.
@@ -91,11 +90,8 @@ export async function createShortcutChore(db: AppDatabase, input: { title: strin
     return db.transaction().execute(async (trx) => {
         const assignee = await trx.selectFrom('family_members').select('id').where('id', '=', assigneeId).executeTakeFirst();
         if (!assignee) throw new Error('Assignee not found');
-        const settings = await trx.selectFrom('settings').select(['name', 'value']).where('name', 'in', [HOUSEHOLD_SCHEDULE_SETTINGS_NAME, 'householdTimeZone']).execute();
-        const stored = (name: string) => settings.find((setting) => setting.name === name)?.value ?? null;
         // The family's day, as its devices count it: in the household's time zone, turning over at its boundary.
-        const zone = stored('householdTimeZone');
-        const dateKey = familyDay(now, parseSharedScheduleSettings(stored(HOUSEHOLD_SCHEDULE_SETTINGS_NAME)), isTimeZone(zone) ? zone : null);
+        const dateKey = await householdDay(trx, now);
         const last = await trx.selectFrom('chores').select((expression) => expression.fn.max('sort_order').as('last')).executeTakeFirst();
         const choreId = randomUUID();
         await trx.insertInto('chores').values({ id: choreId, title, description: '', start_date: dateKey, sort_order: (last?.last ?? -1) + 1, weight: 0, created_at: now }).execute();

@@ -18,6 +18,8 @@ interface PeriodBreakdownProps {
     editedAmount?: number | null;
     /** The period is still running, so the figures are what it would pay so far. */
     isInProgress?: boolean;
+    /** How many decimal places the currency is counted to. */
+    precision?: number;
 }
 
 function formatWeight(value: number): string {
@@ -29,9 +31,10 @@ function formatWeight(value: number): string {
  * the share earned from weighted chores, the fixed rewards from up-for-grabs
  * chores, and what the two come to.
  */
-export default function PeriodBreakdown({ period, currency, unitDefinitions, editedAmount, isInProgress = false }: PeriodBreakdownProps) {
+export default function PeriodBreakdown({ period, currency, unitDefinitions, editedAmount, isInProgress = false, precision = 2 }: PeriodBreakdownProps) {
     const format = (balances: Record<string, number>) => formatBalances(balances, unitDefinitions);
-    const hasEdit = editedAmount != null && Number.isFinite(editedAmount) && Math.abs(editedAmount - period.calculatedAmount) >= 0.005;
+    // Edited only when the amount typed differs from the share as the currency counts it: £0.63, not £0.625.
+    const hasEdit = editedAmount != null && Number.isFinite(editedAmount) && Math.abs(editedAmount - period.calculatedAmount) >= 0.5 * 10 ** -precision;
     const choreShare = hasEdit ? editedAmount! : period.calculatedAmount;
 
     const fixedRewards = Object.fromEntries(Object.entries(period.fixedRewardsEarned || {}).filter(([, amount]) => amount !== 0));

@@ -170,8 +170,10 @@ describe('chore completions', () => {
         expect(decide(fay, put(ELI, { marked_by: DANA }))).toBe('not_yours');
         expect(decide(eli, put(ELI, { allowance_awarded: 1 }))).toBe('column_not_allowed');
         expect(decide(fay, put(ELI, { marked_by: FAY, allowance_awarded: 1 }))).toBe('column_not_allowed');
-        // A parent may record one for anyone, and mark it paid.
-        expect(decide(parent, put(ELI, { marked_by: DANA, allowance_awarded: 1 }))).toBe('insert');
+        // A parent may record one for anyone, but not as paid: that is the server's to say when a period is settled.
+        expect(decide(parent, put(ELI, { marked_by: DANA }))).toBe('insert');
+        expect(decide(parent, put(ELI, { marked_by: DANA, allowance_awarded: 1 }))).toBe('column_not_allowed');
+        expect(decide(parent, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
     });
 
     it('are un-ticked and re-ticked by any kid, who is named on someone else\'s', () => {
