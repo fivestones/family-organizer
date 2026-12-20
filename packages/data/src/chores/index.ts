@@ -4,6 +4,7 @@ export { completeChore, reopenChore } from './mutations';
 export type {
     AnchorEvent,
     Chore,
+    ChoreTimeOff,
     ChoreCompletion,
     ChoreCompletionInput,
     ChoreCompletionResult,
@@ -22,6 +23,7 @@ export type {
     TimeOfDay,
 } from './types';
 export { addChore, removeChore, reorderChores, setChoresTiming, updateChore, useChores, type ChoreDetails, type NewChore } from './catalog';
+export { saveTimeOff, withTimeOff, type TimeOffChange } from './time-off';
 export { useChoreBoard, type ChoreBoard } from './board';
 export { useChoreCompletionsBetween } from './completions';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';

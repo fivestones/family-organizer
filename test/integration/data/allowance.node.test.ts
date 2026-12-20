@@ -119,3 +119,23 @@ it('previews work marked early in its own future period without making that peri
         { period:'2026-03-15..2026-03-21',kind:'new',state:'running',due:{USD:1} },
     ]);
 });
+
+it('edits and cancels a multi-chore break across devices without removing existing checkoffs',async()=>{
+    const {saveTimeOff,assigneesOn} = await import('@family-organizer/data');
+    const tablet=await home.deviceFor(parent);
+    const trip={memberId:ELI,choreIds:[DISHES,LAUNDRY],firstDay:'2026-03-10',returnDay:'2026-03-13'};
+    await saveTimeOff(trip);
+    expect(await home.sync(tablet)).toEqual([{ok:true}]);
+    const phone=await home.deviceFor(parent);
+    const jobs=(await boardOn(phone)).chores.filter(c=>trip.choreIds.includes(c.id));
+    expect(jobs.map(c=>assigneesOn(c,new Date('2026-03-11')))).toEqual([[FAY],[FAY]]);
+    const groupId=jobs[0]!.timeOff![0]!.groupId;
+    await expect(saveTimeOff({...trip,groupId,firstDay:'2026-03-09'})).rejects.toThrow(/existing checkoff/);
+    await saveTimeOff({...trip,groupId,returnDay:'2026-03-11'});
+    expect(await home.sync(phone)).toEqual([{ok:true}]);
+    await home.sync(tablet);
+    expect((await boardOn(tablet)).chores.find(c=>c.id===DISHES)?.timeOff?.[0]?.returnDay).toBe('2026-03-11');
+    await saveTimeOff({...trip,groupId,choreIds:[]});
+    expect(await home.sync(phone)).toEqual([{ok:true}]);
+    expect((await boardOn(phone)).chores.every(c=>!c.timeOff?.length)).toBe(true);
+});

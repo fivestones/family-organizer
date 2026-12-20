@@ -88,7 +88,7 @@ const emptyBoard = (day: Day): ChoreBoard => ({ day, chores: [], completions: []
 export function useChoreBoard(day: Day, options?: ReadOptions): QueryResult<ChoreBoard> {
     return useLiveRead(
         currentDevice().db,
-        ['chores', 'chore_assignees', 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses'],
+        ['chores', 'chore_time_off', 'chore_assignees', 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses'],
         (reader) => readChoreBoard(reader, day),
         (raw) => toChoreBoard(day, raw),
         emptyBoard(day),

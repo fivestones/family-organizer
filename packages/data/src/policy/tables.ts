@@ -103,6 +103,12 @@ export const POLICY = {
         ...parentsWrite,
     },
 
+    chore_time_off: {
+        key: ['id'],
+        columns: { id: uuid, group_id: uuid, chore_id: uuid, family_member_id: uuid, first_day: day, return_day: day },
+        ...parentsWrite,
+    },
+
     chore_completions: {
         key: ['id'],
         columns: { id: uuid, chore_id: uuid, completed_by: uuid, marked_by: uuid, date_due: day, completed_at: instant, not_done: boolean, allowance_awarded: boolean },

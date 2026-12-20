@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'; // <-- Import useEffect, useState, useCallback
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import TimeOff from '../chores/TimeOff';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { PlusCircle } from 'lucide-react';
@@ -1231,6 +1232,7 @@ function FamilyMembersList({
                         </div>
                     ) : editingMember ? (
                         <div className="space-y-4">
+                            <TimeOff memberId={editingMember.id}/>
                             <h3 className="text-xl font-semibold">{isChildSelfEdit ? 'Update Profile' : `Edit ${editingMember.name}`}</h3>
                             <div className="grid gap-4 py-2">
                                 {isChildSelfEdit ? (

@@ -330,7 +330,7 @@ export default function AllowanceDistributionPage() {
 
     /** What the footer pays together: periods now due and corrections that only add, none a parent must look at first. */
     const payableTogether = (allowance: MemberAllowance) => [
-        ...allowance.corrections.filter((review) => review.reviewReason === null && (!review.unit || review.unit === allowance.unit) && !isDebitPlan(planFor(review, allowance.unit))),
+        ...allowance.corrections.filter((review) => review.priorWeight == null && review.reviewReason === null && (!review.unit || review.unit === allowance.unit) && !isDebitPlan(planFor(review, allowance.unit))),
         ...allowance.pending.filter((review) => review.state === 'due' && !review.scheduleReview && (!review.unit || review.unit === allowance.unit)),
     ];
 
@@ -590,6 +590,7 @@ export default function AllowanceDistributionPage() {
                                                                 )}
                                                             </p>
                                                             {review.scheduleReview && <p className="rounded-md bg-amber-100 p-2 text-sm text-amber-950">Needs review · Partial period ({Math.round(review.fraction*100)}% of a cycle). Base {review.allowanceAmount} {review.unit}. Pay separately after checking these dates.</p>}
+                                                            {review.priorWeight != null && <p className="text-sm text-amber-700">Review time off · Assigned weight changed from {review.priorWeight} to {review.totalWeight}.</p>}
                                                             {review.baseChange && <p className="text-sm">Base changed from {review.baseChange.from} {review.baseChange.fromUnit} to {review.baseChange.to} {review.baseChange.toUnit}</p>}
                                                             {isInProgress && review.payableOn ? (
                                                                 <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">

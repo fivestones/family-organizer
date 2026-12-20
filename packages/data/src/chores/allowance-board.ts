@@ -120,7 +120,7 @@ export function toSettlementRow(row: SettlementRow): Settlement {
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
         allowanceAmount: row.allowance_amount,
         termsId: row.terms_id,
-        cycleFraction: row.cycle_fraction,
+        cycleFraction: row.cycle_fraction, timeOffWeight: row.time_off_weight ?? 0,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: amounts(row.entitlement),
@@ -309,6 +309,7 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         const mine = Array.from(latest.values()).filter((settlement) => settlement.familyMemberId === member.id);
         for (const settlement of mine) {
             if (
+                settlement.timeOffWeight || choreList.some(c => c.timeOff?.some(t => t.firstDay <= settlement.periodEnd)) ||
                 (versionOn(terms, settlement.periodEnd)?.id ?? null) !== settlement.termsId ||
                 days.some((day) => day >= settlement.periodStart && day <= settlement.periodEnd)
             ) {
@@ -474,7 +475,7 @@ const EMPTY: AllowanceBoard = {
 /** The tables the board is read from: a change to any of them reads it again. */
 export const ALLOWANCE_BOARD_TABLES = [
     'chores',
-    'chore_assignees',
+    'chore_time_off', 'chore_assignees',
     'chore_completions',
     'family_members',
     'allowance_settlements',

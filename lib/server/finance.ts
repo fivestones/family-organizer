@@ -684,7 +684,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
                 allowance_start_date: recorded.schedule.startDate,
                 payout_delay_days: recorded.schedule.delayDays,
                 terms_id: recorded.termsId,
-                cycle_fraction: recorded.fraction,
+                cycle_fraction: recorded.fraction, time_off_weight: review.timeOffWeight ?? 0,
                 total_weight: review.totalWeight,
                 completed_weight: review.completedWeight,
                 entitlement: jsonb(review.entitlement),

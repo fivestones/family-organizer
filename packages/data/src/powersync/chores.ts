@@ -22,26 +22,27 @@ type AssigneeRow = Pick<ClientDatabase['chore_assignees'], 'chore_id' | 'family_
 interface RawChoreDay {
     chores: ChoreRow[];
     assignees: AssigneeRow[];
+    timeOff: ClientDatabase['chore_time_off'][];
     completions: CompletionRow[];
 }
 
 /** Every chore with who it is assigned to, in the family's order. */
-export async function readChores(reader: Reader): Promise<Pick<RawChoreDay, 'chores' | 'assignees'>> {
+export async function readChores(reader: Reader): Promise<Pick<RawChoreDay, 'chores' | 'assignees' | 'timeOff'>> {
     return {
         chores: await all<ChoreRow>(reader, sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id')),
+        timeOff: await all(reader, sqlFor.selectFrom('chore_time_off').selectAll().orderBy('id')),
         assignees: await all<AssigneeRow>(reader, sqlFor.selectFrom('chore_assignees').select(['chore_id', 'family_member_id']).orderBy('position').orderBy('family_member_id')),
     };
 }
 
-export function toChores(raw: Pick<RawChoreDay, 'chores' | 'assignees'>): Chore[] {
+export function toChores(raw: Pick<RawChoreDay, 'chores' | 'assignees' | 'timeOff'>): Chore[] {
     return [...toChoreDay('', { ...raw, completions: [] }).chores];
 }
 
 /** Three flat reads, each on an indexed column, taken at one moment. */
 export async function readChoreDay(reader: Reader, day: Day): Promise<RawChoreDay> {
     return {
-        chores: await all<ChoreRow>(reader, sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id')),
-        assignees: await all<AssigneeRow>(reader, sqlFor.selectFrom('chore_assignees').select(['chore_id', 'family_member_id']).orderBy('position').orderBy('family_member_id')),
+        ...(await readChores(reader)),
         completions: await all<CompletionRow>(reader, sqlFor.selectFrom('chore_completions').selectAll().where('date_due', '=', day).orderBy('id')),
     };
 }
@@ -54,7 +55,7 @@ export function toChoreDay(day: Day, raw: RawChoreDay): ChoreDay {
         list.push(row.family_member_id);
         assigneesOf.set(row.chore_id, list);
     }
-    return { day, chores: raw.chores.map((row) => toChore(row, assigneesOf.get(row.id) ?? [])), completions: raw.completions.map(toCompletion) };
+    return { day, chores: raw.chores.map((row) => toChore(row, assigneesOf.get(row.id) ?? [], raw.timeOff)), completions: raw.completions.map(toCompletion) };
 }
 
 /** The entry the family's history gets for a chore ticked or un-ticked, with whom it affected. */
@@ -102,7 +103,8 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     const upForGrabs = flag(chore.is_up_for_grabs);
     const title = chore.title ?? '';
     const occurredAt = instant.toISOString();
-    if (done && input.earlyFor) {
+    const hasTimeOff = done && await first(writer, sqlFor.selectFrom('chore_time_off').select('id').where('chore_id','=',input.choreId));
+    if (done && (input.earlyFor || hasTimeOff)) {
         const current = toChores(await readChores(writer)).find(c => c.id === input.choreId);
         const recipient = await first(writer, sqlFor.selectFrom('family_members').select('id').where('id', '=', input.memberId));
         if (!recipient || !current || !assigneesOn(current, dayToDate(input.day)).includes(input.memberId)) throw new Error('This chore is no longer assigned to that person on this day.');
@@ -159,7 +161,7 @@ export function createPowerSyncChoresBackend(device: Device): ChoresBackend {
         useChoreDay(day: Day, options?: ReadOptions): QueryResult<ChoreDay> {
             return useLiveRead(
                 device.db,
-                ['chores', 'chore_assignees', 'chore_completions'],
+                ['chores', 'chore_assignees', 'chore_time_off', 'chore_completions'],
                 (reader) => readChoreDay(reader, day),
                 (raw) => toChoreDay(day, raw),
                 EMPTY_DAY(day),

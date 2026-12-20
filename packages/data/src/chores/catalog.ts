@@ -17,7 +17,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Live. Every chore, with who it is assigned to, in the family's order. */
 export function useChores(options?: ReadOptions): QueryResult<Chore[]> {
-    return useLiveRead(currentDevice().db, ['chores', 'chore_assignees'], readChores, toChores, EMPTY, [], options);
+    return useLiveRead(currentDevice().db, ['chores', 'chore_time_off', 'chore_assignees'], readChores, toChores, EMPTY, [], options);
 }
 
 /** What a chore is made of. Changing a chore gives any of these; what is left out stays as it is. */

@@ -29,6 +29,7 @@ streams:
         FROM chores
       # A join table has two columns for a key; its id is built from them.
       - SELECT chore_id || '.' || family_member_id AS id, chore_id, family_member_id, position FROM chore_assignees
+      - SELECT id, group_id, chore_id, family_member_id, first_day, return_day FROM chore_time_off
       - SELECT id, chore_id, completed_by, marked_by, date_due, completed_at, not_done, allowance_awarded FROM chore_completions
       - SELECT id, name, on_step_overrun, sort_order, created_at FROM routines
       - SELECT routine_id || '.' || chore_id AS id, routine_id, chore_id, position FROM routine_steps
@@ -81,7 +82,7 @@ streams:
       # What each paid or skipped allowance period covered, and who each fixed reward went to.
       - >-
         SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_amount, allowance_rrule, allowance_start_date,
-        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, terms_id, cycle_fraction
+        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, terms_id, cycle_fraction, time_off_weight
         FROM allowance_settlements
       - >-
         SELECT settlement_id || '.' || completion_id AS id, settlement_id, completion_id, chore_id, date_due, done, weight, reward_amount, reward_unit, reward_paid

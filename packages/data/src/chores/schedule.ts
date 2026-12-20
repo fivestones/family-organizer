@@ -64,7 +64,10 @@ function skippedDays(exdates: readonly string[]): Day[] {
 
 type Schedule = Pick<Chore, 'rrule' | 'startDate' | 'exdates'>;
 
-const ruleOf = (chore: Schedule) => String(chore.rrule || '').replace(/^RRULE:/i, '').trim();
+const ruleOf = (chore: Schedule) =>
+    String(chore.rrule || '')
+        .replace(/^RRULE:/i, '')
+        .trim();
 
 function scheduleKey(chore: Schedule): string | null {
     const rule = ruleOf(chore);
@@ -111,7 +114,13 @@ export function occurrencesBetween(chore: Schedule, start: Date, end: Date): Dat
     }
 
     const days = set.between(from, to, true).map((entry) => toUtcDay(entry));
-    if (rangeKey) keep(rangeCache, rangeKey, days.map((day) => day.getTime()), RANGE_CACHE_LIMIT);
+    if (rangeKey)
+        keep(
+            rangeCache,
+            rangeKey,
+            days.map((day) => day.getTime()),
+            RANGE_CACHE_LIMIT
+        );
     return days;
 }
 
@@ -142,15 +151,56 @@ function rotationIndex(chore: Pick<Chore, 'rrule' | 'startDate' | 'exdates' | 'r
     return key ? keep(rotationCache, key, index, ROTATION_CACHE_LIMIT) : index;
 }
 
-/** Who a chore is for on a day: nobody when it is not due, its turn-holder when it rotates, else all its assignees. */
+// Replay from the anchor, even for a one-day view. Keep the actual holder within a week or month.
+// If everyone is away, leave the cursor in place until someone can take the job.
+const availableTurns = new Map<string, Map<Day, string | null>>();
+function availableTurn(chore: Chore, on: Date): string | null {
+    const key = JSON.stringify([scheduleKey(chore), chore.rotationType, chore.assigneeIds, chore.timeOff]);
+    const prior = recall(availableTurns, key);
+    const target = dayKey(on);
+    if (prior?.has(target)) return prior.get(target)!;
+    const turns = new Map<Day, string | null>();
+    const start = toUtcDay(chore.startDate);
+    const people = chore.assigneeIds;
+    let cursor = 0;
+    let holder = -1;
+    let block = -1;
+    for (const date of occurrencesBetween(chore, start, on)) {
+        const day = dayKey(date);
+        const offset = Math.round((date.getTime() - start.getTime()) / 86400000);
+        const index =
+            chore.rotationType === 'weekly'
+                ? Math.floor(offset / 7)
+                : chore.rotationType === 'monthly'
+                  ? date.getUTCFullYear() * 12 + date.getUTCMonth()
+                  : offset;
+        const away = (id: string) => chore.timeOff?.some((t) => t.memberId === id && t.firstDay <= day && day < t.returnDay);
+        if (block !== index || holder < 0 || away(people[holder]!)) {
+            block = index;
+            holder = -1;
+            for (let i = 0; i < people.length; i++) {
+                const candidate = (cursor + i) % people.length;
+                if (!away(people[candidate]!)) {
+                    holder = candidate;
+                    cursor = (holder + 1) % people.length;
+                    break;
+                }
+            }
+        }
+        turns.set(day, holder < 0 ? null : people[holder]!);
+    }
+    keep(availableTurns, key, turns, ROTATION_CACHE_LIMIT);
+    return turns.get(target) ?? null;
+}
+
+/** Resolve availability block by block. Optional jobs never rotate. */
 export function assigneesOn(chore: Chore, date: Date): string[] {
     const on = toUtcDay(date);
-    if (!ruleOf(chore)) return isSameUtcDay(toUtcDay(chore.startDate), on) ? [...chore.assigneeIds] : [];
     if (occurrencesBetween(chore, on, on).length === 0) return [];
-
-    const rotates = chore.rotationType !== 'none' && !chore.isUpForGrabs && chore.assigneeIds.length > 0;
-    if (!rotates) return [...chore.assigneeIds];
-    const turn = chore.assigneeIds[rotationIndex(chore, on) % chore.assigneeIds.length];
+    const day = dayKey(on);
+    if (!ruleOf(chore) || chore.rotationType === 'none' || chore.isUpForGrabs || !chore.assigneeIds.length)
+        return chore.assigneeIds.filter((id) => !chore.timeOff?.some((t) => t.memberId === id && t.firstDay <= day && day < t.returnDay));
+    const turn = chore.timeOff?.length ? availableTurn(chore, on) : chore.assigneeIds[rotationIndex(chore, on) % chore.assigneeIds.length];
     return turn ? [turn] : [];
 }
 

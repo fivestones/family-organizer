@@ -41,7 +41,16 @@ export interface ChorePauseState {
 
 export type RotationType = 'none' | 'daily' | 'weekly' | 'monthly';
 
+export interface ChoreTimeOff {
+    id: string;
+    groupId: string;
+    memberId: string;
+    firstDay: Day;
+    returnDay: Day;
+}
+
 export interface Chore {
+    timeOff?: readonly ChoreTimeOff[];
     id: string;
     title: string;
     description: string | null;

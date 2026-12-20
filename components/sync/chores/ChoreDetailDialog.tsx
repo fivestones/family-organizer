@@ -201,7 +201,11 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
     );
 }
 
+import TimeOff from './TimeOff';
+import { useIsParent } from '../session';
+
 export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, selectedDate, selectedMember }: ChoreDetailDialogProps) {
+    const isParent = useIsParent();
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
 
     const {data: versions} = usePaydayVersions();
@@ -369,7 +373,8 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                     <Button variant="outline">Open Tasks</Button>
                                 </Link>
                             ) : null}
-                            {onEdit && <Button type="button" onClick={onEdit}>Edit Chore</Button>}
+                            <TimeOff day={selectedDateKey} choreId={chore.id}/>
+                            {isParent && onEdit && <Button type="button" onClick={onEdit}>Edit Chore</Button>}
                         </div>
                     </div>
                 </DialogHeader>

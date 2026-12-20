@@ -124,3 +124,28 @@ describe('XP for a day', () => {
         expect(xpForDay([chore], done, members, day)['kid-b']).toEqual({ current: 0, possible: 4 });
     });
 });
+
+describe('time off advances from the actual holder',()=>{
+    const days = Array.from({length:10},(_,index)=>'2026-11-'+String(index+2).padStart(2,'0'));
+    const off = (memberId:string,start=1,end=3)=>({id:memberId,groupId:'trip',memberId,firstDay:days[start]!,returnDay:days[end]!});
+    const chore=aChore({startDate:days[0],rotationType:'daily',assigneeIds:['A','B','C'],weight:2,timeOff:[off('B')]});
+    const turns=(c:typeof chore)=>days.slice(0,5).map(d=>assigneesOn(c,at(d)).join(''));
+    it('advances after substitutes, holds when nobody can cover, and clears cached turns on cancellation',()=>{
+        expect(assigneesOn(chore,at(days[4]!))).toEqual(['C']);
+        expect(turns(chore)).toEqual(['A','C','A','B','C']);
+        expect(turns({...chore,timeOff:[off('A'),off('B'),off('C')]})).toEqual(['A','','','B','C']);
+        expect(turns({...chore,timeOff:[]})).toEqual(['A','B','C','A','B']);
+        expect(turns({...chore,exdates:[days[1]!]})).toEqual(['A','','C','A','B']);
+        expect(xpForDay([chore],[],['A','B','C'],at(days[1]!))).toMatchObject({B:{possible:0},C:{possible:2}});
+    });
+    it.each(['monthly','weekly'] as const)('keeps a substitute for the rest of a %s block',rotationType=>{
+        const block={...chore,rotationType,timeOff:[off('A',1,2)]};
+        expect(turns(block)).toEqual(['A','B','B','B','B']);
+        expect(assigneesOn(block,at(rotationType==='weekly'?'2026-11-09':'2026-12-01'))).toEqual(['C']);
+    });
+    it('unions overlapping dates and leaves joint and optional partners in place',()=>{
+        const timeOff=[off('B'),off('B',2,4)];
+        expect(turns({...chore,isJoint:true,rotationType:'none',timeOff})).toEqual(['ABC','AC','AC','AC','ABC']);
+        expect(turns({...chore,isUpForGrabs:true,timeOff})).toEqual(['ABC','AC','AC','AC','ABC']);
+    });
+});

@@ -381,6 +381,7 @@ export interface AllowanceSettlementsTable {
     created_at: Instant;
     request_id: string;
     terms_id: string | null;
+    time_off_weight: Generated<number>;
     cycle_fraction: number | null;
 }
 
@@ -874,6 +875,7 @@ export interface Database {
     unit_definitions: UnitDefinitionsTable;
     family_members: FamilyMembersTable;
     chores: ChoresTable;
+    chore_time_off: { id: string; group_id: string; chore_id: string; family_member_id: string; first_day: Day; return_day: Day };
     chore_assignees: ChoreAssigneesTable;
     chore_completions: ChoreCompletionsTable;
     routines: RoutinesTable;
@@ -953,6 +955,7 @@ export const DATABASE_COLUMNS = {
         timing_start_time: true, timing_end_time: true, timing_marker_key: true, timing_chore_id: true, timing_event: true,
         timing_fallback_time: true, created_at: true,
     },
+    chore_time_off: { id: true, group_id: true, chore_id: true, family_member_id: true, first_day: true, return_day: true },
     chore_assignees: { chore_id: true, family_member_id: true, position: true },
     chore_completions: { id: true, chore_id: true, completed_by: true, marked_by: true, date_due: true, completed_at: true, not_done: true, allowance_awarded: true },
     routines: { id: true, name: true, on_step_overrun: true, sort_order: true, created_at: true },
@@ -1017,7 +1020,7 @@ export const DATABASE_COLUMNS = {
     allowance_settlements: {
         id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true, allowance_amount: true,
         allowance_rrule: true, allowance_start_date: true, payout_delay_days: true, total_weight: true, completed_weight: true, entitlement: true,
-        paid: true, edited: true, created_by: true, created_at: true, request_id: true, terms_id: true, cycle_fraction: true,
+        paid: true, edited: true, created_by: true, created_at: true, request_id: true, terms_id: true, cycle_fraction: true, time_off_weight: true,
     },
     allowance_settlement_items: {
         settlement_id: true, completion_id: true, chore_id: true, date_due: true, done: true, weight: true, reward_amount: true, reward_unit: true, reward_paid: true,

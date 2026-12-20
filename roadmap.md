@@ -14,7 +14,7 @@ This file says **what to do next and how far along it is**. It does not define b
 - [x] **[7.7C.4 · Family payday and fixed rewards](docs/chore-walkthroughs/implementation-plan.md#4-family-payday-and-fixed-rewards)** Replace existing allowance schedules with a household default, allow individual overrides and include rewards-only children.
 - [x] **[7.7C.5 · Shared devices and names](docs/chore-walkthroughs/implementation-plan.md#5-shared-devices-and-names)** Fix switching, wrong-person defaults, ambiguous taps and phone layout. Keep assisted checkoffs.
 - [x] **[7.7C.6 · Early completion](docs/chore-walkthroughs/implementation-plan.md#6-early-completion)** Confirm future credit explicitly and count it on the due day.
-- [ ] **[7.7C.7 · Time off and advancing rotations](docs/chore-walkthroughs/implementation-plan.md#7-time-off-and-advancing-rotations)** Exclude people for a period, pass turns to available participants and advance from the substitute.
+- [x] **[7.7C.7 · Time off and advancing rotations](docs/chore-walkthroughs/implementation-plan.md#7-time-off-and-advancing-rotations)** Exclude people for a period, pass turns to available participants and advance from the substitute.
 - [ ] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
 - [ ] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons.
 

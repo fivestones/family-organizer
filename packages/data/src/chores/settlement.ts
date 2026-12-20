@@ -32,6 +32,7 @@ export interface Settlement {
     /** The terms that gave it, and how much of a whole cycle the period was. */
     termsId: string | null;
     cycleFraction: number | null;
+    timeOffWeight?: number;
     totalWeight: number | null;
     completedWeight: number | null;
     /** What the period was owed in full by this revision. `null` for `legacy`. */
@@ -209,6 +210,8 @@ export interface PeriodChange {
 export type CoveredItem = Omit<SettlementItem, 'settlementId'>;
 
 export interface PeriodReview {
+    timeOffWeight?: number;
+    priorWeight?: number;
     kind: ReviewKind;
     periodStart: Day;
     periodEnd: Day;
@@ -334,7 +337,10 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
         .sort((left, right) => left.revision - right.revision);
     const latest = settlements[settlements.length - 1] ?? null;
     const legacyPaid = tidyAmounts(evidence.legacyPaid, precision);
-    const base = { periodStart, periodEnd, basis: latest?.revision ?? -1 };
+    const affected = evidence.chores.filter(c => c.timeOff?.length && c.assigneeIds.includes(member.id));
+    const weightOf = (list: Chore[]) => assignedWeight(member.id,dayToDate(periodStart),dayToDate(periodEnd),list);
+    const timeOffWeight = weightOf(affected) - weightOf(affected.map(c => ({...c,timeOff:[]})));
+    const base = { timeOffWeight, periodStart, periodEnd, basis: latest?.revision ?? -1 };
 
     // Never settled, and nothing says it was paid before settlements were kept.
     if (!latest && Object.keys(legacyPaid).length === 0 && !mine.some((completion) => completion.allowanceAwarded)) {
@@ -410,7 +416,8 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     }
 
     // Settled: each completion it counted, as it stands now, and any it did not know about.
-    const totalWeight = latest.totalWeight ?? 0;
+    const prior = latest.totalWeight ?? 0;
+    const totalWeight = prior + timeOffWeight - (latest.timeOffWeight ?? 0);
     // The base it was settled with, unless the terms for its days have changed since and give another.
     const settledUnit = latest.unit ? latest.unit.trim().toUpperCase() : null;
     const settledBase = latest.allowanceAmount ?? 0;
@@ -470,11 +477,12 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     // change in the work, and so it is for a period first settled before records were kept.
     const byHand = settlements.some((settlement) => settlement.edited);
     const baseline = byHand || settlements.some((settlement) => settlement.outcome === 'legacy') || latest.outcome === 'skipped' ? settledEntitlement : paid;
-    const kind: ReviewKind = changes.length === 0 && !baseChange ? 'settled' : latest.outcome === 'skipped' ? 'skipped' : 'correction';
+    const kind: ReviewKind = changes.length === 0 && !baseChange && totalWeight === prior ? 'settled' : latest.outcome === 'skipped' ? 'skipped' : 'correction';
 
     return {
         ...base,
         kind,
+        priorWeight: totalWeight !== prior ? prior : undefined,
         allowanceAmount,
         unit,
         baseChange,

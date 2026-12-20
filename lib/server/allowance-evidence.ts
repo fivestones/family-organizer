@@ -23,9 +23,10 @@ function asDeviceRow<Row extends Record<string, unknown>>(row: Row): any {
 export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
     const chores = await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute();
     const assignees = await trx.selectFrom('chore_assignees').select(['chore_id', 'family_member_id']).orderBy('position').orderBy('family_member_id').execute();
+    const intervals = await trx.selectFrom('chore_time_off').selectAll().orderBy('id').execute();
     const byChore = new Map<string, string[]>();
     for (const row of assignees) byChore.set(row.chore_id, [...(byChore.get(row.chore_id) ?? []), row.family_member_id]);
-    return chores.map((row) => toChore(asDeviceRow(row), byChore.get(row.id) ?? []));
+    return chores.map((row) => toChore(asDeviceRow(row), byChore.get(row.id) ?? [], intervals));
 }
 
 /** Every version of the family's payday, and of one member's terms, or everyone's. */
@@ -70,7 +71,7 @@ export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settle
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
         allowanceAmount: row.allowance_amount,
         termsId: row.terms_id,
-        cycleFraction: row.cycle_fraction,
+        cycleFraction: row.cycle_fraction, timeOffWeight: row.time_off_weight,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: (row.entitlement as UnitAmounts | null) ?? null,

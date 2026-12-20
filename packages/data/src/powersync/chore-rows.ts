@@ -37,7 +37,10 @@ function toTiming(row: ChoreRow): ChoreTiming {
     }
 }
 
-export function toChore(row: ChoreRow, assigneeIds: readonly string[]): Chore {
+export function toChore(row: ChoreRow, assigneeIds: readonly string[], intervals: readonly ClientDatabase['chore_time_off'][] = []): Chore {
+    const timeOff = intervals.filter(i => i.chore_id === row.id).map(i => ({
+        id:i.id, groupId:i.group_id!, memberId:i.family_member_id!, firstDay:i.first_day!, returnDay:i.return_day!,
+    }));
     const exdates = fromJson(row.exdates);
     return {
         id: row.id,
@@ -46,6 +49,7 @@ export function toChore(row: ChoreRow, assigneeIds: readonly string[]): Chore {
         startDate: row.start_date ?? '',
         rrule: row.rrule,
         exdates: Array.isArray(exdates) ? exdates.filter((value): value is string => typeof value === 'string') : [],
+        ...(timeOff.length && {timeOff}),
         pauseState: asPauseState(fromJson(row.pause_state)),
         rotationType: row.rotation_type === 'daily' || row.rotation_type === 'weekly' || row.rotation_type === 'monthly' ? row.rotation_type : 'none',
         isJoint: flag(row.is_joint),

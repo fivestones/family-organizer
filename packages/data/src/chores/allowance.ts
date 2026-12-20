@@ -145,7 +145,7 @@ export function allowanceWindows(rrule: string | null | undefined, startDate: Da
 export function choreDaysForMemberInPeriod(chore: Chore, memberId: string, periodStart: Date, periodEnd: Date): Date[] {
     if (!chore.rrule) {
         const day = toUtcDay(`${chore.startDate}T00:00:00Z`);
-        return day >= periodStart && day <= periodEnd && chore.assigneeIds.includes(memberId) ? [day] : [];
+        return day >= periodStart && day <= periodEnd && assigneesOn(chore,day).includes(memberId) ? [day] : [];
     }
     try {
         return occurrencesBetween(chore, periodStart, periodEnd)

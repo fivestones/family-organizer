@@ -34,6 +34,8 @@ const chore_assignees = new Table(
     { indexes: { chore: ['chore_id'], member: ['family_member_id'] } }
 );
 
+const chore_time_off = new Table({ group_id: text, chore_id: text, family_member_id: text, first_day: text, return_day: text });
+
 const chore_completions = new Table(
     { chore_id: text, completed_by: text, marked_by: text, date_due: text, completed_at: text, not_done: integer, allowance_awarded: integer },
     // A day's completions are found by the day; one chore's on a day by both together.
@@ -161,7 +163,7 @@ const allowance_settlements = new Table(
     {
         family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text, allowance_amount: real,
         allowance_rrule: text, allowance_start_date: text, payout_delay_days: integer, total_weight: real, completed_weight: real, entitlement: text,
-        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, terms_id: text, cycle_fraction: real,
+        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, terms_id: text, cycle_fraction: real, time_off_weight: real,
     },
     { indexes: { period: ['family_member_id', 'period_start', 'revision'] } }
 );
@@ -313,7 +315,7 @@ const write_refusals = new Table({
 const local_transactions = new Table({ mutation: text }, { insertOnly: true });
 
 export const AppSchema = new Schema({
-    settings, unit_definitions, family_members, chores, chore_assignees, chore_completions, routines, routine_steps, routine_marker_statuses,
+    settings, unit_definitions, family_members, chores, chore_assignees, chore_time_off, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
     allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,

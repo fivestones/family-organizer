@@ -570,6 +570,7 @@ function DetailedChoreForm({
         rrule: normalizeRrule(serializeRecurrenceToRrule(recurrenceUi, startDate.toISOString().slice(0, 10))) || null,
         exdates: initialChore?.exdates || [],
         pauseState: initialChore?.pauseState || null,
+        timeOff: initialChore?.timeOff,
         rotationType: previewRotates ? rotationType : 'none',
         isJoint: isJoint,
         isUpForGrabs: isUpForGrabs,

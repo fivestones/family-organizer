@@ -400,3 +400,22 @@ test('future credit requires confirmation, queues offline for Monday and can be 
     await tick.click();
     await expect.poll(dueDays).toEqual([]);
 });
+
+test('a parent previews a joint chore absence and the return date stays eligible',async({page})=>{
+    await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
+    await open(page);
+    await signInAs(page,'Dana','2468');
+    await openChores(page);
+    await chore(page,DISHES).getByRole('button',{name:'Dishes',exact:true}).click();
+    await page.getByRole('button',{name:'Time off',exact:true}).click();
+    const dialog=page.getByRole('dialog',{name:'Time off',exact:true});
+    await dialog.getByLabel('Back on').fill('2026-11-09');
+    await expect(dialog).toContainText('Eli, Fay → Fay');
+    await dialog.getByRole('button',{name:'Save time off'}).click();
+    await expect(dialog).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(chore(page,DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+    await expect.poll(()=>query('SELECT return_day::text FROM chore_time_off')).toEqual([{return_day:'2026-11-09'}]);
+    for(let i=0;i<3;i++) await page.getByRole('button',{name:'Next day'}).click();
+    await expect(chore(page,DISHES).locator('button[aria-pressed]:visible')).toHaveCount(2);
+});
