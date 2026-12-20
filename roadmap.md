@@ -1,14 +1,30 @@
 # Family Organizer roadmap
 
-12 October 2026. The ordered list of everything left to build, and where each piece is specified.
+The ordered list of everything left to build and where each piece is specified.
 
 This file says **what to do next and how far along it is**. It does not define behavior. Each item links to the document that says when it is done.
+
+## Next up
+
+**Scope 7.7 · PowerSync chores and allowance.** Work through this queue first, before the remaining phone and browser work in [7.7](#77-the-app-built-new-on-powersync). The [three household walkthroughs](docs/chore-walkthroughs/README.md) are the baseline. The [implementation plan](docs/chore-walkthroughs/implementation-plan.md) records the decisions, dependencies and acceptance checks. These changes apply only to the migrated app. No backport to the frozen screens.
+
+- [ ] **[7.7C.1 · First parent](docs/chore-walkthroughs/implementation-plan.md#1-first-parent)** Set up an empty household through the app with verified owner access.
+- [ ] **[7.7C.2 · Dates and recurrence](docs/chore-walkthroughs/implementation-plan.md#2-dates-and-recurrence)** Align the day list, weekly forms, calendar, allowance windows and local payout dates.
+- [ ] **[7.7C.3 · Settlement and corrections](docs/chore-walkthroughs/implementation-plan.md#3-settlement-and-corrections)** Reconcile late work, skipped periods and fixed rewards with the ledger exactly once.
+- [ ] **[7.7C.4 · Family payday and fixed rewards](docs/chore-walkthroughs/implementation-plan.md#4-family-payday-and-fixed-rewards)** Replace existing allowance schedules with a household default, allow individual overrides and include rewards-only children.
+- [ ] **[7.7C.5 · Shared devices and names](docs/chore-walkthroughs/implementation-plan.md#5-shared-devices-and-names)** Fix switching, wrong-person defaults, ambiguous taps and phone layout. Keep assisted checkoffs.
+- [ ] **[7.7C.6 · Early completion](docs/chore-walkthroughs/implementation-plan.md#6-early-completion)** Confirm future credit explicitly and count it on the due day.
+- [ ] **[7.7C.7 · Time off and advancing rotations](docs/chore-walkthroughs/implementation-plan.md#7-time-off-and-advancing-rotations)** Exclude people for a period, pass turns to available participants and advance from the substitute.
+- [ ] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
+- [ ] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons.
+
+After the comparisons, return to the remaining Scope 7.7 migration work. Carry the new behavior into the PowerSync phone screens as they are built.
 
 **Where things are written down**
 
 | Document | What it holds |
 | --- | --- |
-| [docs/countdown-redesign.md](docs/countdown-redesign.md) | The countdown runner specification — the current work ([Scope 2](#scope-2--the-countdown-redesign)) |
+| [docs/countdown-redesign.md](docs/countdown-redesign.md) | The countdown runner specification ([Scope 2](#scope-2--the-countdown-redesign)) |
 | [docs/app-system-reference.md](docs/app-system-reference.md), [docs/chores-task-series.md](docs/chores-task-series.md), [docs/calendar-system.md](docs/calendar-system.md), [docs/allowance-finance-system.md](docs/allowance-finance-system.md), [docs/additional-app-areas-reference.md](docs/additional-app-areas-reference.md) | What the app does today |
 | [docs/chore-scheduling-extras-plan.md](docs/chore-scheduling-extras-plan.md) | Chore end dates, extra days and breaks ([Scope 4](#scope-4--chore-scheduling-extras)) |
 | [docs/organized-aspirational-features.md](docs/organized-aspirational-features.md) | The unordered idea backlog. Items graduate from there into a numbered scope here once they have a specification |
@@ -20,7 +36,7 @@ This file says **what to do next and how far along it is**. It does not define b
 
 **How to use it**
 
-1. Take the first unchecked item in the earliest unfinished scope, unless David asks for something else. Within a group, items are roughly in dependency order.
+1. Start with the first unchecked item in [Next up](#next-up), unless David asks for something else. Once that queue is complete, follow the scope order below. Within a group, items are roughly in dependency order.
 2. Claim it in [docs/CURRENT.md](docs/CURRENT.md).
 3. Read the specification sections it links to.
 4. Build it with its tests.
@@ -35,12 +51,12 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 
 0. **Dependency maintenance.** Critical security updates first, at David's request on 12 October 2026; the remaining dependency cleanup follows in the order below.
 1. **Done.** The shipped app and the four July 2026 audits.
-2. **The countdown redesign.** Current work. Specified in full; nothing blocks it.
+2. **The countdown redesign.** The remaining cleanup and device checks are tracked in 2.4 and 2.6.
 3. **The correctness sweep.** The real defects filed in the idea backlog, plus resolving `isJoint`. Small and bounded.
 4. **Chore scheduling extras.** End dates, extra days and breaks. The specification exists but predates two quarters of change, so it is audited before it is followed.
 5. **Promoted audit ideas.** The three the July audits left open that are worth doing next.
 6. **Unscheduled.** Everything else talked through but neither built nor ordered. Items move from here into numbered scopes after David decides where they belong.
-7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The spike is done bar the checks on real devices, the data layer has its first area, and the live data is exported and counted; next is one slice of the app on PowerSync, end to end.
+7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built. [Chore and allowance fixes](#next-up) come next, followed by the remaining phone and browser work, rehearsal and cutover.
 
 **Scope 7 is worked ahead of the unfinished product work in Scopes 4–6**, by David's decision of 11 October 2026 — it has a deadline and they do not. It is numbered last only so that no existing link breaks. Scope 0's remaining items can run alongside it, with one exception noted there.
 
@@ -247,7 +263,7 @@ It gets there on `main`, with the live app untouched ([how](docs/powersync-migra
 
 **While this scope is open**, other work follows the rules [set out in the specification](docs/powersync-migration.md#working-on-main-while-this-is-in-flight). In short: a fix or a feature goes into the new screen under `app/sync/`, and into the old one too only when the family cannot wait for cutover; and nothing new reaches Instant.
 
-**7.7 is next:** the pages.
+**Continue 7.7 with the [household walkthrough fixes](#next-up).**
 
 ### 7.0 The spike
 
@@ -295,7 +311,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - Done on 13 October 2026 below the screen: the server's sessions and routes, and a session manager shared by the web and the phone, tested with real local databases against the real routes. The web and phone bindings come with their items below.
 - [x] The `family` stream for those tables and the refusal streams; [the upload route](docs/powersync-migration.md#writes-the-upload-endpoint) with its list of what may be written, the row lock and the record of uploads; the write rules for those tables.
   - Done. One rule is looser than today, in a kid's favor: a completion that was ticked and un-ticked can be taken by another kid, where today an up-for-grabs chore stays stuck with whoever touched it first. David approved it on 13 October 2026.
-  - **(you)** A kid signed in as themselves cannot tick a chore for a brother or sister, today or here: only by switching to that person on the device. Say if a kid should be able to under their own name, recorded as marked by them.
+  - Verified in the [walkthroughs](docs/chore-walkthroughs/README.md). A signed-in child can mark work for a sibling. PowerSync records the recipient and recorder separately. [7.7C.5](#next-up) keeps this behavior.
 - [x] The data layer on PowerSync for settings, units, the roster and the chore day, beside the Instant implementation; the chore day's types and its mutations.
   - Done, with the history tables a completion writes to. Strict null checks were turned on for the whole repository to make this possible, as a type-only change of its own.
 - [x] Web: the provider, worker files, storage chosen per browser, the configuration route that says which backend to use, the sync badge, the list of refusals, and a plain chore-day screen for staging.
@@ -370,6 +386,8 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - Left for the cleanup in 7.9: both are run by hand by a developer, and the reports need a production Postgres to read.
 
 ### 7.7 The app, built new on PowerSync
+
+**Current order.** Complete [7.7C.1–9](#next-up) on the migrated app first. The walkthrough plan specifies the deliberate changes to the original parity target below. Keep that target for unrelated behavior.
 
 [Phase 7](docs/powersync-migration.md#phase-7--the-data-layer-on-powersync). Each page gets a new version under `app/sync/`: its area's types, reads and mutations on the device's database, the page itself, and a browser test against the real sync service. Each ends with **(you)** using it on staging.
 

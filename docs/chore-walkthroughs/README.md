@@ -10,6 +10,8 @@
 
 **94 of 261 checkoffs were recorded for someone else.** A rule allowing children to tap only their own avatar would break a useful practice in these households. Show the signed-in child first, give each button a name, and make it easy to record for someone else with a visible confirmation and undo.
 
+[Implementation plan and decisions](implementation-plan.md) · [Roadmap queue](../../roadmap.md#next-up)
+
 ## Fix order and acceptance checks
 
 | Priority | Test before shipping | Where to start |
