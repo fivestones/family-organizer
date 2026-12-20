@@ -87,7 +87,16 @@ function ChoresTracker({
     initialSelectedDate = null,
     focusedChoreId = null,
 }: ChoresTrackerProps) {
-    const [selectedMember, setSelectedMember] = useState<string>(viewScope === 'all' ? 'All' : initialSelectedMember || 'All');
+    const currentUser = useCurrentMember();
+    const isParentMode = useIsParent();
+    const defaultMember = pageMode === 'chores' && !isParentMode ? currentUser?.id : null;
+    const [undo,setUndo] = useState<{id:string;at:string;choreId:string;memberId:string;day:string} | null>(null);
+    React.useEffect(()=>{
+        if (!undo) return;
+        const timer = window.setTimeout(()=>setUndo(null),12000);
+        return ()=>window.clearTimeout(timer);
+    },[undo]);
+    const [selectedMember, setSelectedMember] = useState<string>(viewScope === 'all' ? 'All' : initialSelectedMember || defaultMember || 'All');
     const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
     const [allChoresSubView, setAllChoresSubView] = useState<'inventory' | 'sequence'>('inventory');
     const [nowMs, setNowMs] = useState(Date.now());
@@ -109,8 +118,7 @@ function ChoresTracker({
     const { toast } = useToast();
 
     // Who is signed in, and whether a parent is.
-    const currentUser = useCurrentMember();
-    const isParentMode = useIsParent();
+
 
     React.useEffect(() => {
         if (viewScope === 'all') {
@@ -411,6 +419,11 @@ function ChoresTracker({
                 return;
             }
             if (change.status === 'unchanged') return;
+            setUndo(null);
+            if (change.status === 'completed' && change.recordedAt && currentUser?.id !== familyMemberId) {
+                setUndo({id:change.completionId, at:change.recordedAt, choreId, memberId:familyMemberId, day:formattedDate});
+                return;
+            }
 
             toast(
                 change.status === 'reopened'
@@ -643,7 +656,7 @@ function ChoresTracker({
         void updateFamilyMember(loggedInMember.id, { [setting]: value });
     };
 
-    if (isLoading) return <div>Loading...</div>;
+    if (isLoading || (currentUser && !loggedInMember && !error)) return <div>Loading...</div>;
     if (error) return <div>Error: {error.message}</div>;
 
     return (
@@ -753,9 +766,22 @@ function ChoresTracker({
             </Dialog>
 
             {/* Right content area */}
-            <div className="w-full md:flex-1 p-4 md:py-4 flex flex-col h-full min-h-0 space-y-4">
+            <div className="w-full min-w-0 md:flex-1 px-1 py-3 lg:p-4 flex flex-col h-full min-h-0 space-y-4">
+                {viewScope==='daily' && pageMode==='chores' && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm">
+                    <span>{currentUser ? 'Signed in as '+currentUser.name : 'Shared device'}</span>
+                    <span className="font-semibold" data-testid="viewing">Viewing {selectedMember==='All' ? 'Family' : selectedMemberName || 'Loading…'}</span>
+                    {currentUser && <Button className="ml-auto" variant="outline" size="sm" onClick={()=>setSelectedMember(selectedMember==='All'?currentUser.id:'All')}>{selectedMember==='All' ? 'My chores' : 'Family'}</Button>}
+                </div>}
+                {undo && <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+                    Recorded for {familyMembers.find(m=>m.id===undo.memberId)?.name} · {chores.find(c=>c.id===undo.choreId)?.title}
+                    <Button size="sm" variant="outline" onClick={async()=>{
+                        setUndo(null);
+                        try { await reopenChore({...undo, undo:{id:undo.id,at:undo.at}, markedBy:currentUser?.id}); }
+                        catch(err) { toast({title:'Could not undo', description: err instanceof Error ? err.message : 'Check the latest entry.', variant:'destructive'}); }
+                    }}>Undo</Button>
+                </div>}
                 {/* +++ UPDATED LAYOUT: Top Bar Container +++ */}
-                <div className="flex items-center justify-between gap-2 md:gap-4 flex-shrink-0">
+                <div className="flex items-center justify-between gap-2 md:gap-4 flex-shrink-0 flex-wrap">
                     {/* 1. Header Title & Add Chore Button Column */}
                     <div className="flex items-center gap-3">
                         {/* Mobile Menu Button */}
@@ -766,7 +792,7 @@ function ChoresTracker({
                         ) : null}
 
                         <div className="flex flex-col gap-2">
-                            <h2 className="text-lg md:text-xl font-bold whitespace-nowrap">{pageHeading}</h2>
+                            <h2 className="text-lg md:text-xl font-bold leading-tight">{pageHeading}</h2>
                             {pageSubheading ? <p className="text-sm text-muted-foreground">{pageSubheading}</p> : null}
 
                             <div className="flex flex-wrap items-center gap-2">
@@ -778,11 +804,7 @@ function ChoresTracker({
                                                 <PlusCircle className="mr-2 h-4 w-4" /> Add Chore
                                             </Button>
                                         </DialogTrigger>
-                                    ) : (
-                                        <RestrictedButton isRestricted={true} restrictionMessage="Only parents can add chores." variant="default" size="sm">
-                                            <PlusCircle className="mr-2 h-4 w-4" /> Add Chore
-                                        </RestrictedButton>
-                                    )}
+                                    ) : null}
                                     <DialogContent className="sm:max-w-[500px]">
                                         {' '}
                                         {/* Adjust width as needed */}

@@ -189,6 +189,20 @@ export async function applyUpload(db: AppDatabase, session: Session, upload: Upl
         return await db.transaction().execute(async (trx) => {
             const replay = await claim(trx, session, upload, null);
             if (replay) return replay;
+            // A queued proxy undo must still refer to the same checkoff when it reaches the server.
+            if (upload.mutation === 'undoChore') {
+                const row = upload.operations.find(op => op.table === 'chore_completions');
+                const history = upload.operations.find(op => op.table === 'history_events');
+                const raw = history?.data?.metadata;
+                let metadata;
+                try { metadata = typeof raw === 'string' ? JSON.parse(raw) : raw; }
+                catch { throw new Refused('invalid', 'history_events', history?.id ?? null); }
+                const expected = metadata?.undo;
+                if (!row || !expected || row.id !== expected.id || !Number.isFinite(Date.parse(expected.at))) throw new Refused('invalid', 'chore_completions', row?.id ?? null);
+                const current = await trx.selectFrom('chore_completions').select(['completed_at','marked_by']).where('id','=',row.id).forUpdate().executeTakeFirst();
+                if (!current?.completed_at || new Date(current.completed_at).getTime() !== Date.parse(expected.at) || current.marked_by !== session.principal.familyMemberId)
+                    throw new Refused('conflict', 'chore_completions', row.id);
+            }
             let last: CheckedOperation | null = null;
             for (const raw of upload.operations) {
                 const checked = checkOperation(raw);

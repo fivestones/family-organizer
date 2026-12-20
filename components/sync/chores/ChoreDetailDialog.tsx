@@ -31,7 +31,7 @@ interface ChoreDetailDialogProps {
     familyMembers: readonly FamilyMember[];
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onEdit: () => void;
+    onEdit?: () => void;
     selectedDate: Date;
     selectedMember: string;
 }
@@ -369,9 +369,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                     <Button variant="outline">Open Tasks</Button>
                                 </Link>
                             ) : null}
-                            <Button type="button" onClick={onEdit}>
-                                Edit Chore
-                            </Button>
+                            {onEdit && <Button type="button" onClick={onEdit}>Edit Chore</Button>}
                         </div>
                     </div>
                 </DialogHeader>
@@ -435,7 +433,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                                     </Badge>
                                                 </div>
                                                 {completion?.completedAt ? (
-                                                    <div className="mt-2 text-xs text-slate-500">Completed {formatDateTimeLabel(completion.completedAt)}</div>
+                                                    <div className="mt-2 text-xs text-slate-500">Completed {formatDateTimeLabel(completion.completedAt)}{completion.markedBy && <> · Recorded by {familyMembers.find(m => m.id === completion.markedBy)?.name || "another member"} for {member.name}</>}</div>
                                                 ) : null}
                                             </div>
                                         ))

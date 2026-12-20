@@ -105,10 +105,12 @@ export interface ChoreCompletionInput {
     day: Day;
     /** Who is making the change, when that is someone else: a parent ticking a kid's chore. */
     markedBy?: string | null;
+    /** Guard an undo against a later checkoff, including one uploaded while this device was offline. */
+    undo?: { id: string; at: string };
 }
 
 export type ChoreCompletionResult =
-    | { status: 'completed' | 'reopened'; completionId: string }
+    | { status: 'completed' | 'reopened'; completionId: string; recordedAt?: string }
     /** It was already as asked. */
     | { status: 'unchanged' }
     /** Up for grabs, and someone else has already done it today. */

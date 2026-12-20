@@ -23,8 +23,13 @@ const SessionContext = createContext<Session | null>(null);
 
 export function SessionProvider({ manager, snapshot, children }: { manager: SessionManager; snapshot: SessionSnapshot; children: React.ReactNode }) {
     const principal = snapshot.device!.principal;
-    const { data: member } = useFamilyMember(principal.familyMemberId);
+    const { data: member, isLoading, error } = useFamilyMember(principal.familyMemberId);
     const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member }), [manager, member, principal, snapshot]);
+    if (principal.familyMemberId && (isLoading || member?.id !== principal.familyMemberId || (member.role === 'parent') !== (principal.type === 'parent'))) {
+        return <div className="grid min-h-64 place-items-center gap-3 p-6" role="status">
+            {isLoading ? 'Loading your profile…' : <><p>{error?.message || 'This profile is unavailable.'}</p><button className="underline" onClick={() => void manager.signOut()}>Sign out</button></>}
+        </div>;
+    }
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

@@ -168,7 +168,8 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                         <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight transition-opacity hover:opacity-80 sm:text-xl">
                             Family Organizer
                         </Link>
-                        <MainNav className="min-w-0 flex-1" />
+                        {/* Constrain the invisible navigation measurement strip to its slot on narrow screens. */}
+                        <MainNav className="min-w-0 flex-1 [&>div[aria-hidden=true]]:max-w-full [&>div[aria-hidden=true]]:overflow-hidden" />
                     </div>
                     <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                         <CalendarHeaderControls />

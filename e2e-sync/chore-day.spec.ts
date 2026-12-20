@@ -93,10 +93,16 @@ test('a kid ticks a sister\'s chore for her: it is hers, with his name on it', a
     await signInAs(page, 'Eli');
     await openChores(page);
 
+    await expect(page.getByTestId('viewing')).toHaveText('Viewing Eli');
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+    await page.getByRole('button', {name:'Family', exact:true}).click();
     await person(page, DISHES, FAY).click();
 
     await expect(person(page, DISHES, FAY)).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions WHERE completed_at IS NOT NULL`)).toEqual([{ completed_by: FAY, marked_by: ELI }]);
+    await expect(page.getByText(/Recorded for Fay/)).toBeVisible();
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await expect.poll(completions).toEqual([]);
 });
 
 test('a chore ticked with no network waits on the device and is sent when the network returns', async ({ page, context }) => {
@@ -170,6 +176,9 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
     // A parent may tick for a kid, and the server records who pressed.
     await page.getByTestId('main-nav-link-chores').click();
     await expect(page).toHaveURL(/\/chores$/);
+    await expect(page.getByTestId('viewing')).toHaveText('Viewing Eli');
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+    await page.getByRole('button', {name:'Family', exact:true}).click();
     await person(page, DISHES, FAY).click();
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: (await query(`SELECT id FROM family_members WHERE name = 'Dana'`))[0].id }]);
 
@@ -347,4 +356,23 @@ test.describe('the chore form in Chicago', () => {
             .poll(async () => query<{ start_date: string; rrule: string }>(`SELECT start_date::text, rrule FROM chores WHERE title = 'Saturday sweep'`))
             .toEqual([{ start_date: '2026-11-07', rrule: expect.stringContaining('BYDAY=SA') }]);
     });
+});
+
+test('shared chore controls distinguish names and fit phones and a portrait tablet after handoff', async ({page})=>{
+    const errors: string[]=[];
+    page.on('pageerror', err=> errors.push(err.message));
+    await open(page);
+    await signInAs(page,'Eli');
+    await openChores(page);
+    await signInAs(page,'Fay','1357');
+    await expect(page.getByTestId('viewing')).toHaveText('Viewing Fay');
+    await page.getByRole('button',{name:'Family',exact:true}).click();
+    await query("UPDATE family_members SET name=CASE WHEN id=$1 THEN 'Sam Lake' ELSE 'Sam Hill' END WHERE id IN ($1,$2)",[ELI,FAY]);
+    for(const width of [375,390,820]){
+        await page.setViewportSize({width,height:940});
+        await expect(chore(page,DISHES).getByRole('button',{name:/Sam Lake, Dishes, pending/})).toBeVisible();
+        await expect(chore(page,DISHES).getByText('Sam Hill',{exact:true}).filter({visible:true})).toBeVisible();
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    expect(errors).toEqual([]);
 });

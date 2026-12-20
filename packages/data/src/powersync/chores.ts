@@ -58,7 +58,7 @@ export function toChoreDay(day: Day, raw: RawChoreDay): ChoreDay {
 async function recordInHistory(device: Device, writer: Writer, input: ChoreCompletionInput, title: string, done: boolean, occurredAt: string): Promise<void> {
     const eventId = device.createId();
     const actorId = input.markedBy || input.memberId;
-    const metadata = { choreTitle: title, completed: done, dateDue: input.day };
+    const metadata = { choreTitle: title, completed: done, dateDue: input.day, ...(input.undo && { undo: input.undo }) };
     const event = {
         id: eventId,
         occurred_at: occurredAt,
@@ -78,7 +78,7 @@ async function recordInHistory(device: Device, writer: Writer, input: ChoreCompl
 }
 
 function changeCompletion(device: Device, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
-    return mutate(device, done ? 'completeChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
+    return mutate(device, done ? 'completeChore' : input.undo ? 'undoChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
 }
 
 /** Ticks or un-ticks a chore inside a mutation already under way, with its history entry. */
@@ -93,7 +93,11 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
     const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
 
+    if (input.markedBy && device.principal.familyMemberId !== input.markedBy) throw new Error('The signed-in person changed.');
     if (!done) {
+        if (input.undo && (mine?.id !== input.undo.id || !mine.completed_at || mine.marked_by !== markedBy || Date.parse(mine.completed_at) !== Date.parse(input.undo.at))) {
+            throw new Error('This checkoff has changed. Check the latest entry before undoing.');
+        }
         if (!mine || mine.completed_at === null) return { status: 'unchanged' };
         ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false, marked_by: markedBy });
         await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
@@ -110,7 +114,7 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
         ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: occurredAt, not_done: false, marked_by: markedBy });
         await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: occurredAt, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
         await recordInHistory(device, writer, input, title, true, occurredAt);
-        return { status: 'completed', completionId: mine.id };
+        return { status: 'completed', completionId: mine.id, ...(markedBy && {recordedAt: occurredAt}) };
     }
 
     // An up-for-grabs completion has an id worked out from its chore and day, so two devices that each make
@@ -128,7 +132,7 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
         await run(writer, sqlFor.insertInto('chore_completions').values({ ...completion, not_done: 0, allowance_awarded: 0 }));
     }
     await recordInHistory(device, writer, input, title, true, occurredAt);
-    return { status: 'completed', completionId };
+    return { status: 'completed', completionId, ...(markedBy && {recordedAt: occurredAt}) };
 }
 
 const EMPTY_DAY = (day: Day): ChoreDay => ({ day, chores: [], completions: [] });

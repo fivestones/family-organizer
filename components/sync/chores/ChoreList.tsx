@@ -857,7 +857,7 @@ function ChoreList({
 
                     // --- COMPONENT EXTRACTION: Render Avatars ---
                     const renderAvatars = () => (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-3">
                             {assignedMembers
                                 // Filter avatars based on selectedMember OR show all if 'All'
                                 .filter((assignee) => selectedMember === 'All' || assignee.id === selectedMember)
@@ -895,17 +895,24 @@ function ChoreList({
 
                                     const isNotDone = completion?.notDone === true;
 
+                                    const full = familyMember?.name?.trim() || 'Loading';
+                                    const first = full.split(/\s+/)[0]!;
+                                    const twins = familyMembers.filter(m => m.name?.trim() === full);
+                                    const display = twins.length > 1 ? full + ' ' + (twins.findIndex(m => m.id === assignee.id) + 1)
+                                        : familyMembers.filter(m => m.name?.trim().split(/\s+/)[0] === first).length > 1 ? full : first;
+                                    const status = isDisabled ? 'claimed by '+actualCompleterName : isNotDone ? 'not done' : completion && isDone(completion) ? 'done' : 'pending';
                                     return (
+                                        <label key={assignee.id} className="flex w-16 cursor-pointer flex-col items-center gap-2 pt-1 text-center">
+                                            <span className="sr-only">{twins.length > 1 ? display : full}, {chore.title}, {status}</span>
                                         <ToggleableAvatar
-                                            key={assignee.id}
-                                            name={assignee.name!}
+                                            name={full}
                                             photoUrls={familyMember?.photoUrls ?? undefined}
                                             isComplete={completion ? isDone(completion) : false}
                                             isNotDone={isNotDone}
                                             taskSeriesProgress={taskSeriesProgressValue}
                                             // Pass down disabled state and completer info
                                             isDisabled={isDisabled}
-                                            isReadOnly={isChoreCompletionReadOnly}
+                                            isReadOnly={isChoreCompletionReadOnly || !familyMember}
                                             readOnlyReason="Only a parent can change chore completion on a past date."
                                             completerName={actualCompleterName}
                                             choreTitle={chore.title} // Pass chore title for toast
@@ -925,6 +932,8 @@ function ChoreList({
                                                 toggleChoreNotDone(chore.id, assignee.id);
                                             }}
                                         />
+                                        <span aria-hidden className="max-w-full break-words text-xs font-semibold leading-tight">{display}</span>
+                                        </label>
                                     );
                                 })}
                         </div>
@@ -1042,7 +1051,7 @@ function ChoreList({
                     );
 
                     // --- COMPONENT EXTRACTION: Render Buttons ---
-                    const renderButtons = () => (
+                    const renderButtons = () => !canEditChores ? null : (
                         <div className="flex items-center gap-1">
                             <Button
                                 variant="ghost"
@@ -1290,7 +1299,7 @@ function ChoreList({
                             >
                             {/* --- DESKTOP VIEW (Hidden on Mobile) --- */}
                             <div className="hidden md:flex items-center">
-                                <div className="flex space-x-2 mr-4">{renderAvatars()}</div>
+                                <div className="mr-4 min-w-0 max-w-[55%]">{renderAvatars()}</div>
                                 {renderDetails()}
                                 {renderButtons()}
                             </div>
@@ -1301,7 +1310,7 @@ function ChoreList({
                                 <div className="flex md:hidden flex-col gap-2">
                                     {/* Row 1: Title/XP + Buttons */}
                                     <div className="flex justify-between items-start">
-                                        <div className="flex-1 mr-2">{renderDetails()}</div>
+                                        <div className="min-w-0 flex-1 mr-2">{renderDetails()}</div>
                                         {renderButtons()}
                                     </div>
                                     {/* Row 2: Avatars */}
@@ -1364,7 +1373,7 @@ function ChoreList({
                 onOpenChange={(open) => {
                     if (!open) setDetailChoreId(null);
                 }}
-                onEdit={handleEditFromDetails}
+                onEdit={canEditChores ? handleEditFromDetails : undefined}
                 selectedDate={safeSelectedDate}
                 selectedMember={selectedMember}
             />

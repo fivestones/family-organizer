@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCurrentMember } from '../session';
 import Link from 'next/link';
 import { addDays, format } from 'date-fns';
 import { CalendarDays, CheckCircle2, ChevronDown, ListTodo, MessageCircle } from 'lucide-react';
@@ -451,8 +452,10 @@ function DashboardSectionHeader({
 }
 
 export default function PersonalDashboard() {
+    const signedIn = useCurrentMember();
+    const childId = signedIn?.role === 'child' ? signedIn.id : null;
     const isDesktop = useIsDesktop();
-    const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
+    const [selectedMemberId, setSelectedMemberId] = useState<string | null>(childId);
     // The family's today, and the day the dashboard shows: today, unless someone picked another.
     const { today: todayKey } = useFamilyDay();
     const [selectedDateKey, chooseDateKey] = useShownDay(todayKey);
@@ -469,9 +472,9 @@ export default function PersonalDashboard() {
     useEffect(() => {
         try {
             const savedMemberId = localStorage.getItem(SELECTED_MEMBER_KEY);
-            if (savedMemberId) setSelectedMemberId(savedMemberId);
+            if (!childId && savedMemberId) setSelectedMemberId(savedMemberId);
             // A day picked earlier is kept for the rest of that family day, and forgotten when the next one starts.
-            const saved = JSON.parse(localStorage.getItem(SELECTED_DATE_KEY) || 'null') as { day?: unknown; today?: unknown } | null;
+            const saved = JSON.parse(localStorage.getItem(childId ? SELECTED_DATE_KEY + childId : SELECTED_DATE_KEY) || 'null') as { day?: unknown; today?: unknown } | null;
             if (saved && isDay(saved.day) && saved.today === todayKey) chooseDateKey(saved.day);
         } catch {
             // Ignore storage access issues.
@@ -480,10 +483,10 @@ export default function PersonalDashboard() {
 
     useEffect(() => {
         try {
-            if (selectedMemberId) {
+            if (!childId && selectedMemberId) {
                 localStorage.setItem(SELECTED_MEMBER_KEY, selectedMemberId);
             }
-            localStorage.setItem(SELECTED_DATE_KEY, JSON.stringify({ day: selectedDateKey, today: todayKey }));
+            localStorage.setItem(childId ? SELECTED_DATE_KEY + childId : SELECTED_DATE_KEY, JSON.stringify({ day: selectedDateKey, today: todayKey }));
         } catch {
             // Ignore storage access issues.
         }
@@ -503,7 +506,8 @@ export default function PersonalDashboard() {
         [familyQuery.data]
     );
 
-    const activeMemberId = selectedMemberId || familyMembers[0]?.id || null;
+    const activeMemberId = familyMembers.find(m => m.id === selectedMemberId)?.id ?? childId ?? familyMembers[0]?.id ?? null;
+    const choreHref = (choreId?: string) => '/chores?' + new URLSearchParams({member:activeMemberId ?? 'All',date:selectedDateKey,...(choreId ? {choreId} : {})});
     const activeMember = familyMembers.find((member) => member.id === activeMemberId) || null;
 
     const selectedDateUtc = useMemo(() => dateKeyToUtcDate(selectedDateKey), [selectedDateKey]);
@@ -1042,7 +1046,7 @@ export default function PersonalDashboard() {
                                 <DashboardSectionHeader
                                     icon={CheckCircle2}
                                     title="Chores"
-                                    href="/chores"
+                                    href={choreHref()}
                                     countLabel={formatCountLabel(choresForDay.incomplete.length, 'left', 'left')}
                                 />
                                 <div className="mt-3 space-y-2">
@@ -1053,7 +1057,7 @@ export default function PersonalDashboard() {
                                     ) : (
                                         <>
                                             {visibleIncompleteChores.map((chore) => (
-                                                <div
+                                                <Link href={choreHref(chore.id)}
                                                     key={chore.id}
                                                     className="flex h-[52px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3 shadow-sm"
                                                 >
@@ -1068,7 +1072,7 @@ export default function PersonalDashboard() {
                                                             {chore.weight} XP
                                                         </span>
                                                     ) : null}
-                                                </div>
+                                                </Link>
                                             ))}
                                             {chorePlan.showCompletedLabel && visibleCompletedChores.length > 0 ? (
                                                 <p className="pt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
@@ -1076,7 +1080,7 @@ export default function PersonalDashboard() {
                                                 </p>
                                             ) : null}
                                             {visibleCompletedChores.map((chore) => (
-                                                <div
+                                                <Link href={choreHref(chore.id)}
                                                     key={`${chore.id}-completed`}
                                                     className="flex h-[52px] items-center justify-between gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 px-3"
                                                 >
@@ -1086,10 +1090,10 @@ export default function PersonalDashboard() {
                                                             {chore.weight} XP
                                                         </span>
                                                     ) : null}
-                                                </div>
+                                                </Link>
                                             ))}
                                             {chorePlan.hiddenCount > 0 ? (
-                                                <Link href="/chores" className="block pt-1 text-xs font-medium text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline">
+                                                <Link href={choreHref()} className="block pt-1 text-xs font-medium text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline">
                                                     {chorePlan.hiddenCount} more chore{chorePlan.hiddenCount === 1 ? '' : 's'}
                                                 </Link>
                                             ) : null}

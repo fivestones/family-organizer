@@ -300,3 +300,17 @@ describe('units on a device', () => {
         await expect(createPowerSyncUnitsBackend(device.device).defineUnit(stars)).rejects.toMatchObject({ reason: 'not_allowed' });
     });
 });
+
+it('a queued undo cannot overwrite a newer checkoff on the server', async () => {
+    const device = await deviceFor(eli);
+    const input = {choreId:DISHES,memberId:FAY,markedBy:ELI,day:DAY};
+    const first = await chores(device).completeChore(input);
+    if(first.status !== 'completed' || !first.recordedAt) throw new Error('Missing version');
+    await upload(device);
+    const undo = {id:first.completionId, at:first.recordedAt};
+    await expect(chores(device).reopenChore({...input,undo:{...undo,at:ONE}})).rejects.toThrow(/changed/);
+    await chores(device).reopenChore({...input,undo});
+    await server.sql.query('UPDATE chore_completions SET completed_at=$1',[ONE]);
+    expect(await upload(device)).toMatchObject([{ok:false, reason:'conflict'}]);
+    expect(await onServer('SELECT 1 AS present FROM chore_completions WHERE completed_at IS NOT NULL')).toEqual([{present:1}]);
+});
