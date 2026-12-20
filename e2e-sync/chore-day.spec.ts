@@ -176,9 +176,7 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
     // A parent may tick for a kid, and the server records who pressed.
     await page.getByTestId('main-nav-link-chores').click();
     await expect(page).toHaveURL(/\/chores$/);
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Eli');
-    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
-    await page.getByRole('button', {name:'Family', exact:true}).click();
+    await expect(page.getByTestId('viewing')).toHaveText('Viewing Family');
     await person(page, DISHES, FAY).click();
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: (await query(`SELECT id FROM family_members WHERE name = 'Dana'`))[0].id }]);
 
