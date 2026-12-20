@@ -145,12 +145,29 @@ export {
     readAllowanceBoard,
     reviewAllowance,
     toAllowanceBoard,
-    useAllowanceBoard,
+    toPaydayRow,
+    toTermsRow,
+    useAllowanceBoard, usePaydayVersions,
     type AllowanceBoard,
-    type AllowanceMember,
     type BoardPeriod,
     type BoardReview,
 } from './allowance-board';
+export {
+    baseFor,
+    cycleAround,
+    cycleFraction,
+    describePayday,
+    memberPeriods,
+    scheduleOn,
+    suggestedPayday,
+    upcomingCycles,
+    versionOn,
+    type AllowanceSchedule,
+    type AllowanceTerms,
+    type Payday,
+    type PeriodBase,
+    type ScheduledPeriod,
+} from './payday';
 export {
     addAmounts,
     readSettlementLedgerKey,
@@ -173,4 +190,13 @@ export {
     type UnitAmounts,
     type UnitRule,
 } from './settlement';
-export { isOfflineError, isStaleSettlement, linkAllowanceReward, settleAllowance, useSettlementConnection, type SettlementConnection } from './settling';
+export {
+    isOfflineError,
+    isStaleSettlement,
+    linkAllowanceReward,
+    setAllowanceTerms,
+    setFamilyPayday,
+    settleAllowance,
+    useSettlementConnection,
+    type SettlementConnection,
+} from './settling';

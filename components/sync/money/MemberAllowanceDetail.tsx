@@ -26,11 +26,10 @@ import WithdrawForm from '@/components/allowance/WithdrawForm';
 import TransferToPersonForm from './TransferToPersonForm';
 import TransactionHistoryView from './TransactionHistoryView';
 import CombinedBalanceDisplay from '@/components/allowance/CombinedBalanceDisplay';
-import RecurrenceRuleForm from '@/components/RecurrenceRuleForm'; // Import RecurrenceRuleForm
+import { PaydaySettings } from './PaydaySettings';
 import CurrencySelector from '@/components/CurrencySelector'; // +++ Import CurrencySelector +++
 
 // --- Import Utilities ---
-import { RRule, Frequency } from 'rrule'; // Import RRule for parsing/generation
 import {
     ensureFirstEnvelope,
     refreshExchangeRates,
@@ -56,13 +55,6 @@ import { RestrictedButton } from '@/components/ui/RestrictedButton';
 interface BasicFamilyMember {
     id: string;
     name: string;
-}
-
-// Interface for the allowance configuration JSON
-interface AllowanceConfig {
-    // *** REMOVED startOfWeek ***
-    readable?: string; // Human-readable description
-    // Add other UI-specific settings if needed
 }
 
 // --- Component Props ---
@@ -130,20 +122,6 @@ export default function MemberAllowanceDetail({
     const [tooltipLines, setTooltipLines] = useState<string[]>([]);
     const [nonMonetaryBalances, setNonMonetaryBalances] = useState<{ [c: string]: number }>({});
 
-    // +++ NEW State for Allowance Settings Form +++
-    const [allowanceAmountInput, setAllowanceAmountInput] = useState<string>('');
-    const [allowanceCurrencyInput, setAllowanceCurrencyInput] = useState<string>('');
-    // --- REMOVED Allowance Currency Popover/Search/Ref State (Will use CurrencySelector) ---
-    // const [allowanceCurrencyPopoverOpen, setAllowanceCurrencyPopoverOpen] = useState(false);
-    // const [allowanceCurrencySearch, setAllowanceCurrencySearch] = useState('');
-    // const allowanceItemSelectedRef = useRef(false);
-    const [allowanceRecurrenceOptions, setAllowanceRecurrenceOptions] = useState<({ freq: Frequency } & Partial<Omit<RRule.Options, 'freq'>>) | null>(null);
-    const [allowanceStartDateInput, setAllowanceStartDateInput] = useState<string>(''); // Store as 'yyyy-MM-dd' string
-    // *** REMOVED allowanceStartOfWeekInput state ***
-    // +++ NEW State for Delay +++
-    const [allowanceDelayDaysInput, setAllowanceDelayDaysInput] = useState<string>('0'); // Default delay 0 days
-    const [isSavingAllowance, setIsSavingAllowance] = useState(false);
-
     // --- Data ---
     // The member, their envelopes and the exchange rates last fetched, each from this device's own database.
     const memberRead = useFamilyMember(memberId);
@@ -179,45 +157,6 @@ export default function MemberAllowanceDetail({
             cancelled = true;
         };
     }, [envelopes.length, isLoadingData, isParentMode, memberId, toast]);
-
-    useEffect(() => {
-        if (member) {
-            setAllowanceAmountInput(member.allowanceAmount ? String(member.allowanceAmount) : '');
-            setAllowanceCurrencyInput(member.allowanceCurrency || ''); // Default to empty if null/undefined
-            setAllowanceStartDateInput(member.allowanceStartDate ? member.allowanceStartDate.split('T')[0] : ''); // Format date string
-            // +++ Populate Delay Days +++
-            setAllowanceDelayDaysInput(
-                member.allowancePayoutDelayDays !== null && member.allowancePayoutDelayDays !== undefined ? String(member.allowancePayoutDelayDays) : '0'
-            );
-
-            // Parse existing RRULE string to set recurrence form state
-            if (member.allowanceRrule) {
-                try {
-                    const options = RRule.parseString(member.allowanceRrule);
-                    // Add dtstart back from allowanceStartDate for RRule object if needed by RecurrenceRuleForm's internal logic
-                    if (member.allowanceStartDate) {
-                        options.dtstart = new Date(member.allowanceStartDate);
-                    }
-                    setAllowanceRecurrenceOptions(options);
-                } catch (e) {
-                    console.error('Error parsing member allowance RRULE:', e);
-                    setAllowanceRecurrenceOptions(null); // Reset if invalid
-                }
-            } else {
-                setAllowanceRecurrenceOptions(null); // No rule set
-            }
-
-            // *** REMOVED logic setting allowanceStartOfWeekInput ***
-        } else {
-            // Reset form if member data is unavailable
-            setAllowanceAmountInput('');
-            setAllowanceCurrencyInput('');
-            setAllowanceStartDateInput('');
-            setAllowanceRecurrenceOptions(null);
-            // *** REMOVED reset for allowanceStartOfWeekInput ***
-            setAllowanceDelayDaysInput('0'); // Reset delay in the else block too
-        }
-    }, [member]); // Rerun when member data changes
 
     // --- Generate Currency Options for Deposit & Allowance (using props) ---
     // Using a single computed list for both deposit and allowance currency dropdowns
@@ -397,84 +336,6 @@ export default function MemberAllowanceDetail({
             toast({ title: 'Deposit Failed', description: err.message, variant: 'destructive' });
         } finally {
             setIsDepositing(false);
-        }
-    };
-
-    // --- Save Allowance Settings Handler (Updated) ---
-    const handleSaveAllowanceSettings = async () => {
-        if (!member) return;
-
-        const amount = allowanceAmountInput.trim() ? parseFloat(allowanceAmountInput) : null;
-        const currency = allowanceCurrencyInput.trim().toUpperCase() || null;
-        let rruleString: string | null = null;
-        // *** REMOVED startOfWeek from config initialization ***
-        let config: AllowanceConfig = {};
-
-        if (allowanceRecurrenceOptions) {
-            try {
-                // Remove dtstart before generating string if it exists
-                const optionsForString = { ...allowanceRecurrenceOptions };
-                if ('dtstart' in optionsForString) delete optionsForString.dtstart;
-                delete (optionsForString as any)._dtstart;
-
-                // Ensure freq is present
-                if (optionsForString.freq === undefined) {
-                    throw new Error('Frequency (freq) is required to generate RRULE string.');
-                }
-
-                const rrule = new RRule(optionsForString);
-                rruleString = rrule.toString();
-                // *** REMOVED setting config.startOfWeek ***
-                config.readable = rrule.toText();
-            } catch (e: any) {
-                toast({ title: 'Invalid Recurrence', description: `Could not save recurrence rule: ${e.message}`, variant: 'destructive' });
-                return;
-            }
-        }
-
-        const startDate = allowanceStartDateInput ? new Date(allowanceStartDateInput) : null;
-        if (rruleString && !startDate) {
-            toast({ title: 'Validation Error', description: 'A start date is required when recurrence is set.', variant: 'destructive' });
-            return;
-        }
-
-        // +++ Parse and Validate Delay Days +++
-        const delayDays = allowanceDelayDaysInput.trim() ? parseInt(allowanceDelayDaysInput, 10) : 0; // Default to 0 if empty
-        if (isNaN(delayDays) || delayDays < 0) {
-            toast({ title: 'Invalid Delay', description: 'Payout delay must be a non-negative whole number (0 or more days).', variant: 'destructive' });
-            return;
-        }
-
-        // Basic validation
-        if (amount !== null && (isNaN(amount) || amount < 0)) {
-            toast({ title: 'Invalid Amount', description: 'Allowance amount must be a non-negative number.', variant: 'destructive' });
-            return;
-        }
-        if (amount !== null && !currency) {
-            toast({ title: 'Missing Currency', description: 'Please select a currency for the allowance amount.', variant: 'destructive' });
-            return;
-        }
-        if (currency && amount === null) {
-            toast({ title: 'Missing Amount', description: 'Please enter an amount for the allowance currency.', variant: 'destructive' });
-            return;
-        }
-
-        setIsSavingAllowance(true);
-        try {
-            await updateFamilyMember(member.id, {
-                allowanceAmount: amount,
-                allowanceCurrency: currency,
-                allowanceRrule: rruleString,
-                allowanceStartDate: startDate ? startDate.toISOString().slice(0, 10) : null,
-                allowanceConfig: config as Record<string, unknown>,
-                allowancePayoutDelayDays: delayDays,
-            });
-            toast({ title: 'Success', description: 'Allowance settings saved.' });
-        } catch (err: any) {
-            console.error('Failed to save allowance settings:', err);
-            toast({ title: 'Save Failed', description: err.message, variant: 'destructive' });
-        } finally {
-            setIsSavingAllowance(false);
         }
     };
 
@@ -714,114 +575,7 @@ export default function MemberAllowanceDetail({
             {/* Wrap content in a flex-grow ScrollArea */}
             <ScrollArea className="flex-grow -mr-4 pr-4">
                 <div className="space-y-6 pb-4">
-                    {/* +++ NEW: Allowance Settings Section +++ */}
-                    {isParent && (
-                        <Card>
-                            <CardHeader className="pb-3">
-                                <CardTitle className="text-lg flex items-center">
-                                    <Settings className="mr-2 h-5 w-5" />
-                                    Allowance Configuration
-                                </CardTitle>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    {/* Amount */}
-                                    <div>
-                                        <Label htmlFor="allowance-amount">Amount per Period</Label>
-                                        <Input
-                                            id="allowance-amount"
-                                            type="number"
-                                            value={allowanceAmountInput}
-                                            onChange={(e) => setAllowanceAmountInput(e.target.value)}
-                                            placeholder="e.g., 10.00"
-                                            step="0.01"
-                                            min="0" // Generally allowance is non-negative
-                                            disabled={isSavingAllowance}
-                                        />
-                                    </div>
-                                    {/* Currency */}
-                                    <div>
-                                        <Label htmlFor="allowance-currency-input">Currency/Unit</Label>
-                                        {/* +++ Use CurrencySelector for Allowance +++ */}
-                                        <CurrencySelector
-                                            value={allowanceCurrencyInput}
-                                            onChange={setAllowanceCurrencyInput}
-                                            currencyOptions={depositAndAllowanceCurrencyOptions} // Use same options as deposit
-                                            unitDefinitions={unitDefinitions}
-                                            disabled={isSavingAllowance}
-                                            placeholder="Select or type unit..."
-                                        />
-                                    </div>
-                                </div>
-
-                                {/* Recurrence Settings */}
-                                <div className="space-y-3 pt-3 border-t">
-                                    <Label className="text-base font-medium">Frequency & Schedule</Label>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                                        {' '}
-                                        {/* Use grid for side-by-side layout */}
-                                        {/* Left Column: Start Date & Recurrence Form */}
-                                        <div className="space-y-3">
-                                            <div className="grid w-full items-center gap-1.5">
-                                                <Label htmlFor="allowance-start-date">Schedule Start Date</Label>
-                                                <Input
-                                                    id="allowance-start-date"
-                                                    type="date"
-                                                    value={allowanceStartDateInput}
-                                                    onChange={(e) => setAllowanceStartDateInput(e.target.value)}
-                                                    disabled={isSavingAllowance}
-                                                />
-                                                <p className="text-xs text-muted-foreground">The date the allowance schedule begins.</p>
-                                            </div>
-                                            <RecurrenceRuleForm
-                                                key={memberId} // Re-initialize when member changes
-                                                onSave={(options) => {
-                                                    console.log('Recurrence options saved:', options);
-                                                    setAllowanceRecurrenceOptions(options); // Update state
-                                                }}
-                                                initialOptions={allowanceRecurrenceOptions}
-                                            />
-                                        </div>
-                                        {/* Right Column: Delay and Week Start */}
-                                        <div className="space-y-3">
-                                            {/* +++ NEW: Payout Delay Input +++ */}
-                                            <div className="grid w-full items-center gap-1.5">
-                                                <Label htmlFor="allowance-delay-days">Calculation Delay (Days)</Label>
-                                                <Input
-                                                    id="allowance-delay-days"
-                                                    type="number"
-                                                    value={allowanceDelayDaysInput}
-                                                    onChange={(e) => setAllowanceDelayDaysInput(e.target.value)}
-                                                    placeholder="e.g., 1"
-                                                    min="0" // Ensures non-negative input in browser
-                                                    step="1" // Allows only whole numbers
-                                                    disabled={isSavingAllowance}
-                                                />
-                                                <p className="text-xs text-muted-foreground">
-                                                    Days after period ends to calculate/payout allowance (0 = same day).
-                                                </p>
-                                            </div>
-
-                                            {/* *** REMOVED Weekly Start Day Select *** */}
-                                        </div>
-                                    </div>
-                                </div>
-                            </CardContent>
-                            <CardFooter>
-                                <Button onClick={handleSaveAllowanceSettings} disabled={isSavingAllowance}>
-                                    {isSavingAllowance ? (
-                                        <>
-                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Save className="mr-2 h-4 w-4" /> Save Settings
-                                        </>
-                                    )}
-                                </Button>
-                            </CardFooter>
-                        </Card>
-                    )}
+                    {isParent && <PaydaySettings member={member} />}
 
                     {/* Deposit Section */}
                     {isParent && (

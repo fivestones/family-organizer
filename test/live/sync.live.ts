@@ -560,7 +560,7 @@ describe('money asked for by several at the same moment', () => {
 
     it('pays an allowance period once, however many parents ask at once, and makes a first envelope once', async () => {
         await serverRows(
-            `UPDATE family_members SET allowance_amount = 7, allowance_currency = 'USD', allowance_rrule = 'FREQ=WEEKLY;BYDAY=SU', allowance_start_date = '2026-03-01' WHERE id = '${ELI}'`
+            `INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-03-01', 7, 'USD', 'FREQ=WEEKLY;BYDAY=SU', '2026-03-01', 0, now(), gen_random_uuid() FROM family_members WHERE id = '${ELI}'`
         );
         await serverRows(`UPDATE chores SET weight = 1 WHERE id = '${DISHES}'`);
         await serverRows(

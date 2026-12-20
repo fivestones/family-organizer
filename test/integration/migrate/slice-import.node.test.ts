@@ -37,7 +37,7 @@ function base(): Rows {
         unitDefinitions: [{ id: id(110), code: 'STARS', name: 'Stars', symbol: '★', isMonetary: false, symbolPlacement: 'after', symbolSpacing: true, decimalPlaces: 0 }],
         familyMembers: [
             { id: ADA, name: 'Ada', role: 'parent', order: 0, email: '', pinHash: 'scrypt$abc', photoUrls: { '64': 'a64.png', '320': 'a320.png', '1200': 'a1200.png' }, allowancePayoutDelayDays: 0, allowanceStartDate: null, assignedChores: [DISHES, TRASH], completedChores: [id(40)], actedHistoryEvents: [id(60), id(62)], affectedHistoryEvents: [id(60)] },
-            { id: BEN, name: 'Ben', role: 'child', order: 1, email: '', color: '#3366ff', allowancePayoutDelayDays: 2, allowanceStartDate: '2026-01-05T00:00:00.000Z', messageQuietHoursStart: '21:30', messageDigestMode: 'digest', assignedChores: [DISHES, TRASH, PIANO, LAUNDRY], completedChores: [id(41), id(42)], affectedHistoryEvents: [id(62)] },
+            { id: BEN, name: 'Ben', role: 'child', order: 1, email: '', color: '#3366ff', allowancePayoutDelayDays: 2, allowanceRrule: 'FREQ=WEEKLY', allowanceAmount: 10, allowanceCurrency: 'USD', allowanceStartDate: '2026-01-05T00:00:00.000Z', messageQuietHoursStart: '21:30', messageDigestMode: 'digest', assignedChores: [DISHES, TRASH, PIANO, LAUNDRY], completedChores: [id(41), id(42)], affectedHistoryEvents: [id(62)] },
             { id: CAL, name: 'Cal', role: 'child', order: 2, email: '', assignedChores: [TRASH], completedChores: [id(43)] },
         ],
         chores: [
@@ -305,7 +305,7 @@ describe('importing an export', () => {
         const { rowsOf, report } = await importInto(db, family());
 
         expect(report.rows).toEqual({
-            settings: 2, unit_definitions: 1, family_members: 3, chores: 4, chore_assignees: 7, chore_completions: 4,
+            settings: 2, unit_definitions: 1, family_members: 3, allowance_terms: 1, chores: 4, chore_assignees: 7, chore_completions: 4,
             routines: 1, routine_steps: 2, routine_marker_statuses: 1, countdown_runs: 1, history_events: 3, history_event_members: 2,
             grade_types: 2, task_series: 1, tasks: 4, task_attachments: 1, task_response_fields: 1, task_updates: 2, task_update_attachments: 1,
             task_response_field_values: 1,
@@ -335,7 +335,7 @@ describe('importing an export', () => {
 
         const ada = await one(db, `SELECT email, has_pin, photo_urls FROM family_members WHERE id = $1`, [ADA]);
         expect(ada).toEqual({ email: null, has_pin: true, photo_urls: { '64': 'a64.png', '320': 'a320.png', '1200': 'a1200.png' } });
-        const ben = await one(db, `SELECT has_pin, allowance_start_date::text AS start, allowance_payout_delay_days AS delay, message_quiet_hours_start::text AS quiet FROM family_members WHERE id = $1`, [BEN]);
+        const ben = await one(db, `SELECT has_pin, start_date::text AS start, payout_delay_days AS delay, message_quiet_hours_start::text AS quiet FROM family_members m JOIN allowance_terms a ON a.family_member_id = m.id WHERE m.id = $1`, [BEN]);
         expect(ben).toEqual({ has_pin: false, start: '2026-01-05', delay: 2, quiet: '21:30:00' });
         const dishes = await one(db, `SELECT start_date::text AS start, exdates::text[] AS exdates, description FROM chores WHERE id = $1`, [DISHES]);
         expect(dishes).toEqual({ start: '2026-01-01', exdates: ['2026-01-02', '2026-01-03'], description: null });

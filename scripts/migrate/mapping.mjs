@@ -8,7 +8,7 @@
 
 /** The tables this mapping fills, in an order their foreign keys allow. */
 export const TABLES = [
-    'settings', 'unit_definitions', 'family_members', 'chores', 'chore_assignees', 'chore_completions',
+    'settings', 'unit_definitions', 'family_members', 'allowance_terms', 'chores', 'chore_assignees', 'chore_completions',
     'routines', 'routine_steps', 'routine_marker_statuses', 'countdown_runs', 'history_events', 'history_event_members',
     'grade_types', 'task_series', 'tasks', 'task_attachments', 'task_response_fields', 'task_updates', 'task_update_attachments',
     'task_response_field_values',
@@ -27,11 +27,11 @@ export const COLUMNS = {
     unit_definitions: ['id', 'code', 'name', 'symbol', 'is_monetary', 'symbol_placement', 'symbol_spacing', 'decimal_places'],
     family_members: [
         'id', 'name', 'role', 'email', 'color', 'photo_urls', 'sort_order', 'pin_hash',
-        'allowance_amount', 'allowance_currency', 'allowance_rrule', 'allowance_start_date', 'allowance_payout_delay_days', 'allowance_config',
         'last_display_currency', 'view_show_chore_descriptions', 'view_show_task_details',
         'message_quiet_hours_enabled', 'message_quiet_hours_start', 'message_quiet_hours_end', 'message_digest_mode', 'message_digest_window_minutes',
         'default_envelope_id',
     ],
+    allowance_terms: ['id', 'family_member_id', 'version', 'effective_from', 'amount', 'unit', 'rrule', 'start_date', 'payout_delay_days', 'created_at', 'request_id'],
     chores: [
         'id', 'title', 'description', 'start_date', 'rrule', 'exdates', 'pause_state',
         'rotation_type', 'is_joint', 'is_up_for_grabs', 'hide_from_day_list', 'sort_order',
@@ -162,7 +162,7 @@ export const COLUMNS = {
 /** Columns holding a JSON document. The importer hands these to Postgres as JSON text, whatever the value's shape. */
 export const JSON_COLUMNS = {
     settings: ['value'],
-    family_members: ['photo_urls', 'allowance_config'],
+    family_members: ['photo_urls'],
     chores: ['pause_state'],
     history_events: ['metadata'],
     grade_types: ['steps'],
@@ -402,6 +402,18 @@ function familyMembers(rowsOf, out) {
     for (const [index, row] of rows.entries()) {
         if (!oneOf(row.role, ['parent', 'child'])) count(out.notes, 'familyMembers.role: missing or unknown, set to child');
         if (!Number.isInteger(row.order)) count(out.notes, 'familyMembers.order: missing, placed by position in the export');
+        // Keep the old schedule until a parent previews and confirms the transition. Stable keys make a
+        // repeated import identical. The export has no creation instant for these first terms.
+        const start = day(row.allowanceStartDate, out.notes, 'familyMembers.allowanceStartDate');
+        const rule = start && trimmed(row.allowanceRrule) || null;
+        const amount = optionalNumber(row.allowanceAmount);
+        const unit = amount > 0 && trimmed(row.allowanceCurrency)?.toUpperCase() || null;
+        if (rule || unit) out.tables.allowance_terms.push({
+            id: row.id, family_member_id: row.id, version: 1, effective_from: start ?? '2000-01-01',
+            amount: unit ? amount : null, unit, rrule: rule, start_date: rule ? start : null,
+            payout_delay_days: rule ? (Number.isInteger(row.allowancePayoutDelayDays) && row.allowancePayoutDelayDays >= 0 ? row.allowancePayoutDelayDays : 0) : null,
+            created_at: (start ?? '2000-01-01') + 'T00:00:00Z', request_id: row.id,
+        });
         out.tables.family_members.push({
             id: row.id,
             name: trimmed(row.name) || 'Unnamed',
@@ -411,12 +423,6 @@ function familyMembers(rowsOf, out) {
             photo_urls: isRecord(row.photoUrls) ? row.photoUrls : null,
             sort_order: Number.isInteger(row.order) ? row.order : index,
             pin_hash: optionalText(row.pinHash),
-            allowance_amount: optionalNumber(row.allowanceAmount),
-            allowance_currency: optionalText(row.allowanceCurrency),
-            allowance_rrule: optionalText(row.allowanceRrule),
-            allowance_start_date: day(row.allowanceStartDate, out.notes, 'familyMembers.allowanceStartDate'),
-            allowance_payout_delay_days: Number.isInteger(row.allowancePayoutDelayDays) && row.allowancePayoutDelayDays >= 0 ? row.allowancePayoutDelayDays : 0,
-            allowance_config: isRecord(row.allowanceConfig) ? row.allowanceConfig : null,
             last_display_currency: optionalText(row.lastDisplayCurrency),
             view_show_chore_descriptions: optionalBoolean(row.viewShowChoreDescriptions),
             view_show_task_details: optionalBoolean(row.viewShowTaskDetails),

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { getChorePauseStatus, getNextChoreOccurrence, type ChorePauseStatus } from '@/lib/chore-schedule';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
 import {
-    assigneesOn,
+    assigneesOn, upForGrabsClaims, usePaydayVersions, memberPeriods,
     isDone,
     isTaskDone,
     taskSeriesProgress,
@@ -204,13 +204,15 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
 export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, selectedDate, selectedMember }: ChoreDetailDialogProps) {
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
 
+    const {data: versions} = usePaydayVersions();
     const detailState = useMemo(() => {
         if (!chore) return null;
 
         const familyMemberNamesById = new Map((familyMembers || []).map((member) => [member.id, member.name || 'Unknown member']));
         const assignedMembersForDate = assigneesOn(chore, selectedDate).map((id) => ({ id, name: familyMemberNamesById.get(id) ?? null }));
         const choreCompletions = completions.filter((completion) => completion.choreId === chore.id);
-        const completionsForDate = choreCompletions.filter((completion) => isDone(completion) && completion.dateDue === selectedDateKey);
+        const beaten = upForGrabsClaims(choreCompletions, [chore]).supersededCompletionIds;
+        const completionsForDate = choreCompletions.filter((completion) => !beaten.has(completion.id) && isDone(completion) && completion.dateDue === selectedDateKey);
         const claimedByMemberId = completionsForDate[0]?.completedBy || null;
         const claimedByName = claimedByMemberId ? familyMemberNamesById.get(claimedByMemberId) || 'Unknown member' : null;
 
@@ -220,7 +222,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
             return {
                 member,
                 completion,
-                isComplete: Boolean(completion && isDone(completion)),
+                isComplete: Boolean(completion && isDone(completion) && !beaten.has(completion.id)),
             };
         });
 
@@ -231,6 +233,10 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
         if (chore.isUpForGrabs && claimedByName) {
             statusHeadline = `Claimed by ${claimedByName}`;
             statusDescription = `${claimedByName} completed this first-come chore on ${formatDateLabel(selectedDate)}.`;
+            if (chore.rewardType === 'fixed' && claimedByMemberId) {
+                const period = memberPeriods(claimedByMemberId, versions, [], selectedDateKey, selectedDateKey)[0];
+                statusDescription += ' ' + describeReward(chore) + (completionsForDate[0]?.allowanceAwarded ? ' · Settled' : period ? ' · Ready ' + formatDateLabel(period.payableOn) : ' · Payday not set');
+            }
         } else if (completedCount > 0 && completionStatuses.length > 0 && completedCount === completionStatuses.length) {
             statusHeadline = 'Completed for everyone assigned';
             statusDescription = `${completedCount} of ${completionStatuses.length} assigned member${completionStatuses.length === 1 ? '' : 's'} finished it.`;
@@ -308,7 +314,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                 choreId: chore.id,
             }).toString()}#chore-${chore.id}`,
         };
-    }, [chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember]);
+    }, [versions, chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember]);
 
     if (!chore || !detailState) return null;
 

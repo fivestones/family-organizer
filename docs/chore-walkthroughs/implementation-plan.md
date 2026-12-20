@@ -2,7 +2,7 @@
 
 [Roadmap](../../roadmap.md#next-up) · [Baseline and evidence](README.md) · [Chicago](01-chicago.md) · [Bristol](02-bristol.md) · [Kathmandu](03-kathmandu.md)
 
-This is the next work in Scope 7.7. All items are planned. Follow the checklist in the roadmap. Each numbered section gives an implementation sequence and a test for completion. Finish the fixes before starting the new household walkthroughs.
+This is the next work in Scope 7.7. Follow the checklist in the roadmap. Each numbered section gives an implementation sequence and a test for completion. Finish the fixes before starting the new household walkthroughs.
 
 ## Decisions
 
@@ -124,6 +124,8 @@ Start only when 1–8 have passed. Use isolated PowerSync households, the real s
 Also run a delay-zero comparison across the three zones, a schedule override and a missed payday. Record any deliberate scenario changes. Do not count a modeled physical task as a saved checkoff. Reconcile every currency and inspect write refusals before disposing of each database.
 
 ## Implementation log
+
+- **2026-12-20 · 7.7C.4 Family payday and fixed rewards.** Migration 0017 versions each base and schedule. Confirm the transition in Settings, then use Money for individual changes. A partial cycle is prorated and reviewed separately. The server locks paid dates and corrects a backdated base. The latest export rehearsed successfully. Type checking and production build passed. The full unit run had two database setup timeouts. All 145 tests in four affected suites passed in isolation. The repayment example passed in Chromium, Firefox and WebKit via in-app navigation (20 + 35 NPR, balance 55). Rapid hard reloads timed out in WebKit. The no-delay tests passed in both zones across all three engines.
 
 Add dated results here as each roadmap item lands, newest first. The repeat runs have not started.
 

@@ -70,7 +70,7 @@ describe('the shape of a write', () => {
     });
 
     it('refuses a table no device may write, by any name', () => {
-        for (const table of ['allowance_transactions', 'auth_sessions', 'sync_uploads', 'installation', 'pg_catalog.pg_class', 'chores; DROP TABLE chores', '__proto__', 'constructor']) {
+        for (const table of ['allowance_transactions', 'allowance_terms', 'allowance_paydays', 'auth_sessions', 'sync_uploads', 'installation', 'pg_catalog.pg_class', 'chores; DROP TABLE chores', '__proto__', 'constructor']) {
             expect(checkOperation({ op: 'PUT', table, id: id(1), data: {} })).toEqual(invalid);
         }
     });
@@ -149,7 +149,7 @@ describe('family members', () => {
     it('may change how the app behaves for themselves, and nothing else about themselves', () => {
         const preference: DeviceOperation = { op: 'PATCH', table: 'family_members', id: ELI, data: { view_show_task_details: 1, message_quiet_hours_start: '21:00' } };
         expect(forEveryone(preference, eliRow)).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'not_allowed' });
-        for (const data of [{ role: 'parent' }, { name: 'Boss' }, { allowance_amount: 1000 }, { sort_order: 0 }, { view_show_task_details: 1, role: 'parent' }]) {
+        for (const data of [{ role: 'parent' }, { name: 'Boss' }, { sort_order: 0 }, { view_show_task_details: 1, role: 'parent' }]) {
             expect(decide(eli, { op: 'PATCH', table: 'family_members', id: ELI, data }, eliRow)).toBe('column_not_allowed');
         }
     });

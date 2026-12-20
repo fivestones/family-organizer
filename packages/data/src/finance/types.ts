@@ -23,6 +23,15 @@ export interface AllowanceSettlementPeriod {
     confirmDebit?: boolean;
 }
 
+/** When periods end and the next begins, and how many days after its last day each can be paid. */
+export interface AllowanceScheduleInput {
+    /** A recurrence rule, without its `RRULE:` label, counted from `startDate`. */
+    rrule: string;
+    /** `YYYY-MM-DD`: the first day of a cycle. */
+    startDate: string;
+    delayDays: number;
+}
+
 export type FinanceRequest =
     /** A member's first envelope. Answers with the one they have, if they have one. */
     | { operation: 'create-initial'; familyMemberId: string }
@@ -47,8 +56,35 @@ export type FinanceRequest =
     | { operation: 'allowance-settle'; memberId: string; requestId: string; periods: AllowanceSettlementPeriod[] }
     /** Records that a deposit already paid a fixed reward, so that no settlement pays it again. */
     | { operation: 'allowance-reward-link'; completionId: string; transactionId: string }
+    /**
+     * A new version of the family's payday, covering work from its start date, and the members named in `inherit`
+     * moved from their own schedules to it on that day. `basis` is the version the parent saw, 0 for none: the
+     * request is refused if another was made since.
+     */
+    | { operation: 'allowance-payday'; requestId: string; basis: number; schedule: AllowanceScheduleInput; inherit: string[] }
+    /**
+     * A new version of a member's allowance terms, from `effectiveFrom`: their base, or none for rewards only, and
+     * their own schedule, or none for the family's. `basis` is their latest version the parent saw, 0 for none.
+     */
+    | {
+          operation: 'allowance-terms';
+          requestId: string;
+          memberId: string;
+          basis: number;
+          effectiveFrom: string;
+          amount: number | null;
+          unit: string | null;
+          schedule: AllowanceScheduleInput | null;
+      }
     /** Replays each of a member's ledgers and puts right a balance that disagrees with it. */
     | { operation: 'reconcile'; familyMemberId: string };
+
+/** A new version of the payday or of a member's terms. */
+export interface AllowanceVersionResult {
+    version: number;
+    /** The request had been carried out already, and nothing more was done. */
+    repeated: boolean;
+}
 
 export interface AllowanceSettlementResult {
     /** Each period settled, at the revision written for it. */
@@ -68,7 +104,7 @@ export interface ReconcileResult {
 }
 
 /** An envelope's id from the two operations that make one; nothing from those that only move money. */
-export type FinanceResult = string | null | AllowanceSettlementResult | ReconcileResult;
+export type FinanceResult = string | null | AllowanceSettlementResult | AllowanceVersionResult | ReconcileResult;
 
 /** A place a member keeps money, or anything else the family counts. */
 export interface Envelope {

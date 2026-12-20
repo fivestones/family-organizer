@@ -1,5 +1,6 @@
 'use client';
 
+import { PaydaySettings } from './money/PaydaySettings';
 import CountdownSettings from '@/components/CountdownSettings';
 import CurrencySettings from '@/components/CurrencySettings';
 import DashboardThemeSelector from '@/components/freeform-dashboard/DashboardThemeSelector';
@@ -33,6 +34,7 @@ export function SettingsPage() {
                 </div>
 
                 <CurrencySettings />
+                <PaydaySettings />
 
                 <div className="mt-8">
                     <HouseholdSchedulingSettings />

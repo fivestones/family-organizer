@@ -36,8 +36,8 @@ describe('adding someone', () => {
             { name: 'Gus', role: 'child', email: 'gus@example.com', color: '#22c55e', photo_urls: '{"64":"avatars/gus-64.png"}', sort_order: 3 },
         ]);
         expect(await home.sync(device)).toEqual([{ ok: true }]);
-        expect(await onServer(`SELECT name, role, email, photo_urls, sort_order, has_pin, allowance_payout_delay_days FROM family_members WHERE id = $1`, [id])).toEqual([
-            { name: 'Gus', role: 'child', email: 'gus@example.com', photo_urls: { '64': 'avatars/gus-64.png' }, sort_order: 3, has_pin: false, allowance_payout_delay_days: 0 },
+        expect(await onServer(`SELECT name, role, email, photo_urls, sort_order, has_pin FROM family_members WHERE id = $1`, [id])).toEqual([
+            { name: 'Gus', role: 'child', email: 'gus@example.com', photo_urls: { '64': 'avatars/gus-64.png' }, sort_order: 3, has_pin: false },
         ]);
     });
 
@@ -55,12 +55,12 @@ describe('adding someone', () => {
 describe('changing someone', () => {
     it('sends only what changed, and lets a kid change their own preferences and nothing else', async () => {
         const device = await home.deviceFor(parent);
-        await updateFamilyMember(ELI, { name: 'Elijah', color: '#0ea5e9', allowanceAmount: 5, allowanceCurrency: 'USD', allowanceConfig: { rounding: 'none' } });
+        await updateFamilyMember(ELI, { name: 'Elijah', color: '#0ea5e9', lastDisplayCurrency: 'USD' });
         await updateFamilyMember(ELI, { name: 'Elijah' });
 
         const uploads = await device.takeUploads();
         expect(uploads.map((upload) => [upload.mutation, upload.operations])).toEqual([
-            ['updateFamilyMember', [{ op: 'PATCH', table: 'family_members', id: ELI, data: { name: 'Elijah', color: '#0ea5e9', allowance_amount: 5, allowance_currency: 'USD', allowance_config: '{"rounding":"none"}' } }]],
+            ['updateFamilyMember', [{ op: 'PATCH', table: 'family_members', id: ELI, data: { name: 'Elijah', color: '#0ea5e9', last_display_currency: 'USD' } }]],
         ]);
 
         const kids = await home.deviceFor(eli);

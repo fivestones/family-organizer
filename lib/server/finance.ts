@@ -2,9 +2,10 @@ import 'server-only';
 
 import { randomUUID } from 'crypto';
 import { sql, type Transaction } from 'kysely';
-import type { AllowanceSettlementResult, FinanceRequest, FinanceResult, ReconcileResult } from '@family-organizer/data/finance/types';
-import { allowanceWindows, upForGrabsClaims } from '@family-organizer/data/chores/allowance';
-import { dateToDay } from '@family-organizer/data/chores/family-day';
+import type { AllowanceSettlementResult, AllowanceVersionResult, FinanceRequest, FinanceResult, ReconcileResult } from '@family-organizer/data/finance/types';
+import { allowanceRule, upForGrabsClaims } from '@family-organizer/data/chores/allowance';
+import { dayToDate } from '@family-organizer/data/chores/family-day';
+import { baseFor, memberPeriods, versionOn, type AllowanceSchedule, type PeriodBase, type ScheduledPeriod } from '@family-organizer/data/chores/payday';
 import {
     addAmounts,
     reviewPeriod,
@@ -21,7 +22,7 @@ import type { Day } from '@family-organizer/data/chores/types';
 import { isParent, type Principal } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import { createAllowanceDistributionHistoryId, createAllowanceSettlementTransactionId } from '@/lib/allowance-distribution-key';
-import { readChoresForSettlement, readPeriodEvidence } from './allowance-evidence';
+import { readAllowanceVersions, readChoresForSettlement, readPeriodEvidence } from './allowance-evidence';
 import { jsonb, type AppDatabase } from './db';
 import { householdDay } from './family-day';
 import { recordHistory } from './history';
@@ -525,6 +526,13 @@ function amountsOf(value: unknown, label: string): UnitAmounts {
     return amounts;
 }
 
+/** Each unit's precision, as the family has defined its units. */
+async function precisionOf(trx: Trx): Promise<(unit: string) => number> {
+    const units = await trx.selectFrom('unit_definitions').select(['code', 'is_monetary', 'decimal_places']).execute();
+    const rules = units.map((row) => ({ code: row.code, isMonetary: row.is_monetary, decimalPlaces: row.decimal_places }));
+    return (code: string) => unitPrecision(code, rules);
+}
+
 /** Refused because what the page showed is no longer so. Nothing was written; the page can look again. */
 const stale = (message: string) => new FinanceError(`${message} Refresh to see where it stands now.`, 409, 'stale');
 
@@ -572,56 +580,66 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
 
     const envelopes = await lockEnvelopesOf(trx, memberId);
     await reconcileLocked(trx, envelopes);
-    const config = await trx
-        .selectFrom('family_members')
-        .select(['allowance_amount', 'allowance_currency', 'allowance_rrule', 'allowance_start_date', 'allowance_payout_delay_days'])
-        .where('id', '=', memberId)
-        .executeTakeFirstOrThrow();
-    if (!config.allowance_currency || !config.allowance_rrule || !config.allowance_start_date) throw stale(`${member.name}'s allowance is not set up.`);
-    const unit = config.allowance_currency.trim().toUpperCase();
-    const units = await trx.selectFrom('unit_definitions').select(['code', 'is_monetary', 'decimal_places']).execute();
-    const precision = (code: string) => unitPrecision(code, units.map((row) => ({ code: row.code, isMonetary: row.is_monetary, decimalPlaces: row.decimal_places })));
-    const settlementMember = { id: memberId, allowanceAmount: config.allowance_amount ?? 0, unit };
+    const precision = await precisionOf(trx);
+    const versions = await readAllowanceVersions(trx, memberId);
     const chores = await readChoresForSettlement(trx);
     const today = await householdDay(trx, at, { latest: true });
-    const delay = config.allowance_payout_delay_days ?? 0;
+    const settledRanges = (await trx.selectFrom('allowance_settlements').select(['period_start', 'period_end']).where('family_member_id', '=', memberId).distinct().execute()).map(
+        (row) => ({ periodStart: row.period_start, periodEnd: row.period_end })
+    );
 
-    type Settling = { period: (typeof periods)[number]; review: PeriodReview; evidence: PeriodEvidence; pay: UnitAmounts; edited: boolean; revision: number };
+    type Recorded = { schedule: { rrule: string | null; startDate: Day | null; delayDays: number | null }; termsId: string | null; fraction: number };
+    type Settling = { period: (typeof periods)[number]; review: PeriodReview; evidence: PeriodEvidence; pay: UnitAmounts; edited: boolean; revision: number; recorded: Recorded };
     const settling: Settling[] = [];
     for (const period of periods) {
-        const evidence = await readPeriodEvidence(trx, memberId, period.start, period.end, chores);
-        const settledAs = evidence.settlements[0];
+        const read = await readPeriodEvidence(trx, memberId, period.start, period.end, chores);
+        const settledAs = read.settlements[read.settlements.length - 1];
         if (settledAs && settledAs.periodEnd !== period.end) throw stale(`The period from ${period.start} was settled as ${dayRange(settledAs.periodStart, settledAs.periodEnd)}.`);
-        if (!settledAs) {
-            // A period never settled may not share a day with one that was: its work would be counted twice.
-            const overlapping = await trx
-                .selectFrom('allowance_settlements')
-                .select(['period_start', 'period_end'])
-                .where('family_member_id', '=', memberId)
-                .where('period_start', '<=', period.end)
-                .where('period_end', '>=', period.start)
-                .executeTakeFirst();
-            if (overlapping) throw stale(`${dayRange(period.start, period.end)} overlaps ${dayRange(overlapping.period_start, overlapping.period_end)}, which was settled already.`);
+
+        // The base: the member's terms for its days now. A settled period keeps the part of a cycle it was.
+        let base: PeriodBase;
+        let scheduled: ScheduledPeriod | null = null;
+        if (settledAs) {
+            base = baseFor(versionOn(versions.terms, period.end), settledAs.cycleFraction ?? 1, precision);
+        } else {
+            scheduled = memberPeriods(memberId, versions, settledRanges, period.start, today).find((candidate) => candidate.periodStart === period.start) ?? null;
+            if (!scheduled || scheduled.periodEnd !== period.end) {
+                const overlapping = settledRanges.find((range) => range.periodStart <= period.end && range.periodEnd >= period.start);
+                if (overlapping) throw stale(`${dayRange(period.start, period.end)} overlaps ${dayRange(overlapping.periodStart, overlapping.periodEnd)}, which was settled already.`);
+                throw stale(`${member.name}'s allowance schedule has no period ${dayRange(period.start, period.end)}.`);
+            }
+            base = baseFor(scheduled.terms, scheduled.fraction, precision);
         }
-        const review = reviewPeriod(settlementMember, evidence, precision);
+        const evidence: PeriodEvidence = { ...read, base };
+        const review = reviewPeriod({ id: memberId }, evidence, precision);
         if (review.basis !== period.basis) throw stale(`The period ending ${period.end} has been settled since.`);
         if (review.kind === 'settled') throw stale(`Nothing is owed for the period ending ${period.end}.`);
-        if (review.kind === 'new') {
-            // A period never settled is one of the member's own, and its payday has come.
-            const window = allowanceWindows(config.allowance_rrule, config.allowance_start_date, delay, new Date(`${period.start}T00:00:00Z`), today).find(
-                (candidate) => dateToDay(candidate.startDate) === period.start
-            );
-            if (!window || dateToDay(window.endDate) !== period.end) throw stale(`${member.name}'s allowance schedule has no period ${dayRange(period.start, period.end)}.`);
-            if (window.state !== 'due') throw new FinanceError(`The period ending ${period.end} can be paid from ${window.payableOn}.`, 409, 'not_due');
-        }
+        // A period never settled can be paid once its payday has come.
+        if (review.kind === 'new' && scheduled && scheduled.state !== 'due') throw new FinanceError(`The period ending ${period.end} can be paid from ${scheduled.payableOn}.`, 409, 'not_due');
         if (!sameAmounts(review.due, period.expected, precision)) throw stale(`The work in the period ending ${period.end} has changed.`);
 
         let pay: UnitAmounts = period.outcome === 'paid' ? { ...review.due } : {};
-        if (period.outcome === 'paid' && period.amount !== null) pay[unit] = period.amount;
+        if (period.outcome === 'paid' && period.amount !== null) {
+            if (!review.unit) throw new FinanceError(`${member.name} has no base allowance to pay an amount of your own in.`);
+            pay[review.unit] = period.amount;
+        }
         pay = tidyAmounts(pay, precision);
         const edited = period.outcome === 'paid' && !sameAmounts(pay, review.due, precision);
         if (Object.values(pay).some((amount) => amount < 0) && !period.confirmDebit) throw new FinanceError(`Confirm taking money back for the period ending ${period.end}.`, 409, 'confirm_debit');
-        settling.push({ period, review, evidence, pay, edited, revision: review.kind === 'legacy' ? 1 : review.basis + 1 });
+
+        // What it is recorded as worked out from: its schedule and terms, or, for a correction, the first's schedule.
+        let recorded: Recorded;
+        if (scheduled) {
+            recorded = { schedule: scheduled.schedule, termsId: base.termsId, fraction: scheduled.fraction };
+        } else {
+            const first = await trx.selectFrom('allowance_settlements').select(['allowance_rrule', 'allowance_start_date', 'payout_delay_days']).where('id', '=', settledAs!.id).executeTakeFirstOrThrow();
+            recorded = {
+                schedule: { rrule: first.allowance_rrule, startDate: first.allowance_start_date, delayDays: first.payout_delay_days },
+                termsId: review.baseChange ? base.termsId : settledAs!.termsId,
+                fraction: settledAs!.cycleFraction ?? 1,
+            };
+        }
+        settling.push({ period, review, evidence, pay, edited, revision: review.kind === 'legacy' ? 1 : review.basis + 1, recorded });
     }
 
     // Where the money goes.
@@ -642,12 +660,12 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
     }
 
     const settled: AllowanceSettlementResult['settled'] = [];
-    for (const { period, review, evidence, pay, edited, revision } of settling) {
+    for (const { period, review, evidence, pay, edited, revision, recorded } of settling) {
         if (review.kind === 'legacy') {
             // The payment made before settlements were kept goes on record first, as what the review was against.
             await trx
                 .insertInto('allowance_settlements')
-                .values({ id: randomUUID(), family_member_id: memberId, period_start: period.start, period_end: period.end, revision: 0, outcome: 'legacy', unit, entitlement: null, paid: jsonb(review.paid), created_by: actor.memberId, created_at: at, request_id: requestId })
+                .values({ id: randomUUID(), family_member_id: memberId, period_start: period.start, period_end: period.end, revision: 0, outcome: 'legacy', unit: review.unit, entitlement: null, paid: jsonb(review.paid), created_by: actor.memberId, created_at: at, request_id: requestId })
                 .execute();
         }
         const settlementId = randomUUID();
@@ -660,11 +678,13 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
                 period_end: period.end,
                 revision,
                 outcome: period.outcome,
-                unit,
+                unit: review.unit,
                 allowance_amount: review.allowanceAmount,
-                allowance_rrule: config.allowance_rrule,
-                allowance_start_date: config.allowance_start_date,
-                payout_delay_days: delay,
+                allowance_rrule: recorded.schedule.rrule,
+                allowance_start_date: recorded.schedule.startDate,
+                payout_delay_days: recorded.schedule.delayDays,
+                terms_id: recorded.termsId,
+                cycle_fraction: recorded.fraction,
                 total_weight: review.totalWeight,
                 completed_weight: review.completedWeight,
                 entitlement: jsonb(review.entitlement),
@@ -749,6 +769,133 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
     return { settled, repeated: false, amountsByCurrency: tidyAmounts(moving, precision), envelopeId: envelope?.id ?? null };
 }
 
+/** A schedule as a parent set it: a rule that repeats without end from its first day, and a delay of whole days. */
+function scheduleOf(value: unknown): AllowanceSchedule {
+    const input = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+    const startDate = day(input.startDate, 'The first day of a cycle');
+    const rrule = text(input.rrule, 'A schedule').replace(/^RRULE:/i, '').trim();
+    const rule = allowanceRule(rrule, startDate);
+    if (!rule || rule.options.freq > 3 || (rule.options.interval ?? 1) < 1 || /BY(HOUR|MINUTE|SECOND)=/i.test(rrule) || rule.options.count || rule.options.until) throw new FinanceError('A schedule repeats without end.');
+    let paydays = 0;
+    try {
+        const first = rule.after(dayToDate(startDate), true);
+        paydays = first && rule.after(first, false) ? 2 : 0;
+    } catch {
+        paydays = 0;
+    }
+    if (paydays < 2) throw new FinanceError('That schedule has no paydays.');
+    const delayDays = Number(input.delayDays);
+    if (!Number.isInteger(delayDays) || delayDays < 0 || delayDays > 366) throw new FinanceError('The days to wait before paying is a whole number, 0 or more.');
+    return { rrule, startDate, delayDays };
+}
+
+function describeScheduleBriefly(schedule: AllowanceSchedule): string {
+    const rule = allowanceRule(schedule.rrule, schedule.startDate);
+    return `${rule ? rule.toText() : schedule.rrule}, from ${dayRange(schedule.startDate, schedule.startDate)}`;
+}
+
+/** A new version of the family's payday, with the members named moved to it from schedules of their own. */
+async function setPayday(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'allowance-payday' }>): Promise<AllowanceVersionResult> {
+    mustBeParent(actor);
+    const requestId = id(request.requestId, 'Request ID');
+    const inherit = Array.isArray(request.inherit) ? Array.from(new Set(request.inherit.map((memberId) => id(memberId, 'Family member ID')))) : [];
+    // One change to the payday at a time.
+    await sql`LOCK TABLE allowance_paydays IN EXCLUSIVE MODE`.execute(trx);
+    const done = await trx.selectFrom('allowance_paydays').select('version').where('request_id', '=', requestId).executeTakeFirst();
+    if (done) return { version: done.version, repeated: true };
+
+    const current = (await trx.selectFrom('allowance_paydays').select((select) => select.fn.max('version').as('version')).executeTakeFirst())?.version ?? 0;
+    if (Number(request.basis) !== current) throw stale('The family payday has been changed since.');
+    const schedule = scheduleOf(request.schedule);
+    const version = current + 1;
+    await trx
+        .insertInto('allowance_paydays')
+        .values({ id: randomUUID(), version, effective_from: schedule.startDate, rrule: schedule.rrule, start_date: schedule.startDate, payout_delay_days: schedule.delayDays, created_by: actor.memberId, created_at: at, request_id: requestId })
+        .execute();
+
+    const members = await lockMembers(trx, inherit);
+    const moved: string[] = [];
+    for (const memberId of inherit) {
+        const member = members.get(memberId);
+        if (!member) throw new FinanceError('Family member not found.', 404);
+        const { terms } = await readAllowanceVersions(trx, memberId);
+        const then = versionOn(terms, schedule.startDate);
+        if (!then?.schedule) continue;
+        const later = terms.find((version) => version.effectiveFrom > schedule.startDate);
+        if (later) throw new FinanceError(`${possessive(member.name)} allowance changes on ${dayRange(later.effectiveFrom, later.effectiveFrom)}, after the payday starts. Change it from then instead.`, 409);
+        const latest = Math.max(...terms.map((version) => version.version));
+        await trx
+            .insertInto('allowance_terms')
+            .values({ id: randomUUID(), family_member_id: memberId, version: latest + 1, effective_from: schedule.startDate, amount: then.amount, unit: then.unit, rrule: null, start_date: null, payout_delay_days: null, created_by: actor.memberId, created_at: at, request_id: requestId })
+            .execute();
+        moved.push(memberId);
+    }
+
+    await recordHistory(trx, {
+        occurredAt: at,
+        domain: 'finance',
+        actionType: 'allowance-payday-set',
+        summary: `Set the family payday: ${describeScheduleBriefly(schedule)}`,
+        source: 'manual',
+        actorId: actor.memberId,
+        affectedMemberIds: moved,
+        metadata: { version, rrule: schedule.rrule, startDate: schedule.startDate, delayDays: schedule.delayDays, moved },
+    });
+    return { version, repeated: false };
+}
+
+/** A new version of a member's allowance terms, from a day. */
+async function setTerms(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'allowance-terms' }>): Promise<AllowanceVersionResult> {
+    mustBeParent(actor);
+    const requestId = id(request.requestId, 'Request ID');
+    const memberId = id(request.memberId, 'Family member ID');
+    const member = await lockMember(trx, memberId, 'Family member not found.');
+    const done = await trx.selectFrom('allowance_terms').select(['version', 'family_member_id']).where('request_id', '=', requestId).executeTakeFirst();
+    if (done) {
+        if (done.family_member_id !== memberId) throw new FinanceError('That request was for someone else.', 409);
+        return { version: done.version, repeated: true };
+    }
+    const { terms } = await readAllowanceVersions(trx, memberId);
+    const current = terms.reduce((highest, version) => Math.max(highest, version.version), 0);
+    if (Number(request.basis) !== current) throw stale(`${possessive(member.name)} allowance has been changed since.`);
+
+    const effectiveFrom = day(request.effectiveFrom, 'The day it applies from');
+    const amount = request.amount == null || Number(request.amount) === 0 ? null : Number(request.amount);
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0)) throw new FinanceError('A base allowance is an amount, 0 or more.');
+    const unit = amount === null ? null : currencyCode(request.unit);
+    const schedule = request.schedule ? scheduleOf(request.schedule) : null;
+    if (schedule && schedule.startDate > effectiveFrom) throw new FinanceError('The schedule must cover the effective date.');
+    const version = current + 1;
+    await trx
+        .insertInto('allowance_terms')
+        .values({
+            id: randomUUID(),
+            family_member_id: memberId,
+            version,
+            effective_from: effectiveFrom,
+            amount,
+            unit,
+            rrule: schedule?.rrule ?? null,
+            start_date: schedule?.startDate ?? null,
+            payout_delay_days: schedule?.delayDays ?? null,
+            created_by: actor.memberId,
+            created_at: at,
+            request_id: requestId,
+        })
+        .execute();
+    await recordHistory(trx, {
+        occurredAt: at,
+        domain: 'finance',
+        actionType: 'allowance-terms-set',
+        summary: `Set ${possessive(member.name)} allowance from ${dayRange(effectiveFrom, effectiveFrom)}: ${amount === null ? 'rewards only' : amountText(amount, unit!)}, ${schedule ? describeScheduleBriefly(schedule) : 'on the family payday'}`,
+        source: 'manual',
+        actorId: actor.memberId,
+        affectedMemberIds: [memberId],
+        metadata: { version, effectiveFrom, amount, unit, schedule },
+    });
+    return { version, repeated: false };
+}
+
 /** Records that a deposit already paid a fixed reward, so that no settlement pays it again. */
 async function linkReward(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'allowance-reward-link' }>): Promise<null> {
     mustBeParent(actor);
@@ -821,6 +968,10 @@ function carryOut(trx: Trx, actor: Actor, at: Date, request: FinanceRequest): Pr
             return settleAllowance(trx, actor, at, request);
         case 'allowance-reward-link':
             return linkReward(trx, actor, at, request);
+        case 'allowance-payday':
+            return setPayday(trx, actor, at, request);
+        case 'allowance-terms':
+            return setTerms(trx, actor, at, request);
         case 'reconcile':
             return reconcile(trx, actor, request);
         default:

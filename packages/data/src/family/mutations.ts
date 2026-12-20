@@ -24,13 +24,6 @@ export interface FamilyMemberChanges {
     email?: string | null;
     color?: string | null;
     photoUrls?: MemberPhotoUrls | null;
-    allowanceAmount?: number | null;
-    allowanceCurrency?: string | null;
-    allowanceRrule?: string | null;
-    /** `YYYY-MM-DD`. */
-    allowanceStartDate?: string | null;
-    allowancePayoutDelayDays?: number;
-    allowanceConfig?: Record<string, unknown> | null;
     lastDisplayCurrency?: string | null;
     viewShowChoreDescriptions?: boolean | null;
     viewShowTaskDetails?: boolean | null;
@@ -51,12 +44,6 @@ const COLUMN_OF: Record<keyof FamilyMemberChanges, string> = {
     email: 'email',
     color: 'color',
     photoUrls: 'photo_urls',
-    allowanceAmount: 'allowance_amount',
-    allowanceCurrency: 'allowance_currency',
-    allowanceRrule: 'allowance_rrule',
-    allowanceStartDate: 'allowance_start_date',
-    allowancePayoutDelayDays: 'allowance_payout_delay_days',
-    allowanceConfig: 'allowance_config',
     lastDisplayCurrency: 'last_display_currency',
     viewShowChoreDescriptions: 'view_show_chore_descriptions',
     viewShowTaskDetails: 'view_show_task_details',
@@ -105,8 +92,6 @@ export async function addFamilyMember(input: NewFamilyMember): Promise<string> {
             color: input.color ?? null,
             photo_urls: input.photoUrls ?? null,
             sort_order: last + 1,
-            allowance_payout_delay_days: 0,
-            allowance_config: {},
         });
     });
 }

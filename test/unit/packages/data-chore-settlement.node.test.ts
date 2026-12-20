@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ChoreCompletion } from '@family-organizer/data';
 import {
     readSettlementLedgerKey,
-    reviewPeriod,
+    reviewPeriod as reviewWithBase,
     roundAmount,
     settlementLedgerKey,
     tidyAmounts,
@@ -26,8 +26,13 @@ const cat = aChore({ id: 'cat', startDate: '2026-11-02', rrule: 'FREQ=DAILY', as
 const towels = aChore({ id: 'towels', startDate: '2026-11-02', rrule: 'FREQ=WEEKLY;BYDAY=MO', isJoint: true, assigneeIds: [IRIS, THEO], weight: 1 });
 const sweep = aChore({ id: 'sweep', startDate: '2026-11-04', rrule: null, isUpForGrabs: true, rewardType: 'fixed', rewardAmount: 2, rewardCurrency: 'GBP', assigneeIds: [IRIS, THEO] });
 const chores = [cat, towels, sweep];
-const theo = { id: THEO, allowanceAmount: 5, unit: 'GBP' };
-const iris = { id: IRIS, allowanceAmount: 10, unit: 'GBP' };
+const theo = { id: THEO, base: { amount: 5, unit: 'GBP', termsId: 'terms-theo', fraction: 1 } };
+const iris = { id: IRIS, base: { amount: 10, unit: 'GBP', termsId: 'terms-iris', fraction: 1 } };
+
+/** A member's period reviewed with their own base, unless the evidence gives another. */
+type Evidence = Omit<PeriodEvidence, 'base'> & { base?: PeriodEvidence['base'] };
+const reviewPeriod = (member: typeof theo, given: Evidence, places: (unit: string) => number) =>
+    reviewWithBase({ id: member.id }, { ...given, base: given.base ?? member.base }, places);
 
 /** Theo's first week as he did it: the cat every day but Thursday, towels, and the first claim on the sweep. */
 function weekOne(): ChoreCompletion[] {
@@ -38,7 +43,7 @@ function weekOne(): ChoreCompletion[] {
     ];
 }
 
-function evidence(completions: ChoreCompletion[], more: Partial<PeriodEvidence> = {}): PeriodEvidence {
+function evidence(completions: ChoreCompletion[], more: Partial<PeriodEvidence> = {}): Evidence {
     return {
         periodStart: '2026-11-02',
         periodEnd: '2026-11-08',
@@ -65,6 +70,8 @@ function settle(review: PeriodReview, member: string, outcome: 'paid' | 'skipped
         outcome,
         unit: 'GBP',
         allowanceAmount: review.allowanceAmount,
+        termsId: `terms-${member}`,
+        cycleFraction: 1,
         totalWeight: review.totalWeight,
         completedWeight: review.completedWeight,
         entitlement: review.entitlement,

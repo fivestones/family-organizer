@@ -118,21 +118,24 @@ export async function verifyImport(db, rowsOf, timing) {
     // ---- Family members ----
     const rawMembers = rowsOf('familyMembers');
     const members = new Map((await table('family_members')).map((row) => [row.id, row]));
+    const terms = new Map((await table('allowance_terms')).map(row => [row.family_member_id, row]));
+    const initialTerms = check('allowance_terms: each initial base and schedule');
     const member = check('family_members: every member, field by field');
     for (const raw of rawMembers) {
         const row = members.get(raw.id);
+        const term = terms.get(raw.id);
+        const start = dayOf(raw.allowanceStartDate);
+        const rule = start && raw.allowanceRrule?.trim() || null;
+        const unit = raw.allowanceAmount > 0 && raw.allowanceCurrency?.trim().toUpperCase() || null;
+        initialTerms(raw.id, rule || unit ? term?.version === 1 && term.effective_from === (start ?? '2000-01-01')
+            && term.amount === (unit ? raw.allowanceAmount : null) && term.unit === unit && term.rrule === rule
+            && term.start_date === (rule ? start : null) && term.payout_delay_days === (rule ? raw.allowancePayoutDelayDays ?? 0 : null) : !term);
         // A value Instant never stored has nothing to be compared with; what it was given instead is in the import's report.
         member(raw.id, Boolean(row) && row.name === String(raw.name ?? '').trim() && (raw.role == null || row.role === raw.role)
             && (!Number.isInteger(raw.order) || row.sort_order === raw.order)
             && row.has_pin === Boolean(raw.pinHash) && (row.pin_hash ?? null) === (raw.pinHash || null)
             && (row.email ?? '') === (raw.email ?? '') && (row.color ?? null) === (raw.color || null)
             && sameJson(row.photo_urls ?? null, raw.photoUrls ?? null)
-            && (row.allowance_amount ?? null) === (raw.allowanceAmount ?? null)
-            && (row.allowance_currency ?? null) === (raw.allowanceCurrency || null)
-            && (row.allowance_rrule ?? null) === (raw.allowanceRrule || null)
-            && row.allowance_start_date === dayOf(raw.allowanceStartDate)
-            && row.allowance_payout_delay_days === (raw.allowancePayoutDelayDays ?? 0)
-            && sameJson(row.allowance_config ?? null, raw.allowanceConfig ?? null)
             && (row.last_display_currency ?? null) === (raw.lastDisplayCurrency || null)
             && (row.view_show_chore_descriptions ?? null) === (raw.viewShowChoreDescriptions ?? null)
             && (row.view_show_task_details ?? null) === (raw.viewShowTaskDetails ?? null)

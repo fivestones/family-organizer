@@ -237,7 +237,7 @@ describe('the family roster on a device', () => {
         const rows = await device.rows<ClientDatabase['family_members']>(`SELECT * FROM family_members ORDER BY sort_order`);
         const [dana, eliRow] = rows.map(toFamilyMember);
 
-        expect(dana).toMatchObject({ id: DANA, name: 'Dana', role: 'parent', sortOrder: 0, hasPin: true, messageQuietHoursStart: '21:30', viewShowTaskDetails: true, allowancePayoutDelayDays: 0 });
+        expect(dana).toMatchObject({ id: DANA, name: 'Dana', role: 'parent', sortOrder: 0, hasPin: true, messageQuietHoursStart: '21:30', viewShowTaskDetails: true });
         expect(eliRow).toMatchObject({ role: 'child', hasPin: false, viewShowTaskDetails: null, photoUrls: null });
         expect(Object.keys(dana)).not.toContain('pinHash');
     });

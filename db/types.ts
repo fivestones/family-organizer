@@ -40,12 +40,6 @@ export interface FamilyMembersTable {
     pin_hash: string | null;
     /** Kept true to pin_hash by a trigger. Never written. */
     has_pin: ColumnType<boolean, never, never>;
-    allowance_amount: number | null;
-    allowance_currency: string | null;
-    allowance_rrule: string | null;
-    allowance_start_date: Day | null;
-    allowance_payout_delay_days: Generated<number>;
-    allowance_config: Json;
     last_display_currency: string | null;
     view_show_chore_descriptions: boolean | null;
     view_show_task_details: boolean | null;
@@ -373,7 +367,7 @@ export interface AllowanceSettlementsTable {
     period_end: Day;
     revision: number;
     outcome: 'paid' | 'skipped' | 'legacy';
-    unit: string;
+    unit: string | null;
     allowance_amount: number | null;
     allowance_rrule: string | null;
     allowance_start_date: Day | null;
@@ -386,6 +380,8 @@ export interface AllowanceSettlementsTable {
     created_by: string | null;
     created_at: Instant;
     request_id: string;
+    terms_id: string | null;
+    cycle_fraction: number | null;
 }
 
 export interface AllowanceSettlementItemsTable {
@@ -398,6 +394,35 @@ export interface AllowanceSettlementItemsTable {
     reward_amount: number | null;
     reward_unit: string | null;
     reward_paid: Generated<boolean>;
+}
+
+/** The family's payday, each version it has had. */
+export interface AllowancePaydaysTable {
+    id: string;
+    version: number;
+    effective_from: Day;
+    rrule: string;
+    start_date: Day;
+    payout_delay_days: number;
+    created_by: string | null;
+    created_at: Instant;
+    request_id: string;
+}
+
+/** A member's allowance terms, each version they have had: a base, if any, and their own schedule, if not the family's. */
+export interface AllowanceTermsTable {
+    id: string;
+    family_member_id: string;
+    version: number;
+    effective_from: Day;
+    amount: number | null;
+    unit: string | null;
+    rrule: string | null;
+    start_date: Day | null;
+    payout_delay_days: number | null;
+    created_by: string | null;
+    created_at: Instant;
+    request_id: string;
 }
 
 export interface AllowanceRewardPaymentsTable {
@@ -872,6 +897,8 @@ export interface Database {
     allowance_settlements: AllowanceSettlementsTable;
     allowance_settlement_items: AllowanceSettlementItemsTable;
     allowance_reward_payments: AllowanceRewardPaymentsTable;
+    allowance_paydays: AllowancePaydaysTable;
+    allowance_terms: AllowanceTermsTable;
     announcements: AnnouncementsTable;
     content_categories: ContentCategoriesTable;
     content_queue_items: ContentQueueItemsTable;
@@ -915,8 +942,7 @@ export const DATABASE_COLUMNS = {
     unit_definitions: { id: true, code: true, name: true, symbol: true, is_monetary: true, symbol_placement: true, symbol_spacing: true, decimal_places: true },
     family_members: {
         id: true, name: true, role: true, email: true, color: true, photo_urls: true, sort_order: true, pin_hash: true, has_pin: true,
-        allowance_amount: true, allowance_currency: true, allowance_rrule: true, allowance_start_date: true, allowance_payout_delay_days: true,
-        allowance_config: true, last_display_currency: true, view_show_chore_descriptions: true, view_show_task_details: true,
+        last_display_currency: true, view_show_chore_descriptions: true, view_show_task_details: true,
         message_quiet_hours_enabled: true, message_quiet_hours_start: true, message_quiet_hours_end: true, message_digest_mode: true,
         message_digest_window_minutes: true, default_envelope_id: true,
     },
@@ -991,7 +1017,7 @@ export const DATABASE_COLUMNS = {
     allowance_settlements: {
         id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true, allowance_amount: true,
         allowance_rrule: true, allowance_start_date: true, payout_delay_days: true, total_weight: true, completed_weight: true, entitlement: true,
-        paid: true, edited: true, created_by: true, created_at: true, request_id: true,
+        paid: true, edited: true, created_by: true, created_at: true, request_id: true, terms_id: true, cycle_fraction: true,
     },
     allowance_settlement_items: {
         settlement_id: true, completion_id: true, chore_id: true, date_due: true, done: true, weight: true, reward_amount: true, reward_unit: true, reward_paid: true,
@@ -999,6 +1025,13 @@ export const DATABASE_COLUMNS = {
     allowance_reward_payments: {
         chore_id: true, date_due: true, family_member_id: true, completion_id: true, amount: true, unit: true, settlement_id: true,
         transaction_id: true, created_by: true, created_at: true,
+    },
+    allowance_paydays: {
+        id: true, version: true, effective_from: true, rrule: true, start_date: true, payout_delay_days: true, created_by: true, created_at: true, request_id: true,
+    },
+    allowance_terms: {
+        id: true, family_member_id: true, version: true, effective_from: true, amount: true, unit: true, rrule: true, start_date: true,
+        payout_delay_days: true, created_by: true, created_at: true, request_id: true,
     },
     announcements: {
         id: true, title: true, rich_text_content: true, link_url: true, created_by: true, expires_at: true, archived_at: true, created_at: true,

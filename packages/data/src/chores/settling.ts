@@ -2,7 +2,7 @@ import { useSyncState } from '../powersync/status';
 import { currentDevice } from '../powersync/current';
 import { OfflineError, ServerRefusedError, waitUntilSent } from '../powersync/server';
 import { requestFinance } from '../finance/mutations';
-import type { AllowanceSettlementPeriod, AllowanceSettlementResult } from '../finance/types';
+import type { AllowanceScheduleInput, AllowanceSettlementPeriod, AllowanceSettlementResult, AllowanceVersionResult } from '../finance/types';
 
 // Paying, putting right or skipping allowance periods, and saying a deposit already paid a reward. Only the server
 // does these: it works each period out again from what it holds, and refuses one that is no longer as shown.
@@ -21,6 +21,32 @@ export async function settleAllowance(memberId: string, requestId: string, perio
 export async function linkAllowanceReward(completionId: string, transactionId: string): Promise<void> {
     await waitUntilSent(currentDevice());
     await requestFinance<null>({ operation: 'allowance-reward-link', completionId, transactionId });
+}
+
+/**
+ * A new family payday from its start date, with the members named moving to it from schedules of their own. Refused
+ * as out of date if the payday has changed since `basis`, the version the parent saw.
+ */
+export async function setFamilyPayday(input: { requestId: string; basis: number; schedule: AllowanceScheduleInput; inherit: string[] }): Promise<AllowanceVersionResult> {
+    await waitUntilSent(currentDevice());
+    return requestFinance<AllowanceVersionResult>({ operation: 'allowance-payday', ...input });
+}
+
+/**
+ * A new version of a member's allowance terms, from a day: their base, or none for rewards only, and their own
+ * schedule, or none for the family payday. A day already paid for is put right afterwards with a correction.
+ */
+export async function setAllowanceTerms(input: {
+    requestId: string;
+    memberId: string;
+    basis: number;
+    effectiveFrom: string;
+    amount: number | null;
+    unit: string | null;
+    schedule: AllowanceScheduleInput | null;
+}): Promise<AllowanceVersionResult> {
+    await waitUntilSent(currentDevice());
+    return requestFinance<AllowanceVersionResult>({ operation: 'allowance-terms', ...input });
 }
 
 /** The server was never reached, or its answer never came back: the same request may be sent again. */

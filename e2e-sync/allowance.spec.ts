@@ -14,7 +14,7 @@ function eightDaysAgo(): string {
 
 test.beforeEach(async () => {
     await resetFamily();
-    await query(`UPDATE family_members SET allowance_amount = 10, allowance_currency = 'USD', allowance_rrule = 'FREQ=WEEKLY;BYDAY=MO', allowance_start_date = '2026-01-05' WHERE id = $1`, [ELI]);
+    await query(`INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-01-05', 10, 'USD', 'FREQ=WEEKLY;BYDAY=MO', '2026-01-05', 0, now(), gen_random_uuid() FROM family_members WHERE id = $1`, [ELI]);
     await query(`UPDATE chores SET weight = 1 WHERE id = $1`, [DISHES]);
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, $3, now())`, [DISHES, ELI, eightDaysAgo()]);
 });
@@ -44,7 +44,7 @@ test('a parent pays a finished week of allowance, and the chore it paid for is m
 // walkthrough's Kathmandu family still saw it In Progress on Sunday evening, and Chicago's deposits named Saturday.
 
 async function weekFromMonday() {
-    await query(`UPDATE family_members SET allowance_start_date = '2026-11-02', allowance_payout_delay_days = 0 WHERE id = $1`, [ELI]);
+    await query(`UPDATE allowance_terms SET effective_from = '2026-11-02', start_date = '2026-11-02', payout_delay_days = 0 WHERE family_member_id = $1`, [ELI]);
     await query(`DELETE FROM chore_completions`);
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-11-03', now())`, [DISHES, ELI]);
 }
@@ -132,4 +132,60 @@ test('a parent skips a week through the server, and nothing is paid for it', asy
     await expect(weekOne(page)).toHaveCount(0);
     expect(await deposits()).toEqual([]);
     expect(await query(`SELECT allowance_awarded FROM chore_completions WHERE completed_by = $1`, [ELI])).toEqual([{ allowance_awarded: true }]);
+});
+
+test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after a backdated base', async ({ page }) => {
+    await page.setViewportSize({width: 1600, height: 1000});
+    await query('DELETE FROM allowance_terms');
+    await query('DELETE FROM chore_completions');
+    await query("UPDATE chores SET reward_type='fixed', reward_amount=20, reward_currency='NPR', weight=0 WHERE is_up_for_grabs");
+    await query(
+        "INSERT INTO chore_completions (id,chore_id,completed_by,date_due,completed_at) SELECT gen_random_uuid(),id,$1,'2026-11-08',now() FROM chores WHERE is_up_for_grabs",
+        [ELI]
+    );
+    await query(
+        "INSERT INTO chore_completions (id,chore_id,completed_by,date_due,completed_at) SELECT gen_random_uuid(),$1,$2,d,now() FROM generate_series('2026-11-02'::date,'2026-11-08'::date,'1 day') d",
+        [DISHES, ELI]
+    );
+    await page.clock.setFixedTime(new Date('2026-11-08T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    const distribution = async () => {
+        await page.getByTestId('main-nav-group-trigger-money').click();
+        await page.getByTestId('main-nav-group-item-allowance-distribution').click();
+    };
+    const admin = page.getByTestId('main-nav-group-trigger-admin');
+    const overflow = page.getByTestId('main-nav-overflow-trigger');
+    await expect(overflow.or(admin).first()).toBeVisible();
+    if (await admin.isVisible()) {
+        await admin.click();
+        await page.getByTestId('main-nav-group-item-settings').click();
+    } else {
+        await overflow.click();
+        await page.getByTestId('main-nav-overflow-item-settings').click();
+    }
+    const settings = page.locator('#family-payday');
+    await expect(settings).toContainText('Mon, Nov 9, 2026');
+    await settings.getByRole('button', { name: 'Save family payday' }).click();
+    await expect.poll(() => query('SELECT version FROM allowance_paydays')).toEqual([{ version: 1 }]);
+    await distribution();
+    await expect(weekOne(page)).toContainText('Ready to pay Mon, Nov 9');
+    await expect(weekOne(page)).toContainText('20');
+    await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByRole('button', { name: 'Deposit Amount' }).click();
+    await expect.poll(async () => (await deposits()).map((t) => t.amount)).toEqual([20]);
+    await expect(weekOne(page)).toHaveCount(0);
+    await page.getByTestId('main-nav-link-money').click();
+    await page.getByTestId('money-page').getByRole('button', { name: 'Eli' }).click();
+    const editor = page.locator('#personal-payday');
+    await editor.getByLabel('Amount per period').fill('35');
+    await editor.getByLabel('Currency or unit').fill('NPR');
+    await editor.getByLabel('Effective from').fill('2026-11-02');
+    await editor.getByRole('button', { name: 'Save allowance' }).click();
+    await expect.poll(() => query('SELECT amount FROM allowance_terms')).toEqual([{ amount: 35 }]);
+    await distribution();
+    await page.getByRole('button', { name: 'Deposit Correction' }).click();
+    await expect.poll(() => query("SELECT amount FROM envelope_balances WHERE currency='NPR'")).toEqual([{ amount: 55 }]);
+    await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
 });

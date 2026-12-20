@@ -29,7 +29,7 @@ beforeEach(async () => {
     await seedFamily(database);
     completionNumber = 100;
     await database.sql.query(
-        `UPDATE family_members SET allowance_amount = 5, allowance_currency = 'GBP', allowance_rrule = 'FREQ=WEEKLY;BYDAY=MO', allowance_start_date = '2026-11-02' WHERE id IN ($1, $2)`,
+        `INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-11-02', 5, 'GBP', 'FREQ=WEEKLY;BYDAY=MO', '2026-11-02', 0, now(), gen_random_uuid() FROM family_members WHERE id IN ($1, $2)`,
         [ELI, FAY]
     );
     await database.sql.query(
@@ -350,7 +350,7 @@ describe('who may settle, and what', () => {
         await settle([{ expected: { GBP: 6.38 } }]);
         await done(CAT, ELI, '2026-11-05');
         await refused(() => settle([{ periodEnd: '2026-11-07', basis: 0, expected: { GBP: 0.62 } }]), 409, /was settled as Nov 2 – Nov 8/, 'stale');
-        await database.sql.query(`UPDATE family_members SET allowance_rrule = 'FREQ=WEEKLY;BYDAY=WE', allowance_start_date = '2026-11-04' WHERE id = $1`, [ELI]);
+        await database.sql.query(`UPDATE allowance_terms SET rrule = 'FREQ=WEEKLY;BYDAY=WE', start_date = '2026-11-04' WHERE family_member_id = $1`, [ELI]);
         await refused(
             () => ask(PARENT, { operation: 'allowance-settle', memberId: ELI, requestId: id(852), periods: [{ periodStart: '2026-11-04', periodEnd: '2026-11-10', basis: -1, expected: {}, outcome: 'paid' }] }, new Date('2026-11-12T12:00:00Z')),
             409,
@@ -372,4 +372,28 @@ describe('who may settle, and what', () => {
         expect(response.status).toBe(409);
         expect(await response.json()).toEqual({ error: 'The period ending 2026-11-08 has been settled since. Refresh to see where it stands now.', code: 'stale' });
     });
+});
+
+it('switches to a shared payday once, keeps personal bases and pays only the difference after backdating', async () => {
+    const schedule = { startDate: WEEK.periodStart, rrule: 'FREQ=WEEKLY;BYDAY=MO', delayDays: 1 };
+    const payday = { operation: 'allowance-payday', requestId: id(601), basis: 0, schedule, inherit: [ELI, FAY] } as const;
+    await refused(() => ask(ELI_HIMSELF, {...payday, inherit:[ELI]}), 403);
+    expect(await ask(PARENT, {...payday, inherit:[ELI,FAY]})).toMatchObject({version:1});
+    expect(await ask(PARENT, {...payday, inherit:[ELI,FAY]})).toMatchObject({repeated:true});
+    await refused(() => ask(PARENT,{...payday,requestId:id(602),inherit:[]}),409,undefined,'stale');
+    expect(await rows('SELECT amount, unit, rrule FROM allowance_terms WHERE version=2')).toEqual(Array(2).fill({amount:5, unit:'GBP', rrule:null}));
+    const terms = {operation:'allowance-terms', memberId:ELI, requestId:id(603), basis:2, effectiveFrom:WEEK.periodStart, amount:null, unit:null, schedule:null} as const;
+    await refused(()=>ask(ELI_HIMSELF,terms),403);
+    await ask(PARENT,terms);
+    await rows("UPDATE chores SET reward_amount=20, reward_currency='NPR' WHERE id=$1",[SWEEP]);
+    await elisWeek();
+    await done(CAT,ELI,'2026-11-05');
+    expect((await settle([{expected:{NPR:20}}])).amountsByCurrency).toEqual({NPR:20});
+    const base = {...terms,basis:3,requestId:id(604),amount:35,unit:'NPR'};
+    await ask(PARENT,base);
+    expect(await ask(PARENT,base)).toMatchObject({repeated:true});
+    await refused(()=>ask(PARENT,{...base,requestId:id(605)}),409,undefined,'stale');
+    expect((await settle([{basis:0,expected:{NPR:35}}])).amountsByCurrency).toEqual({NPR:35});
+    expect(await rows("SELECT amount FROM envelope_balances WHERE currency='NPR'")).toEqual([{amount:55}]);
+    expect(await rows('SELECT amount FROM allowance_reward_payments')).toEqual([{amount:20}]);
 });

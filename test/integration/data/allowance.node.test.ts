@@ -22,7 +22,7 @@ beforeEach(async () => {
     await server.sql.query(`UPDATE chores SET weight = 1 WHERE id = $1`, [DISHES]);
     // Eli is paid $7 on Sundays from 1 March; the week to the 7th was paid before settlements were kept.
     await server.sql.query(
-        `UPDATE family_members SET allowance_amount = 7, allowance_currency = 'USD', allowance_rrule = 'FREQ=WEEKLY;BYDAY=SU', allowance_start_date = '2026-03-01' WHERE id = $1`,
+        `INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-03-01', 7, 'USD', 'FREQ=WEEKLY;BYDAY=SU', '2026-03-01', 0, now(), gen_random_uuid() FROM family_members WHERE id = $1`,
         [ELI]
     );
     await server.sql.query(
@@ -49,7 +49,7 @@ describe('allowance distribution', () => {
         const device = await home.deviceFor(parent);
         const board = await boardOn(device);
 
-        expect(board.periods.filter((period) => period.memberId === ELI)).toEqual([
+        expect(board.periods.filter((period) => period.memberId === ELI)).toMatchObject([
             { memberId: ELI, periodStart: '2026-03-08', periodEnd: '2026-03-14', payableOn: '2026-03-14', state: 'due' },
             { memberId: ELI, periodStart: '2026-03-15', periodEnd: '2026-03-21', payableOn: '2026-03-21', state: 'running' },
         ]);
@@ -103,4 +103,10 @@ describe('allowance distribution', () => {
         const [week] = reviewAllowance(eli, await boardOn(device), precision);
         expect(week).toMatchObject({ periodStart: '2026-03-08', kind: 'new', upForGrabsWeight: 0, due: { USD: 1 } });
     });
+});
+
+it('keeps a fixed reward visible when the family payday starts after it', async () => {
+    await server.sql.query("UPDATE chores SET reward_type='fixed', reward_amount=20, reward_currency='NPR' WHERE id=$1", [LAUNDRY]);
+    const device = await home.deviceFor(parent);
+    expect((await boardOn(device)).unscheduled).toEqual([{ memberId: FAY, day: '2026-03-09', choreId: LAUNDRY, amount: 20, unit: 'NPR' }]);
 });

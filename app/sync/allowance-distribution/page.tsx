@@ -33,6 +33,7 @@ import { ParentOnly } from '@/components/sync/ParentOnly';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { PendingAllowancePolicyNotice } from '@/components/allowance/PendingAllowancePolicyNotice';
 import {
+    versionOn,
     dateToDay,
     wallClock,
     isOfflineError,
@@ -167,9 +168,9 @@ export default function AllowanceDistributionPage() {
         const results: MemberAllowance[] = [];
         if (isDataLoading) return results;
         for (const member of memberQuery.data) {
-            if (!member.allowanceRrule || !member.allowanceStartDate || !member.allowanceAmount || !member.allowanceCurrency) continue;
-            const unit = member.allowanceCurrency.trim().toUpperCase();
-            const reviews = reviewAllowance({ id: member.id, allowanceAmount: member.allowanceAmount, unit }, boardQuery.data, precision);
+            const reviews = reviewAllowance(member, boardQuery.data, precision);
+            const terms = versionOn(boardQuery.data.terms.filter(t => t.memberId === member.id), simulatedDay);
+            const unit = terms?.unit ?? reviews.find(r => r.unit)?.unit ?? reviews.flatMap(r=>Object.keys(r.due))[0] ?? '';
             results.push({
                 member,
                 unit,
@@ -180,7 +181,7 @@ export default function AllowanceDistributionPage() {
             });
         }
         return results;
-    }, [isDataLoading, memberQuery.data, boardQuery.data, precision]);
+    }, [isDataLoading, memberQuery.data, boardQuery.data, precision, simulatedDay]);
 
     /** The figure a period's box starts at, in the member's currency: the chore share, or a correction's difference. */
     const calculatedFor = useCallback(
@@ -329,8 +330,8 @@ export default function AllowanceDistributionPage() {
 
     /** What the footer pays together: periods now due and corrections that only add, none a parent must look at first. */
     const payableTogether = (allowance: MemberAllowance) => [
-        ...allowance.corrections.filter((review) => review.reviewReason === null && !isDebitPlan(planFor(review, allowance.unit))),
-        ...allowance.pending.filter((review) => review.state === 'due'),
+        ...allowance.corrections.filter((review) => review.reviewReason === null && (!review.unit || review.unit === allowance.unit) && !isDebitPlan(planFor(review, allowance.unit))),
+        ...allowance.pending.filter((review) => review.state === 'due' && !review.scheduleReview && (!review.unit || review.unit === allowance.unit)),
     ];
 
     const handleSettleAll = (allowance: MemberAllowance) => {
@@ -362,15 +363,15 @@ export default function AllowanceDistributionPage() {
         return (
             <div className="flex items-center gap-1 justify-end">
                 <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden h-8">
-                    <span className="pl-1.5 pr-0.5 text-sm font-semibold">{member.allowanceCurrency}</span>
+                    <span className="pl-1.5 pr-0.5 text-sm font-semibold">{unit}</span>
                     <Input
                         id={`periodAmount-${periodKey(review)}`}
                         type="number"
                         step={10 ** -precision(unit)}
-                        value={typedFor(review, unit)}
+                        value={review.unit ? typedFor(review, unit) : plan.amountInUnit}
                         onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
                         className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
-                        disabled={isBusy}
+                        disabled={isBusy || !review.unit}
                         aria-label={`${label} amount for the period ending ${review.periodEnd}`}
                     />
                 </div>
@@ -485,6 +486,10 @@ export default function AllowanceDistributionPage() {
                     </div>
                 )}
 
+                {!showLoading && !boardQuery.data.paydays.length && <a className="block rounded-lg border p-4 text-sm underline" href="/settings#family-payday">Set a family payday to include everyone’s fixed rewards</a>}
+                {boardQuery.data.unscheduled.map(item => <a key={item.choreId+item.day} className="block rounded-lg border border-amber-300 p-4 text-sm" href="/settings#family-payday">
+                    {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {item.unit} {item.amount} — <u>Choose a payday covering {item.day}</u>
+                </a>)}
                 {showLoading && (
                     <div className="p-4 flex items-center justify-center ">
                         <Loader2 className="h-8 w-8 animate-spin mr-2" /> Loading allowance data...
@@ -504,6 +509,8 @@ export default function AllowanceDistributionPage() {
                             const hasAnyPeriodsToShow = periods.length > 0;
                             const together = allowance ? payableTogether(allowance) : [];
                             const unit = allowance?.unit ?? '';
+                            const memberUnit = unit;
+                            const memberAllowance = allowance!;
                             const totals = together.reduce<{ inUnit: number; other: UnitAmounts; fixedInUnit: number; fixedOther: UnitAmounts }>(
                                 (sum, review) => {
                                     const plan = planFor(review, unit);
@@ -521,18 +528,19 @@ export default function AllowanceDistributionPage() {
                             const hasOtherUnits = Object.values(totals.other).some((amount) => amount !== 0);
                             const hasOtherFixed = Object.keys(totals.fixedOther).length > 0;
 
-                            const memberBaseAllowanceText =
-                                member.allowanceAmount && member.allowanceCurrency
-                                    ? `${formatBalances({ [member.allowanceCurrency]: member.allowanceAmount }, unitDefinitions)} / period`
-                                    : 'Not Configured';
-
+                            const terms = versionOn(boardQuery.data.terms.filter(t => t.memberId === member.id), simulatedDay);
+                            const memberBaseAllowanceText = terms?.amount && terms.unit
+                                ? formatBalances({ [terms.unit]: terms.amount }, unitDefinitions) + ' / period' : 'Rewards only';
+                            const paid = boardQuery.data.settlements.filter(s => s.familyMemberId === member.id && s.outcome === 'paid');
                             return (
                                 <Card key={member.id} className="overflow-hidden shadow-md mb-6">
                                     <CardHeader className="bg-gray-50 dark:bg-gray-800">
                                         <CardTitle className="text-xl">{member.name}</CardTitle>
-                                        <p className="text-sm text-muted-foreground">Base Allowance: {memberBaseAllowanceText}</p>
+                                        <p className="text-sm text-muted-foreground">{memberBaseAllowanceText} · {terms?.schedule ? 'Individual payday' : 'Uses family payday'}</p>
                                     </CardHeader>
                                     <CardContent className="p-4 space-y-4">
+                                        {paid.length > 0 && <details className="rounded-md bg-muted/50 p-3 text-sm"><summary className="cursor-pointer font-medium">Already paid ({paid.length})</summary>
+                                            {paid.slice().reverse().map(s=><p key={s.id}>{dateRange(s.periodStart,s.periodEnd)} · {s.revision ? 'Correction · ' : ''}{formatBalances(s.paid,unitDefinitions)}</p>)}</details>}
                                         <h3 className="text-lg font-semibold mb-2 border-b pb-2">Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})</h3>
                                         {!hasAnyPeriodsToShow || !allowance ? (
                                             <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
@@ -541,6 +549,8 @@ export default function AllowanceDistributionPage() {
                                             </div>
                                         ) : (
                                             periods.map((review) => {
+                                                const unit = review.unit ?? Object.keys(review.due)[0] ?? memberUnit;
+                                                const allowance = { ...memberAllowance, unit };
                                                 const isCorrection = review.kind !== 'new';
                                                 const isInProgress = review.kind === 'new' && review.state !== 'due';
                                                 const hasEnded = review.periodEnd < simulatedDay;
@@ -579,6 +589,8 @@ export default function AllowanceDistributionPage() {
                                                                     </span>
                                                                 )}
                                                             </p>
+                                                            {review.scheduleReview && <p className="rounded-md bg-amber-100 p-2 text-sm text-amber-950">Needs review · Partial period ({Math.round(review.fraction*100)}% of a cycle). Base {review.allowanceAmount} {review.unit}. Pay separately after checking these dates.</p>}
+                                                            {review.baseChange && <p className="text-sm">Base changed from {review.baseChange.from} {review.baseChange.fromUnit} to {review.baseChange.to} {review.baseChange.toUnit}</p>}
                                                             {isInProgress && review.payableOn ? (
                                                                 <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
                                                                     Ready to pay {format(onLocalClock(review.payableOn), 'EEE, MMM d')}
@@ -587,7 +599,7 @@ export default function AllowanceDistributionPage() {
                                                             {isCorrection ? (
                                                                 <SettledPeriodReview
                                                                     review={review}
-                                                                    currency={member.allowanceCurrency!}
+                                                                    currency={unit}
                                                                     unitDefinitions={unitDefinitions}
                                                                     editedAmount={plan.edited}
                                                                     precision={precision(allowance.unit)}
@@ -605,7 +617,7 @@ export default function AllowanceDistributionPage() {
                                                                             fixedRewardsEarned: review.fixedRewards,
                                                                             upForGrabsContributionPercentage: review.totalWeight === 0 ? 0 : (review.upForGrabsWeight / review.totalWeight) * 100,
                                                                         }}
-                                                                        currency={member.allowanceCurrency!}
+                                                                        currency={unit}
                                                                         unitDefinitions={unitDefinitions}
                                                                         editedAmount={isInProgress ? null : plan.edited}
                                                                         isInProgress={isInProgress}
@@ -637,12 +649,12 @@ export default function AllowanceDistributionPage() {
                                                                 <div className="text-xs text-muted-foreground text-right w-full pr-1 mt-0.5">
                                                                     {fixedPrimary > 0 && hasFixedOther && (
                                                                         <span>
-                                                                            (Deposit includes {formatBalances({ [member.allowanceCurrency!]: fixedPrimary }, unitDefinitions)}. Also includes{' '}
+                                                                            (Deposit includes {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)}. Also includes{' '}
                                                                             {formatBalances(fixedOther, unitDefinitions)}.)
                                                                         </span>
                                                                     )}
                                                                     {fixedPrimary > 0 && !hasFixedOther && (
-                                                                        <span>(Deposit includes {formatBalances({ [member.allowanceCurrency!]: fixedPrimary }, unitDefinitions)} from fixed rewards.)</span>
+                                                                        <span>(Deposit includes {formatBalances({ [unit]: fixedPrimary }, unitDefinitions)} from fixed rewards.)</span>
                                                                     )}
                                                                     {fixedPrimary === 0 && hasFixedOther && <span>(Also includes {formatBalances(fixedOther, unitDefinitions)} from fixed rewards.)</span>}
                                                                 </div>
@@ -668,7 +680,7 @@ export default function AllowanceDistributionPage() {
                                                                 <p className="font-medium">{dateRange(review.periodStart, review.periodEnd)}</p>
                                                                 <SettledPeriodReview
                                                                     review={review}
-                                                                    currency={member.allowanceCurrency!}
+                                                                    currency={unit}
                                                                     unitDefinitions={unitDefinitions}
                                                                     precision={precision(allowance.unit)}
                                                                     choreTitles={choreTitles}
@@ -700,7 +712,7 @@ export default function AllowanceDistributionPage() {
                                                         Total Due:
                                                     </Label>
                                                     <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden">
-                                                        <span className="pl-2 pr-1 text-lg font-semibold">{member.allowanceCurrency}</span>
+                                                        <span className="pl-2 pr-1 text-lg font-semibold">{unit}</span>
                                                         <Input
                                                             id={`editAmount-${member.id}`}
                                                             type="number"
@@ -717,7 +729,7 @@ export default function AllowanceDistributionPage() {
                                                     ) : (
                                                         <>
                                                             {'('}
-                                                            {totals.fixedInUnit > 0 && <span>Deposit amount includes {formatBalances({ [member.allowanceCurrency!]: totals.fixedInUnit }, unitDefinitions)}</span>}
+                                                            {totals.fixedInUnit > 0 && <span>Deposit amount includes {formatBalances({ [unit]: totals.fixedInUnit }, unitDefinitions)}</span>}
                                                             {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
                                                             {hasOtherFixed && <span>Also depositing {formatBalances(totals.fixedOther, unitDefinitions)}</span>}
                                                             {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}

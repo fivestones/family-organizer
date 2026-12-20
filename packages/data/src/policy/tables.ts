@@ -67,8 +67,6 @@ export const POLICY = {
         // No PIN: its hash is set by the server and never comes from a device.
         columns: {
             id: uuid, name: text, role: oneOf('parent', 'child'), email: text, color: text, photo_urls: json, sort_order: integer,
-            allowance_amount: number, allowance_currency: text, allowance_rrule: text, allowance_start_date: day,
-            allowance_payout_delay_days: integer, allowance_config: json,
             last_display_currency: text, view_show_chore_descriptions: boolean, view_show_task_details: boolean,
             message_quiet_hours_enabled: boolean, message_quiet_hours_start: time, message_quiet_hours_end: time,
             message_digest_mode: oneOf('immediate', 'digest'), message_digest_window_minutes: integer,

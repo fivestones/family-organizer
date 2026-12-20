@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import ChoreDetailDialog from './ChoreDetailDialog';
 import type { CountdownSettings, SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
-    assigneesOn,
+    assigneesOn, upForGrabsClaims, memberPeriods, usePaydayVersions,
     familyDay,
     formatDay,
     hasScheduledChildren,
@@ -289,6 +289,8 @@ function ChoreList({
         return map;
     }, [taskSeries]);
     const seriesOf = (chore: Chore) => seriesByChore.get(chore.id) ?? [];
+    const {data: versions} = usePaydayVersions();
+    const beaten = upForGrabsClaims(completions, chores).supersededCompletionIds;
     const completionsOf = (chore: Chore) => completions.filter((completion) => completion.choreId === chore.id);
 
     // Whether a chore falls due on the day, by the same schedule that says whose turn it is: one decision, on the
@@ -571,7 +573,7 @@ function ChoreList({
         }
 
         // 1. Check if already done?
-        const isDone_ = completionsOf(chore).some((c) => c.completedBy === memberId && c.dateDue === formattedSelectedDate && isDone(c));
+        const isDone_ = completionsOf(chore).some((c) => c.completedBy === memberId && c.dateDue === formattedSelectedDate && isDone(c) && !beaten.has(c.id));
 
         if (isDone_) {
             // Unchecking is always allowed
@@ -817,7 +819,7 @@ function ChoreList({
                     let completerIdActual: string | null = null; // Store ID of actual completer
                     if (chore.isUpForGrabs) {
                         // Find the first completion for this chore on this date
-                        const completionOnDate = completionsOf(chore).find((c) => c.dateDue === formattedSelectedDate && isDone(c));
+                        const completionOnDate = completionsOf(chore).find((c) => c.dateDue === formattedSelectedDate && isDone(c) && !beaten.has(c.id));
                         if (completionOnDate) {
                             completerIdActual = completionOnDate.completedBy || null;
                             if (completerIdActual) {
@@ -831,6 +833,9 @@ function ChoreList({
                     }
                     // For the person who did it, a claimed chore is finished, not unavailable.
                     // It is only out of reach for whoever else is being viewed.
+                    const rewardOwner = completerIdActual || (selectedMember === 'All' ? '' : selectedMember);
+                    const fixed = chore.isUpForGrabs && chore.rewardType === 'fixed';
+                    const payday = fixed ? memberPeriods(rewardOwner, versions, [], formattedSelectedDate, formattedSelectedDate)[0]?.payableOn : null;
                     const claimedByAnotherMember =
                         upForGrabsCompletedByOther && selectedMember !== 'All' && selectedMember !== completerIdActual;
                     // --- End Check ---
@@ -949,7 +954,7 @@ function ChoreList({
                                         {timing.label}
                                     </span>
                                 ) : null}
-                                <span className="text-xs text-muted-foreground whitespace-nowrap">XP: {chore.weight ?? 0}</span>
+                                <span className="text-xs text-muted-foreground">{fixed ? <strong className="text-emerald-700 dark:text-emerald-300">{chore.rewardCurrency} {chore.rewardAmount}{completerIdActual && ' · Won by '+completerName}{payday ? ' · Ready '+formatDay(payday,{weekday:'short',month:'short',day:'numeric'}) : ' · Payday not set'}{completionsOf(chore).some(c=>c.dateDue===formattedSelectedDate && beaten.has(c.id)) && ' · Earlier claim wins'}</strong> : <>XP: {chore.weight ?? 0}</>}</span>
                                 {/* Countdown pills — today only: a countdown for another day means nothing. */}
                                 {(() => {
                                     if (!selectedDateIsToday) return null;

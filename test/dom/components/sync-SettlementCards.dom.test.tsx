@@ -40,6 +40,8 @@ describe('a settled period whose work has changed', () => {
         outcome: 'paid',
         unit: 'GBP',
         allowanceAmount: 7,
+        termsId: 'terms',
+        cycleFraction: 1,
         totalWeight: 7,
         completedWeight: 6,
         entitlement: { GBP: 6 },
@@ -48,17 +50,21 @@ describe('a settled period whose work has changed', () => {
         createdBy: 'ruth',
         createdAt: '2026-11-09T18:00:00.000Z',
     };
+    const base = { amount: 7, unit: 'GBP', termsId: 'terms', fraction: 1 };
     const items = week.map((completion) => ({ settlementId: 'settlement', completionId: completion.id, choreId: 'cat', dateDue: completion.dateDue, done: true, weight: 1, rewardAmount: null, rewardUnit: null, rewardPaid: false }));
     const thursday = aCompletion('cat', 'theo', '2026-11-05');
     const review: BoardReview = {
         ...reviewPeriod(
-            { id: 'theo', allowanceAmount: 7, unit: 'GBP' },
-            { periodStart: '2026-11-02', periodEnd: '2026-11-08', chores: [cat], completions: [...week, thursday], settlements: [settled], items, coveredElsewhere: new Set(), rewardPayments: [], legacyPaid: {} },
+            { id: 'theo' },
+            { periodStart: '2026-11-02', periodEnd: '2026-11-08', base, chores: [cat], completions: [...week, thursday], settlements: [settled], items, coveredElsewhere: new Set(), rewardPayments: [], legacyPaid: {} },
             (unit) => unitPrecision(unit)
         ),
         memberId: 'theo',
         payableOn: null,
         state: 'due',
+        fraction: 1,
+        schedule: null,
+        scheduleReview: null,
     };
 
     it('reads as what was paid, what is owed in full now, and the difference, with the work that changed', () => {
@@ -73,11 +79,11 @@ describe('a settled period whose work has changed', () => {
 
     it('says why a parent should look before paying a period they once paid by hand', () => {
         const byHand = reviewPeriod(
-            { id: 'theo', allowanceAmount: 7, unit: 'GBP' },
-            { periodStart: '2026-11-02', periodEnd: '2026-11-08', chores: [cat], completions: [...week, thursday], settlements: [{ ...settled, paid: { GBP: 5 }, edited: true }], items, coveredElsewhere: new Set(), rewardPayments: [], legacyPaid: {} },
+            { id: 'theo' },
+            { periodStart: '2026-11-02', periodEnd: '2026-11-08', base, chores: [cat], completions: [...week, thursday], settlements: [{ ...settled, paid: { GBP: 5 }, edited: true }], items, coveredElsewhere: new Set(), rewardPayments: [], legacyPaid: {} },
             (unit) => unitPrecision(unit)
         );
-        render(<SettledPeriodReview review={{ ...byHand, memberId: 'theo', payableOn: null, state: 'due' }} currency="GBP" unitDefinitions={UNITS} choreTitles={new Map()} memberNames={new Map()} />);
+        render(<SettledPeriodReview review={{ ...byHand, memberId: 'theo', payableOn: null, state: 'due', fraction: 1, schedule: null, scheduleReview: null }} currency="GBP" unitDefinitions={UNITS} choreTitles={new Map()} memberNames={new Map()} />);
         expect(screen.getByText(/It was paid £5\.00 by hand\. Only the change in the work since is offered\./)).toBeTruthy();
         expect(screen.getByTestId('settled-period-difference').textContent).toBe('£1.00');
     });

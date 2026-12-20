@@ -336,7 +336,7 @@ describe('a row someone may change, but not every part of it', () => {
 
     it.each([
         ['their own role in the family', { op: 'PATCH', table: 'family_members', id: ELI, data: { role: 'parent' } }, 'column_not_allowed'],
-        ['their own allowance', { op: 'PATCH', table: 'family_members', id: ELI, data: { allowance_amount: 100 } }, 'column_not_allowed'],
+        ['their own allowance', { op: 'PATCH', table: 'family_members', id: ELI, data: { allowance_amount: 100 } }, 'invalid'],
         ['that their own completion has been paid for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { allowance_awarded: 1 } }, 'column_not_allowed'],
         ['which day their own completion was for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { date_due: '2026-03-10' } }, 'column_not_allowed'],
         ['whose their own countdown run is', { op: 'PATCH', table: 'countdown_runs', id: RUN, data: { family_member_id: FAY } }, 'column_not_allowed'],
@@ -358,7 +358,7 @@ describe('a row someone may change, but not every part of it', () => {
     });
 
     it('and none of it happened', async () => {
-        expect((await database.sql.query(`SELECT role, allowance_amount FROM family_members WHERE id = $1`, [ELI])).rows).toEqual([{ role: 'child', allowance_amount: null }]);
+        expect((await database.sql.query(`SELECT role FROM family_members WHERE id = $1`, [ELI])).rows).toEqual([{ role: 'child' }]);
         expect((await database.sql.query(`SELECT completed_by, date_due::text AS day, allowance_awarded FROM chore_completions WHERE id = $1`, [COMPLETION])).rows).toEqual([{ completed_by: ELI, day: DAY, allowance_awarded: false }]);
         expect((await database.sql.query(`SELECT family_member_id, day::text AS day FROM countdown_runs WHERE id = $1`, [RUN])).rows).toEqual([{ family_member_id: ELI, day: DAY }]);
         expect((await database.sql.query(`SELECT task_series_id FROM tasks WHERE id = $1`, [TASK])).rows).toEqual([{ task_series_id: SERIES }]);

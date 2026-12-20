@@ -23,16 +23,16 @@ export interface FamilyMember {
      */
     hasPin: boolean | null;
 
-    // Allowance
-    allowanceAmount: number | null;
-    allowanceCurrency: string | null;
+    // Legacy roster only. PowerSync reads dated allowance terms separately.
+    allowanceAmount?: number | null;
+    allowanceCurrency?: string | null;
     /** An RFC 5545 recurrence rule for when the allowance is paid. */
-    allowanceRrule: string | null;
+    allowanceRrule?: string | null;
     /** The day the allowance schedule starts from, `YYYY-MM-DD`. */
-    allowanceStartDate: string | null;
+    allowanceStartDate?: string | null;
     /** Days between the end of a period and its payout. Zero when none was set. */
-    allowancePayoutDelayDays: number;
-    allowanceConfig: Record<string, unknown> | null;
+    allowancePayoutDelayDays?: number;
+    allowanceConfig?: Record<string, unknown> | null;
 
     /**
      * The envelope money goes into when nobody says, or `null` when none is chosen. Over Instant, where it is a

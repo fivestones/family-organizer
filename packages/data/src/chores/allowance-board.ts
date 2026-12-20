@@ -4,8 +4,9 @@ import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
 import { all, flag, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
-import { allowancePeriodForDate, allowanceWindows, upForGrabsClaims } from './allowance';
-import { addDays, dateToDay, dayToDate } from './family-day';
+import { upForGrabsClaims } from './allowance';
+import { addDays } from './family-day';
+import { baseFor, memberPeriods, versionOn, type AllowanceSchedule, type AllowanceTerms, type Payday } from './payday';
 import {
     readSettlementLedgerKey,
     reviewPeriod,
@@ -28,16 +29,8 @@ type CompletionRow = ClientDatabase['chore_completions'];
 type SettlementRow = ClientDatabase['allowance_settlements'];
 type ItemRow = ClientDatabase['allowance_settlement_items'];
 type RewardRow = ClientDatabase['allowance_reward_payments'];
-
-/** A member whose allowance is set up: how much, in what, and on which paydays. */
-export interface AllowanceMember {
-    id: string;
-    allowanceAmount: number;
-    unit: string;
-    rrule: string;
-    startDate: Day;
-    delayDays: number;
-}
+type PaydayRow = ClientDatabase['allowance_paydays'];
+type TermsRow = ClientDatabase['allowance_terms'];
 
 /** A period on the board: one never settled, by the member's schedule, or one settled whose work has changed. */
 export interface BoardPeriod {
@@ -47,9 +40,19 @@ export interface BoardPeriod {
     /** Never settled: the first day it can be paid, and whether it can be now. A settled period can be put right any day. */
     payableOn: Day | null;
     state: 'running' | 'waiting' | 'due';
+    /** The member's terms for its days now, and how much of a whole cycle it is: as it was settled, once it was. */
+    terms: AllowanceTerms | null;
+    fraction: number;
+    /** Never settled: the schedule it is a period of. */
+    schedule: AllowanceSchedule | null;
+    /** Never settled: why a parent must look before it is paid, when they must. See `ScheduledPeriod`. */
+    scheduleReview: 'partial' | 'clipped' | null;
 }
 
 export interface AllowanceBoard {
+    /** Every version of the family's payday, and of each member's terms. */
+    paydays: readonly Payday[];
+    terms: readonly AllowanceTerms[];
     chores: readonly Chore[];
     /** Everyone's completions due on the days of the periods below. */
     completions: readonly ChoreCompletion[];
@@ -61,9 +64,12 @@ export interface AllowanceBoard {
     /** What the ledger paid for periods settled before settlements were kept, by member, period and unit. */
     ledgerPaid: ReadonlyArray<{ memberId: string; periodStart: Day; periodEnd: Day; unit: string; amount: number }>;
     periods: readonly BoardPeriod[];
+    unscheduled: Array<{ memberId: string; day: Day; choreId: string; amount: number; unit: string }>;
 }
 
 interface RawAllowanceBoard {
+    paydays: PaydayRow[];
+    terms: TermsRow[];
     chores: Awaited<ReturnType<typeof readChores>>;
     completions: CompletionRow[];
     settlements: SettlementRow[];
@@ -71,9 +77,33 @@ interface RawAllowanceBoard {
     rewards: RewardRow[];
     ledger: Array<{ distribution_key: string | null; amount: number | null; currency: string | null }>;
     periods: BoardPeriod[];
+    unscheduled: AllowanceBoard['unscheduled'];
 }
 
 const isDoneRow = (row: { completed_at: string | null; not_done: number | null }) => Boolean(row.completed_at) && row.not_done !== 1;
+
+export const toPaydayRow = (row: PaydayRow): Payday => ({
+    id: row.id,
+    version: row.version ?? 0,
+    effectiveFrom: row.effective_from ?? '',
+    rrule: row.rrule ?? '',
+    startDate: row.start_date ?? '',
+    delayDays: row.payout_delay_days ?? 0,
+    createdAt: row.created_at ?? '',
+    createdBy: row.created_by,
+});
+
+export const toTermsRow = (row: TermsRow): AllowanceTerms => ({
+    id: row.id,
+    memberId: row.family_member_id ?? '',
+    version: row.version ?? 0,
+    effectiveFrom: row.effective_from ?? '',
+    amount: row.amount,
+    unit: row.unit ? row.unit.trim().toUpperCase() : null,
+    schedule: row.rrule && row.start_date ? { rrule: row.rrule, startDate: row.start_date, delayDays: row.payout_delay_days ?? 0 } : null,
+    createdAt: row.created_at ?? '',
+    createdBy: row.created_by,
+});
 
 export function toSettlementRow(row: SettlementRow): Settlement {
     const amounts = (text: string | null): UnitAmounts | null => {
@@ -87,8 +117,10 @@ export function toSettlementRow(row: SettlementRow): Settlement {
         periodEnd: row.period_end ?? '',
         revision: row.revision ?? 0,
         outcome: row.outcome === 'skipped' || row.outcome === 'legacy' ? row.outcome : 'paid',
-        unit: row.unit ?? '',
+        unit: row.unit ? row.unit.trim().toUpperCase() : null,
         allowanceAmount: row.allowance_amount,
+        termsId: row.terms_id,
+        cycleFraction: row.cycle_fraction,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: amounts(row.entitlement),
@@ -136,25 +168,14 @@ function latestOf(settlements: readonly Settlement[]): Map<string, Settlement> {
 export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<RawAllowanceBoard> {
     const chores = await readChores(reader);
     const choreList = toChores(chores);
-    const members: AllowanceMember[] = (
-        await all(
-            reader,
-            sqlFor
-                .selectFrom('family_members')
-                .select(['id', 'allowance_amount', 'allowance_currency', 'allowance_rrule', 'allowance_start_date', 'allowance_payout_delay_days'])
-                .where('allowance_rrule', 'is not', null)
-                .where('allowance_start_date', 'is not', null)
-                .where('allowance_currency', 'is not', null)
-        )
-    ).map((row) => ({
-        id: row.id,
-        allowanceAmount: row.allowance_amount ?? 0,
-        unit: (row.allowance_currency ?? '').trim().toUpperCase(),
-        rrule: row.allowance_rrule ?? '',
-        startDate: (row.allowance_start_date ?? '').slice(0, 10),
-        delayDays: row.allowance_payout_delay_days ?? 0,
-    }));
-    const settlementRows = await all(reader, sqlFor.selectFrom('allowance_settlements').selectAll().orderBy('family_member_id').orderBy('period_start').orderBy('revision'));
+    const members = await all(reader, sqlFor.selectFrom('family_members').select('id').orderBy('sort_order').orderBy('id'));
+    const paydayRows = await all(reader, sqlFor.selectFrom('allowance_paydays').selectAll().orderBy('version'));
+    const termsRows = await all(reader, sqlFor.selectFrom('allowance_terms').selectAll().orderBy('family_member_id').orderBy('version'));
+    const versions = { paydays: paydayRows.map(toPaydayRow), terms: termsRows.map(toTermsRow) };
+    const settlementRows = await all(
+        reader,
+        sqlFor.selectFrom('allowance_settlements').selectAll().orderBy('family_member_id').orderBy('period_start').orderBy('revision')
+    );
     const settlements = settlementRows.map(toSettlementRow);
     const latest = latestOf(settlements);
 
@@ -193,7 +214,7 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         reader,
         sqlFor
             .selectFrom('chore_completions')
-            .select(['id', 'date_due'])
+            .select(['id', 'date_due', 'completed_by', 'chore_id'])
             .where((eb) => eb.or([eb('allowance_awarded', 'is', null), eb('allowance_awarded', '=', 0)]))
             .where('completed_at', 'is not', null)
             .where((eb) => eb.or([eb('not_done', 'is', null), eb('not_done', '<>', 1)]))
@@ -224,7 +245,12 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
                 eb.or([
                     eb.and([
                         eb('item.done', '=', 1),
-                        eb.or([eb('c.id', 'is', null), eb('c.completed_at', 'is', null), eb('c.not_done', '=', 1), eb('c.completed_by', '<>', eb.ref('settlement.family_member_id'))]),
+                        eb.or([
+                            eb('c.id', 'is', null),
+                            eb('c.completed_at', 'is', null),
+                            eb('c.not_done', '=', 1),
+                            eb('c.completed_by', '<>', eb.ref('settlement.family_member_id')),
+                        ]),
                     ]),
                     eb.and([
                         eb('item.done', '=', 0),
@@ -247,7 +273,10 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
                         ),
                     ]),
                     // A counted claim that someone else's earlier claim now beats.
-                    eb.and([eb('item.done', '=', 1), eb('item.completion_id', 'in', contested.length > 0 ? contested.map((completion) => completion.id) : [''])]),
+                    eb.and([
+                        eb('item.done', '=', 1),
+                        eb('item.completion_id', 'in', contested.length > 0 ? contested.map((completion) => completion.id) : ['']),
+                    ]),
                 ])
             )
     );
@@ -276,38 +305,62 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
     const periods: BoardPeriod[] = [];
     const days = Array.from(changedDays).sort();
     for (const member of members) {
+        const terms = versions.terms.filter((version) => version.memberId === member.id);
         const mine = Array.from(latest.values()).filter((settlement) => settlement.familyMemberId === member.id);
         for (const settlement of mine) {
-            if (days.some((day) => day >= settlement.periodStart && day <= settlement.periodEnd)) {
-                periods.push({ memberId: member.id, periodStart: settlement.periodStart, periodEnd: settlement.periodEnd, payableOn: null, state: 'due' });
+            if (
+                (versionOn(terms, settlement.periodEnd)?.id ?? null) !== settlement.termsId ||
+                days.some((day) => day >= settlement.periodStart && day <= settlement.periodEnd)
+            ) {
+                periods.push({
+                    memberId: member.id,
+                    periodStart: settlement.periodStart,
+                    periodEnd: settlement.periodEnd,
+                    payableOn: null,
+                    state: 'due',
+                    terms: versionOn(terms, settlement.periodEnd),
+                    fraction: settlement.cycleFraction ?? 1,
+                    schedule: null,
+                    scheduleReview: null,
+                });
             }
         }
 
         // From the period after the last one paid, or the first with work no settlement has seen.
         const lastSettled = mine.reduce<Day | null>((last, settlement) => (!last || settlement.periodEnd > last ? settlement.periodEnd : last), null);
         const awarded = lastAwarded.find((row) => row.completed_by === member.id)?.last_paid ?? null;
-        let resumeFrom: Day = member.startDate;
-        if (lastSettled) resumeFrom = addDays(lastSettled, 1);
+        let resumeFrom: Day = lastSettled ? addDays(lastSettled, 1) : '0001-01-01';
         if (awarded && (!lastSettled || awarded > lastSettled)) {
-            const paidThrough = allowancePeriodForDate(dayToDate(awarded), member.rrule, member.startDate);
-            if (paidThrough) resumeFrom = addDays(dateToDay(paidThrough.endDate), 1);
+            const paidThrough = memberPeriods(member.id, versions, [], awarded, awarded)[0];
+            if (paidThrough) resumeFrom = addDays(paidThrough.periodEnd, 1);
         }
         const from = days[0] && days[0] < resumeFrom ? days[0] : resumeFrom;
-        for (const window of allowanceWindows(member.rrule, member.startDate, member.delayDays, dayToDate(from), asOf)) {
-            const start = dateToDay(window.startDate);
-            const end = dateToDay(window.endDate);
-            // A period settled already, whole or in part, is reviewed as it was settled.
-            if (mine.some((settlement) => settlement.periodStart <= end && settlement.periodEnd >= start)) continue;
-            if (end < resumeFrom && !days.some((day) => day >= start && day <= end)) continue;
-            periods.push({ memberId: member.id, periodStart: start, periodEnd: end, payableOn: window.payableOn, state: window.state });
+        for (const period of memberPeriods(member.id, versions, mine, from, asOf)) {
+            if (period.periodEnd < resumeFrom && !days.some((day) => day >= period.periodStart && day <= period.periodEnd)) continue;
+            periods.push({
+                memberId: member.id,
+                periodStart: period.periodStart,
+                periodEnd: period.periodEnd,
+                payableOn: period.payableOn,
+                state: period.state,
+                terms: period.terms,
+                fraction: period.fraction,
+                schedule: period.schedule,
+                scheduleReview: period.review,
+            });
         }
     }
 
     // 3. Everything those periods are worked out from.
     const ranges = mergeRanges(periods.map((period) => [period.periodStart, period.periodEnd] as const));
-    const inRanges = <Column extends string>(column: Column) => (eb: any) =>
-        eb.or(ranges.map(([start, end]) => eb.and([eb(column, '>=', start), eb(column, '<=', end)])));
-    const completions = ranges.length === 0 ? [] : await all(reader, sqlFor.selectFrom('chore_completions').selectAll().where(inRanges('date_due')).orderBy('date_due').orderBy('id'));
+    const inRanges =
+        <Column extends string>(column: Column) =>
+        (eb: any) =>
+            eb.or(ranges.map(([start, end]) => eb.and([eb(column, '>=', start), eb(column, '<=', end)])));
+    const completions =
+        ranges.length === 0
+            ? []
+            : await all(reader, sqlFor.selectFrom('chore_completions').selectAll().where(inRanges('date_due')).orderBy('date_due').orderBy('id'));
     const items =
         ranges.length === 0
             ? []
@@ -336,7 +389,22 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         sqlFor.selectFrom('allowance_transactions').select(['distribution_key', 'amount', 'currency']).where('distribution_key', 'like', 'allowance:%')
     );
 
-    return { chores, completions, settlements: settlementRows, items, rewards, ledger, periods };
+    // A family may choose a later first payday than the first reward. Keep that work visible until covered.
+    const unscheduled: AllowanceBoard['unscheduled'] = [];
+    for (const row of unseen) {
+        const { completed_by: memberId, date_due: day, chore_id: choreId } = row;
+        if (!day || !memberId || day > asOf || beaten.has(row.id)) continue;
+        const chore = choreList.find((c) => c.id === choreId);
+        if (!chore?.isUpForGrabs || chore.rewardType !== 'fixed' || !chore.rewardAmount || !chore.rewardCurrency) continue;
+        if (periods.some((p) => p.memberId === memberId && p.periodStart <= day && p.periodEnd >= day)) continue;
+        if (settlements.some((s) => s.familyMemberId === memberId && s.periodStart <= day && s.periodEnd >= day)) continue;
+        const paid = await all(
+            reader,
+            sqlFor.selectFrom('allowance_reward_payments').select('completion_id').where('chore_id', '=', chore.id).where('date_due', '=', day)
+        );
+        if (!paid.length) unscheduled.push({ memberId, day, choreId: chore.id, amount: chore.rewardAmount, unit: chore.rewardCurrency });
+    }
+    return { unscheduled, paydays: paydayRows, terms: termsRows, chores, completions, settlements: settlementRows, items, rewards, ledger, periods };
 }
 
 /** Day ranges joined where they overlap or touch, in order. */
@@ -359,9 +427,17 @@ export function toAllowanceBoard(raw: RawAllowanceBoard): AllowanceBoard {
     for (const row of raw.ledger) {
         const key = row.distribution_key ? readSettlementLedgerKey(row.distribution_key) : null;
         if (!key || key.revision !== 0 || typeof row.amount !== 'number') continue;
-        ledgerPaid.push({ memberId: key.memberId, periodStart: key.periodStart, periodEnd: key.periodEnd, unit: (row.currency ?? key.unit).trim().toUpperCase(), amount: row.amount });
+        ledgerPaid.push({
+            memberId: key.memberId,
+            periodStart: key.periodStart,
+            periodEnd: key.periodEnd,
+            unit: (row.currency ?? key.unit).trim().toUpperCase(),
+            amount: row.amount,
+        });
     }
     return {
+        paydays: raw.paydays.map(toPaydayRow),
+        terms: raw.terms.map(toTermsRow),
         chores: toChores(raw.chores),
         completions: raw.completions.map(toCompletion),
         settlements: raw.settlements.map(toSettlementRow),
@@ -369,10 +445,22 @@ export function toAllowanceBoard(raw: RawAllowanceBoard): AllowanceBoard {
         rewardPayments: raw.rewards.map(toReward),
         ledgerPaid,
         periods: raw.periods,
+        unscheduled: raw.unscheduled,
     };
 }
 
-const EMPTY: AllowanceBoard = { chores: [], completions: [], settlements: [], items: [], rewardPayments: [], ledgerPaid: [], periods: [] };
+const EMPTY: AllowanceBoard = {
+    unscheduled: [],
+    paydays: [],
+    terms: [],
+    chores: [],
+    completions: [],
+    settlements: [],
+    items: [],
+    rewardPayments: [],
+    ledgerPaid: [],
+    periods: [],
+};
 
 /** The tables the board is read from: a change to any of them reads it again. */
 export const ALLOWANCE_BOARD_TABLES = [
@@ -384,6 +472,8 @@ export const ALLOWANCE_BOARD_TABLES = [
     'allowance_settlement_items',
     'allowance_reward_payments',
     'allowance_transactions',
+    'allowance_paydays',
+    'allowance_terms',
 ] as const;
 
 /** Live. Each member's periods to pay or put right, as of a family day, and what they are worked out from. */
@@ -396,6 +486,10 @@ export interface BoardReview extends PeriodReview {
     memberId: string;
     payableOn: Day | null;
     state: BoardPeriod['state'];
+    /** How much of a whole cycle it is, and why a parent must look at a period never settled before it is paid. */
+    fraction: number;
+    schedule: AllowanceSchedule | null;
+    scheduleReview: BoardPeriod['scheduleReview'];
 }
 
 /**
@@ -403,7 +497,7 @@ export interface BoardReview extends PeriodReview {
  * A settled period whose work is as it was is left out, and so is one never settled with nothing done in it, unless
  * it has not ended or cannot be paid yet.
  */
-export function reviewAllowance(member: { id: string; allowanceAmount: number; unit: string }, board: AllowanceBoard, precision: (unit: string) => number): BoardReview[] {
+export function reviewAllowance(member: { id: string }, board: AllowanceBoard, precision: (unit: string) => number): BoardReview[] {
     const latest = latestOf(board.settlements);
     const reviews: BoardReview[] = [];
     for (const period of board.periods) {
@@ -417,7 +511,9 @@ export function reviewAllowance(member: { id: string; allowanceAmount: number; u
                 .map((settlement) => settlement.id)
         );
         const coveredElsewhere = new Set(
-            board.items.filter((item) => otherPeriods.has(item.settlementId) && item.dateDue >= period.periodStart && item.dateDue <= period.periodEnd).map((item) => item.completionId)
+            board.items
+                .filter((item) => otherPeriods.has(item.settlementId) && item.dateDue >= period.periodStart && item.dateDue <= period.periodEnd)
+                .map((item) => item.completionId)
         );
         const legacyPaid: UnitAmounts = {};
         for (const row of board.ledgerPaid) {
@@ -429,6 +525,7 @@ export function reviewAllowance(member: { id: string; allowanceAmount: number; u
             {
                 periodStart: period.periodStart,
                 periodEnd: period.periodEnd,
+                base: baseFor(period.terms, period.fraction, precision),
                 chores: board.chores,
                 completions: board.completions,
                 settlements: settled,
@@ -441,8 +538,33 @@ export function reviewAllowance(member: { id: string; allowanceAmount: number; u
         );
         if (review.kind === 'settled') continue;
         const hasWork = review.covered.some((item) => item.done) || Object.keys(review.due).length > 0;
-        if (review.kind === 'new' && period.state === 'due' && !hasWork) continue;
-        reviews.push({ ...review, memberId: member.id, payableOn: period.payableOn, state: period.state });
+        // A period with nothing done in it is shown while it runs, for a member with a base to earn; never once due.
+        if (review.kind === 'new' && !review.unit && !Object.keys(review.due).length && !review.heldRewards.length) continue;
+        if (review.kind === 'new' && !hasWork && (period.state === 'due' || review.allowanceAmount === 0)) continue;
+        reviews.push({
+            ...review,
+            memberId: member.id,
+            payableOn: period.payableOn,
+            state: period.state,
+            fraction: period.fraction,
+            schedule: period.schedule,
+            scheduleReview: period.scheduleReview,
+        });
     }
     return reviews.sort((left, right) => (left.periodStart < right.periodStart ? -1 : left.periodStart > right.periodStart ? 1 : 0));
+}
+
+/** Chore rows and early confirmations only need dates, without the settlement evidence. */
+export function usePaydayVersions(): QueryResult<Pick<AllowanceBoard, 'paydays' | 'terms'>> {
+    return useLiveRead(
+        currentDevice().db,
+        ['allowance_paydays', 'allowance_terms'],
+        async (reader) => ({
+            paydays: await all(reader, sqlFor.selectFrom('allowance_paydays').selectAll()),
+            terms: await all(reader, sqlFor.selectFrom('allowance_terms').selectAll()),
+        }),
+        (raw) => ({ paydays: raw.paydays.map(toPaydayRow), terms: raw.terms.map(toTermsRow) }),
+        { paydays: [], terms: [] },
+        []
+    );
 }

@@ -2,6 +2,7 @@ import 'server-only';
 
 import type { Selectable, Transaction } from 'kysely';
 import { toChore, toCompletion } from '@family-organizer/data/powersync/chore-rows';
+import type { AllowanceTerms, Payday } from '@family-organizer/data/chores/payday';
 import { readSettlementLedgerKey, type PeriodEvidence, type RewardPayment, type Settlement, type SettlementItem, type UnitAmounts } from '@family-organizer/data/chores/settlement';
 import type { Chore, Day } from '@family-organizer/data/chores/types';
 import type { AllowanceSettlementsTable, Database } from '@/db/types';
@@ -27,6 +28,37 @@ export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
     return chores.map((row) => toChore(asDeviceRow(row), byChore.get(row.id) ?? []));
 }
 
+/** Every version of the family's payday, and of one member's terms, or everyone's. */
+export async function readAllowanceVersions(trx: Trx, memberId?: string): Promise<{ paydays: Payday[]; terms: AllowanceTerms[] }> {
+    const paydays = await trx.selectFrom('allowance_paydays').selectAll().orderBy('version').execute();
+    let termsQuery = trx.selectFrom('allowance_terms').selectAll().orderBy('family_member_id').orderBy('version');
+    if (memberId) termsQuery = termsQuery.where('family_member_id', '=', memberId);
+    const terms = await termsQuery.execute();
+    return {
+        paydays: paydays.map((row) => ({
+            id: row.id,
+            version: row.version,
+            effectiveFrom: row.effective_from,
+            rrule: row.rrule,
+            startDate: row.start_date,
+            delayDays: row.payout_delay_days,
+            createdAt: row.created_at,
+            createdBy: row.created_by,
+        })),
+        terms: terms.map((row) => ({
+            id: row.id,
+            memberId: row.family_member_id,
+            version: row.version,
+            effectiveFrom: row.effective_from,
+            amount: row.amount,
+            unit: row.unit ? row.unit.trim().toUpperCase() : null,
+            schedule: row.rrule && row.start_date ? { rrule: row.rrule, startDate: row.start_date, delayDays: row.payout_delay_days ?? 0 } : null,
+            createdAt: row.created_at,
+            createdBy: row.created_by,
+        })),
+    };
+}
+
 export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settlement {
     return {
         id: row.id,
@@ -35,8 +67,10 @@ export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settle
         periodEnd: row.period_end,
         revision: row.revision,
         outcome: row.outcome,
-        unit: row.unit,
+        unit: row.unit ? row.unit.trim().toUpperCase() : null,
         allowanceAmount: row.allowance_amount,
+        termsId: row.terms_id,
+        cycleFraction: row.cycle_fraction,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: (row.entitlement as UnitAmounts | null) ?? null,
@@ -52,7 +86,7 @@ export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settle
  * counted, the completions their settlements of other periods counted, the rewards paid for its days, and what
  * the ledger paid for it before settlements were kept.
  */
-export async function readPeriodEvidence(trx: Trx, memberId: string, periodStart: Day, periodEnd: Day, chores: readonly Chore[]): Promise<PeriodEvidence> {
+export async function readPeriodEvidence(trx: Trx, memberId: string, periodStart: Day, periodEnd: Day, chores: readonly Chore[]): Promise<Omit<PeriodEvidence, 'base'>> {
     const completions = (await trx.selectFrom('chore_completions').selectAll().where('date_due', '>=', periodStart).where('date_due', '<=', periodEnd).orderBy('id').execute()).map(
         (row) => toCompletion(asDeviceRow(row))
     );

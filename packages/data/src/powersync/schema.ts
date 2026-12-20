@@ -16,8 +16,6 @@ const unit_definitions = new Table({
 
 const family_members = new Table({
     name: text, role: text, email: text, color: text, photo_urls: text, sort_order: integer, has_pin: integer,
-    allowance_amount: real, allowance_currency: text, allowance_rrule: text, allowance_start_date: text,
-    allowance_payout_delay_days: integer, allowance_config: text,
     last_display_currency: text, view_show_chore_descriptions: integer, view_show_task_details: integer,
     message_quiet_hours_enabled: integer, message_quiet_hours_start: text, message_quiet_hours_end: text,
     message_digest_mode: text, message_digest_window_minutes: integer, default_envelope_id: text,
@@ -163,7 +161,7 @@ const allowance_settlements = new Table(
     {
         family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text, allowance_amount: real,
         allowance_rrule: text, allowance_start_date: text, payout_delay_days: integer, total_weight: real, completed_weight: real, entitlement: text,
-        paid: text, edited: integer, created_by: text, created_at: text, request_id: text,
+        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, terms_id: text, cycle_fraction: real,
     },
     { indexes: { period: ['family_member_id', 'period_start', 'revision'] } }
 );
@@ -179,6 +177,19 @@ const allowance_reward_payments = new Table(
         created_by: text, created_at: text,
     },
     { indexes: { member: ['family_member_id'] } }
+);
+
+// The family's payday and each member's allowance terms, every version. Written by the server.
+const allowance_paydays = new Table({
+    version: integer, effective_from: text, rrule: text, start_date: text, payout_delay_days: integer, created_by: text, created_at: text, request_id: text,
+});
+
+const allowance_terms = new Table(
+    {
+        family_member_id: text, version: integer, effective_from: text, amount: real, unit: text, rrule: text, start_date: text, payout_delay_days: integer,
+        created_by: text, created_at: text, request_id: text,
+    },
+    { indexes: { member: ['family_member_id', 'version'] } }
 );
 
 const announcements = new Table({
@@ -306,6 +317,7 @@ export const AppSchema = new Schema({
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
     allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,
+    allowance_paydays, allowance_terms,
     announcements, content_categories, content_queue_items, family_rules, family_rule_versions, content_attachments, family_dashboard_layouts, family_dashboard_widgets, dashboard_configs, history_event_attachments,
     message_threads, message_thread_members, messages, message_attachments, message_reactions, message_acknowledgements,
     calendar_tags, calendar_items, calendar_item_members, calendar_item_tags,

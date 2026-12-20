@@ -22,12 +22,6 @@ export function toFamilyMember(row: MemberRow): FamilyMember {
         // Every device is sent whether a PIN is set, and none is sent the PIN's hash.
         hasPin: flag(row.has_pin),
         defaultEnvelopeId: row.default_envelope_id,
-        allowanceAmount: row.allowance_amount,
-        allowanceCurrency: row.allowance_currency,
-        allowanceRrule: row.allowance_rrule,
-        allowanceStartDate: row.allowance_start_date,
-        allowancePayoutDelayDays: row.allowance_payout_delay_days ?? 0,
-        allowanceConfig: asRecord(fromJson(row.allowance_config)),
         lastDisplayCurrency: row.last_display_currency,
         viewShowChoreDescriptions: optionalFlag(row.view_show_chore_descriptions),
         viewShowTaskDetails: optionalFlag(row.view_show_task_details),

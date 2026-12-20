@@ -16,7 +16,6 @@ streams:
       # Without pin_hash. Devices learn only whether a PIN is set.
       - >-
         SELECT id, name, role, email, color, photo_urls, sort_order, has_pin,
-        allowance_amount, allowance_currency, allowance_rrule, allowance_start_date, allowance_payout_delay_days, allowance_config,
         last_display_currency, view_show_chore_descriptions, view_show_task_details,
         message_quiet_hours_enabled, message_quiet_hours_start, message_quiet_hours_end, message_digest_mode, message_digest_window_minutes,
         default_envelope_id
@@ -82,7 +81,7 @@ streams:
       # What each paid or skipped allowance period covered, and who each fixed reward went to.
       - >-
         SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_amount, allowance_rrule, allowance_start_date,
-        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id
+        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, terms_id, cycle_fraction
         FROM allowance_settlements
       - >-
         SELECT settlement_id || '.' || completion_id AS id, settlement_id, completion_id, chore_id, date_due, done, weight, reward_amount, reward_unit, reward_paid
@@ -91,6 +90,11 @@ streams:
         SELECT chore_id || '.' || date_due AS id, chore_id, date_due, family_member_id, completion_id, amount, unit, settlement_id, transaction_id,
         created_by, created_at
         FROM allowance_reward_payments
+      # The family's payday and each member's allowance terms, every version.
+      - SELECT id, version, effective_from, rrule, start_date, payout_delay_days, created_by, created_at, request_id FROM allowance_paydays
+      - >-
+        SELECT id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_by, created_at, request_id
+        FROM allowance_terms
       # What the family posts for itself, the dashboards, and the files on a history entry.
       - SELECT id, title, rich_text_content, link_url, created_by, expires_at, archived_at, created_at, updated_at FROM announcements
       - SELECT id, slug, name, default_duration_ms, loop_when_empty, created_at, updated_at FROM content_categories
