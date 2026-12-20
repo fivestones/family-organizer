@@ -21,6 +21,7 @@ import DashboardRouteViewPill from '@/components/dashboard/DashboardRouteViewPil
 import CalendarHeaderControls from './calendar/CalendarHeaderControls';
 import DashboardEditButton from './freeform-dashboard/DashboardEditButton';
 import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
+import { FirstParentSetup } from './auth/FirstParentSetup';
 import { UserMenu } from './auth/UserMenu';
 import { IDLE_SIGN_OUT_MS, isRememberedOnThisBrowser, SHARED_DEVICE_IDLE_MS } from './auth/sign-in-timing';
 import { RefusalList } from './RefusalList';
@@ -159,36 +160,42 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
         </>
     );
 
+    const app = (
+        <DashboardThemeProvider>
+            <div className="flex h-full flex-col">
+                <ThemedHeader>
+                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-6">
+                        <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight transition-opacity hover:opacity-80 sm:text-xl">
+                            Family Organizer
+                        </Link>
+                        <MainNav className="min-w-0 flex-1" />
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                        <CalendarHeaderControls />
+                        <DashboardRouteViewPill />
+                        <DashboardEditButton />
+                        <SyncBadge db={device.db} />
+                        <NavbarDate />
+                        <UserMenu />
+                    </div>
+                </ThemedHeader>
+                <ThemedMain>
+                    {/* What the device has to say about itself sits above whichever page is open, and takes no room when there is nothing. */}
+                    <div className="mx-auto w-full max-w-3xl space-y-3 px-4 empty:hidden sm:px-6 [&:not(:empty)]:pt-4" data-testid="device-notices">
+                        {notices}
+                    </div>
+                    {children}
+                </ThemedMain>
+            </div>
+            <MessageNotificationBridge />
+        </DashboardThemeProvider>
+    );
+
     return (
         <SessionProvider manager={manager} snapshot={snapshot}>
-            <DashboardThemeProvider>
-                <div className="flex h-full flex-col">
-                    <ThemedHeader>
-                        <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-6">
-                            <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight transition-opacity hover:opacity-80 sm:text-xl">
-                                Family Organizer
-                            </Link>
-                            <MainNav className="min-w-0 flex-1" />
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                            <CalendarHeaderControls />
-                            <DashboardRouteViewPill />
-                            <DashboardEditButton />
-                            <SyncBadge db={device.db} />
-                            <NavbarDate />
-                            <UserMenu />
-                        </div>
-                    </ThemedHeader>
-                    <ThemedMain>
-                        {/* What the device has to say about itself sits above whichever page is open, and takes no room when there is nothing. */}
-                        <div className="mx-auto w-full max-w-3xl space-y-3 px-4 empty:hidden sm:px-6 [&:not(:empty)]:pt-4" data-testid="device-notices">
-                            {notices}
-                        </div>
-                        {children}
-                    </ThemedMain>
-                </div>
-                <MessageNotificationBridge />
-            </DashboardThemeProvider>
+            {principal.familyMemberId ? app : (
+                <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
+            )}
         </SessionProvider>
     );
 }

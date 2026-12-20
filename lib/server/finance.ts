@@ -276,7 +276,7 @@ async function lockMember(trx: Trx, memberId: string, missing: string): Promise<
     return member;
 }
 
-async function createInitial(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'create-initial' }>): Promise<string> {
+export async function createInitial(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'create-initial' }>): Promise<string> {
     const memberId = id(request.familyMemberId, 'Family member ID');
     mustActFor(actor, memberId);
     const member = await lockMember(trx, memberId, 'Family member not found.');

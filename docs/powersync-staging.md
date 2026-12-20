@@ -65,6 +65,8 @@ docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/.migration:/app/.mig
 
 It runs as you, so the export can stay readable by nobody else. It prints how many rows went into each table, anything it held back, and every conversion that changed how a value is held, and writes a report with the held-back rows under `.migration/imports/`.
 
+For a new household with nothing to import, skip this step. After step 5, create the first parent with a one-time setup code as [powersync-first-parent.md](powersync-first-parent.md) describes.
+
 **5. Tell staging's clients to use PowerSync.**
 
 ```bash

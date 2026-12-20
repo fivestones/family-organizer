@@ -744,6 +744,9 @@ export interface InstallationTable {
     backend: Generated<'instant' | 'powersync'>;
     writes_frozen: Generated<boolean>;
     min_client_build: Generated<number>;
+    setup_closed_at: Instant | null;
+    setup_code_hash: string | null;
+    setup_code_expires_at: Instant | null;
 }
 
 export type PrincipalType = 'kid' | 'parent';
@@ -1021,7 +1024,9 @@ export const DATABASE_COLUMNS = {
         created_at: true, last_used_at: true, revoked_at: true,
     },
     push_devices: { id: true, family_member_id: true, token: true, platform: true, is_enabled: true, last_seen_at: true },
-    installation: { only_row: true, id: true, data_generation: true, backend: true, writes_frozen: true, min_client_build: true },
+    installation: { only_row: true, id: true, data_generation: true, backend: true, writes_frozen: true, min_client_build: true,
+        setup_closed_at: true, setup_code_hash: true, setup_code_expires_at: true,
+    },
     auth_sessions: {
         id: true, token_hash: true, principal_type: true, family_member_id: true, state: true, created_at: true, last_seen_at: true,
         expires_at: true, drain_until: true, ended_at: true,
