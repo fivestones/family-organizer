@@ -9,7 +9,7 @@ function checked(input: ChoreCompletionInput): ChoreCompletionInput {
     if (!input || typeof input.choreId !== 'string' || !input.choreId) throw new TypeError('A chore completion needs the chore it is for.');
     if (typeof input.memberId !== 'string' || !input.memberId) throw new TypeError('A chore completion needs the person it belongs to.');
     if (typeof input.day !== 'string' || !DAY.test(input.day)) throw new TypeError('A chore completion needs the day it is due, as YYYY-MM-DD.');
-    return { choreId: input.choreId, memberId: input.memberId, day: input.day, markedBy: input.markedBy || null, ...(input.undo && {undo: input.undo}) };
+    return { choreId: input.choreId, memberId: input.memberId, day: input.day, markedBy: input.markedBy || null, ...(input.undo && {undo: input.undo}), ...(input.earlyFor && {earlyFor: input.earlyFor}) };
 }
 
 /**

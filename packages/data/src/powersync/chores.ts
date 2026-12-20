@@ -1,3 +1,6 @@
+import { familyDay, dayToDate, isDay } from '../chores/family-day';
+import { SETTING_DEFINITIONS } from '../settings/definitions';
+import { assigneesOn } from '../chores/schedule';
 import { createChoreCompletionRecordId } from '@family-organizer/shared-core';
 import type { ChoresBackend } from '../chores/backend';
 import type { Chore, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, Day } from '../chores/types';
@@ -7,7 +10,7 @@ import type { Device } from './device';
 import { useLiveRead } from './live';
 import { ensureInsert, ensureUpdate, mutate } from './mutate';
 import type { ClientDatabase } from './schema';
-import { all, first, flag, run, sqlFor, type Reader, type Writer } from './sql';
+import { all, first, flag, fromJson, run, sqlFor, type Reader, type Writer } from './sql';
 import { toChore, toCompletion } from './chore-rows';
 
 export { toChore, toCompletion };
@@ -58,13 +61,13 @@ export function toChoreDay(day: Day, raw: RawChoreDay): ChoreDay {
 async function recordInHistory(device: Device, writer: Writer, input: ChoreCompletionInput, title: string, done: boolean, occurredAt: string): Promise<void> {
     const eventId = device.createId();
     const actorId = input.markedBy || input.memberId;
-    const metadata = { choreTitle: title, completed: done, dateDue: input.day, ...(input.undo && { undo: input.undo }) };
+    const metadata = { choreTitle: title, completed: done, dateDue: input.day, ...(input.undo && { undo: input.undo }), ...(done && input.earlyFor && { earlyConfirmedFor: input.earlyFor }) };
     const event = {
         id: eventId,
         occurred_at: occurredAt,
         domain: 'chores',
         action_type: done ? 'chore_marked_done' : 'chore_marked_undone',
-        summary: done ? `Completed "${title}"` : `Marked "${title}" not done`,
+        summary: done && input.earlyFor ? `Completed "${title}" early for ${input.day}` : done ? `Completed "${title}"` : `Marked "${title}" not done`,
         source: 'manual',
         actor_id: actorId,
         chore_id: input.choreId,
@@ -83,13 +86,27 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
 
 /** Ticks or un-ticks a chore inside a mutation already under way, with its history entry. */
 export async function writeCompletion(device: Device, writer: Writer, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
-    const chore = await first(writer, sqlFor.selectFrom('chores').select(['id', 'title', 'is_up_for_grabs']).where('id', '=', input.choreId));
+    const instant = device.now();
+    if (!isDay(input.day)) throw new Error('Choose a valid day.');
+    const { householdSchedule, householdTimeZone } = SETTING_DEFINITIONS;
+    const settings = await all(writer, sqlFor.selectFrom('settings').selectAll().where('id', 'in', [householdSchedule.name, householdTimeZone.name]));
+    const stored = (name: string) => fromJson(settings.find(row => row.id === name)?.value ?? null);
+    const today = familyDay(instant, householdSchedule.decode(stored(householdSchedule.name)), householdTimeZone.decode(stored(householdTimeZone.name)));
+    if (input.day < today && device.principal.type !== 'parent') throw new Error('Only a parent can change work on a past day.');
+    if (done && input.day > today && input.earlyFor !== input.day) throw new Error('Confirm the due day before marking early.');
+    if (input.earlyFor && (input.earlyFor !== input.day || input.day <= today)) throw new Error('The day changed. Check the date again.');
+    const chore = await first(writer, sqlFor.selectFrom('chores').selectAll().where('id', '=', input.choreId));
     if (!chore) throw new Error('That chore no longer exists.');
     const onDay = await all<CompletionRow>(writer, sqlFor.selectFrom('chore_completions').selectAll().where('chore_id', '=', input.choreId).where('date_due', '=', input.day));
     const mine = onDay.find((row) => row.completed_by === input.memberId) ?? null;
     const upForGrabs = flag(chore.is_up_for_grabs);
     const title = chore.title ?? '';
-    const occurredAt = device.now().toISOString();
+    const occurredAt = instant.toISOString();
+    if (done && input.earlyFor) {
+        const current = toChores(await readChores(writer)).find(c => c.id === input.choreId);
+        const recipient = await first(writer, sqlFor.selectFrom('family_members').select('id').where('id', '=', input.memberId));
+        if (!recipient || !current || !assigneesOn(current, dayToDate(input.day)).includes(input.memberId)) throw new Error('This chore is no longer assigned to that person on this day.');
+    }
     // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
     const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
 

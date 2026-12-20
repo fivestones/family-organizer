@@ -3,7 +3,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
     PlusCircle,
     SlidersHorizontal,
@@ -59,7 +59,7 @@ import {
     toggleChoreNotDone as saveNotDone,
     updateChore as saveChore,
     updateFamilyMember,
-    useChoreBoard,
+    useChoreBoard, usePaydayVersions, memberPeriods,
     useEnvelopes,
     useFamilyMembers,
     useGradeTypes,
@@ -392,7 +392,13 @@ function ChoresTracker({
     const isDoneBy = (choreId: string, familyMemberId: string, dateKey: string) =>
         completions.some((completion) => completion.choreId === choreId && completion.completedBy === familyMemberId && completion.dateDue === dateKey && isDone(completion));
 
-    const toggleChoreDone = async (choreId: string, familyMemberId: string) => {
+    const { data: paydayVersions } = usePaydayVersions();
+    const [early, setEarly] = useState<{ choreId:string; memberId:string; day:string; before?:()=>Promise<void> } | null>(null);
+    const earlyChore = chores.find(c=>c.id===early?.choreId);
+    const earlyMember = familyMembers.find(m=>m.id===early?.memberId);
+    const earlyPeriod = early ? memberPeriods(early.memberId,paydayVersions,[],early.day,early.day)[0] : null;
+    const dueLabel = early ? formatDay(early.day,{weekday:'long',month:'short',day:'numeric'}) : '';
+    const toggleChoreDone = async (choreId: string, familyMemberId: string, before?:()=>Promise<void>, confirmedDay?:string) => {
         const chore = chores.find((c) => c.id === choreId);
         const formattedDate = selectedDateKey;
 
@@ -407,8 +413,19 @@ function ChoresTracker({
         }
 
         try {
-            const input = { choreId, memberId: familyMemberId, day: formattedDate, markedBy: currentUser?.id ?? null };
-            const change = isDoneBy(choreId, familyMemberId, formattedDate) ? await reopenChore(input) : await completeChore(input);
+            const done = isDoneBy(choreId,familyMemberId,formattedDate);
+            if (!currentUser || !familyMembers.some(m=>m.id===familyMemberId)) throw new Error('Check who is signed in and try again.');
+            if (confirmedDay && (formattedDate !== confirmedDay || done || formattedDate <= todayDateKey || !assigneesOn(chore, selectedDate).includes(familyMemberId))) {
+                throw new Error('The assignment or day changed. Check the latest entry.');
+            }
+            if (!done && formattedDate > todayDateKey && !confirmedDay) {
+                setEarly({choreId, memberId:familyMemberId, day:formattedDate, before});
+                return;
+            }
+            if (chore.isUpForGrabs && !done && completions.some(c=>c.choreId===choreId && c.dateDue===formattedDate && isDone(c))) throw new Error('Someone has already claimed this job.');
+            if (!done && before) await before();
+            const input = { choreId, memberId: familyMemberId, day: formattedDate, markedBy: currentUser.id, earlyFor:confirmedDay };
+            const change = done ? await reopenChore(input) : await completeChore(input);
 
             if (change.status === 'claimed') {
                 const completer = familyMembers.find((fm) => fm.id === change.claimedBy);
@@ -441,27 +458,8 @@ function ChoresTracker({
     };
 
     // The sequence view only ever completes; it goes through the same path as the day list.
-    const markSequenceChoreDone = async (choreId: string, personId: string) => {
-        const chore = chores.find((c) => c.id === choreId);
-        if (!chore) return;
-        if (!currentUser) {
-            toast({ title: 'Login Required', description: 'Please log in to mark chores as complete.', variant: 'destructive' });
-            return;
-        }
-
-        try {
-            const change = await completeChore({ choreId, memberId: personId, day: selectedDateKey, markedBy: currentUser.id });
-            if (change.status === 'claimed') {
-                const completer = familyMembers.find((fm) => fm.id === change.claimedBy);
-                toast({
-                    title: 'Chore Already Completed',
-                    description: `${chore.title} was already completed by ${completer?.name || 'another member'}.`,
-                });
-            }
-        } catch (err) {
-            console.error('Error completing chore from the sequence view:', err);
-            toast({ title: 'Error', description: `Failed to update chore status: ${err instanceof Error ? err.message : String(err)}`, variant: 'destructive' });
-        }
+    const markSequenceChoreDone = async (choreId:string, personId:string) => {
+        if (!isDoneBy(choreId,personId,selectedDateKey)) await toggleChoreDone(choreId,personId);
     };
 
     // Toggle "not done" status on a chore completion for a given family member
@@ -661,6 +659,24 @@ function ChoresTracker({
 
     return (
         <div className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-col md:flex-row md:px-4">
+            <Dialog open={!!early} onOpenChange={open=>{if(!open)setEarly(null)}}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Mark ahead of schedule?</DialogTitle>
+                        <DialogDescription>{earlyChore?.title || 'Unavailable chore'} · {earlyMember?.name || 'Unavailable member'} · Due {dueLabel}</DialogDescription>
+                    </DialogHeader>
+                    {currentUser?.id !== earlyMember?.id && <p className="text-sm">Recorded by {currentUser?.name} for {earlyMember?.name}</p>}
+                    <p className="rounded-lg bg-muted p-3 text-sm">Credit goes to {earlyPeriod ? 'the allowance period '+earlyPeriod.periodStart+' – '+earlyPeriod.periodEnd : dueLabel+'. No payday covers this date yet'}.</p>
+                    <div className="flex flex-wrap justify-end gap-2">
+                        <Button variant="outline" onClick={()=>setEarly(null)}>Cancel</Button>
+                        <Button disabled={!early || !earlyMember || !earlyChore} onClick={()=>{
+                            if (!early) return;
+                            setEarly(null);
+                            void toggleChoreDone(early.choreId,early.memberId,early.before,early.day);
+                        }}>Mark early for {dueLabel}</Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
             {/* Left Sidebar (Desktop Only) */}
             {viewScope === 'daily' ? (
                 <div className="hidden md:flex md:w-[clamp(260px,24vw,360px)] md:flex-shrink-0 md:py-4">
@@ -1037,7 +1053,7 @@ function ChoresTracker({
                             showMembers={selectedMember === 'All'}
                             // Today is anyone's to tick; another day's steps are a parent's to backfill.
                             onToggleStep={
-                                currentUser && (isParent || selectedDateKey === todayDateKey)
+                                currentUser && (isParent || selectedDateKey >= todayDateKey)
                                     ? (choreId, memberId) => void toggleChoreDone(choreId, memberId)
                                     : undefined
                             }

@@ -314,3 +314,23 @@ it('a queued undo cannot overwrite a newer checkoff on the server', async () => 
     expect(await upload(device)).toMatchObject([{ok:false, reason:'conflict'}]);
     expect(await onServer('SELECT 1 AS present FROM chore_completions WHERE completed_at IS NOT NULL')).toEqual([{present:1}]);
 });
+
+it('requires explicit early credit for the assigned due day and records the actual instant', async () => {
+    const device = await deviceFor(eli);
+    const commands = chores(device);
+    const input = { choreId: DISHES, memberId: FAY, day: '2026-03-10', markedBy: ELI };
+    await expect(commands.completeChore(input)).rejects.toThrow(/Confirm/);
+    await expect(commands.completeChore({...input,earlyFor:'2026-03-11'})).rejects.toThrow(/Confirm/);
+    await expect(commands.completeChore({...input,memberId:DANA,earlyFor:input.day})).rejects.toThrow(/assigned/);
+    await expect(commands.completeChore({...input,day:'2026-03-08'})).rejects.toThrow(/past day/);
+    expect(await device.takeUploads()).toEqual([]);
+    const confirmed = {...input,earlyFor:input.day};
+    await commands.completeChore(confirmed);
+    expect(await commands.completeChore(confirmed)).toEqual({status:'unchanged'});
+    expect(await upload(device)).toEqual([{ok:true}]);
+    expect(await onServer("SELECT date_due::text, completed_by, marked_by, completed_at FROM chore_completions")).toEqual([{date_due:input.day, completed_by:FAY, marked_by:ELI, completed_at:NOON}]);
+    expect(await onServer("SELECT metadata->>'earlyConfirmedFor' AS due FROM history_events")).toEqual([{due:input.day}]);
+    await commands.reopenChore(input);
+    expect(await upload(device)).toEqual([{ok:true}]);
+    expect(await onServer('SELECT completed_at FROM chore_completions')).toEqual([{completed_at:null}]);
+});

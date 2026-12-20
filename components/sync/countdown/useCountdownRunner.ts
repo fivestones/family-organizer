@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentMember, useIsParent } from '@/components/sync/session';
 import { useToast } from '@/components/ui/use-toast';
-import { getFamilyDayDateUTC, type CountdownSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
+import { useFamilyDay } from '../useFamilyDay';
+import { dayToDate } from '@/lib/data';
+import { type CountdownSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
     buildRunnerQueue,
     choresInRoutines,
@@ -119,9 +121,8 @@ export function useCountdownRunner(): CountdownRunner {
     const scheduleSettings: SharedScheduleSettings = scheduleSetting.data;
     const settings: CountdownSettings = countdownSetting.data;
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    const today = useMemo(() => getFamilyDayDateUTC(new Date(), scheduleSettings), [scheduleSettings, queueTick]);
-    const todayKey = today.toISOString().slice(0, 10);
+    const { today: todayKey, isLoading: loadingDay } = useFamilyDay();
+    const today = useMemo(() => dayToDate(todayKey), [todayKey]);
 
     // Today's board and runs, plus any run a closed device left running on an earlier day.
     const familyQuery = useFamilyMembers();
@@ -408,7 +409,7 @@ export function useCountdownRunner(): CountdownRunner {
     const actions = useMemo(() => ({ start, markDone, extend, stop }), [start, markDone, extend, stop]);
 
     return {
-        isLoading: scheduleSetting.isLoading || countdownSetting.isLoading || familyQuery.isLoading || dayQuery.isLoading,
+        isLoading: loadingDay || scheduleSetting.isLoading || countdownSetting.isLoading || familyQuery.isLoading || dayQuery.isLoading,
         error: scheduleSetting.error || countdownSetting.error || familyQuery.error || dayQuery.error || null,
         nowMs,
         runners,

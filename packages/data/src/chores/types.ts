@@ -107,6 +107,8 @@ export interface ChoreCompletionInput {
     markedBy?: string | null;
     /** Guard an undo against a later checkoff, including one uploaded while this device was offline. */
     undo?: { id: string; at: string };
+    /** The exact future due day explicitly confirmed by the recorder. */
+    earlyFor?: Day;
 }
 
 export type ChoreCompletionResult =

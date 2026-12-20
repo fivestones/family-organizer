@@ -75,7 +75,7 @@ interface ChoreListProps {
     familyMembers: readonly FamilyMember[];
     selectedMember: string;
     selectedDate: Date;
-    toggleChoreDone: (choreId: string, familyMemberId: string) => Promise<void> | void;
+    toggleChoreDone: (choreId: string, familyMemberId: string, before?:()=>Promise<void>) => Promise<void> | void;
     toggleChoreNotDone: (choreId: string, familyMemberId: string) => Promise<void> | void;
     updateChore: (choreId: string, data: ChoreSaveData) => Promise<void> | void;
     updateChoreSchedule: (choreId: string, patch: ChoreSchedulePatch) => Promise<void>;
@@ -645,7 +645,7 @@ function ChoreList({
         });
 
         setPendingCompletion(null);
-        try {
+        await toggleChoreDone(choreId, memberId, async () => {
             await updateTasksProgress(completableTaskIds, {
                 nextState: 'done',
                 day: formattedSelectedDate,
@@ -655,11 +655,7 @@ function ChoreList({
                 schedule: chore,
                 referenceDate: safeSelectedDate,
             });
-        } catch (error) {
-            toast({ title: 'Task update failed', description: (error instanceof Error && error.message) || 'Please try again.', variant: 'destructive' });
-        }
-        // The tasks are saved first, so the chore is ticked only once they are.
-        await toggleChoreDone(choreId, memberId);
+        });
     };
 
     // The old store kept a rotation's order as rows of their own; here it is the order of the assignees.

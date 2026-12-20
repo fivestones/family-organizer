@@ -374,3 +374,29 @@ test('shared chore controls distinguish names and fit phones and a portrait tabl
     }
     expect(errors).toEqual([]);
 });
+
+test('future credit requires confirmation, queues offline for Monday and can be reopened',async ({page,context})=>{
+    await query("INSERT INTO allowance_paydays (id,version,effective_from,rrule,start_date,payout_delay_days,created_at,request_id) VALUES(gen_random_uuid(),1,'2026-11-02','FREQ=WEEKLY;BYDAY=MO','2026-11-02',1,now(),gen_random_uuid())");
+    await page.clock.setFixedTime(new Date('2026-11-15T12:00:00Z'));
+    await open(page);
+    await signInAs(page,'Eli');
+    await openChores(page);
+    await page.getByRole('button',{name:'Next day'}).click();
+    await expect(page.getByRole('heading',{name:'Chores for Mon, Nov 16'})).toBeVisible();
+    const tick = person(page,DISHES,ELI);
+    await tick.click();
+    const dialog=page.getByRole('dialog',{name:'Mark ahead of schedule?'});
+    await expect(dialog).toContainText('2026-11-16 – 2026-11-22');
+    await dialog.getByRole('button',{name:'Cancel'}).click();
+    await expect(tick).toHaveAttribute('aria-pressed','false');
+    expect(await dueDays()).toEqual([]);
+    await context.setOffline(true);
+    await tick.click();
+    await dialog.getByRole('button',{name:'Mark early for Monday, Nov 16'}).click();
+    await expect(tick).toHaveAttribute('aria-pressed','true');
+    expect(await dueDays()).toEqual([]);
+    await context.setOffline(false);
+    await expect.poll(dueDays,{timeout:30000}).toEqual([{date_due:'2026-11-16'}]);
+    await tick.click();
+    await expect.poll(dueDays).toEqual([]);
+});

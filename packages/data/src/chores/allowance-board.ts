@@ -335,7 +335,16 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
             if (paidThrough) resumeFrom = addDays(paidThrough.periodEnd, 1);
         }
         const from = days[0] && days[0] < resumeFrom ? days[0] : resumeFrom;
-        for (const period of memberPeriods(member.id, versions, mine, from, asOf)) {
+        const scheduled = memberPeriods(member.id, versions, mine, from, asOf);
+        // Include only future periods with a real checkoff. Never advance the eligibility clock to show them.
+        for (const row of unseen) {
+            const day = row.date_due;
+            if (!day || day <= asOf || row.completed_by !== member.id || beaten.has(row.id)) continue;
+            if (scheduled.some(p => p.periodStart <= day && p.periodEnd >= day)) continue;
+            const future = memberPeriods(member.id, versions, mine, day, day).find(p => p.periodStart <= day && p.periodEnd >= day);
+            if (future) scheduled.push({...future,state:'running'});
+        }
+        for (const period of scheduled) {
             if (period.periodEnd < resumeFrom && !days.some((day) => day >= period.periodStart && day <= period.periodEnd)) continue;
             periods.push({
                 memberId: member.id,

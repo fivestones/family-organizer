@@ -110,3 +110,12 @@ it('keeps a fixed reward visible when the family payday starts after it', async 
     const device = await home.deviceFor(parent);
     expect((await boardOn(device)).unscheduled).toEqual([{ memberId: FAY, day: '2026-03-09', choreId: LAUNDRY, amount: 20, unit: 'NPR' }]);
 });
+
+it('previews work marked early in its own future period without making that period payable', async () => {
+    await server.sql.query("INSERT INTO chore_completions (id,chore_id,completed_by,date_due,completed_at) VALUES ($1,$2,$3,'2026-03-15','2026-03-14T09:00:00Z')",[id(88),DISHES,ELI]);
+    const device = await home.deviceFor(parent);
+    expect(await reviewsOn(device,'2026-03-14')).toEqual([
+        { period:'2026-03-08..2026-03-14',kind:'new',state:'due',due:{USD:1} },
+        { period:'2026-03-15..2026-03-21',kind:'new',state:'running',due:{USD:1} },
+    ]);
+});
