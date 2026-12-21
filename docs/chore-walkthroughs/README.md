@@ -1,5 +1,7 @@
 # Chores and allowance on PowerSync
 
+*This is the baseline. The three households ran again from empty installations on 21 December 2026, after fixes 7.7C.1–8. See [the comparison](repeat/README.md).*
+
 **The migrated web app can run a household once the first parent exists. I would fix date handling and payment corrections before relying on it to decide what children earned.** All three households completed two weekly cycles. A missing Monday reduced pay, a late correction kept coming back, and a one-off reward could disappear and later be paid twice.
 
 | Report | Family | Done | Recorded by someone else | Deposits | Combined Savings |

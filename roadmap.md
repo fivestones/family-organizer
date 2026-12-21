@@ -16,7 +16,7 @@ This file says **what to do next and how far along it is**. It does not define b
 - [x] **[7.7C.6 · Early completion](docs/chore-walkthroughs/implementation-plan.md#6-early-completion)** Confirm future credit explicitly and count it on the due day.
 - [x] **[7.7C.7 · Time off and advancing rotations](docs/chore-walkthroughs/implementation-plan.md#7-time-off-and-advancing-rotations)** Exclude people for a period, pass turns to available participants and advance from the substitute.
 - [x] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
-- [ ] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons.
+- [x] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons. Done 21 December 2026 ([comparison](docs/chore-walkthroughs/repeat/README.md), [log](docs/chore-walkthroughs/implementation-plan.md#implementation-log)). Three small problems remain open, [listed in the comparison](docs/chore-walkthroughs/repeat/README.md#still-open).
 
 After the comparisons, return to the remaining Scope 7.7 migration work. Carry the new behavior into the PowerSync phone screens as they are built.
 
@@ -263,7 +263,7 @@ It gets there on `main`, with the live app untouched ([how](docs/powersync-migra
 
 **While this scope is open**, other work follows the rules [set out in the specification](docs/powersync-migration.md#working-on-main-while-this-is-in-flight). In short: a fix or a feature goes into the new screen under `app/sync/`, and into the old one too only when the family cannot wait for cutover; and nothing new reaches Instant.
 
-**Continue 7.7 with the [household walkthrough fixes](#next-up).**
+**The [household walkthrough queue](#next-up) is done (21 December 2026). Continue with the rest of 7.7.**
 
 ### 7.0 The spike
 
@@ -387,7 +387,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 
 ### 7.7 The app, built new on PowerSync
 
-**Current order.** Complete [7.7C.1–9](#next-up) on the migrated app first. The walkthrough plan specifies the deliberate changes to the original parity target below. Keep that target for unrelated behavior.
+**Current order.** [7.7C.1–9](#next-up) are done on the migrated app (21 December 2026). The walkthrough plan specifies the deliberate changes to the original parity target below. Keep that target for unrelated behavior.
 
 [Phase 7](docs/powersync-migration.md#phase-7--the-data-layer-on-powersync). Each page gets a new version under `app/sync/`: its area's types, reads and mutations on the device's database, the page itself, and a browser test against the real sync service. Each ends with **(you)** using it on staging.
 
