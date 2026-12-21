@@ -1,0 +1,87 @@
+person,envelope,kind,amount,currency,description,by
+Anna,Spend,deposit,20,GBP,"March clothes money",Clare
+Anna,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Clare
+Anna,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Clare
+Patrick,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Clare
+Patrick,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Clare
+Patrick,Spend,deposit,20,GBP,"March clothes money",Clare
+Grace,Spend,deposit,20,GBP,"March clothes money",Clare
+Grace,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Clare
+Grace,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Clare
+Grace,Clothes,withdrawal,-14,GBP,"Jeans",Grace
+Anna,Spend,allowance-distribution,19.04,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Anna,Save,transfer-in,4.75,GBP,"Transfer from Spend to Save",Anna
+Anna,Spend,transfer-out,-4.75,GBP,"Transfer from Spend to Save",Anna
+Patrick,Spend,transfer-out,-4.75,GBP,"Transfer from Spend to Save",Patrick
+Patrick,Spend,allowance-distribution,19.43,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Patrick,Save,transfer-in,4.75,GBP,"Transfer from Spend to Save",Patrick
+Grace,Save,transfer-in,5.75,GBP,"Transfer from Spend to Save",Grace
+Grace,Spend,allowance-distribution,22.97,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Grace,Spend,transfer-out,-5.75,GBP,"Transfer from Spend to Save",Grace
+Thomas,Spend,transfer-out,-4.5,GBP,"Transfer from Spend to Save",Thomas
+Thomas,Spend,allowance-distribution,18.45,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Thomas,Save,transfer-in,4.5,GBP,"Transfer from Spend to Save",Thomas
+Lucy,Save,transfer-in,2.25,GBP,"Transfer from Spend to Save",Tom
+Lucy,Spend,allowance-distribution,9.47,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Lucy,Spend,transfer-out,-2.25,GBP,"Transfer from Spend to Save",Tom
+Francis,Spend,allowance-distribution,6.05,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Francis,Save,transfer-in,1.5,GBP,"Transfer from Spend to Save",Tom
+Francis,Spend,transfer-out,-1.5,GBP,"Transfer from Spend to Save",Tom
+Bridget,Save,transfer-in,1.5,GBP,"Transfer from Spend to Save",Tom
+Bridget,Spend,allowance-distribution,5.53,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Bridget,Spend,transfer-out,-1.5,GBP,"Transfer from Spend to Save",Tom
+Peter,Save,transfer-in,0.75,GBP,"Transfer from Spend to Save",Tom
+Peter,Spend,transfer-out,-0.75,GBP,"Transfer from Spend to Save",Tom
+Peter,Spend,allowance-distribution,3.36,GBP,"Allowance distribution for period ending 2027-03-31",Tom
+Dominic,Savings,deposit,20,EUR,"Easter money from Granny",Tom
+Anna,Spend,deposit,20,EUR,"Easter money from Granny",Tom
+Anna,Spend,deposit,20,GBP,"April clothes money",Tom
+Anna,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Tom
+Anna,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Tom
+Patrick,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Tom
+Patrick,Spend,deposit,20,GBP,"April clothes money",Tom
+Patrick,Spend,deposit,15,EUR,"Easter money from Granny",Tom
+Patrick,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Tom
+Grace,Spend,deposit,20,GBP,"April clothes money",Tom
+Grace,Spend,transfer-out,-20,GBP,"Transfer from Spend to Clothes",Tom
+Grace,Clothes,transfer-in,20,GBP,"Transfer from Spend to Clothes",Tom
+Grace,Spend,deposit,15,EUR,"Easter money from Granny",Tom
+Thomas,Spend,deposit,10,EUR,"Easter money from Granny",Tom
+Lucy,Spend,deposit,10,EUR,"Easter money from Granny",Tom
+Francis,Spend,deposit,10,EUR,"Easter money from Granny",Tom
+Bridget,Spend,deposit,10,EUR,"Easter money from Granny",Tom
+Peter,Spend,deposit,10,EUR,"Easter money from Granny",Tom
+Patrick,Spend,withdrawal,-7.99,GBP,"Maths revision guide",Patrick
+Grace,Spend,withdrawal,-6,GBP,"Lucy's birthday present",Grace
+Lucy,Spend,deposit,20,GBP,"Birthday money from her godparents",Clare
+Thomas,Spend,withdrawal,-5,GBP,"Spending money for camp",Thomas
+Lucy,Spend,withdrawal,-12,GBP,"Toy shop",Lucy
+Anna,Spend,withdrawal,-9.5,GBP,"Cinema",Anna
+Patrick,Clothes,withdrawal,-35,GBP,"Trainers",Patrick
+Dominic,Savings,allowance-distribution,16,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Anna,Spend,allowance-distribution,25.19,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Anna,Spend,allowance-distribution,0.87,GBP,"Allowance correction for period ending 2027-03-31",Clare
+Anna,Spend,transfer-out,-6.25,GBP,"Transfer from Spend to Save",Anna
+Anna,Save,transfer-in,6.25,GBP,"Transfer from Spend to Save",Anna
+Patrick,Spend,transfer-out,-6.5,GBP,"Transfer from Spend to Save",Patrick
+Patrick,Spend,allowance-distribution,25.52,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Patrick,Save,transfer-in,6.5,GBP,"Transfer from Spend to Save",Patrick
+Grace,Spend,allowance-distribution,28.97,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Grace,Spend,transfer-out,-7.25,GBP,"Transfer from Spend to Save",Grace
+Grace,Save,transfer-in,7.25,GBP,"Transfer from Spend to Save",Grace
+Thomas,Save,transfer-in,4,GBP,"Transfer from Spend to Save",Thomas
+Thomas,Spend,transfer-out,-4,GBP,"Transfer from Spend to Save",Thomas
+Thomas,Spend,allowance-distribution,15.95,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Lucy,Spend,transfer-out,-3,GBP,"Transfer from Spend to Save",Clare
+Lucy,Save,transfer-in,3,GBP,"Transfer from Spend to Save",Clare
+Lucy,Spend,allowance-distribution,11.84,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Francis,Save,transfer-in,1.5,GBP,"Transfer from Spend to Save",Clare
+Francis,Spend,transfer-out,-1.5,GBP,"Transfer from Spend to Save",Clare
+Francis,Spend,allowance-distribution,5.84,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Bridget,Spend,transfer-out,-1.25,GBP,"Transfer from Spend to Save",Clare
+Bridget,Spend,allowance-distribution,0.03,GBP,"Allowance correction for period ending 2027-03-31",Clare
+Bridget,Spend,allowance-distribution,4.92,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Bridget,Save,transfer-in,1.25,GBP,"Transfer from Spend to Save",Clare
+Peter,Spend,allowance-distribution,3.72,GBP,"Allowance distribution for period ending 2027-04-30",Clare
+Peter,Save,transfer-in,1,GBP,"Transfer from Spend to Save",Clare
+Peter,Spend,transfer-out,-1,GBP,"Transfer from Spend to Save",Clare
