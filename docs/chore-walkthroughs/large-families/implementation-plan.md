@@ -17,7 +17,7 @@ David made these on 21 December 2026, after reading the three reports.
 - **A change of allowance part-way through a period is paid pro rata by days.**
 - **Time off can repeat.** "Away every other week from Friday" covers all of a person's jobs and routine steps, including jobs added later.
 - **This queue comes first in Next up**, before the remaining 7.7 migration work.
-- **Waiting for David:** how children record jobs on the shared kitchen screen. Section 9 holds both options until he chooses.
+- **The kitchen screen gets a "Who's ticking?" strip** ([section 9](#9-the-shared-kitchen-screen)), which David chose after trying it on a copy of the real tablet screen. Picking who's ticking lets that person tick and do nothing else. Anything more needs a full sign-in, with their PIN if they have one. David took the recommended answers on PINs, parents, the view, time limits and the countdown, which section 9 lists.
 
 Decided while planning. These are easy to change if David disagrees:
 
@@ -25,6 +25,7 @@ Decided while planning. These are easy to change if David disagrees:
 - **Copying a job and a Family view grouped by person are in scope** (sections 3 and 4). Both answer measured setup and day-list costs.
 - **A payday split rule** ("10% to Give, 30% to Save") and **dusk and dawn windows** go to the idea backlog. Each came from one family, as an inference, not a measured cost.
 - **A main currency in Settings** (section 1). The money forms need one family default, and nothing stores one today.
+- **A device is a shared screen when a parent says so,** once, on that device (section 9, step 2). A full sign-in there is short and returns to the kitchen view. A personal phone keeps today's behaviour.
 
 ## 1. Money in the family's currency
 
@@ -266,25 +267,56 @@ With repeating time off, custody jobs become plain daily jobs.
 
 **All three families · sign-ins.** The kitchen screen took 330 sign-ins in 35 days (Kesslers), 80 in 42 (Hayes–Tran) and 1,147 in 61 (Brennans). The Brennans' picker listed all 14 people, including a toddler and a newborn.
 
-**David is choosing between two designs**, after trying both in a mockup on 21 December 2026. Delete the one he doesn't choose before starting.
+**David chose a "Who's ticking?" strip on 21 December 2026.** He tried it on a [copy of the Brennans' tablet screen](kitchen-screen-mockup.html).
 
-Either way:
+- **Picking who's ticking is not a sign-in.** It lets that person tick and un-tick jobs, their own or anyone's, and do nothing else.
+- **Anything that needs a signed-in person asks for a full sign-in.** The sign-in is already set to the ticker and asks for their PIN if they have one.
+- **Ticking a job with nobody named was turned down.** When one child ticks for another, the family needs to know who did it.
 
-1. Add "Show on the sign-in screen" to each member's card in Settings, on by default. Turn it off for someone with no jobs and no money, such as a baby. The picker and the Family view's person list leave them out.
+**Why not real sign-ins.** This comes from the code and the [migration plan](../../powersync-migration.md#one-database-per-person); nobody has timed it on the tablet.
 
-**Option A · Tap the job.**
+- On PowerSync the server checks every sign-in, so a sign-in can't happen offline.
+- Each person has their own local database, and a switch opens and fills it. The spike measured 0.25 to 0.75 s.
+- The ticker stays on the shared sign-in that the screen already uses when nobody is signed in. Switching is therefore instant, and it works offline.
 
-2. On a signed-out shared screen, a child without a PIN ticks their own job straight from the Family view. It is recorded as done by them, with no recorder, and the status line says "Recorded as Francis · Undo". A child with a PIN, and a parent, still sign in, and the job's button says so with a lock.
-3. Write it through the common completion path with the shared-device session as the device and the child as the person. The write rules accept it only from an activated device with nobody signed in, only for a child without a PIN, and only for that child's own job on the family's today.
-4. Undo lasts until the next tap or a minute, whichever comes first.
+**David's answers.** He took the recommended answer each time:
 
-**Option B · Quick switch.**
+- **No PIN to tick,** even for someone who has one. Any child may already tick anyone's job, so a PIN would only guard the name in "marked by".
+- **Parents are in the strip** and tick as a child does: today's jobs only. Marking a job not done, another day's jobs and editing all ask for their PIN.
+- **Picking yourself keeps the Family view.** With Group by person on (section 4, step 6), the ticker's group comes first.
+- **A child's full sign-in on a shared screen ends after 3 minutes untouched.** A parent's still ends after 15.
+- **The countdown and a routine's Run count as ticking.**
+- **The ticker ends** 3 minutes after the screen was last touched, when Done is pressed, or when someone else is picked.
 
-2. Signing in on a shared screen lasts three minutes after the last tap, then returns to the Family view.
-3. A row above the list, "Who's ticking?", holds the last four people to sign in on that device as one-tap buttons, plus "Someone else" for the picker.
-4. Tapping a job while nobody is signed in points to that row instead of opening the picker.
+Steps:
 
-**Pass when** the Brennans' busiest morning, replayed at the tablet, needs at most one tap per job for children without PINs (A), or one switch per child (B). The babies do not appear. Undo, PINs, the recorder, two devices and offline all behave as they do today.
+1. **Who appears.** Add "Show on the sign-in screen" to each member's card in Settings, on by default. Turn it off for someone with no jobs and no money, such as a baby. The picker, the strip, "Someone else" and the Family view's person list all leave that person out.
+2. **A shared screen.** Settings gains a "This device" card with the switch "This is a shared screen". A parent turns it on once on the kitchen tablet. The setting is kept in the device's own storage and never synced. The sign-in dialog's "Shared device mode" for parents starts from it.
+3. **The ticker.** On a device whose session is the shared sign-in, the device keeps:
+   - who is ticking and when the screen was last touched, in its own storage, never synced;
+   - the last four people who ticked on it.
+
+   The ticker clears after 3 minutes untouched, at Done, and when a full sign-in starts. A screen with someone signed in never has a ticker, so personal phones don't change. Provide it with the session (`components/sync/session.tsx`). The day list, routine rows, a task series inside a chore row and the countdown then record `signed-in member ?? ticker` as the person who acted.
+4. **The strip.** The grey strip above the list (`ChoresTracker.tsx`, today "Shared device · Viewing Family") becomes "Who's ticking?". It shows the last four people as face buttons, and "Someone else", which opens the picker titled "Who's ticking?" and asks for no PIN. Once someone is picked the strip reads "Francis is ticking · Viewing Family", highlights their face and offers Done.
+5. **Asking at the job.** With nobody ticking, tapping a job, a routine step or a task opens "Who's ticking?" next to it. The job's own person comes first, then the most recent tickers, then "Someone else". The person chosen gets the tick and becomes the ticker.
+6. **The person button** (`UserMenu.tsx`) shows the ticker with a ring. Its menu offers "Sign in as Francis", "Someone else is ticking" and "Done ticking".
+7. **The write rules.** Today every rule refuses the shared sign-in, because it names nobody. In `packages/data/src/policy/tables.ts` let it:
+   - insert and update `chore_completions` under a child's checks, with `marked_by` left empty (the job's own person ticked it) or naming a family member;
+   - insert `history_events` and their `history_event_members` for those ticks, with `actor_id` naming a family member;
+   - start and change a `countdown_runs` row for any family member. The screen offers only the ticker's own run.
+
+   Everything else stays refused: money, messages, chores, settings. The server can't check that the person named was at the screen. That is the honesty "Tap to enter" already has for children without a PIN, now also for people with one, by David's first answer. Add the shared sign-in's cells to `test/integration/server/write-rules-matrix.node.test.ts`.
+8. **Going further.** Anything that needs a signed-in person opens a sign-in already set to the ticker: Dashboard, Discuss this, money, messages, a parent's action. It says "Francis, sign in to discuss this". Without a PIN it takes one tap; otherwise it asks for the PIN. It also offers "Not Francis? Choose someone else". With nobody ticking, it is today's "Who are you?".
+9. **A full sign-in on a shared screen steps in.** In `packages/data/src/session/manager.ts`, any sign-in on a shared screen steps in over the shared sign-in, as a parent's does today. Signing out or timing out then returns to the kitchen view at once, offline too. In `sign-in-timing.ts`, a child who stepped in is signed out after 3 minutes untouched and a parent after 15. A session that stepped in already ignores "Remember me". On a device that isn't a shared screen, a sign-in behaves as it does today.
+
+**Pass when:**
+
+- The Brennans' busiest morning, replayed at the tablet, takes one tap per job once a child is picked, and at most two for the first job of a child who walks up. The only sign-ins left are for going beyond ticking. Section 10 measures this.
+- Every tick says who made it: `marked_by` on someone else's job, and the history entry's actor on every tick.
+- With the tablet offline, ticking and changing who's ticking both work. The ticks arrive, naming the ticker, when the tablet is back online.
+- The write-rules matrix shows the shared sign-in ticking, un-ticking, running a countdown and writing those history entries, and refused for everything else.
+- A parent picked in the strip gets only what a child gets. A child's full sign-in from the strip returns to the kitchen view after 3 minutes untouched, offline too. A parent's returns after 15.
+- The babies do not appear. Undo, PINs, two devices and a personal phone all behave as they do today.
 
 ## 10. The large families again
 
@@ -300,7 +332,7 @@ Keep the first reports. Add a comparison to the [README](README.md) of what each
 | --- | --- |
 | [Kesslers](ohio-homestead/report.md) | Zones 28 each after the sick days. The spring-break pause lands on the right days. No currency pick on a withdrawal. |
 | [Hayes–Tran](nsw-blended/report.md) | Entered without fortnightly rules. No routine step for an absent child. Liam's time off saves. Balances in whole cents. |
-| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid £11.33. Sign-ins measured against the chosen kitchen design. |
+| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid £11.33. Taps and sign-ins at the tablet, measured with the "Who's ticking?" strip. |
 
 ## Delivery and checks
 

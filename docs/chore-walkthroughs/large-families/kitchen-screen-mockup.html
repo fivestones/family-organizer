@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitchen tablet: who's ticking (mockup on the real Chores screen)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9e7e3;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:#0a0a0a}
+.intro{max-width:800px;margin:0 auto;padding:18px 16px 10px;font-size:14px;line-height:1.5;color:#3f3f46}
+.intro h1{font-size:18px;margin:0 0 4px;color:#0a0a0a;font-weight:600}
+.intro ul{margin:6px 0 0;padding-left:18px}
+.controls{max-width:800px;margin:0 auto;padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap}
+.controls button{font:inherit;font-size:13px;border:1px solid #d4d4d8;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+#fit{margin:0 auto 32px;width:800px;transform-origin:top left}
+.tab{position:relative;width:800px;height:1280px;background:#fff;overflow:hidden;border-radius:18px;box-shadow:0 8px 30px rgba(0,0,0,.12)}
+/* header */
+.hdr{height:64px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;gap:18px}
+.logo{font-size:20px;font-weight:500;letter-spacing:-.2px;margin-right:18px}
+.nav{font-size:15px;padding:8px 12px;border-radius:8px;cursor:pointer;background:none;border:none;font-family:inherit;color:inherit}
+.nav.on{background:#f4f4f5}
+.synced{font-size:13px;color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:999px;padding:3px 10px;margin-left:24px}
+.date{font-size:15px;margin-left:auto}
+.me{width:36px;height:36px;border-radius:50%;background:#f4f4f5;border:1px solid #e4e4e7;display:grid;place-items:center;font-size:15px;cursor:pointer;position:relative}
+.me.tick{box-shadow:0 0 0 3px #22c55e}
+.me .badge{position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:#22c55e;color:#fff;font-size:10px;display:grid;place-items:center;border:2px solid #fff}
+.discuss{position:absolute;right:16px;top:81px;font:inherit;font-size:15px;border:1px solid #e4e4e7;background:#fff;border-radius:8px;padding:8px 14px;cursor:pointer}
+/* sidebar */
+.side{position:absolute;left:32px;top:145px;width:260px;bottom:40px;border:1px solid #e4e4e7;border-radius:12px;padding:18px 16px}
+.side h2{font-size:20px;font-weight:500;margin:0 0 18px}
+.mem{display:flex;align-items:center;gap:12px;height:64px;padding:0 16px;border-radius:6px;cursor:pointer}
+.mem.sel{background:#18181b;color:#fff}
+.mem .av{width:40px;height:40px;border-radius:50%;background:#f4f4f5;color:#0a0a0a;display:grid;place-items:center;font-size:15px;flex:none}
+.mem.sel .av{background:#fff}
+.mem .nm{font-size:15px;display:flex;align-items:center;gap:6px}
+.mem .dot{width:10px;height:10px;border-radius:50%}
+.mem .xp{font-size:12px;color:#71717a}
+.mem .bal{font-size:13px;color:#71717a}
+.mem.sel .xp,.mem.sel .bal{color:#a1a1aa}
+.hidden-note{font-size:12px;color:#71717a;padding:6px 16px 0}
+/* main */
+.main{position:absolute;left:296px;top:141px;width:468px}
+.strip{background:#f4f4f5;border-radius:10px;padding:10px 12px;font-size:15px}
+.strip .top{display:flex;align-items:center;gap:8px;min-height:34px}
+.strip .top .lbl{font-weight:500}
+.strip .top .view{color:#52525b}
+.strip .top .sp{margin-left:auto}
+.btn{font:inherit;font-size:14px;border:1px solid #e4e4e7;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;color:#0a0a0a}
+.btn.dark{background:#18181b;color:#fff;border-color:#18181b}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:14px;border:1px solid #d4d4d8;background:#fff;border-radius:999px;padding:3px 12px 3px 3px;cursor:pointer;color:#0a0a0a}
+.chip .av{width:28px;height:28px;border-radius:50%;background:#f4f4f5;display:grid;place-items:center;font-size:13px}
+.chip.on{background:#18181b;color:#fff;border-color:#18181b}
+.chip.on .av{background:#22c55e;color:#fff}
+.chip.plain{padding:3px 12px}
+.note{font-size:12px;color:#71717a;margin-top:6px}
+.title{font-size:20px;font-weight:500;margin:22px 0 4px}
+.sub{color:#71717a;font-size:15px;margin-bottom:12px}
+.carousel{display:flex;align-items:center;justify-content:space-between;margin:18px 14px 16px}
+.arrow{width:40px;height:40px;border:1px solid #e4e4e7;border-radius:8px;display:grid;place-items:center;font-size:18px;background:#fff}
+.day{width:68px;text-align:center;font-size:13px;padding:8px 0;border-radius:8px}
+.day b{display:block;font-size:20px;font-weight:400;margin-top:2px}
+.day.on{background:#18181b;color:#fff}
+.filter{width:40px;height:40px;border:1px solid #e4e4e7;border-radius:8px;display:grid;place-items:center;margin-bottom:16px;color:#52525b}
+.sec{font-size:12px;letter-spacing:2px;padding:4px 12px;border-radius:999px;margin:10px 12px 8px;color:#166534;background:#dcfce7}
+.row{position:relative;display:flex;align-items:center;gap:14px;background:#f8f8fa;border-radius:4px;margin:0 12px 8px;padding:8px 10px;min-height:82px}
+.ring{flex:none;width:62px;text-align:center;cursor:pointer;background:none;border:none;padding:0;font:inherit;color:inherit}
+.ring .c{width:58px;height:58px;border-radius:50%;border:2px solid #f59e0b;display:grid;place-items:center;background:#f4f4f5;margin:0 auto;font-size:15px;transition:border .15s}
+.ring.done .c{border:6px solid #22c55e}
+.ring .n{font-size:12px;color:#52525b;margin-top:2px}
+.jt{font-size:17px}
+.pills{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:12px;color:#52525b}
+.pill{border-radius:999px;padding:2px 8px;font-size:12px}
+.pill.win{background:#e0f2fe;color:#075985;border:1px solid #bae6fd}
+.pill.ok{background:#dcfce7;color:#166534;border:1px solid #bbf7d0}
+.pill.wait{background:#f1f5f9;color:#334155;border:1px solid #e2e8f0}
+/* popover, modal, toast */
+.pop{position:absolute;z-index:20;left:70px;top:70px;width:330px;background:#fff;border:1px solid #e4e4e7;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px}
+.pop h3{margin:0 0 2px;font-size:15px;font-weight:600}
+.pop p{margin:0 0 8px;font-size:13px;color:#71717a}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);z-index:30;display:grid;place-items:center}
+.modal{width:448px;background:#fff;border-radius:10px;padding:24px;position:relative}
+.modal h3{margin:0;font-size:18px;font-weight:500}
+.modal .s{color:#71717a;font-size:14px;margin:4px 0 18px}
+.x{position:absolute;right:16px;top:14px;border:none;background:none;font-size:20px;cursor:pointer;color:#52525b}
+.faces{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 8px}
+.face{background:none;border:none;cursor:pointer;font:inherit;color:inherit;text-align:center}
+.face .av{width:68px;height:68px;border-radius:50%;background:#f4f4f5;display:grid;place-items:center;font-size:22px;margin:0 auto 6px}
+.face .k{font-size:12px;color:#71717a}
+.pin{display:flex;gap:8px;margin-top:14px}
+.pin input{flex:1;font:inherit;font-size:15px;border:1px solid #d4d4d8;border-radius:8px;padding:8px 10px}
+.err{color:#b91c1c;font-size:13px;margin-top:6px;min-height:18px}
+.link{background:none;border:none;font:inherit;font-size:13px;color:#52525b;text-decoration:underline;cursor:pointer;padding:0;margin-top:10px}
+.toast{position:absolute;right:16px;bottom:24px;width:388px;background:#fff;border:1px solid #e4e4e7;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.08);padding:16px 18px;font-size:15px;z-index:25;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.toast .t2{font-size:13px;color:#71717a;margin-top:2px}
+.menu{position:absolute;right:16px;top:58px;width:240px;background:#fff;border:1px solid #e4e4e7;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.12);z-index:28;padding:6px;font-size:14px}
+.menu .lab{padding:8px 10px;font-weight:500}
+.menu .lab small{display:block;font-weight:400;color:#71717a;font-size:12px;margin-top:2px}
+.menu button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;background:none;border:none;padding:8px 10px;border-radius:6px;cursor:pointer}
+.menu button:hover{background:#f4f4f5}
+.menu hr{border:none;border-top:1px solid #e4e4e7;margin:4px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Who's ticking: the kitchen tablet's Chores page, nobody signed in</h1>
+  This copies the Brennans' real tablet screen (800 × 1280). Only the grey strip at the top of the list, the circle you tap on a job and the person button at the top right are new. Things to try:
+  <ul>
+    <li>Tap a face in the strip, then tap job circles. Your own job just ticks; a sibling's says who recorded it.</li>
+    <li>Press Reset, then tap a job with nobody ticking: it asks who you are right there.</li>
+    <li>While someone is ticking, press <b>Discuss this</b> or <b>Dashboard</b>: only then is there a sign-in, already set to that person. Thomas and the parents have PINs.</li>
+  </ul>
+</div>
+<div class="controls">
+  <button onclick="skip()">⏱ Leave it untouched for 3 minutes</button>
+  <button onclick="reset()">Reset</button>
+</div>
+<div id="fit"><div class="tab" id="tab"></div></div>
+
+<script>
+const M=[
+ ["Clare","#0f766e","parent"],["Tom","#d946ef","parent"],["Dominic","#ec4899"],["Anna","#3b82f6"],["Patrick","#f59e0b"],["Grace","#f97316"],
+ ["Thomas","#8b5cf6",null,true],["Lucy","#14b8a6"],["Francis","#ef4444"],["Bridget","#a855f7"],["Peter","#84cc16"],["Rose","#22c55e"],
+ ["Martha","#0ea5e9","hidden"],["Bernadette","#eab308","hidden"]];
+const INFO=Object.fromEntries(M.map(([n,c,r,p])=>[n,{c,parent:r==="parent",hidden:r==="hidden",pin:r==="parent"||!!p}]));
+const JOBS=[
+ {t:"Put the bowls out",w:"Francis",win:"Before 7:45 AM"},
+ {t:"Set the table",w:"Bridget",win:"Before 7:45 AM"},
+ {t:"Feed the cat",w:"Peter",win:"Morning"},
+ {t:"Unload the dishwasher",w:"Thomas",win:"Morning"},
+ {t:"Hoover the lounge",w:"Lucy",win:"Before 9:45 AM"},
+ {t:"Sweep the kitchen",w:"Francis",win:"Before 9:45 AM"}];
+let s;
+function reset(){s={ticker:null,full:null,recent:["Francis","Bridget","Lucy","Peter"],done:{},view:"All",pop:null,modal:null,toast:null,menu:false,pending:null,pinFor:null,err:""};draw()}
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const av=n=>n[0];
+function bump(n){s.recent=[n,...s.recent.filter(x=>x!==n)].slice(0,4)}
+function draw(){
+ const T=s.full||s.ticker;
+ let h=`<div class="hdr"><span class="logo">Family Organizer</span><button class="nav" onclick="need('open the Dashboard')">Dashboard</button><span class="nav on">Chores&nbsp;&nbsp;⌄</span><span class="nav">≡</span><span class="synced">☁ Synced</span><span class="date">Monday, March 1, 2027</span>`+
+  `<button class="me ${s.ticker&&!s.full?'tick':''}" aria-label="Person menu" onclick="s.menu=!s.menu;draw()">${T?av(T):'👤'}${s.ticker&&!s.full?'<span class="badge">✓</span>':''}</button></div>`;
+ h+=`<button class="discuss" onclick="need('discuss this')">💬 Discuss this</button>`;
+ // sidebar
+ h+=`<div class="side"><h2>Family Members</h2>`+
+  `<div class="mem ${s.view==='All'?'sel':''}" onclick="s.view='All';draw()"><span class="av">All</span><span class="nm">All</span></div>`+
+  M.filter(([n])=>!INFO[n].hidden).map(([n,c])=>`<div class="mem ${s.view===n?'sel':''}" onclick="s.view='${n}';draw()"><span class="av">${av(n)}</span><span><span class="nm"><span class="dot" style="background:${c}"></span>${n} <span class="xp">${xp(n)} XP</span></span><span class="bal">No balance</span></span></div>`).join('')+
+  `<div class="hidden-note">Martha and Bernadette are left out: "Show on the sign-in screen" is off for them.</div></div>`;
+ // main
+ h+=`<div class="main">${strip()}<div class="title">Chores for Mon 1 Mar</div><div class="sub">${s.view==='All'?'All family members':s.view}</div><button class="btn">View all chores</button>`+
+  `<div class="carousel"><span class="arrow">‹</span><span class="day">Sat<b>27</b></span><span class="day">Sun<b>28</b></span><span class="day on">Mon<b>1</b></span><span class="day">Tue<b>2</b></span><span class="day">Wed<b>3</b></span><span class="arrow">›</span></div>`+
+  `<div class="filter">⚙︎</div><div class="sec">NOW</div>`+
+  JOBS.map((j,i)=>({j,i})).filter(({j})=>s.view==='All'||j.w===s.view).map(({j,i})=>row(j,i)).join('')+`</div>`;
+ if(s.toast) h+=`<div class="toast" role="status"><div>${s.toast.a}${s.toast.b?`<div class="t2">${s.toast.b}</div>`:''}</div>${s.toast.undo!=null?`<button class="btn" onclick="undo(${s.toast.undo})">Undo</button>`:''}</div>`;
+ if(s.menu) h+=menu();
+ if(s.modal) h+=modal();
+ document.getElementById('tab').innerHTML=h;
+ const pi=document.getElementById('pinin'); if(pi) pi.focus();
+}
+function xp(n){return JOBS.filter((j,i)=>j.w===n&&s.done[i]).length}
+function strip(){
+ if(s.full) return `<div class="strip"><div class="top"><span>Signed in as ${s.full}</span>&nbsp;<span class="view">Viewing ${s.view==='All'?'Family':s.view}</span><span class="sp"></span><button class="btn" onclick="signOut()">Sign out</button></div><div class="note">A full sign-in, as today. Back to the kitchen view after a few minutes untouched.</div></div>`;
+ const chips=s.recent.map(n=>`<button class="chip ${s.ticker===n?'on':''}" onclick="pick('${n}')"><span class="av">${s.ticker===n?'✓':av(n)}</span>${n}</button>`).join('')+`<button class="chip plain" onclick="openAll(null)">Someone else</button>`;
+ if(!s.ticker) return `<div class="strip"><div class="top"><span class="lbl">Who's ticking?</span><span class="sp"></span><span class="view">Viewing ${s.view==='All'?'Family':s.view}</span></div><div class="chips">${chips}</div></div>`;
+ return `<div class="strip" style="background:#f0fdf4"><div class="top"><span class="lbl">${s.ticker} is ticking</span>&nbsp;<span class="view">· Viewing ${s.view==='All'?'Family':s.view}</span><span class="sp"></span><button class="btn" onclick="stop()">Done</button></div><div class="chips">${chips}</div><div class="note">Ticks are recorded as ${s.ticker}'s until someone else is picked, Done is pressed, or nobody touches the screen for 3 minutes.</div></div>`;
+}
+function row(j,i){
+ const d=!!s.done[i];
+ let r=`<div class="row"><button class="ring ${d?'done':''}" onclick="tap(${i})" aria-label="${d?'Done':'Tick'} ${esc(j.t)} for ${j.w}"><div class="c">${av(j.w)}</div><div class="n">${j.w}</div></button><div><div class="jt">${esc(j.t)}</div><div class="pills"><span class="pill win">${j.win}</span>XP: 1 ${d?'<span class="pill ok">✓ Done</span>':'<span class="pill wait">in 1h 20m</span>'}${d&&s.by&&s.by[i]&&s.by[i]!==j.w?`<span style="color:#71717a">· marked by ${s.by[i]}</span>`:''}</div></div>`;
+ if(s.pop===i){
+  const first=[j.w,...s.recent.filter(n=>n!==j.w)].slice(0,4);
+  r+=`<div class="pop" role="dialog" aria-label="Who's ticking?"><h3>Who's ticking?</h3><p>${esc(j.t)} is ${j.w}'s job.</p><div class="chips" style="margin-top:0">`+
+   first.map(n=>`<button class="chip" onclick="pick('${n}',${i})"><span class="av">${av(n)}</span>${n}</button>`).join('')+
+   `<button class="chip plain" onclick="openAll(${i})">Someone else</button></div><button class="link" onclick="s.pop=null;draw()">Cancel</button></div>`;
+ }
+ return r+`</div>`;
+}
+function menu(){
+ if(s.full) return `<div class="menu"><div class="lab">${s.full}<small>Signed in</small></div><hr><button onclick="signOut()">Sign out</button></div>`;
+ if(s.ticker) return `<div class="menu"><div class="lab">${s.ticker} is ticking<small>Ticking only. Nothing else is open to them yet.</small></div><hr><button onclick="s.menu=false;need('go further')">Sign in as ${s.ticker}</button><button onclick="s.menu=false;openAll(null)">Someone else is ticking</button><button onclick="stop()">Done ticking</button></div>`;
+ return `<div class="menu"><div class="lab">Shared screen<small>Nobody is signed in</small></div><hr><button onclick="s.menu=false;s.modal={kind:'who',full:true};draw()">Log in</button></div>`;
+}
+function modal(){
+ const m=s.modal;
+ if(m.kind==='who'){
+  const list=M.filter(([n])=>!INFO[n].hidden);
+  return `<div class="scrim"><div class="modal"><button class="x" onclick="s.modal=null;draw()" aria-label="Close">×</button><h3>${m.full?'Who are you?':"Who's ticking?"}</h3><div class="s">${m.full?'Select your profile to log in.':'Tap your face. Ticking needs no PIN.'}</div><div class="faces">`+
+   list.map(([n])=>`<button class="face" onclick="${m.full?`fullStart('${n}')`:`pick('${n}',${m.job==null?'null':m.job})`}"><div class="av">${av(n)}</div>${n}<div class="k">${INFO[n].parent?'Parent':m.full&&INFO[n].pin?'PIN required':m.full?'Tap to enter':''}</div></button>`).join('')+`</div></div></div>`;
+ }
+ if(m.kind==='signin'){
+  const n=m.who,p=INFO[n].pin;
+  return `<div class="scrim"><div class="modal"><button class="x" onclick="s.modal=null;draw()" aria-label="Close">×</button><h3>${n}, sign in to ${m.why}</h3><div class="s">${p?`Ticking needed no PIN. This does.`:`${n} has no PIN, so one tap does it.`}</div>`+
+   (p?`<form class="pin" onsubmit="event.preventDefault();pinGo()"><input id="pinin" inputmode="numeric" maxlength="4" placeholder="Enter PIN" aria-label="PIN"><button class="btn dark">Sign in</button></form><div class="err">${s.err}</div>`:`<button class="btn dark" onclick="fullDone('${n}')">Continue as ${n}</button>`)+
+   `<div><button class="link" onclick="s.modal={kind:'who',full:true};draw()">Not ${n}? Choose someone else</button></div></div></div>`;
+ }
+ return '';
+}
+function pick(n,job){
+ s.ticker=n;bump(n);s.pop=null;s.modal=null;s.menu=false;s.toast=null;
+ if(job!=null) return tickAs(job,n);
+ draw();
+}
+function openAll(job){s.pop=null;s.menu=false;s.modal={kind:'who',full:false,job};draw()}
+function tap(i){
+ s.menu=false;
+ const who=s.full||s.ticker;
+ if(!who){s.pop=s.pop===i?null:i;s.toast=null;draw();return}
+ tickAs(i,who);
+}
+function tickAs(i,who){
+ s.by=s.by||{};
+ const j=JOBS[i];
+ if(s.done[i]){s.done[i]=false;s.toast={a:`Not done · ${esc(j.t)}`};draw();return}
+ s.done[i]=true;s.by[i]=who;
+ s.toast=who===j.w?{a:'Chore Marked Done',b:esc(j.t)}:{a:`Done for ${j.w}`,b:`Recorded by ${who}`,undo:i};
+ draw();
+}
+function undo(i){s.done[i]=false;s.toast=null;draw()}
+function stop(){s.ticker=null;s.menu=false;s.toast=null;draw()}
+function need(why){
+ s.menu=false;s.toast=null;
+ if(s.full){s.toast={a:`${s.full} is signed in`,b:`It would ${why} here. This mockup stays on Chores.`};draw();return}
+ if(!s.ticker){s.modal={kind:'who',full:true};draw();return}
+ s.err="";s.modal={kind:'signin',who:s.ticker,why};draw();
+}
+function fullStart(n){s.err="";s.modal={kind:'signin',who:n,why:'go on'};draw()}
+function pinGo(){const v=document.getElementById('pinin').value;if(!/^\d{4}$/.test(v)){s.err='Enter the 4-digit PIN.';draw();return}fullDone(s.modal.who)}
+function fullDone(n){s.full=n;s.ticker=null;bump(n);s.modal=null;s.toast={a:`Signed in as ${n}`,b:'A full sign-in: their money, messages and the rest are open.'};draw()}
+function signOut(){s.full=null;s.menu=false;s.toast={a:'Back to the kitchen view'};draw()}
+function skip(){
+ if(s.full){s.full=null;s.toast={a:'Signed out after a few minutes untouched'};}
+ else if(s.ticker){s.toast={a:`${s.ticker} stopped ticking`,b:'Nobody touched the screen for 3 minutes.'};s.ticker=null;}
+ s.pop=null;s.modal=null;s.menu=false;draw();
+}
+function fit(){const f=document.getElementById('fit');const k=Math.min(1,(window.innerWidth-16)/800);f.style.transform=`scale(${k})`;f.style.height=(1280*k)+'px';f.style.marginLeft=Math.max(8,(window.innerWidth-800*k)/2)+'px';f.style.marginRight='0'}
+window.addEventListener('resize',fit);reset();fit();
+</script>
+</body>
+</html>
