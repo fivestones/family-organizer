@@ -17,7 +17,7 @@ David made these on 21 December 2026, after reading the three reports.
 - **A change of allowance part-way through a period is paid pro rata by days.**
 - **Time off can repeat.** "Away every other week from Friday" covers all of a person's jobs and routine steps, including jobs added later.
 - **This queue comes first in Next up**, before the remaining 7.7 migration work.
-- **The kitchen screen gets a "Who's ticking?" strip** ([section 9](#9-the-shared-kitchen-screen)), which David chose after trying it on a copy of the real tablet screen. Picking who's ticking lets that person tick and do nothing else. Anything more needs a full sign-in, with their PIN if they have one. David took the recommended answers on PINs, parents, the view, time limits and the countdown, which section 9 lists.
+- **Waiting for David: the shared screen** ([section 9](#9-the-shared-kitchen-screen)). David proposed a quick switch that only lets a person tick, with a full sign-in, and their PIN if they have one, for anything more. He ruled out ticking with nobody named, because a tick for a brother or sister must say who made it. Section 9 is a design worked out from that. He has not seen its mockup yet: the file opened for him as code. He said "use your picks" to six questions before seeing it, so those answers are still open.
 
 Decided while planning. These are easy to change if David disagrees:
 
@@ -25,7 +25,7 @@ Decided while planning. These are easy to change if David disagrees:
 - **Copying a job and a Family view grouped by person are in scope** (sections 3 and 4). Both answer measured setup and day-list costs.
 - **A payday split rule** ("10% to Give, 30% to Save") and **dusk and dawn windows** go to the idea backlog. Each came from one family, as an inference, not a measured cost.
 - **A main currency in Settings** (section 1). The money forms need one family default, and nothing stores one today.
-- **A device is a shared screen when a parent says so,** once, on that device (section 9, step 2). A full sign-in there is short and returns to the kitchen view. A personal phone keeps today's behaviour.
+- **A device is a shared screen when a parent says so,** once, on that device (section 9, step 2, which is still waiting for David). A full sign-in there is short and returns to the kitchen view. A personal phone keeps today's behaviour.
 
 ## 1. Money in the family's currency
 
@@ -267,11 +267,15 @@ With repeating time off, custody jobs become plain daily jobs.
 
 **All three families · sign-ins.** The kitchen screen took 330 sign-ins in 35 days (Kesslers), 80 in 42 (Hayes–Tran) and 1,147 in 61 (Brennans). The Brennans' picker listed all 14 people, including a toddler and a newborn.
 
-**David chose a "Who's ticking?" strip on 21 December 2026.** He tried it on a [copy of the Brennans' tablet screen](kitchen-screen-mockup.html).
+**Proposed, waiting for David.** This design is worked out from what David said on 21 December 2026. He has not seen it yet: the [mockup on a copy of the Brennans' tablet screen](kitchen-screen-mockup.html) opened for him as code. Change it after he has tried it.
 
-- **Picking who's ticking is not a sign-in.** It lets that person tick and un-tick jobs, their own or anyone's, and do nothing else.
-- **Anything that needs a signed-in person asks for a full sign-in.** The sign-in is already set to the ticker and asks for their PIN if they have one.
-- **Ticking a job with nobody named was turned down.** When one child ticks for another, the family needs to know who did it.
+What David said:
+
+- **A quick switch that only works for ticking jobs,** the person's own or anyone else's.
+- **Anything else needs a full sign-in,** with their PIN if they have one. After that it is a normal sign-in.
+- **Ticking with nobody named is out.** When one child ticks for another, the family needs to know who did it.
+
+The rest of this section is the proposal: one strip, called "Who's ticking?". Picking someone in it is not a sign-in. The sign-in a person needs for anything more is already set to them.
 
 **Why not real sign-ins.** This comes from the code and the [migration plan](../../powersync-migration.md#one-database-per-person); nobody has timed it on the tablet.
 
@@ -279,7 +283,7 @@ With repeating time off, custody jobs become plain daily jobs.
 - Each person has their own local database, and a switch opens and fills it. The spike measured 0.25 to 0.75 s.
 - The ticker stays on the shared sign-in that the screen already uses when nobody is signed in. Switching is therefore instant, and it works offline.
 
-**David's answers.** He took the recommended answer each time:
+**Answers still to confirm.** David said "use your picks" to these before seeing the mockup:
 
 - **No PIN to tick,** even for someone who has one. Any child may already tick anyone's job, so a PIN would only guard the name in "marked by".
 - **Parents are in the strip** and tick as a child does: today's jobs only. Marking a job not done, another day's jobs and editing all ask for their PIN.
@@ -332,7 +336,7 @@ Keep the first reports. Add a comparison to the [README](README.md) of what each
 | --- | --- |
 | [Kesslers](ohio-homestead/report.md) | Zones 28 each after the sick days. The spring-break pause lands on the right days. No currency pick on a withdrawal. |
 | [Hayes–Tran](nsw-blended/report.md) | Entered without fortnightly rules. No routine step for an absent child. Liam's time off saves. Balances in whole cents. |
-| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid £11.33. Taps and sign-ins at the tablet, measured with the "Who's ticking?" strip. |
+| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid £11.33. Taps and sign-ins at the tablet, measured with the shared-screen design David settles on. |
 
 ## Delivery and checks
 
