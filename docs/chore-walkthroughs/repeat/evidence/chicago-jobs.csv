@@ -1,0 +1,5 @@
+title,start_date,rrule,rotation_type,is_joint,weight,reward_amount,reward_currency,exdates,people
+Pack tomorrow’s bag,2026-11-02,FREQ=DAILY,none,False,1,,,{},Zoe Max Ada
+Clear dinner dishes,2026-11-02,FREQ=DAILY,daily,False,2,,,{},Zoe Max
+Fill dog bowl,2026-11-02,FREQ=DAILY,none,False,1,,,{},Ada
+Wash the van,2026-11-07,FREQ=WEEKLY;BYDAY=SA,none,False,,3,USD,{},Zoe Max
