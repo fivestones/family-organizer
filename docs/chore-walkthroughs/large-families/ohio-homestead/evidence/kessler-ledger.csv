@@ -1,0 +1,105 @@
+when (UTC),child,envelope,kind,amount,description,entered by
+2027-03-06T19:30,Naomi,Spend,deposit,30.00,"Egg sales, 6 dozen",Miriam
+2027-03-09T01:30,Ezra,Spend,allowance-distribution,6.42,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Ezra,Spend,transfer-out,-0.75,Transfer from Spend to Give,Ezra
+2027-03-09T01:30,Ezra,Give,transfer-in,0.75,Transfer from Spend to Give,Ezra
+2027-03-09T01:30,Ezra,Spend,transfer-out,-2.00,Transfer from Spend to Save,Ezra
+2027-03-09T01:30,Ezra,Save,transfer-in,2.00,Transfer from Spend to Save,Ezra
+2027-03-09T01:30,Naomi,Give,transfer-in,4.00,Transfer from Spend to Give,Naomi
+2027-03-09T01:30,Naomi,Save,transfer-in,12.25,Transfer from Spend to Save,Naomi
+2027-03-09T01:30,Naomi,Spend,allowance-distribution,10.70,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Naomi,Spend,transfer-out,-4.00,Transfer from Spend to Give,Naomi
+2027-03-09T01:30,Naomi,Spend,transfer-out,-12.25,Transfer from Spend to Save,Naomi
+2027-03-09T01:30,Jonah,Spend,allowance-distribution,7.52,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Hazel,Spend,allowance-distribution,4.50,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Micah,Spend,allowance-distribution,2.83,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Pearl,Spend,allowance-distribution,1.91,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:30,Levi,Spend,allowance-distribution,1.07,Allowance distribution for period ending 2027-03-07,Miriam
+2027-03-09T01:45,Jonah,Save,transfer-in,2.25,Transfer from Spend to Save,Jonah
+2027-03-09T01:45,Jonah,Spend,transfer-out,-0.75,Transfer from Spend to Give,Jonah
+2027-03-09T01:45,Jonah,Give,transfer-in,0.75,Transfer from Spend to Give,Jonah
+2027-03-09T01:45,Jonah,Spend,transfer-out,-2.25,Transfer from Spend to Save,Jonah
+2027-03-09T01:45,Hazel,Spend,transfer-out,-0.50,Transfer from Spend to Give,Hazel
+2027-03-09T01:45,Hazel,Save,transfer-in,1.25,Transfer from Spend to Save,Hazel
+2027-03-09T01:45,Hazel,Spend,transfer-out,-1.25,Transfer from Spend to Save,Hazel
+2027-03-09T01:45,Hazel,Give,transfer-in,0.50,Transfer from Spend to Give,Hazel
+2027-03-09T01:45,Micah,Save,transfer-in,0.75,Transfer from Spend to Save,Miriam
+2027-03-09T01:45,Micah,Give,transfer-in,0.25,Transfer from Spend to Give,Miriam
+2027-03-09T01:45,Micah,Spend,transfer-out,-0.75,Transfer from Spend to Save,Miriam
+2027-03-09T01:45,Micah,Spend,transfer-out,-0.25,Transfer from Spend to Give,Miriam
+2027-03-09T01:45,Pearl,Spend,transfer-out,-0.25,Transfer from Spend to Give,Miriam
+2027-03-09T01:45,Pearl,Give,transfer-in,0.25,Transfer from Spend to Give,Miriam
+2027-03-09T01:45,Pearl,Spend,transfer-out,-0.50,Transfer from Spend to Save,Miriam
+2027-03-09T01:45,Pearl,Save,transfer-in,0.50,Transfer from Spend to Save,Miriam
+2027-03-13T19:30,Naomi,Spend,deposit,15.00,"Egg sales, 3 dozen",Miriam
+2027-03-18T00:30,Ezra,Spend,allowance-distribution,8.21,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Naomi,Give,transfer-in,0.50,Transfer from Spend to Give,Naomi
+2027-03-18T00:30,Naomi,Spend,allowance-distribution,4.82,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Naomi,Spend,transfer-out,-0.50,Transfer from Spend to Give,Naomi
+2027-03-18T00:30,Naomi,Save,transfer-in,1.50,Transfer from Spend to Save,Naomi
+2027-03-18T00:30,Naomi,Spend,transfer-out,-1.50,Transfer from Spend to Save,Naomi
+2027-03-18T00:30,Jonah,Spend,allowance-distribution,4.28,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Hazel,Spend,allowance-distribution,3.21,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Micah,Spend,transfer-out,-0.75,Transfer from Spend to Save,Miriam
+2027-03-18T00:30,Micah,Spend,allowance-distribution,2.16,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Micah,Spend,transfer-out,-0.25,Transfer from Spend to Give,Miriam
+2027-03-18T00:30,Micah,Give,transfer-in,0.25,Transfer from Spend to Give,Miriam
+2027-03-18T00:30,Micah,Save,transfer-in,0.75,Transfer from Spend to Save,Miriam
+2027-03-18T00:30,Pearl,Spend,allowance-distribution,1.58,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-18T00:30,Levi,Spend,allowance-distribution,0.64,Allowance distribution for period ending 2027-03-14,Miriam
+2027-03-20T18:30,Naomi,Spend,deposit,35.00,"Egg sales, 7 dozen",Miriam
+2027-03-20T18:30,Jonah,Spend,deposit,20.00,Birthday money from Grandma and Grandpa,Miriam
+2027-03-20T18:30,Jonah,Spend,withdrawal,-28.00,Baseball cleats,Miriam
+2027-03-23T00:30,Abigail,Spend,allowance-distribution,12.00,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Ezra,Spend,transfer-out,-2.00,Transfer from Spend to Save,Ezra
+2027-03-23T00:30,Ezra,Spend,allowance-distribution,6.47,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Ezra,Spend,transfer-out,-0.75,Transfer from Spend to Give,Ezra
+2027-03-23T00:30,Ezra,Give,transfer-in,0.75,Transfer from Spend to Give,Ezra
+2027-03-23T00:30,Ezra,Save,transfer-in,2.00,Transfer from Spend to Save,Ezra
+2027-03-23T00:30,Naomi,Spend,allowance-distribution,5.88,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Naomi,Spend,deposit,6.00,"Covered the goat milking Saturday, twice",Miriam
+2027-03-23T00:30,Naomi,Spend,transfer-out,-0.50,Transfer from Spend to Give,Naomi
+2027-03-23T00:30,Naomi,Give,transfer-in,0.50,Transfer from Spend to Give,Naomi
+2027-03-23T00:30,Naomi,Spend,transfer-out,-1.75,Transfer from Spend to Save,Naomi
+2027-03-23T00:30,Naomi,Save,transfer-in,1.75,Transfer from Spend to Save,Naomi
+2027-03-23T00:30,Jonah,Spend,allowance-distribution,5.12,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Hazel,Spend,allowance-distribution,3.26,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Micah,Spend,allowance-distribution,2.57,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Pearl,Spend,allowance-distribution,1.91,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-23T00:30,Levi,Spend,allowance-distribution,0.86,Allowance distribution for period ending 2027-03-21,Miriam
+2027-03-24T21:30,Ezra,Spend,deposit,4.00,"Storm cleanup, helped Jonah",Miriam
+2027-03-27T18:30,Naomi,Spend,deposit,40.00,"Egg sales, 8 dozen",Miriam
+2027-03-29T00:30,Ezra,Give,withdrawal,-0.75,Easter offering,Miriam
+2027-03-29T00:30,Naomi,Give,withdrawal,-4.00,Easter offering,Miriam
+2027-03-29T00:30,Jonah,Give,withdrawal,-0.75,Easter offering,Miriam
+2027-03-29T00:30,Hazel,Give,withdrawal,-0.50,Easter offering,Miriam
+2027-03-29T00:30,Micah,Give,withdrawal,-0.25,Easter offering,Miriam
+2027-03-29T00:30,Pearl,Give,withdrawal,-0.25,Easter offering,Miriam
+2027-03-30T00:30,Ezra,Spend,allowance-distribution,5.76,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Naomi,Give,transfer-in,1.00,Transfer from Spend to Give,Naomi
+2027-03-30T00:30,Naomi,Spend,allowance-distribution,9.65,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Naomi,Spend,transfer-out,-1.00,Transfer from Spend to Give,Naomi
+2027-03-30T00:30,Naomi,Spend,transfer-out,-3.00,Transfer from Spend to Save,Naomi
+2027-03-30T00:30,Naomi,Save,transfer-in,3.00,Transfer from Spend to Save,Naomi
+2027-03-30T00:30,Jonah,Spend,allowance-distribution,11.57,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Hazel,Spend,allowance-distribution,8.38,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Hazel,Spend,allowance-distribution,0.12,Allowance correction for period ending 2027-03-21,Miriam
+2027-03-30T00:30,Micah,Spend,allowance-distribution,1.96,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Pearl,Spend,allowance-distribution,1.45,Allowance distribution for period ending 2027-03-28,Miriam
+2027-03-30T00:30,Levi,Spend,allowance-distribution,0.64,Allowance distribution for period ending 2027-03-28,Miriam
+2027-04-03T18:30,Naomi,Spend,deposit,40.00,"Egg sales, 8 dozen",Miriam
+2027-04-06T00:30,Ezra,Give,transfer-in,1.00,Transfer from Spend to Give,Ezra
+2027-04-06T00:30,Ezra,Spend,allowance-distribution,9.37,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Ezra,Spend,transfer-out,-1.00,Transfer from Spend to Give,Ezra
+2027-04-06T00:30,Ezra,Spend,transfer-out,-2.75,Transfer from Spend to Save,Ezra
+2027-04-06T00:30,Ezra,Save,transfer-in,2.75,Transfer from Spend to Save,Ezra
+2027-04-06T00:30,Naomi,Give,transfer-in,1.00,Transfer from Spend to Give,Naomi
+2027-04-06T00:30,Naomi,Save,transfer-in,3.25,Transfer from Spend to Save,Naomi
+2027-04-06T00:30,Naomi,Spend,allowance-distribution,11.21,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Naomi,Spend,transfer-out,-1.00,Transfer from Spend to Give,Naomi
+2027-04-06T00:30,Naomi,Spend,transfer-out,-3.25,Transfer from Spend to Save,Naomi
+2027-04-06T00:30,Jonah,Spend,allowance-distribution,5.10,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Hazel,Spend,allowance-distribution,7.50,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Micah,Spend,allowance-distribution,2.86,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Pearl,Spend,allowance-distribution,1.64,Allowance distribution for period ending 2027-04-04,Miriam
+2027-04-06T00:30,Levi,Spend,allowance-distribution,0.64,Allowance distribution for period ending 2027-04-04,Miriam
