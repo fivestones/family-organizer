@@ -1,0 +1,14 @@
+person,envelope,amount,currency
+Josh,Savings,46,AUD
+Chloe,Save,11.25,AUD
+Chloe,Spend,26.75,AUD
+Jack,Save,20,AUD
+Jack,Spend,33.78,AUD
+Liam,Save,18.5,AUD
+Liam,Spend,51.53,AUD
+Mia,Save,7.75,AUD
+Mia,Spend,5,AUD
+Ruby,Save,14.5,AUD
+Ruby,Spend,40.8,AUD
+Ollie,Save,4,AUD
+Ollie,Spend,5.7,AUD
