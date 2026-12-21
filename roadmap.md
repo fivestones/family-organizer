@@ -6,7 +6,20 @@ This file says **what to do next and how far along it is**. It does not define b
 
 ## Next up
 
-**Scope 7.7 · PowerSync chores and allowance.** Work through this queue first, before the remaining phone and browser work in [7.7](#77-the-app-built-new-on-powersync). The [three household walkthroughs](docs/chore-walkthroughs/README.md) are the baseline. The [implementation plan](docs/chore-walkthroughs/implementation-plan.md) records the decisions, dependencies and acceptance checks. These changes apply only to the migrated app. No backport to the frozen screens.
+**Scope 7.7D · Large-family fixes.** Work through this queue first, before the remaining phone and browser work in [7.7](#77-the-app-built-new-on-powersync). David placed it here on 21 December 2026. The [three large-family walkthroughs](docs/chore-walkthroughs/large-families/README.md) are the baseline, and the [implementation plan](docs/chore-walkthroughs/large-families/implementation-plan.md) records David's decisions, the order of work and the checks. Like 7.7C, these changes apply only to the migrated app.
+
+- [ ] **[7.7D.1 · Money in the family's currency](docs/chore-walkthroughs/large-families/implementation-plan.md#1-money-in-the-familys-currency)** A main currency every money form starts from, no currency question with one answer, deposits into any envelope, reasons on disabled buttons, balances kept to the unit's precision, and no Simulated Date on payday.
+- [ ] **[7.7D.2 · Pay changes part-way through a period](docs/chore-walkthroughs/large-families/implementation-plan.md#2-pay-changes-part-way-through-a-period)** Pay a mid-period raise pro rata by days, and show the split.
+- [ ] **[7.7D.3 · The chore form and the lists of chores](docs/chore-walkthroughs/large-families/implementation-plan.md#3-the-chore-form-and-the-lists-of-chores)** Pause dates right west of UTC, fortnightly jobs that reopen as saved, a first-due warning that means something, search across every status, titles told apart, copying a job, and a routine editor that asks who first.
+- [ ] **[7.7D.4 · The day list on phones and in big families](docs/chore-walkthroughs/large-families/implementation-plan.md#4-the-day-list-on-phones-and-in-big-families)** Previous and next day on a phone, named icon buttons, rows that fit at 390 px, the sync state on phones, lateness that reads right, and a Family view grouped by person.
+- [ ] **[7.7D.5 · Edits from a date](docs/chore-walkthroughs/large-families/implementation-plan.md#5-edits-from-a-date)** Store a job's versions so an edit applies from a date and paid history stays as it was.
+- [ ] **[7.7D.6 · Time off that covers only the days off](docs/chore-walkthroughs/large-families/implementation-plan.md#6-time-off-that-covers-only-the-days-off)** A stand-in for each job, turns owed back as an option, no refusal over an existing tick, routines that know who is away, and a dialog that lists only the jobs in the dates. Replaces 7.7C.7's advancing rotation.
+- [ ] **[7.7D.7 · Repeating time off](docs/chore-walkthroughs/large-families/implementation-plan.md#7-repeating-time-off)** Custody weeks and visiting children as repeating time away, covering every job and routine step.
+- [ ] **[7.7D.8 · Not today](docs/chore-walkthroughs/large-families/implementation-plan.md#8-not-today)** Skip a day's jobs, or give a person the day off, in one action.
+- [ ] **[7.7D.9 · The shared kitchen screen](docs/chore-walkthroughs/large-families/implementation-plan.md#9-the-shared-kitchen-screen)** Fewer sign-ins, and babies out of the picker. Waiting for David to choose between tapping the job and a quick switch.
+- [ ] **[7.7D.10 · The large families again](docs/chore-walkthroughs/large-families/implementation-plan.md#10-the-large-families-again)** Only after 1–9 pass, run the three families again from empty installs and compare.
+
+**Scope 7.7C · PowerSync chores and allowance, done.** The [three household walkthroughs](docs/chore-walkthroughs/README.md) were its baseline. The [implementation plan](docs/chore-walkthroughs/implementation-plan.md) records the decisions, dependencies and acceptance checks.
 
 - [x] **[7.7C.1 · First parent](docs/chore-walkthroughs/implementation-plan.md#1-first-parent)** Set up an empty household through the app with verified owner access. Done 20 December 2026 ([log](docs/chore-walkthroughs/implementation-plan.md#implementation-log), [operator steps](docs/powersync-first-parent.md)).
 - [x] **[7.7C.2 · Dates and recurrence](docs/chore-walkthroughs/implementation-plan.md#2-dates-and-recurrence)** Align the day list, weekly forms, calendar, allowance windows and local payout dates. Done 20 December 2026 ([log](docs/chore-walkthroughs/implementation-plan.md#implementation-log)). The countdown now uses the family day. Timing windows and task series still use the device clock.
@@ -18,12 +31,13 @@ This file says **what to do next and how far along it is**. It does not define b
 - [x] **[7.7C.8 · Parent workload and joint chores](docs/chore-walkthroughs/implementation-plan.md#8-parent-workload-and-joint-chores)** Review missed work, record joint jobs and pay several children without duplicate credit.
 - [x] **[7.7C.9 · New walkthroughs after all fixes](docs/chore-walkthroughs/implementation-plan.md#9-new-walkthroughs-after-all-fixes)** Only after 1–8 pass, repeat the three households from empty installs and publish separate comparisons. Done 21 December 2026 ([comparison](docs/chore-walkthroughs/repeat/README.md), [log](docs/chore-walkthroughs/implementation-plan.md#implementation-log)). The stock night window that blocked a new household's first save is fixed. Two small problems remain open, [listed in the comparison](docs/chore-walkthroughs/repeat/README.md#still-open).
 
-After the comparisons, return to the remaining Scope 7.7 migration work. Carry the new behavior into the PowerSync phone screens as they are built.
+After 7.7D, return to the remaining Scope 7.7 migration work. Carry the new behavior into the PowerSync phone screens as they are built.
 
 **Where things are written down**
 
 | Document | What it holds |
 | --- | --- |
+| [docs/chore-walkthroughs/large-families/implementation-plan.md](docs/chore-walkthroughs/large-families/implementation-plan.md) | The large-family fixes: decisions, order of work and checks ([7.7D](#next-up)) |
 | [docs/countdown-redesign.md](docs/countdown-redesign.md) | The countdown runner specification ([Scope 2](#scope-2--the-countdown-redesign)) |
 | [docs/app-system-reference.md](docs/app-system-reference.md), [docs/chores-task-series.md](docs/chores-task-series.md), [docs/calendar-system.md](docs/calendar-system.md), [docs/allowance-finance-system.md](docs/allowance-finance-system.md), [docs/additional-app-areas-reference.md](docs/additional-app-areas-reference.md) | What the app does today |
 | [docs/chore-scheduling-extras-plan.md](docs/chore-scheduling-extras-plan.md) | Chore end dates, extra days and breaks ([Scope 4](#scope-4--chore-scheduling-extras)) |
@@ -56,7 +70,7 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 4. **Chore scheduling extras.** End dates, extra days and breaks. The specification exists but predates two quarters of change, so it is audited before it is followed.
 5. **Promoted audit ideas.** The three the July audits left open that are worth doing next.
 6. **Unscheduled.** Everything else talked through but neither built nor ordered. Items move from here into numbered scopes after David decides where they belong.
-7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built. [Chore and allowance fixes](#next-up) come next, followed by the remaining phone and browser work, rehearsal and cutover.
+7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built, and the 7.7C chore and allowance fixes are done. [The large-family fixes, 7.7D,](#next-up) come next, followed by the remaining phone and browser work, rehearsal and cutover.
 
 **Scope 7 is worked ahead of the unfinished product work in Scopes 4–6**, by David's decision of 11 October 2026 — it has a deadline and they do not. It is numbered last only so that no existing link breaks. Scope 0's remaining items can run alongside it, with one exception noted there.
 
@@ -227,16 +241,16 @@ Classified in July 2026 as product decisions rather than defects. The three prom
 
 ### 6.2 The idea backlog
 
-[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 59 open items in eight groups. Counts as of 11 October 2026:
+[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 62 open items in eight groups. Counts as of 21 December 2026:
 
 | Group | Open | Notes |
 | --- | --- | --- |
 | Dashboards, daily views, and wall displays | 6 | |
 | Goals, progress, and motivation | 3 | |
-| Chores, scheduling, and chore views | 10 | Two close with [Scope 4](#scope-4--chore-scheduling-extras) |
+| Chores, scheduling, and chore views | 12 | Two close with [Scope 4](#scope-4--chore-scheduling-extras). Two came from the [large-family walkthroughs](docs/chore-walkthroughs/large-families/README.md) |
 | Task series, to-dos, and homeschool workflows | 8 | |
 | Calendar, events, views, and planning | 10 | |
-| Finance, allowance, and money tools | 8 | |
+| Finance, allowance, and money tools | 9 | The payday split rule came from the large-family walkthroughs |
 | Search, communication, and family life | 10 | |
 | Integrations, platforms, and extensibility | 4 | Routine manager closed with [Scope 2.3](#23-routines) |
 

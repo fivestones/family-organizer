@@ -61,4 +61,6 @@ Found once, and not seen where the conditions differed:
 
 **Pay frequency (inferred).** Weekly pay suited the youngest children and cost the most parent time: five paydays and 26 transfers in a month. Monthly pay was the lightest, at one screen of 8 or 9 rows. Its corrections arrive a month late, though, so a mistake like the Brennans' rota edit sits unnoticed for weeks.
 
+**The fixes** are planned in the [implementation plan](implementation-plan.md), roadmap queue 7.7D, with David's decisions of 21 December 2026.
+
 The driver that ran them lives outside the repository under `.migration/big-families/`, with each run's log and final database read.

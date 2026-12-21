@@ -9,7 +9,7 @@ This is the next work in Scope 7.7. Follow the checklist in the roadmap. Each nu
 - **PowerSync only.** Change the migrated web surfaces, their data layer and Postgres services. Keep the old app frozen. Where both versions import a UI component or date helper, create a PowerSync-specific implementation or adapter under the migrated tree. Do not change legacy behavior. Carry the tested behavior into the phone migration when those screens are ported.
 - **David chose a household payday with individual overrides.** Replace existing personal allowance schedules with the family default. Keep each person's amount, unit, envelopes, transactions and balances. Chore recurrence is independent. Adding a child without a base does not create a base allowance.
 - **David chose confirmed early credit.** A child can mark future work after explicit confirmation. Credit belongs to the due day. Keep proxy checkoffs, parent backfill and child read-only access to past days.
-- **David chose temporary exclusion with an advancing rotation.** Pass the turn to the next available participant, then continue from the person who took it.
+- **David chose temporary exclusion with an advancing rotation.** Pass the turn to the next available participant, then continue from the person who took it. *Replaced on 21 December 2026:* after the large-family walkthroughs, time off covers only the days off, with turns owed back as an option ([7.7D decisions](large-families/implementation-plan.md#decisions)).
 - **David chose household payday for fixed rewards without a base.** Show earnings when recorded. Parents authorize actual deposits. No automatic money movement.
 
 ### How payday works

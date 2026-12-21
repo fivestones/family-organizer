@@ -131,6 +131,15 @@ Already partially implemented now: the core value/weight system for chores and a
 - [ ] Use the calendar recurrence logic in chore creation:
   - Put the calendar logic for making recurrences in the chore creation.
 
+- [ ] School days and holidays:
+  - A household calendar of term dates and days with no school.
+  - Jobs marked "school days only" skip those days by themselves.
+  - From the [large-family walkthroughs](chore-walkthroughs/large-families/README.md): school jobs on Good Friday and Easter Monday counted against five Hayes–Tran children. Until then, [7.7D.8 "Not today"](chore-walkthroughs/large-families/implementation-plan.md#8-not-today) skips a day by hand.
+
+- [ ] Windows that follow the sun:
+  - A timing window tied to sunrise or sunset, for animal jobs at dusk and dawn.
+  - The [Kesslers](chore-walkthroughs/large-families/ohio-homestead/report.md) edited their dusk window by hand after the clocks changed.
+
 ## Task Series, To-Dos, and Homeschool Workflows
 
 Partially shipped now: task-series management, editing, hierarchy, day breaks, task notes, task attachments, and dashboard/day-view task completion all exist. The items below are the remaining aspirations.
@@ -280,6 +289,10 @@ Partially shipped now: the web finance system is already real and broad, and the
 - [ ] Finance UI integration:
   - Integrate the `familyMemberDetail` page more smoothly into the main interface.
   - Perhaps as a pop-up or section accessible from a family member’s chore list.
+
+- [ ] Payday split rule:
+  - Split each payday deposit between envelopes by a standing rule, such as 10% to Give and 30% to Save.
+  - The [Kesslers'](chore-walkthroughs/large-families/ohio-homestead/report.md) weekly paydays would have needed about 26 transfers a month without one (inferred).
 
 - [ ] Allowance adjustments over time:
   - Develop a system for managing changes to set allowance amounts.
