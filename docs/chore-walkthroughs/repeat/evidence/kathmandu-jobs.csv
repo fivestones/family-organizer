@@ -1,0 +1,8 @@
+title,start_date,rrule,rotation_type,is_joint,weight,reward_amount,reward_currency,exdates,people
+Put shoes away,2026-11-02,FREQ=DAILY,none,False,1,,,{},Asha Arun Nima Nila Ravi Ria Tara
+Wash supper pots,2026-11-02,FREQ=DAILY,daily,False,2,,,{},Asha Arun Nima
+Set table together,2026-11-02,FREQ=DAILY,none,True,1,,,{},Nila Ravi
+Sort socks,2026-11-02,FREQ=DAILY,none,True,0,,,{},Ria Tara
+Refill water jugs,2026-11-07,,none,False,,40,NPR,{},Asha Arun Nima
+Pair clean shoes,2026-11-08,,none,False,,20,NPR,{},Ria Ravi
+Pack baby bag,2026-11-02,FREQ=DAILY,daily,False,0,,,{},Mina Dev

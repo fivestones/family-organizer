@@ -1,0 +1,164 @@
+day,title,who,actor,state,paid,original_actor,original_paid
+2026-11-02,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-02,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-02,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-02,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-02,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-02,Put shoes away,Ravi,Mina,done,true,Mina,true
+2026-11-02,Put shoes away,Ria,Mina,done,true,Mina,false
+2026-11-02,Put shoes away,Tara,Mina,done,false,Mina,false
+2026-11-02,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-02,Set table together,Ravi,Mina,done,true,Mina,true
+2026-11-02,Sort socks,Ria,Mina,done,true,Mina,false
+2026-11-02,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-02,Wash supper pots,Asha,Asha,done,true,Asha,true
+2026-11-03,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-03,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-03,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-03,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-03,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-03,Put shoes away,Ravi,Dev,done,true,Dev,true
+2026-11-03,Put shoes away,Ria,Dev,done,true,Dev,false
+2026-11-03,Put shoes away,Tara,Dev,done,false,Dev,false
+2026-11-03,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-03,Set table together,Ravi,Dev,done,true,Dev,true
+2026-11-03,Wash supper pots,Arun,Arun,done,true,Arun,true
+2026-11-04,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-04,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-04,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-04,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-04,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-04,Put shoes away,Ravi,Ravi,done,true,Ravi,true
+2026-11-04,Put shoes away,Ria,Mina,done,true,Mina,false
+2026-11-04,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-04,Sort socks,Ria,Mina,done,true,Mina,false
+2026-11-04,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-04,Wash supper pots,Nima,Nima,done,true,Nima,true
+2026-11-05,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-05,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-05,Put shoes away,Nila,Nima,done,true,Nima,true
+2026-11-05,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-05,Put shoes away,Ravi,Dev,done,true,Dev,true
+2026-11-05,Put shoes away,Ria,Dev,done,true,Dev,false
+2026-11-05,Put shoes away,Tara,Dev,done,false,Dev,false
+2026-11-05,Set table together,Nila,Nima,done,true,Nima,true
+2026-11-05,Set table together,Ravi,Dev,done,true,Dev,true
+2026-11-05,Sort socks,Ria,Dev,done,true,Dev,false
+2026-11-05,Wash supper pots,Asha,Asha,done,true,Asha,true
+2026-11-06,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-06,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-06,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-06,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-06,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-06,Put shoes away,Ravi,Mina,done,true,Mina,true
+2026-11-06,Put shoes away,Ria,Mina,done,true,Mina,false
+2026-11-06,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-06,Set table together,Ravi,Mina,done,true,Mina,true
+2026-11-06,Sort socks,Ria,Mina,done,true,Mina,false
+2026-11-06,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-07,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-07,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-07,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-07,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-07,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-07,Put shoes away,Ria,Dev,done,true,Dev,false
+2026-11-07,Put shoes away,Tara,Dev,done,false,Dev,false
+2026-11-07,Refill water jugs,Arun,Arun,done,true,Arun,true
+2026-11-07,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-07,Set table together,Ravi,Ravi,done,true,Ravi,true
+2026-11-07,Sort socks,Ria,Dev,done,true,Dev,false
+2026-11-07,Wash supper pots,Nima,Nima,done,true,Nima,true
+2026-11-08,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-08,Pair clean shoes,Ria,Mina,done,true,Mina,false
+2026-11-08,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-08,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-08,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-08,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-08,Put shoes away,Ravi,Mina,done,true,Mina,true
+2026-11-08,Put shoes away,Ria,Mina,done,true,Mina,false
+2026-11-08,Put shoes away,Tara,Mina,done,false,Mina,false
+2026-11-08,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-08,Set table together,Ravi,Mina,done,true,Mina,true
+2026-11-08,Sort socks,Ria,Mina,done,true,Mina,false
+2026-11-08,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-08,Wash supper pots,Asha,Asha,done,true,Asha,true
+2026-11-09,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-09,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-09,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-09,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-09,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-09,Put shoes away,Ravi,Dev,done,true,Dev,true
+2026-11-09,Put shoes away,Tara,Dev,done,false,Dev,false
+2026-11-09,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-09,Set table together,Ravi,Dev,done,true,Dev,true
+2026-11-09,Sort socks,Ria,Dev,done,false,Dev,false
+2026-11-09,Wash supper pots,Arun,Arun,done,true,Arun,true
+2026-11-10,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-10,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-10,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-10,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-10,Put shoes away,Ravi,Ravi,done,true,Ravi,true
+2026-11-10,Put shoes away,Ria,Mina,done,false,Mina,false
+2026-11-10,Put shoes away,Tara,Mina,done,false,Mina,false
+2026-11-10,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-10,Set table together,Ravi,Ravi,done,true,Ravi,true
+2026-11-10,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-10,Wash supper pots,Nima,Nima,done,true,Nima,true
+2026-11-11,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-11,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-11,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-11,Put shoes away,Nila,Nima,done,true,Nima,true
+2026-11-11,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-11,Put shoes away,Ravi,Dev,done,true,Dev,true
+2026-11-11,Put shoes away,Ria,Dev,done,false,Dev,false
+2026-11-11,Set table together,Nila,Nima,done,true,Nima,true
+2026-11-11,Set table together,Ravi,Dev,done,true,Dev,true
+2026-11-11,Sort socks,Ria,Dev,done,false,Dev,false
+2026-11-11,Wash supper pots,Asha,Asha,done,true,Asha,true
+2026-11-12,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-12,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-12,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-12,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-12,Put shoes away,Ravi,Mina,done,true,Mina,true
+2026-11-12,Put shoes away,Ria,Mina,done,false,Mina,false
+2026-11-12,Put shoes away,Tara,Mina,done,false,Mina,false
+2026-11-12,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-12,Set table together,Ravi,Mina,done,true,Mina,true
+2026-11-12,Sort socks,Ria,Mina,done,false,Mina,false
+2026-11-12,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-12,Wash supper pots,Arun,Arun,done,true,Arun,true
+2026-11-13,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-13,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-13,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-13,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-13,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-13,Put shoes away,Ravi,Ravi,done,true,Ravi,true
+2026-11-13,Put shoes away,Ria,Dev,done,false,Dev,false
+2026-11-13,Set table together,Ravi,Ravi,done,true,Ravi,true
+2026-11-13,Sort socks,Ria,Dev,done,false,Dev,false
+2026-11-13,Wash supper pots,Nima,Nima,done,true,Nima,true
+2026-11-14,Pack baby bag,Mina,Mina,done,false,Mina,false
+2026-11-14,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-14,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-14,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-14,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-14,Put shoes away,Ravi,Mina,done,true,Mina,true
+2026-11-14,Put shoes away,Ria,Mina,done,false,Mina,false
+2026-11-14,Put shoes away,Tara,Mina,done,false,Mina,false
+2026-11-14,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-14,Set table together,Ravi,Mina,done,true,Mina,true
+2026-11-14,Sort socks,Ria,Mina,done,false,Mina,false
+2026-11-14,Sort socks,Tara,Mina,done,false,Mina,false
+2026-11-14,Wash supper pots,Asha,Asha,done,true,Asha,true
+2026-11-15,Pack baby bag,Dev,Dev,done,false,Dev,false
+2026-11-15,Put shoes away,Arun,Arun,done,true,Arun,true
+2026-11-15,Put shoes away,Asha,Asha,done,true,Asha,true
+2026-11-15,Put shoes away,Nila,Nila,done,true,Nila,true
+2026-11-15,Put shoes away,Nima,Nima,done,true,Nima,true
+2026-11-15,Put shoes away,Ravi,Dev,done,true,Dev,true
+2026-11-15,Put shoes away,Ria,Dev,done,false,Dev,false
+2026-11-15,Put shoes away,Tara,Dev,done,false,Dev,false
+2026-11-15,Set table together,Nila,Nila,done,true,Nila,true
+2026-11-15,Set table together,Ravi,Dev,done,true,Dev,true
+2026-11-15,Sort socks,Ria,Dev,done,false,Dev,false
+2026-11-15,Wash supper pots,Arun,Arun,done,true,Arun,true

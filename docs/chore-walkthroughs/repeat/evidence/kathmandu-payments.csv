@@ -1,0 +1,12 @@
+name,actor,period_start,period_end,revision,completed_weight,total_weight,currency,expected,actual,includes_fixed,local_pay_date,description
+Asha,Mina,2026-11-02,2026-11-08,0,13,13,NPR,350.00,350.00,0.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Arun,Mina,2026-11-02,2026-11-08,0,8,11,NPR,243.64,243.64,40.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Nima,Mina,2026-11-02,2026-11-08,0,11,11,NPR,210.00,210.00,0.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Nila,Mina,2026-11-02,2026-11-08,0,14,14,NPR,140.00,140.00,0.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Ravi,Mina,2026-11-02,2026-11-08,0,12,14,NPR,60.00,60.00,0.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Ria,Mina,2026-11-02,2026-11-08,0,7,7,NPR,20.00,20.00,20.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Asha,Dev,2026-11-09,2026-11-15,0,10,11,NPR,318.18,318.18,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
+Arun,Dev,2026-11-09,2026-11-15,0,13,13,NPR,280.00,280.00,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
+Nima,Dev,2026-11-09,2026-11-15,0,10,11,NPR,190.91,190.91,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
+Nila,Dev,2026-11-09,2026-11-15,0,13,14,NPR,130.00,130.00,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
+Ravi,Dev,2026-11-09,2026-11-15,0,14,14,NPR,70.00,70.00,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
