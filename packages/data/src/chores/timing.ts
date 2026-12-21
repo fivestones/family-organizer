@@ -8,6 +8,7 @@ import {
     normalizeSharedScheduleSettings,
     parseTimeOfDayToMinutes,
     type SharedScheduleSettings,
+    type SharedTimeBucketDefinition,
 } from '@family-organizer/shared-core';
 import { isDone } from './schedule';
 import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from './types';
@@ -16,7 +17,9 @@ import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from '.
 // is late, due now or still to come.
 //
 // Times are counted in minutes from the start of the family's day, its day boundary (3 a.m. unless the family has
-// chosen otherwise), so a window that runs past midnight is still one window. A chore timed against a household
+// chosen otherwise), so a window that runs past midnight is still one window. A window or deadline that ends at the
+// minute the next family day starts ends with this one. A named window may not run past that minute; one that
+// does ends there (see `fitWindowsToFamilyDay`). A chore timed against a household
 // moment or another chore takes that moment's real time once it has happened, and until then the time it usually
 // happens, or the fallback the chore gives.
 
@@ -77,6 +80,41 @@ function fromBoundary(minute: number | null, boundary: number): number | null {
     return minute >= boundary ? minute - boundary : 1440 - boundary + minute;
 }
 
+/**
+ * A minute of the clock that a window or deadline ends at, as minutes from the start of the family's day. Ending at
+ * the minute the next family day starts is ending with this one, at 1440. Read as a start, the same minute is 0.
+ */
+function endFromBoundary(minute: number | null, boundary: number): number | null {
+    const offset = fromBoundary(minute, boundary);
+    return offset === 0 ? 1440 : offset;
+}
+
+/** Whether a named window lies within one family day. It may end as the next family day starts, but not after. */
+export function windowFitsFamilyDay(window: Pick<SharedTimeBucketDefinition, 'startMinute' | 'endMinute'>, boundary: number): boolean {
+    const start = fromBoundary(window.startMinute, boundary);
+    const end = endFromBoundary(window.endMinute, boundary);
+    return start !== null && end !== null && end > start;
+}
+
+/**
+ * The household's schedule with each named window inside one family day: a window that would run on past the start
+ * of the next family day ends there. Only the stock windows can need it, because Settings saves no window that does.
+ * The stock "Middle of the night" runs from midnight to 4 a.m., past the stock 3 a.m. start, so a family that has
+ * never saved its schedule has it from midnight to 3 a.m.
+ */
+export function fitWindowsToFamilyDay(schedule: SharedScheduleSettings): SharedScheduleSettings {
+    const boundary = getDayBoundaryMinute(schedule);
+    if (schedule.timeBuckets.every((window) => windowFitsFamilyDay(window, boundary))) return schedule;
+    return {
+        ...schedule,
+        // A window held as a span of the clock runs past the day's start only when it starts before and ends after it.
+        timeBuckets: schedule.timeBuckets.map((window) => (windowFitsFamilyDay(window, boundary) || window.startMinute >= boundary ? window : { ...window, endMinute: boundary })),
+    };
+}
+
+/** The household's schedule as the day list reads it. */
+const scheduleOf = (schedule: SharedScheduleSettings | null | undefined) => fitWindowsToFamilyDay(normalizeSharedScheduleSettings(schedule));
+
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
 /** The rule a chore's timing follows, the same for every chore timed alike. */
@@ -118,7 +156,7 @@ function completionMinute(choreId: string, day: string, completions: TimingConte
 type Window = Pick<ResolvedTiming, 'mode' | 'ruleKey' | 'label' | 'summary' | 'startOffset' | 'endOffset' | 'anchorMinute'>;
 
 function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): Window {
-    const schedule = normalizeSharedScheduleSettings(context.schedule);
+    const schedule = scheduleOf(context.schedule);
     const boundary = getDayBoundaryMinute(schedule);
     const timing = chore.timing;
     const ruleKey = timingRuleKey(chore);
@@ -136,7 +174,7 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
                 label: window.label,
                 summary: `${window.label} • ${formatMinuteRange(window.startMinute, window.endMinute)}`,
                 startOffset: fromBoundary(window.startMinute, boundary),
-                endOffset: fromBoundary(window.endMinute, boundary),
+                endOffset: endFromBoundary(window.endMinute, boundary),
                 anchorMinute: null,
             };
         }
@@ -144,7 +182,6 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
         case 'before_time':
         case 'after_time': {
             const minute = parseTimeOfDayToMinutes(timing.time);
-            const offset = fromBoundary(minute, boundary);
             const before = timing.mode === 'before_time';
             const label = `${before ? 'Before' : 'After'} ${formatMinuteOfDay(minute)}`;
             return {
@@ -152,8 +189,8 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
                 ruleKey,
                 label,
                 summary: before ? `${label} • ${formatMinuteRange(boundary, minute ?? boundary)}` : `${label} • ${formatMinuteOfDay(minute)}-${formatMinuteOfDay(boundary)}`,
-                startOffset: before ? 0 : offset,
-                endOffset: before ? offset : 1440,
+                startOffset: before ? 0 : fromBoundary(minute, boundary),
+                endOffset: before ? endFromBoundary(minute, boundary) : 1440,
                 anchorMinute: minute,
             };
         }
@@ -168,7 +205,7 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
                 label: known ? formatMinuteRange(start, end) : 'Custom time',
                 summary: known ? formatMinuteRange(start, end) : 'Custom time range',
                 startOffset: fromBoundary(start, boundary),
-                endOffset: fromBoundary(end, boundary),
+                endOffset: endFromBoundary(end, boundary),
                 anchorMinute: null,
             };
         }
@@ -225,7 +262,7 @@ export function timingSummary(chore: Chore, schedule?: SharedScheduleSettings | 
 
 /** A chore's timing on a day, and whether, at `now`, it is late, due now or still to come. */
 export function resolveTiming(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): ResolvedTiming {
-    const schedule = normalizeSharedScheduleSettings(context.schedule);
+    const schedule = scheduleOf(context.schedule);
     const now = context.now || new Date();
     const today = getFamilyDayKey(now, schedule);
     const day = dayOf(context.date);
@@ -264,7 +301,7 @@ function nextWindowEdge(nowOffset: number, schedule: SharedScheduleSettings): nu
     const edges = new Set<number>();
     for (const bucket of schedule.timeBuckets) {
         const start = fromBoundary(bucket.startMinute, boundary);
-        const end = fromBoundary(bucket.endMinute, boundary);
+        const end = endFromBoundary(bucket.endMinute, boundary);
         if (start !== null) edges.add(start);
         if (end !== null) edges.add(end);
     }
@@ -297,7 +334,7 @@ function chainWindow(chore: Pick<Chore, 'id' | 'timing'>, every: readonly Chore[
  */
 export function sortForDay<T extends Pick<Chore, 'id' | 'title' | 'timing' | 'sortOrder'>>(chores: readonly T[], context: TimingContext): Array<{ chore: T; timing: ResolvedTiming }> {
     const items = chores.map((chore) => ({ chore, timing: resolveTiming(chore, context) }));
-    const schedule = normalizeSharedScheduleSettings(context.schedule);
+    const schedule = scheduleOf(context.schedule);
     const now = context.now || new Date();
     const nowOffset = fromBoundary(now.getHours() * 60 + now.getMinutes(), getDayBoundaryMinute(schedule)) ?? 0;
     const every = (context.chores ?? (chores as unknown as readonly Chore[])) as readonly Chore[];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resolveTiming, sortForDay, timingRuleKey, timingSummary, wouldCreateTimingCycle, type ChoreTiming } from '@family-organizer/data';
+import { getDefaultScheduleSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
+import { fitWindowsToFamilyDay, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ChoreTiming } from '@family-organizer/data';
 import { aChore, aCompletion, aMarker } from '../../utils/chores';
 
 // The same cases the old shared-core suite holds for chore timing, over the data layer's own chores.
@@ -106,3 +107,49 @@ describe('when in the day a chore is due', () => {
         expect(timingRuleKey(timed('x', 'X', { mode: 'anytime' }))).toBe('anytime');
     });
 });
+
+describe('windows at the start of the family day', () => {
+    // The family day of Mar 22 runs from 3 a.m. on the 22nd to 3 a.m. on the 23rd, by the device's clock.
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 2, day, hour, minute);
+    const status = (timing: ChoreTiming, now: Date, schedule?: SharedScheduleSettings) =>
+        resolveTiming(timed('c', 'C', timing), { date: DAY, now, schedule }).status;
+    const night = window('middle_of_night');
+
+    it('reads the stock "Middle of the night" as midnight to 3 a.m., so it is due then and not late', () => {
+        expect(timingSummary(timed('n', 'N', night))).toBe('Middle of the night • 12:00-3:00 AM');
+        expect(status(night, at(22, 12))).toBe('upcoming');
+        expect(status(night, at(23, 0, 30))).toBe('now');
+        expect(status(night, at(23, 2, 59))).toBe('now');
+        // From 3 a.m. it is the next family day, and the 22nd's window has passed.
+        expect(status(night, at(23, 3, 1))).toBe('late');
+    });
+
+    it('ends a window or deadline at the start of the next family day with this one', () => {
+        expect(status({ mode: 'between_times', startTime: '00:00', endTime: '03:00' }, at(23, 1))).toBe('now');
+        expect(status({ mode: 'before_time', time: '03:00' }, at(22, 23))).toBe('now');
+        // A family whose day starts at 5 a.m., with a window from 1 a.m. to 5.
+        const fiveAm = { ...getDefaultScheduleSettings(), dayBoundaryTime: '05:00', timeBuckets: [{ key: 'small_hours', label: 'Small hours', startMinute: 60, endMinute: 300, order: 0 }] };
+        expect(status(window('small_hours'), at(23, 4, 30), fiveAm)).toBe('now');
+    });
+
+    it('fits only a window that runs past the family day’s start, and leaves a fitting schedule as it is', () => {
+        const fitted = fitWindowsToFamilyDay(getDefaultScheduleSettings());
+        expect(fitted.timeBuckets.map((entry) => [entry.key, entry.startMinute, entry.endMinute])).toEqual(
+            getDefaultScheduleSettings().timeBuckets.map((entry) => [entry.key, entry.startMinute, entry.key === 'middle_of_night' ? 180 : entry.endMinute])
+        );
+        expect(fitWindowsToFamilyDay(fitted)).toBe(fitted);
+        // A family whose day starts at 5 a.m. keeps midnight to 4 a.m., and early morning ends at 5.
+        const late = fitWindowsToFamilyDay({ ...getDefaultScheduleSettings(), dayBoundaryTime: '05:00' });
+        expect(late.timeBuckets.find((entry) => entry.key === 'middle_of_night')).toMatchObject({ startMinute: 0, endMinute: 240 });
+        expect(late.timeBuckets.find((entry) => entry.key === 'early_morning')).toMatchObject({ startMinute: 240, endMinute: 300 });
+    });
+
+    it('lets a window end as the family day starts, but not run past it', () => {
+        expect(windowFitsFamilyDay({ startMinute: 0, endMinute: 180 }, 180)).toBe(true);
+        expect(windowFitsFamilyDay({ startMinute: 180, endMinute: 420 }, 180)).toBe(true);
+        expect(windowFitsFamilyDay({ startMinute: 21 * 60, endMinute: 1440 }, 180)).toBe(true);
+        expect(windowFitsFamilyDay({ startMinute: 0, endMinute: 240 }, 180)).toBe(false);
+        expect(windowFitsFamilyDay({ startMinute: 120, endMinute: 22 * 60 }, 180)).toBe(false);
+    });
+});
+

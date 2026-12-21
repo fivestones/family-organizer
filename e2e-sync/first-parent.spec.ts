@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { databaseUrl, DEVICE_KEY, query, resetFamily } from './support/family';
 import { signInAs, signOut } from './support/session';
 
@@ -10,12 +10,7 @@ const issueCode = () => execFileSync(process.execPath, ['scripts/powersync/first
     stdio: ['ignore', 'pipe', 'pipe'],
 }).trim();
 
-test.use({ timezoneId: 'UTC' });
-test.beforeEach(async () => resetFamily({ empty: true }));
-
-test('activate a blank installation, create the first parent, add a child and assign a chore', async ({ page, context, browserName }) => {
-    const expired = issueCode();
-    const code = issueCode();
+async function activate(page: Page, context: BrowserContext, browserName: string) {
     if (browserName === 'webkit') {
         // The production activation cookie is secure. WebKit refuses it on this test stack's HTTP origin.
         await context.addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
@@ -26,6 +21,15 @@ test('activate a blank installation, create the first parent, add a child and as
         await page.locator('form').getByRole('button', { name: /activate/i }).click();
     }
     await expect(page.getByRole('heading', { name: 'Create first parent' })).toBeVisible();
+}
+
+test.use({ timezoneId: 'UTC' });
+test.beforeEach(async () => resetFamily({ empty: true }));
+
+test('activate a blank installation, create the first parent, add a child and assign a chore', async ({ page, context, browserName }) => {
+    const expired = issueCode();
+    const code = issueCode();
+    await activate(page, context, browserName);
     await page.getByLabel('Your name').fill('Morgan');
     await page.getByLabel('One-time setup code').fill(expired);
     await page.getByLabel('Parent PIN').fill('0426');
@@ -88,4 +92,42 @@ test('an empty device waiting on sync cannot offer setup for an existing family'
     expect(await (await status).json()).toEqual({ status: 'initialized' });
     await expect(page.getByTestId('person-button')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Create first parent' })).toHaveCount(0);
+});
+
+test.describe('a new household in Chicago', () => {
+    test.use({ timezoneId: 'America/Chicago' });
+
+    // The stock "Middle of the night" ran to 4 a.m., past the stock 3 a.m. start of the family day, and Settings
+    // refused to save anything until a parent changed a window they never use. It now ends as the family day starts.
+    test('saves its time zone with the stock windows as they are', async ({ page, context, browserName }) => {
+        const code = issueCode();
+        await activate(page, context, browserName);
+        await page.getByLabel('Your name').fill('Morgan');
+        await page.getByLabel('One-time setup code').fill(code);
+        await page.getByLabel('Parent PIN').fill('0426');
+        await page.getByLabel('Confirm PIN').fill('0426');
+        await page.getByRole('button', { name: 'Create parent and continue' }).click();
+        await expect(page).toHaveURL(/\/settings$/);
+
+        await expect(page.locator('#dayBoundaryTime')).toHaveValue('03:00');
+        await expect(page.locator('#window-start-middle_of_night')).toHaveValue('00:00');
+        await expect(page.locator('#window-end-middle_of_night')).toHaveValue('03:00');
+        await page.getByRole('button', { name: /Use this device.s zone \(America\/Chicago\)/ }).click();
+        await page.getByRole('button', { name: 'Save Scheduling' }).click();
+        await expect(page.getByText('Scheduling settings saved').first()).toBeVisible();
+        await expect(page.getByText('Window crosses the family-day boundary')).toHaveCount(0);
+
+        await expect.poll(async () => (await query("SELECT value FROM settings WHERE name = 'householdTimeZone'"))[0]?.value).toBe('America/Chicago');
+        const [stored] = await query("SELECT value FROM settings WHERE name = 'householdSchedulingSettings'");
+        const schedule = typeof stored?.value === 'string' ? JSON.parse(stored.value) : stored?.value;
+        expect(schedule.dayBoundaryTime).toBe('03:00');
+        expect(schedule.timeBuckets.find((window: { key: string }) => window.key === 'middle_of_night')).toMatchObject({ startMinute: 0, endMinute: 180 });
+        expect(schedule.timeBuckets.find((window: { key: string }) => window.key === 'early_morning')).toMatchObject({ startMinute: 240, endMinute: 420 });
+
+        // Defaults puts back the windows that save.
+        await page.locator('#window-end-middle_of_night').fill('04:00');
+        // The page has two Defaults buttons: take the one beside Save Scheduling.
+        await page.getByRole('button', { name: 'Save Scheduling' }).locator('xpath=..').getByRole('button', { name: 'Defaults' }).click();
+        await expect(page.locator('#window-end-middle_of_night')).toHaveValue('03:00');
+    });
 });

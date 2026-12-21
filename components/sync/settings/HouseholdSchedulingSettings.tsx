@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/components/ui/use-toast';
 import { getDefaultScheduleSettings, parseTimeOfDayToMinutes, type SharedScheduleSettings } from '@family-organizer/shared-core';
 import { Globe2, PlusCircle, RefreshCcw, Trash2 } from 'lucide-react';
-import { deviceTimeZone, saveSetting, setChoresTiming, useChores, useSetting } from '@/lib/data';
+import { deviceTimeZone, fitWindowsToFamilyDay, saveSetting, setChoresTiming, useChores, useSetting, windowFitsFamilyDay } from '@/lib/data';
 
 type WindowDeleteState = {
     key: string;
@@ -48,9 +48,8 @@ function knownTimeZones(): string[] {
 
 const zoneLabel = (zone: string) => zone.replace(/_/g, ' ');
 
-function toFamilyDayOffset(minute: number, boundaryMinute: number) {
-    return minute >= boundaryMinute ? minute - boundaryMinute : 1440 - boundaryMinute + minute;
-}
+/** The stock schedule, with its "Middle of the night" ending as the stock family day starts. */
+const defaultSchedule = () => fitWindowsToFamilyDay(getDefaultScheduleSettings());
 
 export default function HouseholdSchedulingSettings() {
     const { toast } = useToast();
@@ -62,7 +61,7 @@ export default function HouseholdSchedulingSettings() {
 
     const chores = choresRead.data;
     const parsedSettings = schedule.data;
-    const [draft, setDraft] = useState<SharedScheduleSettings>(() => getDefaultScheduleSettings());
+    const [draft, setDraft] = useState<SharedScheduleSettings>(defaultSchedule);
     const [isSaving, setIsSaving] = useState(false);
     const [windowToDelete, setWindowToDelete] = useState<WindowDeleteState>(null);
     // The family's time zone. Nothing is set until a parent confirms one; this device's zone is offered.
@@ -70,8 +69,9 @@ export default function HouseholdSchedulingSettings() {
     const thisDeviceZone = useMemo(() => deviceTimeZone(), []);
     const timeZones = useMemo(() => knownTimeZones(), []);
 
+    // Shown as the day list reads it, so a family that has never saved can save the stock windows as they are.
     useEffect(() => {
-        setDraft(parsedSettings);
+        setDraft(fitWindowsToFamilyDay(parsedSettings));
     }, [parsedSettings]);
 
     useEffect(() => {
@@ -231,7 +231,7 @@ export default function HouseholdSchedulingSettings() {
     };
 
     const restoreDefaults = () => {
-        setDraft(getDefaultScheduleSettings());
+        setDraft(defaultSchedule());
     };
 
     const saveSettings = async () => {
@@ -282,9 +282,7 @@ export default function HouseholdSchedulingSettings() {
                 });
                 return;
             }
-            const startOffset = toFamilyDayOffset(window.startMinute, boundaryMinute);
-            const endOffset = toFamilyDayOffset(window.endMinute, boundaryMinute);
-            if (endOffset <= startOffset) {
+            if (!windowFitsFamilyDay(window, boundaryMinute)) {
                 toast({
                     title: 'Window crosses the family-day boundary',
                     description: `${window.label} cannot wrap across the family-day start of ${draft.dayBoundaryTime}.`,

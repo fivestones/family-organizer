@@ -2,7 +2,7 @@
 
 [Baseline](../README.md) · [Implementation plan](../implementation-plan.md#9-new-walkthroughs-after-all-fixes) · [Roadmap](../../../roadmap.md#next-up)
 
-**The three households ran again on empty PowerSync installations after fixes 7.7C.1–8, and the problems the baseline reported did not recur.** Each family set itself up through the app. All 261 original checkoffs were recorded again on the same day, for the same person, by the same recorder. Chicago also recorded the seven checkoffs the baseline could not. All 22 deposits went through scheduled distribution and matched the expected amounts to the cent. No deposit was made by hand, no write was refused and no page threw an error. Three small new problems turned up, listed under [Still open](#still-open).
+**The three households ran again on empty PowerSync installations after fixes 7.7C.1–8, and the problems the baseline reported did not recur.** Each family set itself up through the app. All 261 original checkoffs were recorded again on the same day, for the same person, by the same recorder. Chicago also recorded the seven checkoffs the baseline could not. All 22 deposits went through scheduled distribution and matched the expected amounts to the cent. No deposit was made by hand, no write was refused and no page threw an error. Three small new problems turned up. The one that blocked setup is now fixed, and the other two are listed under [Still open](#still-open).
 
 | Report | Done, baseline → repeat | Recorded for someone else | Deposits | Combined Savings |
 |---|---:|---:|---:|---:|
@@ -43,13 +43,14 @@ With these checks included, the closing ledgers were USD 53.82, GBP 45.05 and NP
 - **Chicago** recorded the five Nov 2 jobs, which the baseline modeled as done but could not save, and Max claimed the van on the 7th and 14th. The [Chicago report](01-chicago.md#six-deposits--usd) itemizes both.
 - **Kathmandu** paid on Mondays, as the baseline did, even though the zero-delay Sundays were already payable. The Nov 3 mistaken tap was undone with Undo and is left out of the counts, as in the baseline.
 - **Bristol** kept the baseline's whole-chore pause for the dishwasher during the fortnight. The new time-off entry was tested in the separate week. Both children tapped the joint towels for themselves to match the baseline. Ruth's group confirmation was tested in the separate week.
-- **All three** set the household time zone, which did not exist at the baseline. To save it, each parent first shortened the unused "Middle of the night" window to end at 02:59.
+- **All three** set the household time zone, which did not exist at the baseline. To save it, each parent first shortened the unused "Middle of the night" window to end at 02:59. That step is [no longer needed](#still-open).
 
 ## Still open
 
-1. **A new household cannot save its time zone with the default settings.** The default "Middle of the night" window runs from 00:00 to 04:00, and the default family day starts at 03:00. Settings refuses the save with "Window crosses the family-day boundary" until a parent edits a window they never use. All three households hit this. The defaults are in [chore-timing.ts](../../../packages/shared-core/src/chore-timing.ts), and the check is in [HouseholdSchedulingSettings.tsx](../../../components/sync/settings/HouseholdSchedulingSettings.tsx). The old Settings screen has the same check. It was not tried here.
-2. **A correction for a week that had a bonus is labeled "Fixed rewards".** Neither Bristol's £0.62 nor Kathmandu's NPR 35 contained reward money, but both summaries read "Correction · Fixed rewards". The detail below the summary showed the right figures.
-3. **Kathmandu's zone was saved as `Asia/Katmandu`.** "Use this device's zone" took the older name Chromium reports. It is the same zone, and every day and payday came out right with it.
+1. **A correction for a week that had a bonus is labeled "Fixed rewards".** Neither Bristol's £0.62 nor Kathmandu's NPR 35 contained reward money, but both summaries read "Correction · Fixed rewards". The detail below the summary showed the right figures.
+2. **Kathmandu's zone was saved as `Asia/Katmandu`.** "Use this device's zone" took the older name Chromium reports. It is the same zone, and every day and payday came out right with it.
+
+**Fixed since the runs: a new household could not save its time zone with the default settings.** The default "Middle of the night" window ran from 00:00 to 04:00, past the default 03:00 start of the family day. Settings refused the save with "Window crosses the family-day boundary" until a parent edited a window they never use, and all three households hit this. A window ending at exactly 03:00 was refused too, which is why the parents used 02:59. On 21 December 2026 the PowerSync screens [were fixed](../implementation-plan.md#implementation-log). A window may now end as the family day starts, and the stock window runs from midnight to 3 a.m. The old Settings screen has the same check and is unchanged.
 
 Not exercised here: rapid hard reloads in WebKit, which timed out opening Money during [7.7C.4](../implementation-plan.md#implementation-log); Safari on a real iPhone or iPad; the phone app, which still runs on InstantDB.
 

@@ -53,7 +53,7 @@ export {
     weekdayOf,
 } from './family-day';
 export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
-export { nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
+export { fitWindowsToFamilyDay, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
     choresInRoutines,
     isHiddenFromDayList,
