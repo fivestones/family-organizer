@@ -1,0 +1,6 @@
+title,start_date,rrule,rotation_type,is_joint,weight,reward_amount,reward_currency,exdates,people
+Empty dishwasher,2026-11-02,FREQ=DAILY,none,False,2,,,"{2026-11-06,2026-11-07,2026-11-08}",Iris
+Feed the cat,2026-11-02,FREQ=DAILY,none,False,1,,,{},Theo
+Fold towels together,2026-11-02,FREQ=WEEKLY;BYDAY=MO,none,True,1,,,{},Iris Theo
+Sweep front step,2026-11-04,,none,False,,2,GBP,{},Iris Theo
+Check lunch boxes,2026-11-02,FREQ=DAILY,none,False,0,,,{},Ruth

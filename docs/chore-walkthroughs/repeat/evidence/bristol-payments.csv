@@ -1,0 +1,6 @@
+name,actor,period_start,period_end,revision,completed_weight,total_weight,currency,expected,actual,includes_fixed,local_pay_date,description
+Iris,Ruth,2026-11-02,2026-11-08,0,9,9,GBP,10.00,10.00,0.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Theo,Ruth,2026-11-02,2026-11-08,0,7,8,GBP,6.38,6.38,2.00,2026-11-09,Allowance distribution for period ending 2026-11-08
+Theo,Ruth,2026-11-02,2026-11-08,1,8,8,GBP,0.62,0.62,0.00,2026-11-09,Allowance correction for period ending 2026-11-08
+Iris,Ruth,2026-11-09,2026-11-15,0,13,15,GBP,8.67,8.67,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
+Theo,Ruth,2026-11-09,2026-11-15,0,7,8,GBP,4.38,4.38,0.00,2026-11-16,Allowance distribution for period ending 2026-11-15
