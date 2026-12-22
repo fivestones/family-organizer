@@ -19,9 +19,25 @@ export interface TestDatabase {
 
 const command = (text: string) => text.trimStart().split(/\s+/, 1)[0].toUpperCase();
 
+// Creating a Postgres and applying every migration takes most of a second, and most tests here want one of their own.
+// So each test file does it once, and every database it asks for starts as a copy of that one: as fresh and as fully
+// migrated, in about a tenth of the time. Nothing a test writes can reach the copy the next one gets.
+let migrated: Promise<Blob> | undefined;
+
+async function migratedDataDir(): Promise<Blob> {
+    const pglite = new PGlite();
+    try {
+        await applyMigrations(pglite);
+        return await pglite.dumpDataDir('none');
+    } finally {
+        await pglite.close();
+    }
+}
+
 export async function createTestDatabase(): Promise<TestDatabase> {
-    const pglite = new PGlite({ parsers: POSTGRES_TYPE_PARSERS });
-    await applyMigrations(pglite);
+    migrated ??= migratedDataDir();
+    const pglite = new PGlite({ parsers: POSTGRES_TYPE_PARSERS, loadDataDir: await migrated });
+    await pglite.waitReady;
 
     let held: Promise<void> = Promise.resolve();
     // The same object every time: the query builder keeps what it knows about a connection by its identity.
