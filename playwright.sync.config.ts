@@ -22,6 +22,15 @@ export default defineConfig({
     projects: [
         { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
         { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-        { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+        {
+            name: 'webkit',
+            use: {
+                ...devices['Desktop Safari'],
+                // WebKit's last optimizing compiler, switched off. It recompiles the whole SQLite engine for every page a
+                // test opens, on every core: the payday specs took 10 to 25 seconds each with it and 3 to 5 without, and
+                // other tests timed out waiting. The code run is the same. `SYNC_E2E_FULL_WEBKIT=1` leaves it on.
+                launchOptions: process.env.SYNC_E2E_FULL_WEBKIT ? {} : { env: { ...(process.env as Record<string, string>), __XPC_JSC_useOMGJIT: '0' } },
+            },
+        },
     ],
 });
