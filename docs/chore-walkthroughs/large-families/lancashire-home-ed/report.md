@@ -1,5 +1,7 @@
 # The Brennan family · two months on PowerSync
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 [Scenario and sources](scenario.md) · [Monthly pay, checked](evidence/brennan-month-check.csv) · [Ledger](evidence/brennan-ledger.csv) · [Closing balances](evidence/brennan-balances.csv)
 
 **The schedule held up under everything the two months threw at it. Changing it after the fact did not.** The family put 37 to 66 jobs a day on the list, plus 20 to 44 routine steps. On 60 of 61 mornings, the app gave every job to the person the family's own plan said it should. That covered:

@@ -9,15 +9,16 @@ This file says **what to do next and how far along it is**. It does not define b
 **Scope 7.7D · Large-family fixes.** Work through this queue first, before the remaining phone and browser work in [7.7](#77-the-app-built-new-on-powersync). David placed it here on 21 December 2026. The [three large-family walkthroughs](docs/chore-walkthroughs/large-families/README.md) are the baseline, and the [implementation plan](docs/chore-walkthroughs/large-families/implementation-plan.md) records David's decisions, the order of work and the checks. Like 7.7C, these changes apply only to the migrated app.
 
 - [ ] **[7.7D.1 · Money in the family's currency](docs/chore-walkthroughs/large-families/implementation-plan.md#1-money-in-the-familys-currency)** A main currency every money form starts from, no currency question with one answer, deposits into any envelope, reasons on disabled buttons, balances kept to the unit's precision, and no Simulated Date on payday.
-- [ ] **[7.7D.2 · Pay changes part-way through a period](docs/chore-walkthroughs/large-families/implementation-plan.md#2-pay-changes-part-way-through-a-period)** Pay a mid-period raise pro rata by days, and show the split.
-- [ ] **[7.7D.3 · The chore form and the lists of chores](docs/chore-walkthroughs/large-families/implementation-plan.md#3-the-chore-form-and-the-lists-of-chores)** Pause dates right west of UTC, fortnightly jobs that reopen as saved, a first-due warning that means something, search across every status, titles told apart, copying a job, and a routine editor that asks who first.
+- [ ] **[7.7D.2 · Pay changes partway through a period](docs/chore-walkthroughs/large-families/implementation-plan.md#2-pay-changes-partway-through-a-period)** Prorate a mid-period raise by day, and show the split.
+- [ ] **[7.7D.3 · The chore form and the lists of chores](docs/chore-walkthroughs/large-families/implementation-plan.md#3-the-chore-form-and-the-lists-of-chores)** Pause dates right west of UTC, every-two-weeks jobs that reopen as saved, a first-due warning that means something, search across every status, titles told apart, copying a job, and a routine editor that asks who first.
 - [ ] **[7.7D.4 · The day list on phones and in big families](docs/chore-walkthroughs/large-families/implementation-plan.md#4-the-day-list-on-phones-and-in-big-families)** Previous and next day on a phone, named icon buttons, rows that fit at 390 px, the sync state on phones, lateness that reads right, and a Family view grouped by person.
 - [ ] **[7.7D.5 · Edits from a date](docs/chore-walkthroughs/large-families/implementation-plan.md#5-edits-from-a-date)** Store a job's versions so an edit applies from a date and paid history stays as it was.
-- [ ] **[7.7D.6 · Time off that covers only the days off](docs/chore-walkthroughs/large-families/implementation-plan.md#6-time-off-that-covers-only-the-days-off)** A stand-in for each job, turns owed back as an option, no refusal over an existing tick, routines that know who is away, and a dialog that lists only the jobs in the dates. Replaces 7.7C.7's advancing rotation.
+- [ ] **[7.7D.6 · Time off that covers only the days off](docs/chore-walkthroughs/large-families/implementation-plan.md#6-time-off-that-covers-only-the-days-off)** A stand-in for each job, turns owed back as an option, no refusal over an existing checkoff, routines that know who is away, and a dialog that lists only the jobs in the dates. Replaces 7.7C.7's advancing rotation.
 - [ ] **[7.7D.7 · Repeating time off](docs/chore-walkthroughs/large-families/implementation-plan.md#7-repeating-time-off)** Custody weeks and visiting children as repeating time away, covering every job and routine step.
 - [ ] **[7.7D.8 · Not today](docs/chore-walkthroughs/large-families/implementation-plan.md#8-not-today)** Skip a day's jobs, or give a person the day off, in one action.
-- [ ] **[7.7D.9 · The shared kitchen screen](docs/chore-walkthroughs/large-families/implementation-plan.md#9-the-shared-kitchen-screen)** Fewer sign-ins, and babies out of the picker. Waiting for David to try the proposed "Who's ticking?" strip, a quick switch that only ticks jobs.
-- [ ] **[7.7D.10 · The large families again](docs/chore-walkthroughs/large-families/implementation-plan.md#10-the-large-families-again)** Only after 1–9 pass, run the three families again from empty installs and compare.
+- [ ] **[7.7D.9 · Checking off chores with nobody logged in](docs/chore-walkthroughs/large-families/implementation-plan.md#9-checking-off-chores-with-nobody-logged-in)** On any device nobody is logged in on, pick your name and check off chores. Anything more needs a full login. "Remember me" says whose device it is, and babies leave the login picker.
+- [ ] **[7.7D.10 · Headings that say whose and when](docs/chore-walkthroughs/large-families/implementation-plan.md#10-headings-that-say-whose-and-when)** "Patrick's chores for Monday, March 1", with the short date only where space is tight, throughout the new screens.
+- [ ] **[7.7D.11 · The large families again](docs/chore-walkthroughs/large-families/implementation-plan.md#11-the-large-families-again)** Only after 1–10 pass, run the three families again from empty installs and compare.
 
 **Scope 7.7C · PowerSync chores and allowance, done.** The [three household walkthroughs](docs/chore-walkthroughs/README.md) were its baseline. The [implementation plan](docs/chore-walkthroughs/implementation-plan.md) records the decisions, dependencies and acceptance checks.
 
@@ -241,7 +242,7 @@ Classified in July 2026 as product decisions rather than defects. The three prom
 
 ### 6.2 The idea backlog
 
-[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 62 open items in eight groups. Counts as of 21 December 2026:
+[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 63 open items in eight groups. Counts as of December 22, 2026:
 
 | Group | Open | Notes |
 | --- | --- | --- |
@@ -252,7 +253,7 @@ Classified in July 2026 as product decisions rather than defects. The three prom
 | Calendar, events, views, and planning | 10 | |
 | Finance, allowance, and money tools | 9 | The payday split rule came from the large-family walkthroughs |
 | Search, communication, and family life | 10 | |
-| Integrations, platforms, and extensibility | 4 | Routine manager closed with [Scope 2.3](#23-routines) |
+| Integrations, platforms, and extensibility | 5 | Routine manager closed with [Scope 2.3](#23-routines) |
 
 The ninth group, "Bugs, correctness issues, and behavior gaps", is gone: its three entries were the defects in [Scope 3](#scope-3--the-correctness-sweep), and each was removed as it was fixed.
 

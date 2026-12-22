@@ -1,5 +1,7 @@
 # The Hayes–Tran family · scenario
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 Ten people in a four-bedroom house on the western shore of Lake Macquarie, New South Wales. Two parents bring five children between them from earlier relationships, and they have one together. Three of the children are here every other week and two for a long weekend each fortnight, so the household changes shape twice a week. The family, its names and its places are invented; the arrangements, workloads, dates and money come from the sources at the end. The [run report](report.md) is what happened when the family used Family Organizer for six weeks, 5 March to 16 April 2027.
 
 ## Why this family

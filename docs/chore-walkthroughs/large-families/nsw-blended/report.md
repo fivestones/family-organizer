@@ -1,5 +1,7 @@
 # The Hayes–Tran family · six weeks on PowerSync
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 [Scenario and sources](scenario.md) · [Fortnightly pay, checked](evidence/hayes-tran-fortnight-check.csv) · [Ledger](evidence/hayes-tran-ledger.csv) · [Closing balances](evidence/hayes-tran-balances.csv)
 
 **The money was right. The calendar was the hard part.** All 18 child-fortnights matched the jobs the day lists showed, weight for weight. The one correction, $1.06 for a dog walk ticked after its fortnight was paid, was exact to the cent. The day list carried 5 to 29 jobs and up to 40 routine steps a day, for a house that held 5, 7, 8 or 10 people depending on the day. Four things would trouble this family in real life:

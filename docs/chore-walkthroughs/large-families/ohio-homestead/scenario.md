@@ -1,5 +1,7 @@
 # The Kesslers · scenario
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 Eleven people on twelve acres outside Delaware, Ohio, homeschooling all of their school-age children. The family, its names and its places are invented; the routines, workloads and money are drawn from the sources at the end. The [run report](report.md) is what happened when the family used Family Organizer for 35 days.
 
 ## Why this family

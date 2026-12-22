@@ -131,8 +131,8 @@ Already partially implemented now: the core value/weight system for chores and a
 - [ ] Use the calendar recurrence logic in chore creation:
   - Put the calendar logic for making recurrences in the chore creation.
 
-- [ ] School days and holidays:
-  - A household calendar of term dates and days with no school.
+- [ ] School days and days off:
+  - A household calendar of when school starts, ends and has days off.
   - Jobs marked "school days only" skip those days by themselves.
   - From the [large-family walkthroughs](chore-walkthroughs/large-families/README.md): school jobs on Good Friday and Easter Monday counted against five Hayes–Tran children. Until then, [7.7D.8 "Not today"](chore-walkthroughs/large-families/implementation-plan.md#8-not-today) skips a day by hand.
 
@@ -350,6 +350,10 @@ Partially shipped now: the web finance system is already real and broad, and the
   - Make the Progressive Web App, PWA, much better for full offline use on any device.
   - Keep rounding out the native iOS app.
   - Maybe Android too.
+
+- [ ] The app in other kinds of English:
+  - British and Australian wording, spelling and dates for families there. The app is written in American English.
+  - Comes with moving the app's wording out of the screens into one place, which would make other languages possible too.
 
 - [ ] Open-ended extensibility:
   - And whatever else sounds fun or useful.

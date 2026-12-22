@@ -1,5 +1,7 @@
 # The Kesslers · 35 days on PowerSync
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 [Scenario and sources](scenario.md) · [Weekly pay, checked](evidence/kessler-weekly-check.csv) · [Ledger](evidence/kessler-ledger.csv) · [Closing balances](evidence/kessler-balances.csv)
 
 **The arithmetic held; the household rules around it did not always.** All 36 settlements matched weight sums worked out apart from the app: 35 child-weeks and one for Abigail's babysitting. Every day's assignments matched an independent schedule, 1 March to 5 April. The app carried a real large-family load: 22 to 60 jobs a day plus 40 routine steps, 1,855 ticks, 330 sign-in changes on the kitchen iPad. Three things would trouble this family in real life:

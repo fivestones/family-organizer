@@ -1,5 +1,7 @@
 # The Brennan family · scenario
 
+> Kept as a record of the run. The wording is partly British or Australian; new writing in this project uses American English.
+
 Fourteen people by the end of it, in a five-bedroom semi on the edge of Preston, Lancashire. Two parents and eleven children from 19 years to 18 months, with a twelfth due on 25 March. All the children but the sixth-former are educated at home. The family, its names and its places are invented; the arrangements, workloads, dates and money come from the sources at the end. The [run report](report.md) is what happened when the family used Family Organizer for two months, 1 March to 30 April 2027, with paydays on 1 April and 1 May.
 
 ## Why this family

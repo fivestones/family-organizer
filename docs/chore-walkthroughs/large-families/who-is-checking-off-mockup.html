@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Who is checking off chores: mockup</title><style>body{margin:16px;max-width:800px;font-family:system-ui,sans-serif}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style></head><body>
+<h2 class="sr-only">A clickable copy of the Family Organizer Chores page with nobody logged in. The names above the list stay in one place, the heading says whose chores and which day, and a phone view shows the short date.</h2>
+<style>
+#wrap *{box-sizing:border-box}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.scr{position:relative;width:800px;height:1120px;background:#fff;color:#0a0a0a;overflow:hidden;border-radius:18px;border:1px solid #d4d4d8;transform-origin:top left;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.4}
+.scr button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;height:auto}
+.hdr{height:64px;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;padding:0 24px;gap:14px}
+.logo{font-size:20px;font-weight:500;margin-right:12px;white-space:nowrap}
+.scr .nav{padding:8px 12px;border-radius:8px}.scr .on1{background:#f4f4f5}
+.date{margin-left:auto;white-space:nowrap}
+.scr .me{width:36px;height:36px;border-radius:50%;background:#f4f4f5;border:1px solid #e4e4e7;display:grid;place-items:center;padding:0;flex:none}
+.scr .me.r{box-shadow:0 0 0 3px #22c55e}
+.scr .out{border:1px solid #e4e4e7;background:#fff;border-radius:8px;padding:7px 13px;font-size:14px;white-space:nowrap}
+.scr .dark{background:#18181b;color:#fff;border-radius:8px;padding:8px 14px;font-size:14px}
+.disc{display:flex;justify-content:flex-end;padding:16px 16px 0}
+.cols{display:flex;gap:16px;padding:16px 24px}
+.side{width:236px;flex:none;border:1px solid #e4e4e7;border-radius:12px;padding:16px 12px}
+.side h3{font-size:19px;font-weight:500;margin:0 0 10px;padding-left:6px;color:#0a0a0a}
+.scr .mem{display:flex;align-items:center;gap:12px;width:100%;height:58px;padding:0 10px;border-radius:6px;text-align:left}
+.scr .mem.sel{background:#18181b;color:#fff}
+.av{width:38px;height:38px;border-radius:50%;background:#f4f4f5;color:#0a0a0a;display:grid;place-items:center;flex:none}
+.sm{font-size:12px;color:#71717a}.sel .sm{color:#a1a1aa}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.main{flex:1;min-width:0}
+.strip{background:#f4f4f5;border-radius:12px;padding:10px 12px}
+.strip.go{background:#ecfdf5}
+.top{display:flex;align-items:center;gap:8px;min-height:36px;font-weight:500}
+.sp{margin-left:auto}
+.names{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.scr .chip{display:inline-flex;align-items:center;gap:6px;font-size:14px;border:1px solid #d4d4d8;background:#fff;border-radius:999px;padding:3px 12px 3px 3px;flex:none}
+.chip .a{width:28px;height:28px;border-radius:50%;background:#f4f4f5;color:#0a0a0a;display:grid;place-items:center;font-size:13px}
+.scr .chip.on{background:#18181b;color:#fff;border-color:#18181b}
+.scr .chip.own{border-color:#f59e0b;box-shadow:0 0 0 2px #fcd34d}
+.ttl{font-size:20px;font-weight:600;line-height:1.25;margin:20px 0 10px;color:#0a0a0a}
+.car{display:flex;align-items:center;justify-content:space-between;margin:16px 0}
+.scr .day{width:64px;text-align:center;font-size:13px;padding:7px 0;border-radius:8px}
+.day b{display:block;font-size:20px;font-weight:400}.scr .day.on{background:#18181b;color:#fff}
+.sec{font-size:12px;letter-spacing:2px;padding:3px 12px;border-radius:999px;color:#166534;background:#dcfce7;margin-bottom:8px}
+.row{position:relative;display:flex;align-items:center;gap:14px;background:#f8f8fa;border-radius:4px;margin-bottom:8px;padding:8px 10px;min-height:80px}
+.scr .ring{width:60px;flex:none;padding:0;text-align:center;font-size:12px}
+.ring .c{width:52px;height:52px;border-radius:50%;border:2px solid #f59e0b;background:#f4f4f5;display:grid;place-items:center;margin:0 auto 2px;font-size:15px}
+.ring.dn .c{border:6px solid #22c55e}
+.jt{font-size:17px}
+.pl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:12px;color:#52525b}
+.pill{border-radius:999px;padding:1px 8px;background:#e0f2fe;color:#075985}.pill.ok{background:#dcfce7;color:#166534}
+.pop,.menu{position:absolute;background:#fff;border:1px solid #e4e4e7;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px;z-index:20}
+.pop{left:10px;top:78px;width:400px;max-width:calc(100% - 20px)}
+.pop.up{top:auto;bottom:78px}
+.menu{right:16px;top:56px;width:320px}
+.menu hr{border:none;border-top:1px solid #e4e4e7;margin:10px 0 4px}
+.scr .mi{display:block;width:100%;text-align:left;padding:8px;border-radius:6px;font-size:14px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);z-index:30;padding-top:180px}
+.dlg{width:430px;max-width:calc(100% - 32px);margin:0 auto;background:#fff;border-radius:10px;padding:22px}
+.dlg h4{margin:0 0 4px;font-size:18px;font-weight:500;color:#0a0a0a}
+.dlg input[type=text]{width:130px;font-size:15px;border:1px solid #d4d4d8;border-radius:8px;padding:8px 10px;background:#fff;color:#0a0a0a;margin-bottom:12px}
+.rem{display:flex;gap:8px;align-items:flex-start;margin:12px 0;font-size:14px}
+.toast{position:absolute;right:16px;bottom:16px;width:360px;max-width:calc(100% - 32px);background:#fff;border:1px solid #e4e4e7;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);padding:14px 16px;z-index:25;display:flex;gap:10px;align-items:center;justify-content:space-between}
+.scr.ph{width:390px}
+.ph .side,.ph .nav,.ph .date{display:none}
+.ph .hdr{padding:0 16px}.ph .hdr .me{margin-left:auto}
+.ph .cols{padding:12px}
+.ph .strip .names{flex-wrap:nowrap;overflow-x:auto;padding:3px 3px 8px;margin-left:-3px}
+.ph .ttl{font-size:18px}
+</style>
+<div id="wrap">
+<div class="bar"><button id="bT" onclick="size(0)">Tablet</button><button id="bP" onclick="size(1)">Phone</button><button onclick="idle()">Leave it alone for 3 minutes</button><button onclick="reset()">Start over</button></div>
+<div id="fit"><div class="scr" id="scr"></div></div>
+</div>
+<script>
+const P=[["Miriam","#0f766e",1],["Nathan","#d946ef",1],["Abigail","#3b82f6",1],["Ezra","#f59e0b",0],["Naomi","#8b5cf6",0],["Jonah","#14b8a6",0],["Hazel","#ef4444",0],["Micah","#a855f7",0],["Pearl","#84cc16",0],["Levi","#0ea5e9",0]];
+const PIN=Object.fromEntries(P.map(p=>[p[0],p[2]]));
+const D=[["Sat",27,"Saturday, February 27","Sat, Feb 27"],["Sun",28,"Sunday, February 28","Sun, Feb 28"],["Mon",1,"Monday, March 1","Mon, Mar 1"],["Tue",2,"Tuesday, March 2","Tue, Mar 2"],["Wed",3,"Wednesday, March 3","Wed, Mar 3"]];
+const J=[["Let the hens out","Naomi","7:00 AM–8:00 AM"],["Feed the dog","Micah","Morning"],["Unload the dishwasher","Hazel","Morning"],["Put away the silverware","Pearl","Morning"],["Bring in the firewood","Jonah","Before 4:00 PM"],["Vacuum the living room","Hazel","Before 5:00 PM"]];
+let s,phone=0;const $=i=>document.getElementById(i);
+function reset(){s={who:null,log:null,rem:0,view:"All",day:2,done:{},pop:null,dlg:null,menu:0,toast:null,err:""};draw()}
+const key=i=>s.day+"-"+i;
+function names(call,own){return `<div class="names">`+P.map(([n])=>{const on=(s.log||s.who)===n;return `<button class="chip ${on?'on':''} ${own===n?'own':''}" onclick="${call}('${n}')"><span class="a">${n[0]}</span>${n}</button>`}).join('')+`</div>`}
+function heading(){const d=D[s.day][phone?3:2];return (s.view==="All"?"Everybody's":s.view+"'s")+" chores for "+d}
+function draw(){
+ const keep=document.querySelector('.strip .names');const sl=keep?keep.scrollLeft:0;
+ const T=s.log||s.who;
+ let h=`<div class="hdr"><span class="logo">Family Organizer</span><button class="nav" onclick="say('The Dashboard opens','No login needed, as today.')">Dashboard</button><span class="nav on1">Chores ⌄</span><span class="date">Monday, March 1, 2027</span><button class="me ${s.who?'r':''}" aria-label="Person menu" onclick="s.menu=!s.menu;s.pop=null;draw()">${T?T[0]:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>'}</button></div>`;
+ h+=`<div class="disc"><button class="out" onclick="need('discuss this')">Discuss this</button></div><div class="cols"><div class="side"><h3>Family Members</h3><button class="mem ${s.view==='All'?'sel':''}" onclick="look('All')"><span class="av">All</span>All</button>`+P.map(([n,c])=>`<button class="mem ${s.view===n?'sel':''}" onclick="look('${n}')"><span class="av">${n[0]}</span><span><span class="dot" style="background:${c}"></span>${n}<br><span class="sm">${J.filter((j,i)=>j[1]===n&&s.done[key(i)]).length} XP</span></span></button>`).join('')+`</div><div class="main">`+strip()+`<h3 class="ttl">${heading()}</h3><button class="out">View all chores</button>`;
+ h+=`<div class="car">`+D.map((d,i)=>`<button class="day ${i===s.day?'on':''}" onclick="s.day=${i};s.pop=null;draw()">${d[0]}<b>${d[1]}</b></button>`).join('')+`</div><div class="sec">NOW</div>`;
+ const rows=J.map((j,i)=>[j,i]).filter(([j])=>s.view==='All'||j[1]===s.view);
+ h+=rows.map(([j,i])=>row(j,i)).join('')||`<p class="sm" style="font-size:14px">No chores for ${s.view} today.</p>`;
+ h+=`</div></div>`;
+ if(s.menu)h+=menu();if(s.dlg)h+=dialog();
+ if(s.toast)h+=`<div class="toast" role="status"><span>${s.toast[0]}<br><span class="sm" style="font-size:13px">${s.toast[1]||''}</span></span>${s.toast[2]!=null?`<button class="out" onclick="delete s.done['${s.toast[2]}'];s.toast=null;draw()">Undo</button>`:''}</div>`;
+ $('scr').className='scr'+(phone?' ph':'');$('scr').innerHTML=h;
+ const now=document.querySelector('.strip .names');if(now)now.scrollLeft=sl;
+ $('bT').setAttribute('aria-pressed',!phone);$('bP').setAttribute('aria-pressed',!!phone);
+}
+function strip(){
+ if(s.log&&s.rem)return `<div class="strip"><div class="top">Logged in as ${s.log}<button class="out sp" onclick="look('${s.view==='All'?s.log:'All'}')">${s.view==='All'?'My chores':'Family'}</button></div></div>`;
+ if(s.log)return `<div class="strip"><div class="top">${s.log} is logged in<button class="out sp" onclick="logout()">Log out</button></div>${names('pick')}</div>`;
+ if(s.who)return `<div class="strip go"><div class="top">${s.who} is checking off chores<button class="out sp" onclick="s.who=null;s.toast=null;draw()">Done</button></div>${names('pick')}</div>`;
+ return `<div class="strip"><div class="top">Who's checking off chores?</div>${names('pick')}</div>`;
+}
+function row([t,w,win],i){const k=key(i),by=s.done[k];
+ let r=`<div class="row"><button class="ring ${by?'dn':''}" aria-label="${by?'Undo':'Check off'} ${t} for ${w}" onclick="tap(${i})"><div class="c">${w[0]}</div>${w}</button><div><div class="jt">${t}</div><div class="pl"><span class="pill">${win}</span>XP: 1 ${by?'<span class="pill ok">✓ Done</span>':''}${by&&by!==w?`Recorded by ${by}`:''}</div></div>`;
+ if(s.pop===i)r+=`<div class="pop ${i>2?'up':''}" role="dialog" aria-label="Who's checking off chores?"><div style="font-weight:500">Who's checking this off?</div><div class="sm" style="font-size:13px">${t} is ${w}'s chore.</div>${names('pickFor',w)}</div>`;
+ return r+`</div>`}
+function menu(){let m=`<div class="menu">`;
+ if(s.log)return m+`<div style="font-weight:500">${s.log}</div><div class="sm">Logged in</div><hr><button class="mi" onclick="logout()">Log out</button></div>`;
+ m+=s.who?`<div style="font-weight:500">${s.who} is checking off chores</div>`:`<div style="font-weight:500">Shared screen</div><div class="sm">Nobody is logged in</div><div style="margin-top:10px;font-size:14px">Who's checking off chores?</div>`;
+ m+=names('pick')+`<hr>`+(s.who?`<button class="mi" onclick="s.who=null;s.menu=0;draw()">Done checking off</button>`:'');
+ return m+`<button class="mi" onclick="${s.who?`need('go on')`:`s.menu=0;s.dlg={pick:1};draw()`}">Log in${s.who?' as '+s.who:''}</button></div>`}
+function dialog(){const d=s.dlg;let m=`<div class="scrim"><div class="dlg" role="dialog">`;
+ if(d.pick)m+=`<h4>Who are you?</h4><div class="sm" style="font-size:14px">Select your profile to log in.</div>${names('ask')}`;
+ else m+=`<h4>${d.who}, log in to ${d.why}</h4><div class="sm" style="font-size:14px;margin-bottom:12px">${PIN[d.who]?'Enter your PIN. Any 4 digits work here.':'No PIN needed.'}</div>${PIN[d.who]?`<input type="text" id="pin" inputmode="numeric" maxlength="4" placeholder="PIN" aria-label="PIN"><div style="color:#b91c1c;font-size:13px">${s.err}</div>`:''}<label class="rem"><input type="checkbox" id="rem"><span>Remember me on this device<br><span class="sm" style="font-size:13px">Leave this off on a device you share.</span></span></label><div style="display:flex;gap:8px"><button class="dark" onclick="login()">Continue as ${d.who}</button><button class="out" onclick="s.dlg={pick:1};draw()">Not ${d.who}?</button></div>`;
+ return m+`<button class="mi" style="margin-top:10px;width:auto" onclick="s.dlg=null;draw()">Cancel</button></div></div>`}
+function say(a,b){s.toast=[a,b];s.menu=0;draw()}
+function look(v){s.view=v;s.pop=null;draw()}
+function pick(n){const was=s.log;s.log=null;s.who=n;s.menu=0;s.pop=null;s.toast=was&&was!==n?[was+' is logged out',n+' is checking off chores.']:null;draw()}
+function pickFor(n){const i=s.pop;s.who=n;s.pop=null;check(i)}
+function tap(i){s.menu=0;s.toast=null;if(s.log||s.who)check(i);else{s.pop=s.pop===i?null:i;draw()}}
+function check(i){const k=key(i),by=s.log||s.who,[t,w]=J[i];if(s.done[k]){delete s.done[k];s.toast=['Not done',t]}else{s.done[k]=by;s.toast=by===w?['Chore marked done',t]:['Done for '+w,t+' · Recorded by '+by,k]}draw()}
+function need(why){s.menu=0;s.toast=null;s.err='';if(s.log)return say(s.log+' is logged in','It would open here.');s.dlg=s.who?{who:s.who,why}:{pick:1};draw()}
+function ask(n){s.err='';s.dlg={who:n,why:'go on'};draw()}
+function login(){const n=s.dlg.who,rem=$('rem').checked;if(PIN[n]&&!/^\d{4}$/.test($('pin').value)){s.err='Enter 4 digits.';draw();$('rem').checked=rem;return}s.log=n;s.who=null;s.rem=rem;s.dlg=null;say('Welcome back, '+n+'!',rem?'This device is yours until you log out.':'You are logged out after a few minutes without a touch.')}
+function logout(){s.log=null;s.rem=0;s.menu=0;say('Logged out','Back to the names.')}
+function idle(){s.pop=null;s.dlg=null;s.menu=0;if(s.log&&s.rem)return say(s.log+' is still logged in','"Remember me" is on.');if(s.log)return logout();if(s.who){const n=s.who;s.who=null;return say(n+' is no longer picked','Nobody touched the screen for 3 minutes.')}draw()}
+function size(p){phone=p;s.pop=null;s.menu=0;draw();fit()}
+function fit(){const w=$('wrap').clientWidth||800,b=phone?390:800,k=Math.min(1,w/b);$('scr').style.transform=`scale(${k})`;$('fit').style.height=1120*k+'px'}
+window.addEventListener('resize',fit);reset();fit();
+</script>
+</body></html>
