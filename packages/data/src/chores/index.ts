@@ -42,6 +42,7 @@ export {
 export {
     addDays,
     dateToDay,
+    dayName,
     dayToDate,
     daysBetween,
     deviceTimeZone,
@@ -51,6 +52,8 @@ export {
     isTimeZone,
     wallClock,
     weekdayOf,
+    type DayNameLength,
+    type DayNameOptions,
 } from './family-day';
 export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
 export { fitWindowsToFamilyDay, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';

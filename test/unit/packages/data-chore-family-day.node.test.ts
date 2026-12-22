@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { addDays, allowancePeriodDetails, allowanceWindows, assigneesOn, dateToDay, dayToDate, daysBetween, familyDay, formatDay, isDay, isTimeZone, occurrencesBetween, wallClock, weekdayOf } from '@family-organizer/data';
+import { addDays, allowancePeriodDetails, allowanceWindows, assigneesOn, dateToDay, dayName, dayToDate, daysBetween, familyDay, formatDay, isDay, isTimeZone, occurrencesBetween, wallClock, weekdayOf } from '@family-organizer/data';
 import { getDefaultScheduleSettings } from '@family-organizer/shared-core';
 import { aChore } from '../../utils/chores';
 
@@ -50,6 +50,40 @@ describe('a day key', () => {
         expect(isDay('2026-02-30')).toBe(false);
         expect(isDay('2026-11-1')).toBe(false);
         expect(isDay(null)).toBe(false);
+    });
+});
+
+describe("a day's name", () => {
+    const us = { today: '2027-03-01', locale: 'en-US' };
+
+    it('spells the day out where there is room, and is short where space is tight', () => {
+        for (const zone of ZONES) {
+            onDeviceIn(zone, () => {
+                expect(dayName('2027-03-01', 'full', us)).toBe('Monday, March 1');
+                expect(dayName('2027-03-01', 'short', us)).toBe('Mon, Mar 1');
+            });
+        }
+    });
+
+    it("says the year only when it is not the family's current one", () => {
+        expect(dayName('2026-12-31', 'full', us)).toBe('Thursday, December 31, 2026');
+        expect(dayName('2028-01-01', 'short', us)).toBe('Sat, Jan 1, 2028');
+        // On New Year's Eve in Chicago it is already January in Kathmandu. The family's own year decides.
+        onDeviceIn('Asia/Kathmandu', () => {
+            expect(dayName('2026-12-31', 'short', { today: '2026-12-31', locale: 'en-US' })).toBe('Thu, Dec 31');
+            expect(dayName('2027-01-01', 'short', { today: '2026-12-31', locale: 'en-US' })).toBe('Fri, Jan 1, 2027');
+        });
+    });
+
+    it("follows the device's region", () => {
+        expect(dayName('2027-03-01', 'full', { ...us, locale: 'en-GB' })).toBe('Monday 1 March');
+        expect(dayName('2027-03-01', 'full', { ...us, locale: 'de-DE' })).toBe('Montag, 1. März');
+    });
+
+    it("takes this year from the device's clock when it is not told the family's today", () => {
+        const year = new Date().getFullYear();
+        expect(dayName(`${year}-06-15`, 'full', { locale: 'en-US' })).not.toContain(String(year));
+        expect(dayName(`${year - 1}-06-15`, 'full', { locale: 'en-US' })).toContain(String(year - 1));
     });
 });
 

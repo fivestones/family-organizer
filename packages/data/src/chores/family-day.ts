@@ -54,6 +54,34 @@ export function formatDay(day: Day, options: Intl.DateTimeFormatOptions, locale?
     return dayToDate(day).toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
 }
 
+/** How much room a day's name has: the day spelled out where there is room for it, short where space is tight. */
+export type DayNameLength = 'full' | 'short';
+
+export interface DayNameOptions {
+    /** The family's today, which says which year needs no saying. Without it, the date on this device's clock. */
+    today?: Day | null;
+    /** For a test. A screen leaves it out and gets the way the device's own region writes a day. */
+    locale?: string;
+}
+
+/**
+ * The one way the app writes a day: "Monday, March 1" in full and "Mon, Mar 1" where space is tight, in the order and
+ * the words of the device's region. A day outside the family's current year says its year too.
+ */
+export function dayName(day: Day, length: DayNameLength, { today, locale }: DayNameOptions = {}): string {
+    const thisYear = (today ?? wallClock(new Date()).day).slice(0, 4);
+    return formatDay(
+        day,
+        {
+            weekday: length === 'full' ? 'long' : 'short',
+            month: length === 'full' ? 'long' : 'short',
+            day: 'numeric',
+            ...(day.slice(0, 4) === thisYear ? {} : { year: 'numeric' }),
+        },
+        locale
+    );
+}
+
 /** Whether a value names a time zone this engine knows, such as `America/Chicago`. */
 export function isTimeZone(value: unknown): value is string {
     if (typeof value !== 'string' || value.trim() === '') return false;

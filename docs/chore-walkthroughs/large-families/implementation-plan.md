@@ -411,4 +411,4 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 
 ## Implementation log
 
-Nothing built yet.
+**Section 10, step 1 · One way to write a day** (December 22, 2026). `dayName(day, 'full' | 'short')` in [family-day.ts](../../../packages/data/src/chores/family-day.ts) writes "Monday, March 1" or "Mon, Mar 1" in the device's region, and adds the year when it isn't the family's current one. A caller passes the family's today, which decides that year. The date in the app's header uses it, so it no longer shows the year or stays American on a device set to another region. Unit tests cover the American, British and German forms, New Year's Eve on both sides of a time zone, and five device zones. The rest of section 10 follows in its own turn.

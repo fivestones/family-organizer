@@ -13,7 +13,7 @@ import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegis
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/toaster';
-import { formatDay, principalKey, useFamilyMembers, type Principal } from '@/lib/data';
+import { dayName, principalKey, useFamilyMembers, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
@@ -180,7 +180,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                         <DashboardEditButton />
                         <SyncBadge db={device.db} />
                         <time dateTime={today} className="mr-4 hidden text-sm font-medium sm:inline-block">
-                            {formatDay(today, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }, 'en-US')}
+                            {dayName(today, 'full', { today })}
                         </time>
                         <UserMenu />
                     </div>
