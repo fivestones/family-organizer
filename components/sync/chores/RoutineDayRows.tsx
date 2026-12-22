@@ -104,16 +104,16 @@ export default function RoutineDayRows({ routines, canRun, showMembers, onToggle
                                     {routine.steps.map((step, index) => {
                                         const allDone = step.members.every((member) => member.done);
                                         return (
-                                            // On a phone, the step's name has the first line and its people the next.
-                                            <li key={step.choreId} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm sm:flex-nowrap">
+                                            // Where its people don't fit beside the step's name, they have the next line.
+                                            <li key={step.choreId} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm">
                                                 <span className="w-4 shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
-                                                <span className={cn('min-w-0 flex-1 basis-3/4 break-words sm:basis-0 sm:truncate', allDone && 'text-muted-foreground line-through')}>
+                                                <span className={cn('min-w-0 flex-1 basis-48 break-words', allDone && 'text-muted-foreground line-through')}>
                                                     {step.title}
                                                 </span>
                                                 {step.hidden && (
                                                     <EyeOff className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Only listed here" />
                                                 )}
-                                                <span className={cn('flex min-w-0 flex-wrap gap-1.5 sm:shrink-0 sm:justify-end', showMembers ? 'w-full pl-[1.625rem] sm:w-auto sm:pl-0' : 'shrink-0')}>
+                                                <span className={cn('flex min-w-0 flex-wrap gap-1.5', showMembers ? 'pl-[1.625rem]' : 'shrink-0')}>
                                                     {step.members.map((member) => (
                                                         <button
                                                             key={member.id}

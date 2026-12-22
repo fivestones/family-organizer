@@ -117,11 +117,20 @@ test.describe('on a phone', () => {
 
         const row = page.getByTestId('routine-day-row');
         await row.getByRole('button', { name: /Bedtime for everyone/ }).click();
-        for (const name of ['Bedtime for everyone', 'Clothes in the hamper']) {
-            // All of the name is on the screen: nothing of it is cut off.
-            const cut = await row.getByText(name, { exact: true }).evaluate((element) => element.scrollWidth - element.clientWidth);
-            expect(cut).toBeLessThanOrEqual(1);
-            await expect(row.getByText(name, { exact: true })).toBeVisible();
+        // On a tablet and a laptop as well, where the family's names stand beside the list.
+        for (const width of [1280, 1024, 820, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            for (const name of ['Bedtime for everyone', 'Clothes in the hamper']) {
+                // All of the name is on the screen: nothing of it is cut off. A step's is not squeezed by its people either.
+                const text = row.getByText(name, { exact: true });
+                const { cut, lines } = await text.evaluate((element) => ({
+                    cut: element.scrollWidth - element.clientWidth,
+                    lines: Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)),
+                }));
+                expect({ width, name, cut: cut > 1 }).toEqual({ width, name, cut: false });
+                if (name === 'Clothes in the hamper') expect({ width, lines }).toEqual({ width, lines: 1 });
+                await expect(text).toBeVisible();
+            }
         }
         await row.getByRole('checkbox', { name: 'Clothes in the hamper for Patrick' }).click();
         await expect(row.getByRole('checkbox', { name: 'Clothes in the hamper for Patrick' })).toBeChecked();
