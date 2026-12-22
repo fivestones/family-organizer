@@ -74,13 +74,11 @@ function randomId(): string {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const SESSIONS_CHANNEL = 'family-organizer.sessions';
-
 export async function createWebPlatform(): Promise<WebPlatform> {
     const web = await import('@powersync/web');
     const storageMode = await chooseStorage();
     const vfs = { opfs: web.WASQLiteVFS.OPFSCoopSyncVFS, indexeddb: web.WASQLiteVFS.IDBBatchAtomicVFS, memory: web.WASQLiteVFS.InMemoryVfs }[storageMode];
-    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSIONS_CHANNEL) : null;
+    const kept = new Set<string>();
 
     // Asking the browser to keep this site's storage makes it less likely to clear a database that still holds
     // changes nobody has sent. It may say no; nothing depends on the answer.
@@ -100,10 +98,13 @@ export async function createWebPlatform(): Promise<WebPlatform> {
             await db.connect(connector, { connectionMethod: web.SyncStreamConnectionMethod.WEB_SOCKET, crudUploadThrottleMs: 100 });
         },
         storage: {
-            get: async (key) => window.localStorage.getItem(key),
+            get: async (key) => {
+                kept.add(key);
+                return window.localStorage.getItem(key);
+            },
             set: async (key, value) => {
+                kept.add(key);
                 window.localStorage.setItem(key, value);
-                channel?.postMessage('changed');
             },
         },
         async request(path, init = {}) {
@@ -128,11 +129,14 @@ export async function createWebPlatform(): Promise<WebPlatform> {
     return {
         platform,
         storageMode,
+        // The browser's own event, and not a message from the other tab: a message can arrive before what it is about,
+        // and this tab would read the old value and never look again. WebKit and Firefox were both seen to do it.
         onOtherTabChanged(listener) {
-            if (!channel) return () => undefined;
-            const handle = () => listener();
-            channel.addEventListener('message', handle);
-            return () => channel.removeEventListener('message', handle);
+            const handle = (event: StorageEvent) => {
+                if (event.key === null || kept.has(event.key)) listener();
+            };
+            window.addEventListener('storage', handle);
+            return () => window.removeEventListener('storage', handle);
         },
     };
 }
