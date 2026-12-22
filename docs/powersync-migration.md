@@ -1,7 +1,7 @@
 # Moving from InstantDB to PowerSync
 
 **Date:** 2026-10-12
-**Status:** In progress. [Phase 2](#phase-2--one-slice-end-to-end), one slice of the app on PowerSync end to end, is built and tested on one machine against the real sync service: the server, sessions, sync, the data layer on a device, and a web client at `/sync`. It has not been on David's server or on a real device, and the phone is not started. [powersync-staging.md](powersync-staging.md) says how to put it on staging. The plan was revised after a review on 12 October 2026; the log says what changed then and since.
+**Status:** In progress. The web pages are built on PowerSync. The [native SDK spike](#implementation-log) passed on iPhone and iPad simulators. The [Phase 2 phone development build](#phase-2--one-slice-end-to-end), the rest of the native screens and physical device checks are still ahead. See the [roadmap](../roadmap.md#scope-7--the-move-to-powersync) for progress and the [staging guide](powersync-staging.md) for device checks.
 **Roadmap:** [Scope 7](../roadmap.md#scope-7--the-move-to-powersync).
 **Measured against:** commit `a4aed13`. The counts below were taken from the code on that commit, not estimated.
 
@@ -10,6 +10,14 @@
 ## Implementation log
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
+
+- **2026-12-22 — S2, the native SDK on Expo 54.** The iPhone 17 and iPad (A16) simulators, both on 26.5, ran the app's iOS target with a separate bundle ID and an embedded test screen. The code and the steps to repeat it are on `codex/powersync-ios-spike` at `7f4dda2`, in `mobile/spike/README.md`. The shipping app still uses Instant.
+
+  **What worked.** Expo 54.0.33 and React Native 0.81.5 ran Hermes and Fabric with `@powersync/react-native` 2.3.1 and `@op-engineering/op-sqlite` 18.2.5. SQLite reported 3.53.4 and the PowerSync extension 0.5.3. The SDK matched the repository's `@powersync/common` version. Xcode 26.6 rejected the constant format strings in React Native's `fmt` 11.0.2 under C++20. Compiling just that pod as C++17 fixed the build. The mobile typecheck needed the root path alias and strict null checks for the shared data layer.
+
+  **What the test proved.** Two children in a test household signed in with the shared session manager, one with a PIN. A loopback server ran the app's session, sync token and upload handlers with mobile bearer tokens. Each simulator downloaded two chores over WebSocket from the local PowerSync service, disconnected and marked Dishes done through the shared chore mutation. The test terminated both apps. Before allowing any server request on relaunch, it checked each child's identity, chore day, checkoff, database client ID and pending upload ID. Postgres still had no completions. After reconnecting, both devices showed both checkoffs, both queues emptied and Postgres held exactly the two original uploads, two completions and zero refusals. The iOS simulator build, root and mobile typechecks and spike lint passed.
+
+  **What remains.** The spike supplied test device tokens and configuration. It held back sync and blocked API calls in the app to simulate disconnection. [Phase 2](#phase-2--one-slice-end-to-end) still needs the app's own activation, secure session storage and screens in a development build. Try airplane mode, backgrounding and resuming on physical hardware. The oldest supported iOS version and the separate Safari and home-screen checks remain untested.
 
 - **2026-10-19 — The old frame's sign-in, badge and activation; the retired dashboards kept; Local media; the Dark theme's calendar controls.**
   An audit of every component the old pages and frame draw against the new app found the frame's own pieces, built before the rule that a new screen is the old one, still the new app's: a person switcher instead of the old sign-in dialog and avatar menu, a parent gate without its Open Login, a different sync badge, no debug time widget, and `/activate`, which on a PowerSync deployment was still the old page in the old frame and so loaded InstantDB. All are now the old components on the session manager. "Remember me on this browser" keeps its meaning: anyone who did not tick it is signed out after an hour untouched. The waiting-changes count the new badge showed is in the old badge's tooltip. A device with nobody signed in still shows the family's day (David, 19 October). The two dashboards Home stopped drawing in March — the family overview, and the personal widget grid with its header and nine widgets — are kept at `/preview-retired-dashboards` with their reads on the data layer, which gained `useChoreCompletionsBetween` for a run of days; the Settings panel reads the real widget registry again. `/childwidget` is deleted. The file manager's heading says Local media. In the Dark theme the calendar's outline buttons and the popovers that open inside the header were light text on white; controls marked `themed-controls` now take dark colours from the theme's palette.
@@ -800,7 +808,7 @@ PowerSync supports all three ([supported platforms](https://docs.powersync.com/r
 - `@powersync/react-native` 2.x uses `@op-engineering/op-sqlite` (17.1 or later, below 19) directly. The app already ships native builds, so no capability is lost.
 - **One database per person** applies exactly as on the web. The phone has no tabs and its storage is the phone's own, so none of the browser questions arise.
 - **The build made before cutover carries both backends**, so that cutover does not depend on every phone installing a new build the same day. That does not happen by itself. Today the phone starts from the configuration it cached last time and refreshes it in the background without acting on any change, so relaunching it would not move it. The build that carries both treats the cached answer as provisional: it starts on it, so it still opens offline; it asks the server again; and if the backend or the data generation has changed it stops, deals with anything it has not sent, and restarts on the new one ([the cutover protocol](#the-cutover-protocol)). A cleanup build removes Instant afterwards.
-- **The Expo upgrade in [Scope 0](../roadmap.md#scope-0--dependency-maintenance)** is sequenced against this: either before the slice's phone work or after cutover, never in the same step as the change of sync library. The phone part of the spike, which needs a build installed, says whether Expo 54 is sufficient.
+- **The Expo upgrade in [Scope 0](../roadmap.md#scope-0--dependency-maintenance)** stays separate from the change of sync library, either before the slice's phone work or after cutover. [S2](#implementation-log) showed Expo 54 can run the native SDK on both simulators.
 
 ## Infrastructure
 
@@ -913,10 +921,10 @@ The order is Phase 0, the start of Phase 1, then Phase 2. Phase 2 exists to chan
 
 ### Phase 0 — The spike
 
-A throwaway branch. Its only output is findings written into this document's log, and the revisions to later phases that follow from them. **Done, except S2 and the checks marked (you); the log has the findings.**
+The spike code stays on throwaway branches. Its findings and the resulting revisions to later phases belong here. **The simulator work is done. The checks marked (you) remain open.**
 
 - **S1 — Web.** PowerSync's web SDK in this Next 16 app under Turbopack, in development and in the standalone Docker build, with the service worker caching its assets. Run it in Chromium, Firefox and WebKit under Playwright, in ordinary and private windows, with two tabs open. **(you)** Open it on an iPad and an iPhone — in a Safari tab, as a home-screen app, and in Orion — and in Firefox wherever the family uses it: does it load, work offline, start with no network, and survive being closed and reopened? Leave one untouched for eight days and say whether its data is still there.
-- **S2 — Phone.** `@powersync/react-native` with op-sqlite on Expo 54 and the New Architecture. **(you)** Install the build.
+- **S2 — Phone.** `@powersync/react-native` with OP-SQLite on Expo 54 and the New Architecture passed on both simulators on 22 December 2026. **(you)** Install and check the [phone development build](#phase-2--one-slice-end-to-end) on physical hardware when it is ready.
 - **S3 — Service.** The self-hosted service with Postgres storage on the same server; `edition: 3` and the timestamp text a device actually receives; a token signed with an inline public key; a stream filtered by `auth.parameter('type')`; messaging membership through a join; a join table with a composite key and a built `id`.
 - **S4 — Latency.** Time from a write on one device to its appearance on another, and replay of writes queued offline. PowerSync publishes no figure, so this is measured.
 - **S5 — The query layer.** The chore-day read and the complete-a-chore write, written three ways: Kysely, Drizzle, and plain SQL strings. For the read, both a single joined statement and flat queries assembled in memory. It ran on generated data in a browser and on Node; the real data and a phone are left to the slice.

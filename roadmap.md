@@ -88,7 +88,7 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 - [ ] **Remove unused dependencies.** Start with `react-beautiful-dnd`, checking source usage before removal and retaining the existing Pragmatic Drag and Drop behavior.
 - [ ] **Modernize the PDF dependency chain.** Remove the obsolete optional `canvas` install chain; keep PDF preview/highlighting and the served worker compatible, and verify a real document in the browser.
 - [ ] **Upgrade Expo/React Native together.** Follow the Expo compatibility matrix, rerun mobile typechecks/lint/bundling, and leave device checks explicitly for David.
-  - Sequence this against [Scope 7](#scope-7--the-move-to-powersync): do it before that scope's phone work (7.6) or after its cutover, never in the same step as the change of sync library. Its spike (7.0) says whether Expo 54 is enough for PowerSync.
+  - Do this separately from the sync library change, either before the [phone development build](#72-one-slice-end-to-end) or after cutover. The [native spike](#70-the-spike) passed on Expo 54.
 - [ ] **Retire framework deprecations.** Plan the web app's React 19 upgrade and Next's `middleware` → `proxy` migration, checking component-library compatibility and preserving device authorization before implementation. Both warnings appeared in the patched Docker build.
 
 ---
@@ -290,7 +290,8 @@ A throwaway branch; its output is findings in the specification's log ([Phase 0]
 - [ ] **(you)** Open the spike on an iPad and an iPhone — in a Safari tab, as a home-screen app, and in Orion — and in Firefox wherever the family uses it. Does it load, work offline, **start with no network**, and survive being closed and reopened? Leave one untouched for eight days and say whether its data is still there ([why the browser matters](docs/powersync-migration.md#browsers-and-devices)).
   - Waiting on a way to reach the spike from those devices over HTTPS — a browser only allows the storage and the service worker this needs on a secure address, so the Mac's plain LAN address will not do. `spike/README.md` on the `spike/powersync` branch says what to point the reverse proxy at. The staging hostname in 7.2 serves for this too, so the check can be made there instead.
   - Also watch the first ten seconds after opening it on the iPhone. In Playwright's WebKit, each page load spent those compiling the SQLite engine on most of the Mac's cores (measured December 22, 2026). If the phone gets warm, or is slow to respond just after opening, the app needs a lighter SQLite build or fewer full page loads. Not measured on a real device.
-- [ ] **Phone**: the React Native SDK on Expo 54. **(you)** Install the build.
+- [x] **Native SDK spike on Expo 54.** On 22 December 2026 an iPhone 17 and an iPad (A16) simulator each recovered an offline checkoff after a process restart and synced it to the other through PowerSync and Postgres. [Findings and build details](docs/powersync-migration.md#implementation-log).
+  - **(you)** The physical install and checks remain open with the [7.2 phone build](#72-one-slice-end-to-end). The spike used a test screen and simulated disconnection.
 - [x] **Service**: self-hosted, Postgres storage, `edition: 3` and the timestamp text a device receives, a token signed with our own key, the three streams, a join table.
   - All as planned, on service 1.26.1 and Postgres 17. Timestamps need `timestamp_max_precision: milliseconds` to match what the app writes.
 - [x] **Latency**: measure one device to another, and the replay of writes queued offline.
@@ -304,7 +305,7 @@ A throwaway branch; its output is findings in the specification's log ([Phase 0]
 - [x] **The review's experiments**: a database per person; two people in two tabs; an upload that lies about being new; two kids claiming one chore offline; a retry after a lost answer; a start with no network in a fresh browser process.
   - All behaved as the revised design needs, except the WebKit start above. Without a record of uploads, a retry did overwrite another device's later correction ([log](docs/powersync-migration.md#implementation-log)).
 - [~] Write the findings into the specification and revise the later phases.
-  - Done for everything above. Left: the phone, and every check marked **(you)**.
+  - The web, service and native simulator results are recorded. Add the physical device findings after the checks marked **(you)**.
 
 ### 7.1 The data layer, over Instant
 
