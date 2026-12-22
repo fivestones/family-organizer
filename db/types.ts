@@ -131,6 +131,17 @@ export interface TimeOffJobsTable {
     days: JsonWithDefault<Record<Day, string | null>>;
 }
 
+/** A chore called off for a day, for everyone on it. */
+export interface ChoreSkipsTable {
+    chore_id: string;
+    day: Day;
+    reason: string | null;
+    /** The family's day it was entered on. */
+    entered_on: Day;
+    skipped_by: string | null;
+    skipped_at: Generated<Instant>;
+}
+
 export interface ChoreCompletionsTable {
     id: string;
     chore_id: string;
@@ -909,6 +920,7 @@ export interface Database {
     chore_versions: ChoreVersionsTable;
     time_off: TimeOffTable;
     time_off_jobs: TimeOffJobsTable;
+    chore_skips: ChoreSkipsTable;
     chore_completions: ChoreCompletionsTable;
     routines: RoutinesTable;
     routine_steps: RoutineStepsTable;
@@ -995,6 +1007,7 @@ export const DATABASE_COLUMNS = {
         repeat_weeks: true, days_here: true, last_day: true, from_afternoon: true, created_by: true, created_at: true,
     },
     time_off_jobs: { time_off_id: true, chore_id: true, cover: true, cover_by: true, days: true },
+    chore_skips: { chore_id: true, day: true, reason: true, entered_on: true, skipped_by: true, skipped_at: true },
     chore_completions: { id: true, chore_id: true, completed_by: true, marked_by: true, date_due: true, completed_at: true, not_done: true, allowance_awarded: true },
     routines: { id: true, name: true, on_step_overrun: true, sort_order: true, created_at: true },
     routine_steps: { routine_id: true, chore_id: true, position: true },

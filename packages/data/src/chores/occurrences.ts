@@ -6,7 +6,9 @@ import { choreStart, stretchesOf, type Scheduled, type Stretch } from './version
 // When a chore falls due.
 //
 // Each of a chore's days is worked out from the version of it in force that day. With no rule it is due once, on its
-// start day. With one it is due on each day the rule gives, less its skipped days and any it is paused or ended for.
+// start day. With one it is due on each day the rule gives, less its left-out days and any it is paused or ended for.
+// A day a parent has called off is not due either, but its turn still belongs to someone (turns.ts), so the days are
+// worked out first with those in them: `planned` in a name says so.
 //
 // Days are handled as dates at UTC midnight, as the day list draws them. Working out a rule's days is the costly
 // part, so recent answers are kept.
@@ -131,8 +133,17 @@ function lastDayOf(chore: Scheduled, stretch: Stretch): Day | null {
 
 const repeatOf = (chore: Scheduled, stretch: Stretch): Repeat => ({ rrule: stretch.terms.rrule, startDate: stretch.terms.startDate, exdates: chore.exdates });
 
+/** Whether a parent has called a chore off for a day. */
+export const isSkipped = (chore: Pick<Chore, 'skips'>, day: Day) => chore.skips?.some((skip) => skip.day === day) ?? false;
+
 /** The days between two dates, both included, that a chore falls due. */
 export function occurrencesBetween(chore: Scheduled, start: Date, end: Date): Date[] {
+    const days = plannedBetween(chore, start, end);
+    return chore.skips?.length ? days.filter((day) => !isSkipped(chore, dayKey(day))) : days;
+}
+
+/** The days between two dates, both included, that a chore falls due or would have but for being called off. */
+export function plannedBetween(chore: Scheduled, start: Date, end: Date): Date[] {
     const days: Date[] = [];
     stretchesOf(chore.versions).forEach((stretch, index) => {
         if (stretch.terms.isEnded) return;
@@ -157,13 +168,23 @@ export function lastOccurrence(chore: Scheduled): Date | null {
         if (!lastDay && rule && !/(^|;)(COUNT|UNTIL)=/i.test(rule)) return null;
         const set = occurrenceSet(repeat);
         const last = set ? (lastDay ? set.before(dayToDate(lastDay), true) : (set.all().pop() ?? null)) : rule ? null : toUtcDay(repeat.startDate);
-        if (last && dayKey(last) >= from && (!lastDay || dayKey(last) <= lastDay)) return toUtcDay(last);
+        if (last && dayKey(last) >= from && (!lastDay || dayKey(last) <= lastDay)) {
+            if (!isSkipped(chore, dayKey(last))) return toUtcDay(last);
+            return occurrencesBetween(chore, dayToDate(choreStart(chore)), last).pop() ?? null;
+        }
     }
     return null;
 }
 
 /** The first day after `date`, or from it when `inclusive`, that a chore falls due; `null` when it never does again. */
 export function nextOccurrence(chore: Scheduled, date: Date, inclusive = false): Date | null {
+    let next = nextPlanned(chore, date, inclusive);
+    while (next && isSkipped(chore, dayKey(next))) next = nextPlanned(chore, next);
+    return next;
+}
+
+/** The same, counting a day that has been called off. */
+export function nextPlanned(chore: Scheduled, date: Date, inclusive = false): Date | null {
     const earliest = inclusive ? dayKey(date) : addDays(dayKey(date), 1);
     let index = -1;
     for (const stretch of stretchesOf(chore.versions)) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChoreCompletion } from '@family-organizer/data';
+import { withSkip, type ChoreCompletion } from '@family-organizer/data';
 import {
     baseOf,
     readSettlementLedgerKey,
@@ -241,6 +241,13 @@ describe('a chore that changes, for days already settled', () => {
         const review = after({ chores: [away, towels, sweep] });
         expect(review).toMatchObject({ kind: 'correction', totalWeight: 7, completedWeight: 7, due: { GBP: 0.62 } });
         expect(review.jobChanges).toMatchObject([{ choreId: 'cat', cause: { kind: 'time-off', memberIds: [THEO] }, assigned: { before: 7, after: 6 } }]);
+    });
+
+    it('says which days a chore was called off for since', () => {
+        const off = withSkip(cat, '2026-11-05', { enteredOn: '2026-11-10', skippedAt: '2026-11-10T09:00:00.000Z' });
+        const review = after({ chores: [off, towels, sweep] });
+        expect(review).toMatchObject({ kind: 'correction', totalWeight: 7, completedWeight: 7, due: { GBP: 0.62 } });
+        expect(review.jobChanges).toMatchObject([{ choreId: 'cat', cause: { kind: 'skipped', days: ['2026-11-05'] }, assigned: { before: 7, after: 6 } }]);
     });
 
     it('says when a chore was added for days already settled', () => {

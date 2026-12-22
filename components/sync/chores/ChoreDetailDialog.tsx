@@ -249,7 +249,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
         const recurrenceDetails = getRecurrenceDetails(chore);
         const scheduleStatus = pauseStatus(chore, dayKey(selectedDate));
         const nextOccurrence = nextDueDate(chore, selectedDate, true);
-        const exdateCount = Array.isArray(chore.exdates) ? chore.exdates.length : 0;
+        const exdateCount = chore.exdates.length + (chore.skips?.length ?? 0);
 
         const taskSeriesDetails = taskSeries
             .filter(({ series }) => series.choreId === chore.id)

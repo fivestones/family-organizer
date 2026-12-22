@@ -556,3 +556,24 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 
 
 *Checks.* The import rehearsal passed on the latest export. Tests cover weekly to four-weekly repeats, visits, the last day, a restart, the afternoon changeover with jobs timed against others, overlaps between two people away, stopping from a day, two devices, no network, old time off carried through the migration, and pay. The new browser test enters an every-other-week absence in Settings and finds it on the day list, in the job form, in the login picker and two weeks on. It passed with the chore, chore setup, day list, allowance, routine, task series, countdown, dashboard, calendar and first-parent specs in Chromium, Firefox and WebKit (163 passed, 2 skipped in WebKit, as before), and so did all 2,819 unit, component and integration tests. The Hayes–Tran comparison above is a calculation from the walkthrough's own data, not a run through the screens; that is section 11's.
+
+**Section 8 · Not today** (December 22, 2026). The menu says "Skip chores…", since the app calls them chores, and undoing is "Put back".
+
+*Which days are off.* A skip is a row of its own in `chore_skips`, keyed by the chore and the day. Every list, sum and countdown reads due days from one function, and that function now leaves skipped days out. Nothing else had to learn about skips, pay included.
+
+*The turn that waits* is part of the walk through a chore's turns in [turns.ts](../../../packages/data/src/chores/turns.ts). A turn whose every day is skipped joins a line. The next turn that begins after both the skipped day and the day of entry goes to the first person in the line, and the usual order carries on after it. When a chore is changed so that its turns begin again, whoever is waiting comes along.
+
+*The menu* sits beside "Add Chore" for parents, and works on the day on the screen, past or ahead. The dialog lists each routine with its steps, then the other chores, and finds them by title, person or routine. "Day off for…" opens the time off dialog for that person and day.
+
+*What the family sees.* The plan did not say how a skipped chore should look. A line above the list says "3 chores are off today · Good Friday". It opens to show each one, whose it was and whose turn waits. Everyone sees it, and only a parent can put a chore back.
+
+*The walkthroughs' own cases, worked out from their data.* The Brennans' 12 forest-school jobs are four chores in the dialog, because five children share two of them. Skipping them gives the six children back £0.44 before rounding, which is £0.43 once each child's share is rounded to the penny. The Hayes–Trans' five lunch and lunchbox jobs on Good Friday are three chores, which a search for "lunch" brings up together. Their school routine is one checkbox.
+
+*What is left.*
+
+- If a child checks a chore off on a device that has not yet heard it was skipped, both are kept. The child is still credited for it, on top of what they were given to do. The line above the list says they had already done it, and a parent can put the chore back.
+- If two parents skip the same chore on different days while one of them is offline, the entry that arrives last counts. The turn that waits can then move by a day or more.
+
+*Found on the way.* Checking off a chore just after changing the day could say that an unpaid day was already paid. The page was still holding the last day's answer. It came with section 4, and WebKit's browser test showed it about one time in four. The page now asks when the chore is recorded.
+
+*Checks.* All 2,878 unit, component and integration tests pass, and the type check is clean. In 120 made-up histories of skips, no turn already past changed hands. The import rehearsal passes with the new table. Ten browser specs ran in Chromium, Firefox and WebKit, with one failure in Firefox and one in WebKit. WebKit's was the notice above, now fixed. Firefox's was a calendar dialog that had not closed in time while the computer was busy, and it passed four times out of four when repeated. The new browser test, which skips two chores with no network, passed eight times in each browser.

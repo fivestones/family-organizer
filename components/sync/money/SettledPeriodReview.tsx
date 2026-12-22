@@ -51,7 +51,9 @@ function linesOf(changes: readonly JobChange[], titles: ReadonlyMap<string, stri
             ? `Time off for ${away}`
             : cause.kind === 'added' || cause.kind === 'changed'
               ? `${title} ${cause.kind} from ${dayName(cause.from, 'short')}`
-              : `${title} skipped, paused or brought back on some days`;
+              : cause.kind === 'skipped'
+                ? `${title} skipped on ${cause.days.length === 1 ? dayName(cause.days[0]!, 'short') : `${cause.days.length} days`}`
+                : `${title} skipped, paused or brought back on some days`;
         const key = away ? label : choreId;
         const line = lines.get(key) ?? { label, chores: [], toDo: 0, done: 0, rewards: {} };
         if (away) line.chores.push(title);

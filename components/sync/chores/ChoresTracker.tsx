@@ -34,6 +34,8 @@ import { startingPoint } from './duplicate';
 import { FamilyReview } from './FamilyReview';
 import RoutineDayRows from './RoutineDayRows';
 import NobodyToday from './NobodyToday';
+import NotToday from './NotToday';
+import SkippedToday from './SkippedToday';
 import { useCurrentMember, useIsParent } from '@/components/sync/session';
 import { RestrictedButton } from '@/components/ui/RestrictedButton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -757,6 +759,9 @@ function ChoresTracker({
                     {currentUser && <Button className="ml-auto" variant="outline" size="sm" onClick={()=>setSelectedMember(selectedMember==='All'?currentUser.id:'All')}>{selectedMember==='All' ? 'My chores' : 'Family'}</Button>}
                 </div>}
                 {isParent && pageMode === 'chores' && viewScope === 'daily' && <NobodyToday chores={chores} day={selectedDateKey} today={todayDateKey} />}
+                {pageMode === 'chores' && viewScope === 'daily' && (
+                    <SkippedToday key={`skipped:${selectedDateKey}`} chores={chores} completions={completions} family={familyMembers} day={selectedDateKey} today={todayDateKey} memberId={selectedMember} />
+                )}
                 {isParent && pageMode==='chores' && viewScope==='daily' && selectedMember==='All' &&
                     <FamilyReview key={selectedDateKey} day={selectedDateKey} chores={chores} completions={completions} family={familyMembers}/>}
                 {undo && <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
@@ -827,6 +832,9 @@ function ChoresTracker({
                                     </DialogContent>
                                 </Dialog>
 
+                                {isParent && pageMode === 'chores' && viewScope === 'daily' ? (
+                                    <NotToday chores={chores} completions={completions} routines={routines} family={familyMembers} day={selectedDateKey} today={todayDateKey} />
+                                ) : null}
                                 {pageMode === 'chores' && viewScope === 'daily' ? (
                                     <Link href="/chores/all">
                                         <Button variant="outline" size="sm">

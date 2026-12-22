@@ -33,6 +33,7 @@ const KEY: Record<string, readonly string[]> = {
     dashboard_configs: ['family_member_id'],
     chore_versions: ['chore_id', 'effective_from'],
     time_off_jobs: ['time_off_id', 'chore_id'],
+    chore_skips: ['chore_id', 'day'],
     routine_steps: ['routine_id', 'chore_id'],
     routine_marker_statuses: ['day', 'marker_key'],
     history_event_members: ['history_event_id', 'family_member_id'],

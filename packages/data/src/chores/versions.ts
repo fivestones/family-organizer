@@ -7,7 +7,7 @@ import type { Chore, ChoreOnDay, ChoreTerms, ChoreVersion, Day } from './types';
 // to when it falls due, begins them again from its own day with the person it names.
 
 /** What a schedule is worked out from. */
-export type Scheduled = Pick<Chore, 'versions' | 'exdates' | 'pauseState' | 'timeOff'>;
+export type Scheduled = Pick<Chore, 'versions' | 'exdates' | 'skips' | 'pauseState' | 'timeOff'>;
 
 /** A run of days on which a chore is the same. */
 export interface Stretch {

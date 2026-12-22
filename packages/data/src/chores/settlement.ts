@@ -260,8 +260,8 @@ export interface PeriodChange {
 /** A chore that puts something else into a settled period than it did, because the chore itself is different on its days. */
 export interface JobChange {
     choreId: string;
-    /** `added` and `changed`: from a day. `schedule`: days of it were skipped, paused or brought back. */
-    cause: { kind: 'added' | 'changed'; from: Day } | { kind: 'time-off'; memberIds: string[] } | { kind: 'schedule' };
+    /** `added` and `changed`: from a day. `skipped`: called off for days. `schedule`: it was paused, or days of it were brought back. */
+    cause: { kind: 'added' | 'changed'; from: Day } | { kind: 'skipped'; days: Day[] } | { kind: 'time-off'; memberIds: string[] } | { kind: 'schedule' };
     /** What it gave the member to do. */
     assigned: { before: number; after: number };
     /** What the work they did on it counted for. */
@@ -336,6 +336,8 @@ function causeOf(chore: Chore, { periodStart, periodEnd, createdAt }: Settlement
     const reaching = chore.versions.filter((version, index) => index === 0 || version.from <= periodEnd);
     const since = reaching.find((version) => isSince(version.changedAt));
     if (since) return { kind: 'changed', from: since.from };
+    const skipped = (chore.skips ?? []).filter((skip) => skip.day >= periodStart && skip.day <= periodEnd && isSince(skip.skippedAt));
+    if (skipped.length > 0) return { kind: 'skipped', days: skipped.map((skip) => skip.day) };
     const away = (chore.timeOff ?? []).filter((off) => hasDayOff(off, periodStart, periodEnd));
     const entered = away.filter((off) => off.createdAt && isSince(off.createdAt));
     if (away.length > 0) return { kind: 'time-off', memberIds: Array.from(new Set((entered.length > 0 ? entered : away).map((off) => off.memberId))).sort() };

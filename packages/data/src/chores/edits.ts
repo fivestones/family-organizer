@@ -1,7 +1,7 @@
 import { dayToDate } from './family-day';
-import { dayKey, nextOccurrence, occurrencesBetween } from './occurrences';
+import { dayKey, nextPlanned, occurrencesBetween, plannedBetween } from './occurrences';
 import { assigneesOn, daysFor, isDone } from './schedule';
-import { turnOn } from './turns';
+import { turnAfter, turnInOrder } from './turns';
 import type { Chore, ChoreCompletion, ChoreTerms, ChoreVersion, Day } from './types';
 import { choreStart, restartsTurns, setsGroup, stretchesOf, termsOn, VERSION_GROUPS, worthOf } from './versions';
 
@@ -50,22 +50,22 @@ const without = (chore: Chore, day: Day): Chore => ({ ...chore, versions: chore.
  * they are no longer on it, the next after them who still is. `null` when that says nothing, and the first in the list begins.
  */
 function nextInTurn(before: Chore, from: Day, people: readonly string[]): string | null {
-    const next = nextOccurrence(before, dayToDate(from), true);
+    const next = nextPlanned(before, dayToDate(from), true);
     let order: readonly string[];
     let place: number;
     if (next) {
         const terms = termsOn(before, dayKey(next));
         if (terms.rotationType === 'none' || terms.isUpForGrabs) return null;
         order = terms.assigneeIds;
-        place = order.indexOf(turnOn(before, dayKey(next)) ?? order[0] ?? '');
+        place = order.indexOf(turnInOrder(before, dayKey(next), from) ?? order[0] ?? '');
     } else {
         // It had run out. The turn after its last is next.
-        const last = occurrencesBetween(before, dayToDate(choreStart(before)), dayToDate(from)).pop();
+        const last = plannedBetween(before, dayToDate(choreStart(before)), dayToDate(from)).pop();
         if (!last) return null;
         const terms = termsOn(before, dayKey(last));
         if (terms.rotationType === 'none' || terms.isUpForGrabs) return null;
         order = terms.assigneeIds;
-        place = order.indexOf(turnOn(before, dayKey(last)) ?? order[0] ?? '') + 1;
+        place = order.indexOf(turnAfter(before, dayKey(last)) ?? order[1 % order.length] ?? '');
     }
     if (order.length === 0) return null;
     for (let step = 0; step < order.length; step += 1) {

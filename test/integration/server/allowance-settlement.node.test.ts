@@ -403,6 +403,25 @@ it('reviews only the change in weight after time off is added to a paid period a
     expect(await holds(ELI)).toEqual({GBP:6.38});
 });
 
+it('does not charge for a day a chore was called off, and puts a paid week right when it is called off afterward', async () => {
+    await elisWeek();
+    // Seven days of the cat and one of the towels, of £5, and the £2 reward. Thursday's cat was not done.
+    await settle([{ expected: { GBP: 6.38 } }]);
+    await rows("INSERT INTO chore_skips (chore_id, day, entered_on, skipped_by) VALUES ($1, '2026-11-05', '2026-11-10', $2)", [CAT, DANA]);
+    expect((await settle([{ basis: 0, expected: { GBP: 0.62 } }])).amountsByCurrency).toEqual({ GBP: 0.62 });
+    expect(await holds(ELI)).toEqual({ GBP: 7 });
+    // Put back, it is owed again, and nothing is taken without a parent's word.
+    await rows('DELETE FROM chore_skips');
+    await refused(() => settle([{ basis: 1, expected: { GBP: -0.62 } }]), 409, undefined, 'confirm_debit');
+});
+
+it('does not charge for a day called off before the week is paid', async () => {
+    await elisWeek();
+    await rows("INSERT INTO chore_skips (chore_id, day, entered_on) VALUES ($1, '2026-11-05', '2026-11-05')", [CAT]);
+    await settle([{ expected: { GBP: 7 } }]);
+    expect(await holds(ELI)).toEqual({ GBP: 7 });
+});
+
 it('pays the same for a week on its own and one of a time off that repeats', async () => {
     await elisWeek();
     // Every other week from three before, whose Thursday off is November 5.

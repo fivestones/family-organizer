@@ -122,6 +122,13 @@ export const POLICY = {
         ...parentsWrite,
     },
 
+    chore_skips: {
+        // One for a chore and a day, so two parents who call off the same one write one row.
+        key: ['chore_id', 'day'],
+        columns: { chore_id: uuid, day, reason: text, entered_on: day, skipped_by: uuid, skipped_at: instant },
+        ...parentsWrite,
+    },
+
     chore_completions: {
         key: ['id'],
         columns: { id: uuid, chore_id: uuid, completed_by: uuid, marked_by: uuid, date_due: day, completed_at: instant, not_done: boolean, allowance_awarded: boolean },

@@ -466,6 +466,65 @@ test('a day with everyone away says so, and naming who covers puts the job on th
     await expect(chore(page, DISHES)).toContainText('Eli');
 });
 
+test('a parent skips the day\'s chores with no network, the turn waits a day, and one is put back', async ({ page, context }) => {
+    // Eli and Fay take turns with the dishes. November 6 is Fay's.
+    await query("UPDATE chore_versions SET rotation_type = 'daily' WHERE chore_id = $1", [DISHES]);
+    await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await openChores(page);
+
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Not today' }).click();
+    await page.getByRole('menuitem', { name: 'Skip chores…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Skip chores today' });
+    await dialog.getByRole('checkbox', { name: 'Select all' }).click();
+    await expect(dialog.getByRole('region', { name: 'What changes' })).toContainText('Dishes · Fay does it tomorrow instead.');
+    await dialog.getByLabel('Reason (optional)').fill('Moving day');
+    await dialog.getByRole('button', { name: 'Skip 2 chores' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(chore(page, DISHES)).toHaveCount(0);
+    await expect(chore(page, LAUNDRY)).toHaveCount(0);
+    const strip = page.getByRole('region', { name: 'Skipped chores' });
+    await expect(strip).toContainText('2 chores are off today · Moving day');
+
+    // The day after is hers, and the one after that Eli's: each a day later than it was.
+    await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES)).toContainText('Fay');
+    await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES)).toContainText('Eli');
+    await page.getByRole('button', { name: 'Previous day' }).click();
+    await page.getByRole('button', { name: 'Previous day' }).click();
+    await context.setOffline(false);
+    const skips = () => query('SELECT chore_id, day::text, entered_on::text, reason, skipped_by FROM chore_skips ORDER BY chore_id = $1 DESC', [DISHES]);
+    const entry = { day: '2026-11-06', entered_on: '2026-11-06', reason: 'Moving day', skipped_by: DANA };
+    await expect.poll(skips, { timeout: 30000 }).toEqual([{ chore_id: DISHES, ...entry }, { chore_id: LAUNDRY, ...entry }]);
+
+    await strip.getByRole('button', { name: 'Show' }).click();
+    await strip.getByRole('button', { name: 'Put back Laundry' }).click();
+    await expect(chore(page, LAUNDRY)).toBeVisible();
+    await expect(strip).toContainText('Dishes is off today');
+    await expect.poll(skips).toEqual([{ chore_id: DISHES, ...entry }]);
+
+    // The rest of the family sees why the dishes are gone, and cannot bring them back.
+    await signOut(page);
+    await signInAs(page, 'Fay', '1357');
+    await expect(strip).toContainText('Dishes is off today · Moving day');
+    await strip.getByRole('button', { name: 'Show' }).click();
+    await expect(strip.getByRole('button', { name: /^Put/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Not today' })).toHaveCount(0);
+
+    // A parent gives Fay the day off from the same menu.
+    await signOut(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.getByRole('button', { name: 'Not today' }).click();
+    await page.getByRole('menuitem', { name: 'Fay' }).click();
+    const off = page.getByRole('dialog', { name: 'Time off', exact: true });
+    await expect(off.getByLabel('Who is away')).toHaveValue(FAY);
+    await expect(off.getByLabel('First day off')).toHaveValue('2026-11-06');
+    await expect(off.getByLabel('Back on')).toHaveValue('2026-11-07');
+});
+
 test('time away that repeats is entered once in Settings, and says itself wherever it matters', async ({ page }) => {
     // A Friday, and Eli is at his dad's from this afternoon, every other week.
     await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));

@@ -20,16 +20,18 @@ function asDeviceRow<Row extends Record<string, unknown>>(row: Row): any {
     );
 }
 
-/** Every chore, with its versions and everyone's time off. */
+/** Every chore, with its versions, the days it is called off for and everyone's time off. */
 export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
     const chores = (await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute()).map(asDeviceRow);
     const versions = await trx.selectFrom('chore_versions').selectAll().orderBy('effective_from').execute();
+    const skips = await trx.selectFrom('chore_skips').selectAll().orderBy('day').execute();
     const timeOff = await trx.selectFrom('time_off').selectAll().orderBy('id').execute();
     const jobs = await trx.selectFrom('time_off_jobs').selectAll().orderBy('time_off_id').orderBy('chore_id').execute();
     const schedule = await trx.selectFrom('settings').select('value').where('name', '=', SETTING_DEFINITIONS.householdSchedule.name).executeTakeFirst();
     return toChores({
         chores,
         versions: versions.map(asDeviceRow),
+        skips: skips.map(asDeviceRow),
         timeOff: timeOff.map(asDeviceRow),
         timeOffJobs: jobs.map(asDeviceRow),
         morning: morningIn(chores, schedule && JSON.stringify(schedule.value)),

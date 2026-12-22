@@ -45,6 +45,9 @@ const time_off = new Table({
 });
 const time_off_jobs = new Table({ time_off_id: text, chore_id: text, cover: text, cover_by: text, days: text });
 
+// A chore called off for a day, for everyone on it.
+const chore_skips = new Table({ chore_id: text, day: text, reason: text, entered_on: text, skipped_by: text, skipped_at: text });
+
 const chore_completions = new Table(
     { chore_id: text, completed_by: text, marked_by: text, date_due: text, completed_at: text, not_done: integer, allowance_awarded: integer },
     // A day's completions are found by the day; one chore's on a day by both together.
@@ -324,7 +327,7 @@ const write_refusals = new Table({
 const local_transactions = new Table({ mutation: text }, { insertOnly: true });
 
 export const AppSchema = new Schema({
-    settings, unit_definitions, family_members, chores, chore_versions, time_off, time_off_jobs, chore_completions, routines, routine_steps, routine_marker_statuses,
+    settings, unit_definitions, family_members, chores, chore_versions, time_off, time_off_jobs, chore_skips, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
     allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,

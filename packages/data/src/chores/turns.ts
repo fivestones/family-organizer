@@ -1,8 +1,8 @@
 import { hasDayOff, isDayOff, lastDayOff } from './away';
 import { addDays, dayToDate } from './family-day';
-import { dayKey, occurrencesBetween, toUtcDay } from './occurrences';
+import { dayKey, isSkipped, occurrencesBetween, plannedBetween, toUtcDay } from './occurrences';
 import type { ChoreTerms, ChoreTimeOff, Day, RotationType } from './types';
-import { stretchesOf, stretchOn, termsOn, type Scheduled } from './versions';
+import { stretchesOf, stretchOn, termsOn, type Scheduled, type Stretch } from './versions';
 
 // Whose turn a chore is, and who does it while they are away.
 //
@@ -20,47 +20,149 @@ function blockOf(terms: ChoreTerms, day: Date): number {
     return terms.rotationType === 'weekly' ? Math.floor(offset / 7) : offset;
 }
 
+/** One turn: a day, week or month of a rotation. */
+interface Turn {
+    holder: string;
+    /** Its first day. */
+    begins: Day;
+    /** It had waited for its holder, and the turns that run in order go on after it from where they were. */
+    waited: boolean;
+    /** Whose turn is next in the order. */
+    next: string;
+}
+/** A turn that was called off, and goes to its holder once more. */
+interface Waiting {
+    holder: string;
+    /** Where the turn called off begins. */
+    from: Day;
+    /** The last of its days, or the day it was called off when that is later. No turn that has begun by then changes hands. */
+    after: Day;
+}
 interface Turns {
     /** The last day they have been worked out to. */
     through: Day;
-    holders: Map<Day, string>;
+    days: Map<Day, Turn>;
+    /** Still to come after that. */
+    waiting: readonly Waiting[];
+    /** Where each turn that was called off went, both by their first days. */
+    movedTo: Map<Day, Day>;
 }
 /** By a chore's versions, which a chore keeps when only its time off is different. */
-const turnsOf = new WeakMap<object, Pick<Scheduled, 'exdates' | 'pauseState'> & { since: Map<Day, Turns> }>();
+const turnsOf = new WeakMap<object, Pick<Scheduled, 'exdates' | 'skips' | 'pauseState'> & { since: Map<Day, Turns> }>();
 /** Turns are worked out this far past the day asked for, so that a list of days asks once. */
 const TURNS_AHEAD_DAYS = 62;
+/** A month's. The last one in a range may be cut short, and is not gone by. */
+const LONGEST_TURN_DAYS = 31;
 
 /**
- * Whose turn a day is, whoever is away: nobody's when the chore has no turns. They are played forward from the day they
+ * The turns around a day, whoever is away: `null` when the chore has none. They are played forward from the day they
  * began, even for one day's answer, because a turn passes each time the chore falls due in a new day, week or month.
+ * One whose every day has been called off waits: its holder has the first turn that begins afterward, and the others
+ * follow in their order.
  */
-export function turnOn(chore: Scheduled, day: Day): string | null {
+function turnsAround(chore: Scheduled, day: Day): Turns | null {
     const stretch = stretchOn(chore.versions, day);
     if (!rotates(stretch.terms)) return null;
     let kept = turnsOf.get(chore.versions);
-    if (!kept || kept.exdates !== chore.exdates || kept.pauseState !== chore.pauseState) {
-        kept = { exdates: chore.exdates, pauseState: chore.pauseState, since: new Map() };
+    if (!kept || kept.exdates !== chore.exdates || kept.skips !== chore.skips || kept.pauseState !== chore.pauseState) {
+        kept = { exdates: chore.exdates, skips: chore.skips, pauseState: chore.pauseState, since: new Map() };
         turnsOf.set(chore.versions, kept);
     }
     const had = kept.since.get(stretch.turnsFrom);
-    if (had && day <= had.through) return had.holders.get(day) ?? null;
+    if (had && day <= had.through) return had;
 
     // Nothing about whose turn it is changes between one stretch that begins the turns again and the next.
     const people = stretch.terms.assigneeIds;
-    const holders = new Map<Day, string>();
     const through = addDays(day, TURNS_AHEAD_DAYS);
     const next = stretchesOf(chore.versions).find((later) => later.from > day && later.turnsFrom !== stretch.turnsFrom);
     const last = next && next.from <= through ? addDays(next.from, -1) : through;
-    let turn = Math.max(0, stretch.startsWith ? people.indexOf(stretch.startsWith) : 0) - 1;
+
+    const blocks: Day[][] = [];
     let block = Number.NaN;
-    for (const date of occurrencesBetween(chore, dayToDate(stretch.turnsFrom), dayToDate(last))) {
+    for (const date of plannedBetween(chore, dayToDate(stretch.turnsFrom), dayToDate(last))) {
         const index = blockOf(stretch.terms, date);
-        if (index !== block) turn += 1;
+        if (index !== block) blocks.push([]);
         block = index;
-        holders.set(dayKey(date), people[turn % people.length]!);
+        blocks[blocks.length - 1]!.push(dayKey(date));
     }
-    kept.since.set(stretch.turnsFrom, { through: last < day ? day : last, holders });
-    return holders.get(day) ?? null;
+
+    const calledOff = new Map((chore.skips ?? []).map((skip) => [skip.day, skip.enteredOn]));
+    const waiting = calledOff.size > 0 ? waitingAt(chore, stretch) : [];
+    const days = new Map<Day, Turn>();
+    const movedTo = new Map<Day, Day>();
+    let turn = Math.max(0, stretch.startsWith ? people.indexOf(stretch.startsWith) : 0) - 1;
+    for (const due of blocks) {
+        const begins = due[0]!;
+        const place = waiting.findIndex(({ after }) => after < begins);
+        const [waited] = place < 0 ? [] : waiting.splice(place, 1);
+        if (waited) movedTo.set(waited.from, begins);
+        else turn += 1;
+        const holder = waited?.holder ?? people[turn % people.length]!;
+        const each: Turn = { holder, begins, waited: Boolean(waited), next: people[(turn + 1) % people.length]! };
+        for (const one of due) days.set(one, each);
+        if (calledOff.size > 0 && due.every((one) => calledOff.has(one))) {
+            const after = [due[due.length - 1]!, ...due.map((one) => calledOff.get(one)!)].sort().pop()!;
+            waiting.push({ holder, from: begins, after });
+        }
+    }
+    const turns = { through: last < day ? day : last, days, waiting, movedTo };
+    kept.since.set(stretch.turnsFrom, turns);
+    return turns;
+}
+
+/** The turns still waiting when a chore's turns begin again: those of anyone who is still on it. */
+function waitingAt(chore: Scheduled, stretch: Stretch): Waiting[] {
+    const stretches = stretchesOf(chore.versions);
+    const index = stretches.findIndex((each) => each.turnsFrom === stretch.turnsFrom);
+    const before = stretches[index - 1];
+    // The day before the first of these is the last of the others, so theirs are worked out to their end.
+    const waiting = before ? (turnsAround(chore, addDays(stretches[index]!.from, -1))?.waiting ?? []) : [];
+    return waiting.filter(({ holder }) => stretch.terms.assigneeIds.includes(holder));
+}
+
+/** Whose turn a day is, whoever is away: nobody's when the chore has no turns. A day called off has one too. */
+export const turnOn = (chore: Scheduled, day: Day): string | null => turnsAround(chore, day)?.days.get(day)?.holder ?? null;
+
+/**
+ * Whose turn would begin a chore's turns again on a day it falls due, in their order. A turn that waits is not one of
+ * them: it comes along by itself.
+ */
+export function turnInOrder(chore: Scheduled, day: Day, from: Day): string | null {
+    const turn = turnsAround(chore, day)?.days.get(day);
+    return turn ? (turn.waited && turn.begins >= from ? turn.next : turn.holder) : null;
+}
+
+/** Whose turn comes after the one a day is in, in their order. */
+export const turnAfter = (chore: Scheduled, day: Day): string | null => turnsAround(chore, day)?.days.get(day)?.next ?? null;
+
+export interface MovedTurn {
+    holder: string;
+    /** The first day of the turn they have instead; `null` when the chore does not come round to them again. */
+    to: Day | null;
+}
+
+/** How far ahead the turn that someone waits for is looked for. */
+const WAITS_AT_MOST_DAYS = 3 * 366;
+
+/** What calling off a day did to the turns: nothing when the chore has none, or when part of its week or month is still to be done. */
+export function movedTurn(chore: Scheduled, day: Day): MovedTurn | null {
+    if (!isSkipped(chore, day)) return null;
+    const { turnsFrom } = stretchOn(chore.versions, day);
+    const next = stretchesOf(chore.versions).find((later) => later.from > day && later.turnsFrom !== turnsFrom);
+    // Asked about the end of the longest turn there is, so that the whole of this one is in.
+    const ends = addDays(day, LONGEST_TURN_DAYS);
+    const turns = turnsAround(chore, next && next.from <= ends ? addDays(next.from, -1) : ends);
+    const turn = turns?.days.get(day);
+    if (!turns || !turn) return null;
+    const { holder, begins } = turn;
+    const soon = turns.movedTo.get(begins);
+    if (soon) return { holder, to: soon };
+    if (!turns.waiting.some(({ from }) => from === begins)) return null;
+    for (const date of plannedBetween(chore, dayToDate(addDays(day, 1)), dayToDate(addDays(day, WAITS_AT_MOST_DAYS)))) {
+        const to = turnsAround(chore, dayKey(date))?.movedTo.get(begins);
+        if (to) return { holder, to };
+    }
+    return { holder, to: null };
 }
 
 /** Someone's time off from a chore on a day. */
@@ -114,8 +216,6 @@ interface Owed {
     since: Day;
 }
 const givenBack = new WeakMap<object, { through: Day; days: Map<Day, string> }>();
-/** The last week or month played may be cut short, so its answers are not kept. */
-const LONGEST_BLOCK_DAYS = 31;
 const FOREVER: Day = '9999-12-31';
 
 /**
@@ -133,9 +233,9 @@ function givesBackOn(chore: Scheduled, day: Day): string | null {
 
     const days = new Map<Day, string>();
     const last = addDays(day, TURNS_AHEAD_DAYS);
-    let through = addDays(last, -LONGEST_BLOCK_DAYS);
+    let through = addDays(last, -LONGEST_TURN_DAYS);
     // From before the week or month it begins in, so that the whole of that one is seen.
-    const earliest = addDays(begins, -LONGEST_BLOCK_DAYS);
+    const earliest = addDays(begins, -LONGEST_TURN_DAYS);
     const { turnsFrom } = stretchOn(chore.versions, begins);
     let debts: Owed[] = [];
     let turn = null as { key: string; holder: string; terms: ChoreTerms; days: Day[] } | null;

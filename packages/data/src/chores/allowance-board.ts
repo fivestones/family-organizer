@@ -565,8 +565,10 @@ const EMPTY: AllowanceBoard = {
 export const ALLOWANCE_BOARD_TABLES = [
     'chores',
     'chore_versions',
+    'chore_skips',
     'time_off',
     'time_off_jobs',
+    'settings',
     'chore_completions',
     'family_members',
     'allowance_settlements',

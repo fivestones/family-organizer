@@ -8,6 +8,7 @@ export type {
     ChoreOnDay,
     ChoreTerms,
     ChoreVersion,
+    ChoreSkip,
     ChoreTimeOff,
     TimeOff,
     TimeOffCover,
@@ -60,7 +61,8 @@ export {
 } from './edits';
 export { awayOn, backOn, hasDayOff, isDayOff, lastDayOff, overlaps, TWELVE_WEEKS, type DaysOff } from './away';
 export { cancelTimeOff, doneWhileOff, saveTimeOff, useTimeOff, withoutTimeOff, withTimeOff, type TimeOffChange } from './time-off';
-export { assignmentOn, rotates, standInsFor, timeOffOn, turnOn, type Assignment } from './turns';
+export { canPutBack, putBackChores, skipChores, skippableOn, skippedOn, withSkip, type SkipInput } from './skips';
+export { assignmentOn, movedTurn, rotates, standInsFor, timeOffOn, turnOn, type Assignment, type MovedTurn } from './turns';
 export { useChoreBoard, type ChoreBoard } from './board';
 export { useChoreCompletionsBetween } from './completions';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';

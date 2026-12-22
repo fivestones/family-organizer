@@ -35,6 +35,7 @@ streams:
         from_afternoon, created_by, created_at
         FROM time_off
       - SELECT time_off_id || '.' || chore_id AS id, time_off_id, chore_id, cover, cover_by, days FROM time_off_jobs
+      - SELECT chore_id || '.' || day AS id, chore_id, day, reason, entered_on, skipped_by, skipped_at FROM chore_skips
       - SELECT id, chore_id, completed_by, marked_by, date_due, completed_at, not_done, allowance_awarded FROM chore_completions
       - SELECT id, name, on_step_overrun, sort_order, created_at FROM routines
       - SELECT routine_id || '.' || chore_id AS id, routine_id, chore_id, position FROM routine_steps

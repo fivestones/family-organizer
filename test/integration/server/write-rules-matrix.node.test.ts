@@ -72,6 +72,13 @@ const SPECS: Spec[] = [
         change: (i) => ({ days: JSON.stringify({ [DAY]: null, [`2026-04-${String(i + 1).padStart(2, '0')}`]: ELI }) }),
         insert: PARENTS, update: PARENTS, delete: PARENTS,
     },
+    {
+        table: 'chore_skips',
+        needs: `INSERT INTO chores (id, title) ${many(20, `${uSql(93)}, 'Chore'`)}`,
+        row: (n) => ({ id: `${u(93, n)}.${DAY}`, data: { reason: 'Canceled', entered_on: DAY } }),
+        change: (i) => ({ reason: `Reason ${i}` }),
+        insert: PARENTS, update: PARENTS, delete: PARENTS,
+    },
     { table: 'chores', row: (n) => ({ id: u(3, n), data: { title: `Chore ${n}` } }), change: (i) => ({ title: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     {
         table: 'chore_versions',

@@ -1,5 +1,6 @@
 import { familyDay, dayToDate, isDay } from '../chores/family-day';
 import { SETTING_DEFINITIONS } from '../settings/definitions';
+import { isSkipped } from '../chores/occurrences';
 import { assigneesOn } from '../chores/schedule';
 import { choreOn, termsOn } from '../chores/versions';
 import { createChoreCompletionRecordId } from '@family-organizer/shared-core';
@@ -23,22 +24,25 @@ interface RawChoreDay extends RawChores {
 }
 
 /** The tables a chore is read from. */
-export const CHORE_TABLES = ['chores', 'chore_versions', 'time_off', 'time_off_jobs', 'settings'] as const;
+export const CHORE_TABLES = ['chores', 'chore_versions', 'chore_skips', 'time_off', 'time_off_jobs', 'settings'] as const;
 
-/** Every chore with its versions and everyone's time off, in the family's order; or one. */
+/** Every chore with its versions, the days it is called off for and everyone's time off, in the family's order; or one. */
 export async function readChores(reader: Reader, choreId?: string): Promise<RawChores> {
     let chores = sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id');
     let versions = sqlFor.selectFrom('chore_versions').selectAll().orderBy('effective_from');
+    let skips = sqlFor.selectFrom('chore_skips').selectAll().orderBy('day');
     let timeOffJobs = sqlFor.selectFrom('time_off_jobs').selectAll().orderBy('id');
     if (choreId !== undefined) {
         chores = chores.where('id', '=', choreId);
         versions = versions.where('chore_id', '=', choreId);
+        skips = skips.where('chore_id', '=', choreId);
         timeOffJobs = timeOffJobs.where('chore_id', '=', choreId);
     }
     const timeOff = await all(reader, sqlFor.selectFrom('time_off').selectAll().orderBy('id'));
     return {
         chores: await all(reader, chores),
         versions: await all(reader, versions),
+        skips: await all(reader, skips),
         timeOff,
         timeOffJobs: await all(reader, timeOffJobs),
         morning: timeOff.some((off) => off.from_afternoon) ? await readMorning(reader) : [],
@@ -110,6 +114,7 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     const mine = onDay.find((row) => row.completed_by === input.memberId) ?? null;
     const upForGrabs = termsOn(chore, input.day).isUpForGrabs;
     const { title } = chore;
+    if (done && isSkipped(chore, input.day)) throw new Error('This chore has been skipped for that day.');
     const occurredAt = instant.toISOString();
     if (done && (input.earlyFor || chore.timeOff?.length)) {
         const recipient = await first(writer, sqlFor.selectFrom('family_members').select('id').where('id', '=', input.memberId));

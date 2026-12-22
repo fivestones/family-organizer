@@ -1,7 +1,7 @@
 import { morningChores } from '../chores/timing';
 import { inOrder } from '../chores/turns';
 import { SETTING_DEFINITIONS } from '../settings/definitions';
-import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreTimeOff, ChoreTiming, ChoreVersion, Day, TimeOff, TimeOffCover } from '../chores/types';
+import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreSkip, ChoreTimeOff, ChoreTiming, ChoreVersion, Day, TimeOff, TimeOffCover } from '../chores/types';
 import type { ClientDatabase } from './schema';
 import { asRecord, flag, fromJson, toMinutes } from './sql';
 
@@ -13,6 +13,7 @@ export type ChoreVersionRow = ClientDatabase['chore_versions'];
 type CompletionRow = ClientDatabase['chore_completions'];
 type TimeOffRow = ClientDatabase['time_off'];
 type TimeOffJobRow = ClientDatabase['time_off_jobs'];
+type ChoreSkipRow = ClientDatabase['chore_skips'];
 
 /** A pause as it was stored. One without the days it skips is not a pause the app can undo, and is read as none. */
 function asPauseState(value: unknown): ChorePauseState | null {
@@ -123,13 +124,16 @@ function timeOffIn(timeOff: readonly TimeOffRow[], timeOffJobs: readonly TimeOff
     };
 }
 
-/** A chore with its versions, which come in the order of their days, and the time off that reaches it. */
-function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], timeOff: readonly ChoreTimeOff[]): Chore {
+const toSkip = (row: ChoreSkipRow): ChoreSkip => ({ day: row.day ?? '', enteredOn: row.entered_on ?? row.day ?? '', reason: row.reason, skippedBy: row.skipped_by, skippedAt: row.skipped_at ?? '' });
+
+/** A chore with its versions and the days it is called off for, each in the order of their days, and the time off that reaches it. */
+function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], skips: readonly ChoreSkipRow[] | undefined, timeOff: readonly ChoreTimeOff[]): Chore {
     return {
         id: row.id,
         title: row.title ?? '',
         description: row.description,
         exdates: daysIn(row.exdates),
+        ...(skips && { skips: skips.map(toSkip) }),
         ...(timeOff.length > 0 && { timeOff }),
         pauseState: asPauseState(fromJson(row.pause_state)),
         hideFromDayList: flag(row.hide_from_day_list),
@@ -141,10 +145,11 @@ function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], timeOff: r
     };
 }
 
-/** Every chore as a device or the server reads it: the chores, their versions in the order of their days, and everyone's time off. */
+/** Every chore as a device or the server reads it: the chores, their versions and the days they are called off for in the order of those days, and everyone's time off. */
 export interface RawChores {
     chores: ChoreRow[];
     versions: ChoreVersionRow[];
+    skips: ChoreSkipRow[];
     timeOff: TimeOffRow[];
     timeOffJobs: TimeOffJobRow[];
     /** The chores that belong to the morning, which only matters to someone who changes over in the afternoon. */
@@ -155,12 +160,23 @@ export interface RawChores {
 export const morningIn = (rows: readonly ChoreRow[], schedule: string | null | undefined): string[] =>
     Array.from(morningChores(rows.map((row) => ({ id: row.id, timing: toTiming(row) })), SETTING_DEFINITIONS.householdSchedule.decode(fromJson(schedule ?? null)))).sort();
 
+function byChore<T extends { chore_id: string | null }>(rows: readonly T[]): Map<string, T[]> {
+    const lists = new Map<string, T[]>();
+    for (const row of rows) {
+        if (!row.chore_id) continue;
+        const list = lists.get(row.chore_id);
+        if (list) list.push(row);
+        else lists.set(row.chore_id, [row]);
+    }
+    return lists;
+}
+
 export function toChores(raw: RawChores): Chore[] {
-    const versionsOf = new Map<string, ChoreVersionRow[]>();
-    for (const row of raw.versions) if (row.chore_id) versionsOf.set(row.chore_id, [...(versionsOf.get(row.chore_id) ?? []), row]);
+    const versionsOf = byChore(raw.versions);
+    const skipsOf = byChore(raw.skips);
     const timeOffFor = timeOffByChore(raw);
     // A chore is made with its first version and goes with its last, so one without any is not a chore yet.
-    return raw.chores.flatMap((row) => (versionsOf.has(row.id) ? [toChore(row, versionsOf.get(row.id)!, timeOffFor(row.id))] : []));
+    return raw.chores.flatMap((row) => (versionsOf.has(row.id) ? [toChore(row, versionsOf.get(row.id)!, skipsOf.get(row.id), timeOffFor(row.id))] : []));
 }
 
 export function toCompletion(row: CompletionRow): ChoreCompletion {

@@ -124,13 +124,26 @@ export interface ChoreVersion extends Partial<ChoreTerms> {
     changedAt: string;
 }
 
+/** A day a chore is off for everyone on it: nobody has it to do, and it is counted against nobody. */
+export interface ChoreSkip {
+    day: Day;
+    /** The family's day it was entered on. A turn that waits goes to the first one after both. */
+    enteredOn: Day;
+    reason: string | null;
+    skippedBy: string | null;
+    /** ISO 8601. */
+    skippedAt: string;
+}
+
 /** A chore: what is true of it every day, and its versions. `choreOn` says what it is on one day. */
 export interface Chore {
     id: string;
     title: string;
     description: string | null;
-    /** Days it would be due that are skipped. */
+    /** Days its rule leaves out, and those a pause does. */
     exdates: readonly Day[];
+    /** Days a parent has called off, in their order. The turns of a rotation wait for them, as those of `exdates` do not. */
+    skips?: readonly ChoreSkip[];
     /** A pause in progress, with what is needed to undo it. */
     pauseState: ChorePauseState | null;
     /** Everyone's time off that reaches it. For each person, the one that counts comes first. */
