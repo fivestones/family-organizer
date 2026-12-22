@@ -31,7 +31,7 @@ import type { TestDatabase } from './postgres';
 const KEY: Record<string, readonly string[]> = {
     settings: ['name'],
     dashboard_configs: ['family_member_id'],
-    chore_assignees: ['chore_id', 'family_member_id'],
+    chore_versions: ['chore_id', 'effective_from'],
     routine_steps: ['routine_id', 'chore_id'],
     routine_marker_statuses: ['day', 'marker_key'],
     history_event_members: ['history_event_id', 'family_member_id'],

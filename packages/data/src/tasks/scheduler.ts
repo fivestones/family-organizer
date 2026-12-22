@@ -1,14 +1,12 @@
 import { getTodayKey } from '@family-organizer/shared-core';
-import type { Chore } from '../chores/types';
 import { occurrencesBetween, toUtcDay } from '../chores/schedule';
+import { termsOn, type Scheduled } from '../chores/versions';
 import { isActionableTask, isTaskDone, isTaskInActiveQueue, splitTaskDayBlocks } from './progress';
 import type { Task } from './types';
 
 // Which of a series' tasks show on a day. A series is a rolling queue: its tasks move on as they are done, not
 // with the calendar. Today shows the next sitting's tasks; each later day the chore is due shows the sitting after,
 // as though everything before it gets done; an earlier day shows what was done on it.
-
-type Schedule = Pick<Chore, 'rrule' | 'startDate' | 'exdates'>;
 
 /** A moment as the day it falls on by this device's clock, at UTC midnight. */
 function localDay(value: string): Date {
@@ -29,7 +27,7 @@ const todayDate = () => new Date(`${getTodayKey()}T00:00:00Z`);
  * The tasks of a series that show on `viewDate`: an empty list when the series has nothing for that day. Where the
  * family has pulled days forward, the queue starts that many sittings on.
  */
-export function tasksForDate(tasks: readonly Task[], schedule: Schedule, viewDate: Date, seriesStartDate?: string | null, pullForwardCount = 0): Task[] {
+export function tasksForDate(tasks: readonly Task[], schedule: Scheduled, viewDate: Date, seriesStartDate?: string | null, pullForwardCount = 0): Task[] {
     const view = toUtcDay(viewDate);
     const viewDay = view.toISOString().slice(0, 10);
     const today = todayDate();
@@ -55,7 +53,7 @@ export function tasksForDate(tasks: readonly Task[], schedule: Schedule, viewDat
     if (view.getTime() === anchor.getTime()) return queue[pullForwardCount] ?? [];
 
     // A later day: the sitting as far along the queue as that day is along the chore's days from the anchor.
-    if (!schedule.rrule) return [];
+    if (!termsOn(schedule, viewDay).rrule) return [];
     const index = occurrencesBetween(schedule, anchor, view).findIndex((day) => toUtcDay(day).getTime() === view.getTime());
     if (index === -1) return [];
     return queue[pullForwardCount + index] ?? [];
@@ -65,10 +63,10 @@ export function tasksForDate(tasks: readonly Task[], schedule: Schedule, viewDat
  * Whether a series shows on a day: its chore is due then, or it has been pulled forward to today, and it has tasks
  * showing, or, on a day the chore is really due, tasks stuck, passed over or waiting for a parent.
  */
-export function isSeriesActiveForDate(tasks: readonly Task[], schedule: Schedule, viewDate: Date, seriesStartDate?: string | null, pullForwardCount = 0): boolean {
+export function isSeriesActiveForDate(tasks: readonly Task[], schedule: Scheduled, viewDate: Date, seriesStartDate?: string | null, pullForwardCount = 0): boolean {
     if (tasks.length === 0) return false;
     const view = toUtcDay(viewDate);
-    const scheduled = schedule.rrule ? occurrencesBetween(schedule, view, view).length > 0 : toUtcDay(schedule.startDate).getTime() === view.getTime();
+    const scheduled = occurrencesBetween(schedule, view, view).length > 0;
     const pulledForwardToday = !scheduled && pullForwardCount > 0 && view.getTime() === todayDate().getTime();
     if (!scheduled && !pulledForwardToday) return false;
     if (tasksForDate(tasks, schedule, viewDate, seriesStartDate, pullForwardCount).length > 0) return true;

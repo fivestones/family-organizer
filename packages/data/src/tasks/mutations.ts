@@ -1,4 +1,5 @@
-import type { Chore, Day } from '../chores/types';
+import type { Day } from '../chores/types';
+import type { Scheduled } from '../chores/versions';
 import { nextOccurrence } from '../chores/schedule';
 import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
@@ -62,7 +63,7 @@ export interface TaskProgressInput {
     /** For a task taken out of a bucket: back into the queue now, or on its chore's next day. */
     restoreTiming?: TaskRestoreTiming | null;
     /** The chore's schedule, to find its next day. */
-    schedule?: Pick<Chore, 'startDate' | 'rrule' | 'exdates'> | null;
+    schedule?: Scheduled | null;
     /** The day to look for the next one from. */
     referenceDate?: Date | null;
     attachments?: readonly TaskFileInput[];
@@ -161,7 +162,7 @@ async function writeProgress(device: Device, writer: Writer, tasks: Map<string, 
     const nextActive: TaskActiveState = active ? toState : task.lastActiveState;
     // Put back for the chore's next day: out of the queue until then.
     let deferredUntil: string | null = null;
-    if (active && input.restoreTiming === 'next_scheduled' && input.schedule?.startDate) {
+    if (active && input.restoreTiming === 'next_scheduled' && input.schedule) {
         const next = nextOccurrence(input.schedule, input.referenceDate ?? device.now(), false);
         deferredUntil = next ? dayOf(next) : null;
     }

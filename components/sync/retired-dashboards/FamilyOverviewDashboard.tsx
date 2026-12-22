@@ -14,6 +14,7 @@ import {
     tasksForDate,
     useCalendar,
     useChoreCompletionsBetween,
+    termsOn,
     useChores,
     useEnvelopes,
     useFamilyMembers,
@@ -159,6 +160,7 @@ export default function FamilyOverviewDashboard() {
 
                 const assignedIds = new Set(assignedMemberIds);
                 const dueDateKey = formatDateKeyUTC(dueDate);
+                const terms = termsOn(chore, dueDateKey);
                 const onDate = completions.filter((completion) => completion.choreId === chore.id && completion.dateDue === dueDateKey);
                 const firstCompleterId = firstCompletion(onDate.filter((completion) => isDone(completion) && completion.completedBy))?.completedBy ?? null;
 
@@ -173,7 +175,7 @@ export default function FamilyOverviewDashboard() {
                         memberStats.choresCompletedToday += 1;
                     }
 
-                    const claimedByOther = !!(chore.isUpForGrabs && firstCompleterId && firstCompleterId !== memberId);
+                    const claimedByOther = !!(terms.isUpForGrabs && firstCompleterId && firstCompleterId !== memberId);
                     if (isCompleted || claimedByOther) return;
 
                     const diff = dayDiff(todayUtc, dueDate);
@@ -190,8 +192,8 @@ export default function FamilyOverviewDashboard() {
                         description: chore.description || null,
                         dueDate,
                         dueLabel: buildDueLabel(dueDate, todayUtc),
-                        weight: Number(chore.weight || 0),
-                        isUpForGrabs: !!chore.isUpForGrabs,
+                        weight: Number(terms.weight || 0),
+                        isUpForGrabs: terms.isUpForGrabs,
                     });
                 });
 

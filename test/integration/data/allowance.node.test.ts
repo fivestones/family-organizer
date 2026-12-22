@@ -19,7 +19,7 @@ let home: Household;
 beforeEach(async () => {
     server = await createTestDatabase();
     await seedFamily(server);
-    await server.sql.query(`UPDATE chores SET weight = 1 WHERE id = $1`, [DISHES]);
+    await server.sql.query(`UPDATE chore_versions SET weight = 1 WHERE chore_id = $1`, [DISHES]);
     // Eli is paid $7 on Sundays from 1 March; the week to the 7th was paid before settlements were kept.
     await server.sql.query(
         `INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-03-01', 7, 'USD', 'FREQ=WEEKLY;BYDAY=SU', '2026-03-01', 0, now(), gen_random_uuid() FROM family_members WHERE id = $1`,
@@ -95,7 +95,7 @@ describe('allowance distribution', () => {
 
     it('leaves out a claim someone else won, so it never holds the board open', async () => {
         const device = await home.deviceFor(parent);
-        await server.sql.query(`UPDATE chores SET weight = 1, reward_type = 'weight' WHERE id = $1`, [LAUNDRY]);
+        await server.sql.query(`UPDATE chore_versions SET weight = 1, reward_type = 'weight' WHERE chore_id = $1`, [LAUNDRY]);
         // Eli claimed the laundry Fay had already done that morning.
         await server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-09', '2026-03-09T18:00:00Z')`, [id(67), LAUNDRY, ELI]);
         await home.sync(device);
@@ -131,7 +131,7 @@ it('offers one correction, on every device, for an allowance changed partway thr
 });
 
 it('keeps a fixed reward visible when the family payday starts after it', async () => {
-    await server.sql.query("UPDATE chores SET reward_type='fixed', reward_amount=20, reward_currency='NPR' WHERE id=$1", [LAUNDRY]);
+    await server.sql.query("UPDATE chore_versions SET reward_type='fixed', reward_amount=20, reward_currency='NPR' WHERE chore_id=$1", [LAUNDRY]);
     const device = await home.deviceFor(parent);
     expect((await boardOn(device)).unscheduled).toEqual([{ memberId: FAY, day: '2026-03-09', choreId: LAUNDRY, amount: 20, unit: 'NPR' }]);
 });
@@ -167,7 +167,7 @@ it('edits and cancels a multi-chore break across devices without removing existi
 
 it('records only the remaining eligible joint participants once, keeping separate histories', async () => {
     const {completeJointChore,saveTimeOff,reviewDay}=await import('@family-organizer/data');
-    await server.sql.query('UPDATE chores SET is_joint=true WHERE id=$1',[DISHES]);
+    await server.sql.query('UPDATE chore_versions SET is_joint=true WHERE chore_id=$1',[DISHES]);
     const tablet=await home.deviceFor(parent);
     const input={choreId:DISHES,memberIds:[ELI,FAY,FAY],day:'2026-03-09',recorder:DANA};
     expect(await completeJointChore(input)).toEqual([FAY]);

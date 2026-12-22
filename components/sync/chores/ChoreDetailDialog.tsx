@@ -17,7 +17,7 @@ import {
     taskSeriesProgress,
     tasksForDate,
     useUnitDefinitions,
-    type Chore,
+    type ChoreOnDay,
     type ChoreCompletion,
     type ChorePauseStatus,
     type FamilyMember,
@@ -29,7 +29,8 @@ import { formatReward } from '@/lib/money';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
 
 interface ChoreDetailDialogProps {
-    chore: Chore | null;
+    /** As it is on the day in view. */
+    chore: ChoreOnDay | null;
     /** What has been done about it on the day in view. */
     completions: readonly ChoreCompletion[];
     /** The task series its turns bring up. */
@@ -81,36 +82,17 @@ function formatDateTimeLabel(value?: string | null): string {
     return parsed.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-function describeScheduleStatus(scheduleStatus: ChorePauseStatus): string {
-    if (scheduleStatus.kind === 'none') return 'Active';
-    if (scheduleStatus.kind === 'completed') return 'Previous pause window finished';
-
-    const pauseState = scheduleStatus.pauseState;
-    if (!pauseState) return 'Schedule change queued';
-
-    if (scheduleStatus.kind === 'ended') {
-        return `Ended as of ${formatDateLabel(pauseState.pauseStartDate)}`;
-    }
-
-    if (scheduleStatus.kind === 'paused') {
-        if (pauseState.mode === 'bounded' && pauseState.resumeOnDate) {
-            return `Paused until ${formatDateLabel(pauseState.resumeOnDate)}`;
-        }
-        return `Paused since ${formatDateLabel(pauseState.pauseStartDate)}`;
-    }
-
-    if (pauseState.mode === 'open-ended' && pauseState.intent === 'ended') {
-        return `Scheduled to end starting ${formatDateLabel(pauseState.pauseStartDate)}`;
-    }
-
-    if (pauseState.mode === 'bounded' && pauseState.resumeOnDate) {
-        return `Scheduled pause from ${formatDateLabel(pauseState.pauseStartDate)} to ${formatDateLabel(pauseState.resumeOnDate)}`;
-    }
-
-    return `Scheduled pause beginning ${formatDateLabel(pauseState.pauseStartDate)}`;
+function describeScheduleStatus({ kind, pauseState, endsFrom }: ChorePauseStatus): string {
+    if (kind === 'ended') return `Ended as of ${formatDateLabel(endsFrom)}`;
+    if (kind === 'ends_later') return `Scheduled to end starting ${formatDateLabel(endsFrom)}`;
+    if (kind === 'pause_over') return 'Previous pause window finished';
+    if (!pauseState) return 'Active';
+    const { pauseStartDate, resumeOnDate } = pauseState;
+    if (kind === 'paused') return resumeOnDate ? `Paused until ${formatDateLabel(resumeOnDate)}` : `Paused since ${formatDateLabel(pauseStartDate)}`;
+    return resumeOnDate ? `Scheduled pause from ${formatDateLabel(pauseStartDate)} to ${formatDateLabel(resumeOnDate)}` : `Scheduled pause beginning ${formatDateLabel(pauseStartDate)}`;
 }
 
-function getRecurrenceDetails(chore: Chore) {
+function getRecurrenceDetails(chore: ChoreOnDay) {
     const startDateToken = getDateOnlyToken(chore.startDate);
     if (!String(chore.rrule || '').trim()) {
         return {
@@ -140,7 +122,7 @@ function getRecurrenceDetails(chore: Chore) {
     }
 }
 
-function describeRotation(chore: Chore): string {
+function describeRotation(chore: ChoreOnDay): string {
     if (chore.isUpForGrabs) return 'First-come, first-served';
     if (chore.rotationType && chore.rotationType !== 'none') {
         return `Rotates ${String(chore.rotationType).toLowerCase()}`;
@@ -149,7 +131,7 @@ function describeRotation(chore: Chore): string {
     return 'Assigned directly';
 }
 
-function describeReward(chore: Chore, units: readonly UnitDefinition[]): string {
+function describeReward(chore: ChoreOnDay, units: readonly UnitDefinition[]): string {
     if (chore.isUpForGrabs && chore.rewardType === 'fixed' && chore.rewardAmount !== null && chore.rewardCurrency) {
         return formatReward(chore.rewardAmount, chore.rewardCurrency, units);
     }
@@ -347,8 +329,8 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                 {chore.rotationType && chore.rotationType !== 'none' ? (
                                     <Badge className="bg-sky-100 text-sky-800">Rotates {String(chore.rotationType).toLowerCase()}</Badge>
                                 ) : null}
-                                {detailState.scheduleStatus.kind === 'scheduled' ? (
-                                    <Badge className="bg-orange-100 text-orange-800">Pause scheduled</Badge>
+                                {detailState.scheduleStatus.kind === 'pauses_later' || detailState.scheduleStatus.kind === 'ends_later' ? (
+                                    <Badge className="bg-orange-100 text-orange-800">{detailState.scheduleStatus.kind === 'ends_later' ? 'End scheduled' : 'Pause scheduled'}</Badge>
                                 ) : null}
                                 {detailState.scheduleStatus.kind === 'paused' ? (
                                     <Badge className="bg-orange-100 text-orange-800">Paused</Badge>

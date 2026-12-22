@@ -5,6 +5,7 @@ import { POST } from '@/app/api/finance/mutations/route';
 import { createAllowanceDistributionTransactionId, createAllowanceSettlementTransactionId } from '@/lib/allowance-distribution-key';
 import { executeFinanceRequest, FinanceError } from '@/lib/server/finance';
 import { createSession } from '@/lib/server/sessions';
+import { choresSql } from '@/test/utils/chore-seed';
 import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
@@ -33,15 +34,11 @@ beforeEach(async () => {
         [ELI, FAY]
     );
     await database.sql.query(
-        `INSERT INTO chores (id, title, start_date, rrule, weight, is_up_for_grabs, reward_type, reward_amount, reward_currency) VALUES
-            ($1, 'Cat', '2026-11-02', 'FREQ=DAILY', 1, false, NULL, NULL, NULL),
-            ($2, 'Towels', '2026-11-02', 'FREQ=WEEKLY;BYDAY=MO', 1, false, NULL, NULL, NULL),
-            ($3, 'Sweep', '2026-11-04', NULL, NULL, true, 'fixed', 2, 'GBP')`,
-        [CAT, TOWELS, SWEEP]
-    );
-    await database.sql.query(
-        `INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ($1, $4, 0), ($2, $4, 0), ($3, $4, 0), ($3, $5, 1)`,
-        [CAT, TOWELS, SWEEP, ELI, FAY]
+        choresSql([
+            { id: CAT, title: 'Cat', startDate: '2026-11-02', rrule: 'FREQ=DAILY', people: [ELI], weight: 1 },
+            { id: TOWELS, title: 'Towels', startDate: '2026-11-02', rrule: 'FREQ=WEEKLY;BYDAY=MO', people: [ELI], weight: 1 },
+            { id: SWEEP, title: 'Sweep', startDate: '2026-11-04', people: [ELI, FAY], upForGrabs: true, reward: { amount: 2, currency: 'GBP' } },
+        ])
     );
 });
 afterEach(() => database.close());
@@ -110,7 +107,7 @@ const ledgerOf = (memberId: string) =>
     );
 
 describe('settling a period', () => {
-    it("pays Eli's week, and puts it right with one correction when Thursday's cat is ticked afterwards", async () => {
+    it("pays Eli's week, and puts it right with one correction when Thursday's cat is checked off afterwards", async () => {
         const sweep = await elisWeek();
 
         const first = await settle([{ expected: { GBP: 6.38 } }], id(800));
@@ -217,11 +214,7 @@ describe('settling a period', () => {
     });
 
     it('pays a fixed reward in another unit alongside, each with its own ledger row', async () => {
-        await database.sql.query(
-            `INSERT INTO chores (id, title, start_date, rrule, is_up_for_grabs, reward_type, reward_amount, reward_currency) VALUES ($1, 'Stars job', '2026-11-03', NULL, true, 'fixed', 3, 'stars')`,
-            [STARS_JOB]
-        );
-        await database.sql.query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ($1, $2, 0)`, [STARS_JOB, ELI]);
+        await database.sql.query(choresSql([{ id: STARS_JOB, title: 'Stars job', startDate: '2026-11-03', people: [ELI], upForGrabs: true, reward: { amount: 3, currency: 'stars' } }]));
         await elisWeek();
         await done(STARS_JOB, ELI, '2026-11-03');
 
@@ -385,7 +378,7 @@ it('switches to a shared payday once, keeps personal bases and pays only the dif
     const terms = {operation:'allowance-terms', memberId:ELI, requestId:id(603), basis:2, effectiveFrom:WEEK.periodStart, amount:null, unit:null, schedule:null} as const;
     await refused(()=>ask(ELI_HIMSELF,terms),403);
     await ask(PARENT,terms);
-    await rows("UPDATE chores SET reward_amount=20, reward_currency='NPR' WHERE id=$1",[SWEEP]);
+    await rows("UPDATE chore_versions SET reward_amount=20, reward_currency='NPR' WHERE chore_id=$1",[SWEEP]);
     await elisWeek();
     await done(CAT,ELI,'2026-11-05');
     expect((await settle([{expected:{NPR:20}}])).amountsByCurrency).toEqual({NPR:20});
@@ -410,6 +403,60 @@ it('reviews only the change in weight after time off is added to a paid period a
     expect(await holds(ELI)).toEqual({GBP:6.38});
 });
 
+describe('a chore changed from a day', () => {
+    /** Puts a version on a chore, as an edit saved from a day does. */
+    const change = (choreId: string, from: string, set: Record<string, string>) =>
+        rows(`INSERT INTO chore_versions (chore_id, effective_from, ${Object.keys(set).join(', ')}, changed_by) VALUES ($1, $2, ${Object.values(set).join(', ')}, $3)`, [choreId, from, DANA]);
+    const paidFor = async () => (await rows(`SELECT assigned_weights, total_weight FROM allowance_settlements ORDER BY revision`)).map((row) => [row.assigned_weights, row.total_weight]);
+
+    it('after a paid week leaves it settled', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        expect(await paidFor()).toEqual([[{ [CAT]: 7, [TOWELS]: 1 }, 8]]);
+        await change(CAT, '2026-11-09', { weight: '4', reward_type: `'weight'` });
+        await refused(() => settle([{ basis: 0, expected: {} }]), 409, /Nothing is owed/, 'stale');
+    });
+
+    it('within a paid week is put right once, by the days it covers', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        // Worth 3 from Saturday: 5 + 3 + 3 + 1 to do, all but Thursday's done, so 11 of 12 of £5, and the £2 reward.
+        await change(CAT, '2026-11-07', { weight: '3', reward_type: `'weight'` });
+        await refused(() => settle([{ basis: 0, expected: { GBP: 0 } }]), 409, undefined, 'stale');
+        expect((await settle([{ basis: 0, expected: { GBP: 0.2 } }])).amountsByCurrency).toEqual({ GBP: 0.2 });
+        expect(await holds(ELI)).toEqual({ GBP: 6.58 });
+        expect(await paidFor()).toEqual([[{ [CAT]: 7, [TOWELS]: 1 }, 8], [{ [CAT]: 11, [TOWELS]: 1 }, 12]]);
+        await refused(() => settle([{ basis: 1, expected: {} }]), 409, /Nothing is owed/, 'stale');
+    });
+
+    it('to someone else takes its days out of one child\'s week and leaves what they did in it', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        // Fay has the cat from Thursday. Eli still did it from Friday to Sunday, and work done counts for whoever did
+        // it: 7 done of the 4 that were his, so £8.75 of the £5, and the £2 reward.
+        await change(CAT, '2026-11-05', { assignee_ids: `ARRAY['${FAY}']::uuid[]` });
+        expect((await settle([{ basis: 0, expected: { GBP: 4.37 } }])).amountsByCurrency).toEqual({ GBP: 4.37 });
+        expect((await paidFor())[1]).toEqual([{ [CAT]: 3, [TOWELS]: 1 }, 4]);
+    });
+
+    it('that is stopped partway through asks nothing for the days after', async () => {
+        for (const day of ['2026-11-02', '2026-11-03']) await done(CAT, ELI, day);
+        await done(TOWELS, ELI, '2026-11-02');
+        await change(CAT, '2026-11-05', { is_ended: 'true' });
+        // Three of the four there were: two cats of three, and the towels.
+        expect((await settle([{ expected: { GBP: 3.75 } }])).amountsByCurrency).toEqual({ GBP: 3.75 });
+        expect(await paidFor()).toEqual([[{ [CAT]: 3, [TOWELS]: 1 }, 4]]);
+    });
+
+    it('that is removed keeps what was paid for it', async () => {
+        await elisWeek();
+        await settle([{ expected: { GBP: 6.38 } }]);
+        await rows(`DELETE FROM chores WHERE id = $1`, [CAT]);
+        await refused(() => settle([{ basis: 0, expected: {} }]), 409, /Nothing is owed/, 'stale');
+        expect(await holds(ELI)).toEqual({ GBP: 6.38 });
+    });
+});
+
 describe('an allowance that changes partway through a period', () => {
     // Lucy's April, from the Brennans' walkthrough: £12 a month, £14 from the 10th, and 208 of 246 weight done.
     const APRIL = { periodStart: '2027-04-01', periodEnd: '2027-04-30' };
@@ -424,8 +471,8 @@ describe('an allowance that changes partway through a period', () => {
         ask<AllowanceSettlementResult>(PARENT, { operation: 'allowance-settle', memberId: ELI, requestId, periods: [{ ...APRIL, basis: -1, expected, outcome: 'paid', ...more }] as AllowanceSettlementPeriod[] }, MAY);
     beforeEach(async () => {
         basis = 1;
-        await rows(`UPDATE chores SET start_date = '2027-04-05', rrule = NULL, weight = 208 WHERE id = $1`, [CAT]);
-        await rows(`UPDATE chores SET start_date = '2027-04-06', rrule = NULL, weight = 38 WHERE id = $1`, [TOWELS]);
+        await rows(`UPDATE chore_versions SET effective_from = '2027-04-05', start_date = '2027-04-05', rrule = NULL, weight = 208 WHERE chore_id = $1`, [CAT]);
+        await rows(`UPDATE chore_versions SET effective_from = '2027-04-06', start_date = '2027-04-06', rrule = NULL, weight = 38 WHERE chore_id = $1`, [TOWELS]);
         await done(CAT, ELI, '2027-04-05');
         await change('2027-04-01', 12);
     });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { assigneesOn, dayToDate, isDone, occurrencesBetween, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
+import { assignedDuring, assigneesOn, choreStart, dayKey, dayToDate, isDone, occurrencesBetween, termsOn, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { cn } from '@/lib/utils';
 import { useDebouncedCallback } from 'use-debounce';
@@ -63,11 +63,6 @@ const ChoreCalendarView: React.FC<ChoreCalendarViewProps> = ({ chore, completion
     }
     return today;
   }, [anchorDate, today]);
-  // Everyone it is assigned to, in the order of its rotation.
-  const familyMembers = useMemo(
-    () => chore.assigneeIds.flatMap((id) => everyone.filter((member) => member.id === id)),
-    [chore, everyone]
-  );
 
   const [dateAssignments, setDateAssignments] = useState<Grid>({});
   const [dates, setDates] = useState<Date[]>([]);
@@ -75,6 +70,13 @@ const ChoreCalendarView: React.FC<ChoreCalendarViewProps> = ({ chore, completion
   const [rangeEnd, setRangeEnd] = useState<Date | null>(null);
   const [choreStartDate, setChoreStartDate] = useState<Date | null>(null);
   const [atLeftBoundary, setAtLeftBoundary] = useState(false);
+  // Everyone it is assigned to: those on it on the day in view, in the order of its rotation, then anyone else who is
+  // on it at some time in the dates shown.
+  const familyMembers = useMemo(() => {
+    const anchor = dayKey(scrollAnchorDate);
+    const people = [...termsOn(chore, anchor).assigneeIds, ...assignedDuring(chore, rangeStart ? dayKey(rangeStart) : anchor)];
+    return Array.from(new Set(people)).flatMap((id) => everyone.filter((member) => member.id === id));
+  }, [chore, everyone, rangeStart, scrollAnchorDate]);
   const [loadingLeft, setLoadingLeft] = useState(false);
   const [loadingRight, setLoadingRight] = useState(false);
 
@@ -116,18 +118,18 @@ const ChoreCalendarView: React.FC<ChoreCalendarViewProps> = ({ chore, completion
 
   // Initial load: compute range and grid data
   useEffect(() => {
-    const choreStart = toUTCDate(chore.startDate);
+    const firstDate = dayToDate(choreStart(chore));
     const oneMonthBeforeAnchor = toUTCDate(scrollAnchorDate);
     oneMonthBeforeAnchor.setUTCMonth(oneMonthBeforeAnchor.getUTCMonth() - 1);
-    const initialStart = choreStart.getTime() > oneMonthBeforeAnchor.getTime() ? choreStart : oneMonthBeforeAnchor;
+    const initialStart = firstDate.getTime() > oneMonthBeforeAnchor.getTime() ? firstDate : oneMonthBeforeAnchor;
 
     const threeMonthsForward = toUTCDate(scrollAnchorDate);
     threeMonthsForward.setUTCMonth(threeMonthsForward.getUTCMonth() + 3);
 
-    setChoreStartDate(choreStart);
+    setChoreStartDate(firstDate);
     setRangeStart(initialStart);
     setRangeEnd(threeMonthsForward);
-    setAtLeftBoundary(initialStart.getTime() <= choreStart.getTime());
+    setAtLeftBoundary(initialStart.getTime() <= firstDate.getTime());
     hasScrolledToAnchor.current = false;
     observersReady.current = false;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTaskBinEntries, countTasksNeedingReview, groupByAttention, reviewQueue, type Task, type TaskBinSeries, type TaskBinSource } from '@family-organizer/data';
 import { aTask, anUpdate } from '../../utils/tasks';
+import { aChore } from '../../utils/chores';
 
 // The same cases the old suite holds for the task bins, over the data layer's own series and tasks.
 
@@ -9,7 +10,7 @@ const SERIES: TaskBinSeries = {
     name: 'Science',
     startDate: '2026-03-18',
     familyMemberId: 'kid-a',
-    chore: { startDate: '2026-03-18', rrule: 'FREQ=DAILY', exdates: [] },
+    chore: aChore({ startDate: '2026-03-18', rrule: 'FREQ=DAILY' }),
 };
 
 const source = (tasks: Task[], series: TaskBinSeries = SERIES): TaskBinSource => ({ series, tasks });

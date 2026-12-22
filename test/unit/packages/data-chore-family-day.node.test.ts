@@ -150,7 +150,7 @@ describe('the Chicago walkthrough', () => {
     it("counts Monday in each child's week, in every zone", () => {
         for (const zone of ZONES) {
             onDeviceIn(zone, () => {
-                const week = allowancePeriodDetails('zoe', dayToDate('2026-11-02'), dayToDate('2026-11-08'), 14, [{ ...bag, weight: 1 }, { ...dishes, weight: 2 }], []);
+                const week = allowancePeriodDetails('zoe', dayToDate('2026-11-02'), dayToDate('2026-11-08'), 14, [aChore({ ...bag, weight: 1 }), aChore({ ...dishes, weight: 2 })], []);
                 // A bag every day and dishes on her four turns: Nov 2, 4, 6 and 8.
                 expect(week.totalWeight).toBe(7 + 4 * 2);
             });

@@ -150,21 +150,38 @@ export async function verifyImport(db, rowsOf, timing) {
     // ---- Chores ----
     const rawChores = rowsOf('chores');
     const chores = new Map((await table('chores')).map((row) => [row.id, row]));
+    const versionsOf = new Map(rawChores.map((raw) => [raw.id, []]));
+    for (const row of (await table('chore_versions')).sort((a, b) => (a.effective_from < b.effective_from ? -1 : 1))) versionsOf.get(row.chore_id)?.push(row);
+    const ruleParts = (rule) => String(rule ?? '').replace(/^RRULE:/i, '').split(';').filter(Boolean);
+    const isFinish = (part) => /^(UNTIL|COUNT)=/i.test(part);
     const chore = check('chores: every chore, field by field');
+    const firstVersion = check('chore_versions: every chore begins with one version, as it was exported');
+    const pauses = check('chore_versions: a pause with no end and an end no longer cut the rule short, and an end is a version of its own');
     const choreTiming = check('chores: the app resolves the same timing from the new columns as from the old attributes');
     for (const raw of rawChores) {
         const row = chores.get(raw.id);
         chore(raw.id, Boolean(row) && row.title === String(raw.title ?? '').trim() && (row.description ?? '') === String(raw.description ?? '').trim()
-            && row.start_date === dayOf(raw.startDate) && (row.rrule ?? null) === (raw.rrule || null)
             && sameJson(row.exdates, [...new Set(asList(raw.exdates).map(dayOf))].sort())
-            && sameJson(row.pause_state ?? null, raw.pauseState ?? null)
-            && row.rotation_type === raw.rotationType
-            && row.is_joint === (raw.isJoint === true) && row.is_up_for_grabs === (raw.isUpForGrabs === true)
             && row.hide_from_day_list === (raw.hideFromDayList === true) && row.sort_order === (raw.sortOrder ?? 0)
-            && (row.weight ?? null) === (raw.weight ?? null) && (row.reward_type ?? null) === (raw.rewardType ?? null)
-            && (row.reward_amount ?? null) === (raw.rewardAmount ?? null) && (row.reward_currency ?? null) === (raw.rewardCurrency || null)
             && (row.estimated_duration_secs ?? null) === (raw.estimatedDurationSecs ?? null)
             && instantOf(row.created_at) === (instantOf(raw.createdAt) ?? instantOf(`${dayOf(raw.startDate)}T00:00:00.000Z`)));
+        const [version, ...later] = versionsOf.get(raw.id);
+        firstVersion(raw.id, Boolean(version) && version.effective_from === dayOf(raw.startDate) && version.start_date === dayOf(raw.startDate)
+            && version.rotation_type === raw.rotationType && version.is_joint === (raw.isJoint === true) && version.is_up_for_grabs === (raw.isUpForGrabs === true)
+            // Instant left the kind of worth empty where it was a weight.
+            && (version.weight ?? null) === (raw.weight ?? null) && version.reward_type === (raw.rewardType ?? 'weight')
+            && (version.reward_amount ?? null) === (raw.rewardAmount ?? null) && (version.reward_currency ?? null) === (raw.rewardCurrency || null));
+        const { intent, ...pause } = raw.pauseState ?? {};
+        const openEnded = pause.mode === 'open-ended';
+        const finish = pause.originalEndCondition ?? { type: 'none' };
+        const ruleKept = !openEnded
+            ? (version?.rrule ?? null) === (raw.rrule || null)
+            : sameJson(ruleParts(version?.rrule).filter((part) => !isFinish(part)), ruleParts(raw.rrule).filter((part) => !isFinish(part)))
+              && sameJson(ruleParts(version?.rrule).filter(isFinish), finish.type === 'until' ? [`UNTIL=${finish.value}`] : finish.type === 'count' ? [`COUNT=${finish.count}`] : []);
+        const endKept = intent === 'ended'
+            ? dayOf(pause.pauseStartDate) <= dayOf(raw.startDate) ? version?.is_ended === true && !later.length : later.length === 1 && later[0].is_ended === true && later[0].effective_from === dayOf(pause.pauseStartDate)
+            : version?.is_ended === false && !later.length;
+        pauses(raw.id, ruleKept && endKept && sameJson(row?.pause_state ?? null, !raw.pauseState || intent === 'ended' ? null : pause));
         if (!row) { choreTiming(raw.id, false); continue; }
         const rebuilt = choreFromColumns(row);
         choreTiming(raw.id, timing.getChoreTimingMode(raw) === timing.getChoreTimingMode(rebuilt) && timing.getChoreTimingRuleKey(raw) === timing.getChoreTimingRuleKey(rebuilt));
@@ -179,17 +196,16 @@ export async function verifyImport(db, rowsOf, timing) {
     for (const raw of rawMembers) for (const assignmentId of asList(raw.choreAssignments)) memberOfAssignment.set(assignmentId, raw.id);
     const rotationOf = new Map(rawChores.map((raw) => [raw.id, asList(raw.assignments)]));
     for (const raw of rowsOf('choreAssignments')) if (raw.chore) rotationOf.set(raw.chore, [...(rotationOf.get(raw.chore) ?? []), raw.id]);
-    const assigneeRows = await table('chore_assignees');
-    const assigned = check('chore_assignees: each chore is assigned to exactly the people it was');
-    const rotation = check('chore_assignees: each rotation runs in the order it did');
+    const assigned = check('chore_versions: each chore is assigned to exactly the people it was');
+    const rotation = check('chore_versions: each rotation runs in the order it did');
     for (const raw of rawChores) {
-        const rows = assigneeRows.filter((row) => row.chore_id === raw.id).sort((a, b) => a.position - b.position);
+        const people = versionsOf.get(raw.id)[0]?.assignee_ids ?? [];
         const expected = assigneesOf.get(raw.id);
-        assigned(raw.id, rows.length === expected.size && rows.every((row) => expected.has(row.family_member_id)));
+        assigned(raw.id, people.length === expected.size && people.every((person) => expected.has(person)));
         const order = [...new Set(rotationOf.get(raw.id))]
             .sort((a, b) => assignmentById.get(a).order - assignmentById.get(b).order || a.localeCompare(b))
             .map((assignmentId) => memberOfAssignment.get(assignmentId));
-        if (order.length) rotation(raw.id, sameJson(rows.slice(0, order.length).map((row) => row.family_member_id), order));
+        if (order.length) rotation(raw.id, sameJson(people.slice(0, order.length), order));
     }
 
     // ---- Completions ----

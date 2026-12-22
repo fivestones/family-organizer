@@ -1,15 +1,16 @@
-import { assignedWeight, upForGrabsClaims } from './allowance';
+import { assignedWeights, upForGrabsClaims } from './allowance';
 import { dayToDate } from './family-day';
 import { isDone } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
+import { choreStart, termsOn, worthOf, type Worth } from './versions';
 
 // Settling an allowance period, and putting one right afterwards (docs/chore-walkthroughs/implementation-plan.md,
 // "3. Settlement and corrections").
 //
 // A parent pays or skips a period, and the server records what it covered: the inputs, the denominator, each
-// completion as it stood, and what was owed in full. Work marked, unmarked or claimed after that is compared with
-// the record, never worked out afresh from chores that may have changed since, so a correction is only ever the
-// change in the work. The device and the server run this same code: the device to show what a payment would be,
+// completion as it stood, and what was owed in full. The period is then worked out again, each day by its chores as
+// they were that day, and compared with the record. So a change reopens it only when it is dated into it: a checkoff,
+// a change to a chore, or time off. A chore removed since leaves what it counted for alone. The device and the server run this same code: the device to show what a payment would be,
 // the server to check that it still is before it pays.
 
 /** An amount of each unit: a currency, or anything else the family counts. */
@@ -28,7 +29,8 @@ export interface Settlement {
     unit: string | null;
     /** The base it was worked out with: see `baseOf`. `null` for `legacy`. */
     baseParts: BasePart[] | null;
-    timeOffWeight?: number;
+    /** What each chore put into the total, by chore. `null` for one settled before that was recorded, which keeps its total. */
+    assignedWeights: Readonly<Record<string, number>> | null;
     totalWeight: number | null;
     completedWeight: number | null;
     /** What the period was owed in full by this revision. `null` for `legacy`. */
@@ -254,12 +256,23 @@ export interface PeriodChange {
     reward: { amount: number; unit: string } | null;
 }
 
+/** A chore that puts something else into a settled period than it did, because the chore itself is different on its days. */
+export interface JobChange {
+    choreId: string;
+    /** `added` and `changed`: from a day. `schedule`: days of it were skipped, paused or brought back. */
+    cause: { kind: 'added' | 'changed'; from: Day } | { kind: 'time-off'; memberIds: string[] } | { kind: 'schedule' };
+    /** What it gave the member to do. */
+    assigned: { before: number; after: number };
+    /** What the work they did on it counted for. */
+    done: { before: number; after: number };
+    /** What it adds to their fixed rewards, or takes away where negative. */
+    rewards: UnitAmounts;
+}
+
 /** A completion as a settlement made now would record it. */
 export type CoveredItem = Omit<SettlementItem, 'settlementId'>;
 
 export interface PeriodReview {
-    timeOffWeight?: number;
-    priorWeight?: number;
     kind: ReviewKind;
     periodStart: Day;
     periodEnd: Day;
@@ -273,6 +286,8 @@ export interface PeriodReview {
     /** The terms for its days changed after it was settled, from `since`, and so did its base. */
     baseChange: { since: Day; from: UnitAmounts; to: UnitAmounts } | null;
     totalWeight: number;
+    /** What each chore puts into the total. */
+    assignedWeights: Readonly<Record<string, number>>;
     completedWeight: number;
     upForGrabsWeight: number;
     /** The chore share of the base in each unit, rounded once at the unit's precision. */
@@ -291,6 +306,8 @@ export interface PeriodReview {
     /** A parent's own judgement is needed: they paid it by hand before, or it was settled before records were kept. */
     reviewReason: 'edited' | 'legacy-paid' | 'legacy-unrecorded' | null;
     changes: PeriodChange[];
+    /** The chores that are themselves different, when that moves what the period is owed. */
+    jobChanges: JobChange[];
     covered: CoveredItem[];
     /** Fixed rewards the member won that went to someone else first, and wait for that to be given back. */
     heldRewards: Array<{ choreId: string; dateDue: Day; paidTo: string; amount: number; unit: string }>;
@@ -311,6 +328,20 @@ interface Credit {
 
 const occurrence = (choreId: string, dateDue: Day) => `${choreId}:${dateDue}`;
 
+/** Why a chore puts something else into a settled period than it did when it was settled. */
+function causeOf(chore: Chore, { periodStart, periodEnd, createdAt }: Settlement): JobChange['cause'] {
+    const isSince = (at: string) => new Date(at).getTime() > new Date(createdAt).getTime();
+    if (isSince(chore.createdAt)) return { kind: 'added', from: choreStart(chore) };
+    const reaching = chore.versions.filter((version, index) => index === 0 || version.from <= periodEnd);
+    const since = reaching.find((version) => isSince(version.changedAt));
+    if (since) return { kind: 'changed', from: since.from };
+    const away = (chore.timeOff ?? []).filter((time) => time.firstDay <= periodEnd && time.returnDay > periodStart);
+    if (away.length > 0) return { kind: 'time-off', memberIds: Array.from(new Set(away.map((time) => time.memberId))) };
+    // A change saved before the period was settled can reach here after it, from a device that had been offline.
+    const within = reaching.filter((version) => version.from > periodStart).pop();
+    return within ? { kind: 'changed', from: within.from } : { kind: 'schedule' };
+}
+
 export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence, precision: (unit: string) => number): PeriodReview {
     const { periodStart, periodEnd } = evidence;
     const choresById = new Map(evidence.chores.map((chore) => [chore.id, chore]));
@@ -323,18 +354,18 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     const rewardsPaid = new Map(evidence.rewardPayments.map((payment) => [occurrence(payment.choreId, payment.dateDue), payment]));
     const mine = everyone.filter((completion) => completion.completedBy === member.id && !evidence.coveredElsewhere.has(completion.id) && choresById.has(completion.choreId));
 
-    /** What a completion of the member's counts for now, with a chore's own figures or those a settlement recorded. */
-    const creditOf = (completion: ChoreCompletion | undefined, figures?: { weight: number; reward: { amount: number; unit: string } | null }): Credit => {
+    /** What a chore counts for on a day, by its terms for that day. */
+    const worthOn = (choreId: string, day: Day): Worth => {
+        const chore = choresById.get(choreId);
+        return chore ? worthOf(termsOn(chore, day)) : { weight: 0, reward: null };
+    };
+
+    /** What a completion of the member's counts for now. */
+    const creditOf = (completion: ChoreCompletion | undefined, { weight, reward }: Worth): Credit => {
         const chore = completion ? choresById.get(completion.choreId) : undefined;
-        const nothing: Credit = { counted: false, weight: figures?.weight ?? 0, reward: figures?.reward ?? null, upForGrabs: false, lost: false, heldBy: null, linked: false };
+        const nothing: Credit = { counted: false, weight, reward, upForGrabs: false, lost: false, heldBy: null, linked: false };
         if (!completion || completion.completedBy !== member.id) return nothing;
-        const upForGrabs = chore?.isUpForGrabs ?? false;
-        const weight = figures ? figures.weight : !chore ? 0 : !upForGrabs ? (chore.weight ?? 0) : chore.rewardType === 'weight' ? (chore.weight ?? 0) : 0;
-        const reward = figures
-            ? figures.reward
-            : chore && upForGrabs && chore.rewardType === 'fixed' && chore.rewardAmount && chore.rewardCurrency
-              ? { amount: chore.rewardAmount, unit: chore.rewardCurrency.trim().toUpperCase() }
-              : null;
+        const upForGrabs = chore ? termsOn(chore, completion.dateDue).isUpForGrabs : false;
         const won = !upForGrabs || winners.get(occurrence(completion.choreId, completion.dateDue)) === completion.id;
         const counted = isDone(completion) && won;
         const payment = reward ? rewardsPaid.get(occurrence(completion.choreId, completion.dateDue)) : undefined;
@@ -387,16 +418,15 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
         .sort((left, right) => left.revision - right.revision);
     const latest = settlements[settlements.length - 1] ?? null;
     const legacyPaid = tidyAmounts(evidence.legacyPaid, precision);
-    const affected = evidence.chores.filter(c => c.timeOff?.length && c.assigneeIds.includes(member.id));
-    const weightOf = (list: Chore[]) => assignedWeight(member.id,dayToDate(periodStart),dayToDate(periodEnd),list);
-    const timeOffWeight = weightOf(affected) - weightOf(affected.map(c => ({...c,timeOff:[]})));
-    const common = { timeOffWeight, periodStart, periodEnd, basis: latest?.revision ?? -1 };
+    const weightsNow = assignedWeights(member.id, dayToDate(periodStart), dayToDate(periodEnd), evidence.chores);
+    const totalOf = (weights: Readonly<Record<string, number>>) => Object.values(weights).reduce((total, weight) => total + weight, 0);
+    const common = { periodStart, periodEnd, basis: latest?.revision ?? -1 };
     const shownBase = (base: PeriodBase) => ({ base: base.amounts, baseParts: base.parts, unit: base.unit });
 
     // Never settled, and nothing says it was paid before settlements were kept.
     if (!latest && Object.keys(legacyPaid).length === 0 && !mine.some((completion) => completion.allowanceAwarded)) {
-        const totalWeight = assignedWeight(member.id, dayToDate(periodStart), dayToDate(periodEnd), evidence.chores);
-        const credits = mine.map((completion) => ({ completion, credit: creditOf(completion) }));
+        const totalWeight = totalOf(weightsNow);
+        const credits = mine.map((completion) => ({ completion, credit: creditOf(completion, worthOn(completion.choreId, completion.dateDue)) }));
         const { completed, upForGrabsWeight, fixed } = tally(credits.map(({ credit }) => credit));
         const { share, entitlement } = entitlementOf(evidence.base, totalWeight, completed, fixed);
         return {
@@ -405,6 +435,7 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
             ...shownBase(evidence.base),
             baseChange: null,
             totalWeight,
+            assignedWeights: weightsNow,
             completedWeight: completed,
             upForGrabsWeight,
             share,
@@ -417,6 +448,7 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
             due: entitlement,
             reviewReason: null,
             changes: [],
+            jobChanges: [],
             covered: credits.map(({ completion, credit }) => coveredOf(completion, credit)),
             heldRewards: held(credits),
         };
@@ -425,8 +457,8 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     // Settled before settlements were kept. What it counted then is not known: the work marked paid then is the
     // best guess at it, and anything since is offered for a parent to review, never paid on its own.
     if (!latest) {
-        const totalWeight = assignedWeight(member.id, dayToDate(periodStart), dayToDate(periodEnd), evidence.chores);
-        const credits = mine.map((completion) => ({ completion, credit: creditOf(completion) }));
+        const totalWeight = totalOf(weightsNow);
+        const credits = mine.map((completion) => ({ completion, credit: creditOf(completion, worthOn(completion.choreId, completion.dateDue)) }));
         const before = tally(credits.filter(({ completion }) => completion.allowanceAwarded).map(({ credit }) => credit));
         const now = tally(credits.map(({ credit }) => credit));
         const settledEntitlement = entitlementOf(evidence.base, totalWeight, before.completed, before.fixed).entitlement;
@@ -447,6 +479,7 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
             ...shownBase(evidence.base),
             baseChange: null,
             totalWeight,
+            assignedWeights: weightsNow,
             completedWeight: now.completed,
             upForGrabsWeight: now.upForGrabsWeight,
             share,
@@ -459,14 +492,18 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
             due: changes.length > 0 ? tidyAmounts(subtractAmounts(entitlement, settledEntitlement), precision) : {},
             reviewReason: Object.keys(legacyPaid).length > 0 ? 'legacy-paid' : 'legacy-unrecorded',
             changes,
+            jobChanges: [],
             covered: credits.map(({ completion, credit }) => coveredOf(completion, credit)),
             heldRewards: held(credits),
         };
     }
 
-    // Settled: each completion it counted, as it stands now, and any it did not know about.
-    const prior = latest.totalWeight ?? 0;
-    const totalWeight = prior + timeOffWeight - (latest.timeOffWeight ?? 0);
+    // Settled: each chore's part of the total and each completion it counted, as they stand now, and any completion it
+    // did not know about. One settled before each chore's part was recorded keeps the total and the worth it had.
+    const recorded = latest.assignedWeights;
+    const removed = Object.fromEntries(Object.entries(recorded ?? {}).filter(([choreId]) => !choresById.has(choreId)));
+    const weights = { ...removed, ...weightsNow };
+    const totalWeight = recorded ? totalOf(weights) : (latest.totalWeight ?? 0);
     // The base it was settled with, unless the terms for its days have changed since and give another. How a base is
     // worked out from the same terms may change too, and that alone never reopens what was paid.
     const settledBase = baseOf(latest.baseParts ?? [], precision);
@@ -481,24 +518,50 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     const changes: PeriodChange[] = [];
     const pairs: Array<{ completion: { choreId: string; dateDue: Day }; credit: Credit; covered: CoveredItem }> = [];
 
+    const work = new Map<string, Pick<JobChange, 'done' | 'rewards'>>();
+    const workOn = (choreId: string) => {
+        const known = work.get(choreId) ?? { done: { before: 0, after: 0 }, rewards: {} };
+        work.set(choreId, known);
+        return known;
+    };
+
     for (const item of evidence.items) {
+        const then: Worth = { weight: item.weight, reward: item.rewardAmount !== null && item.rewardUnit ? { amount: item.rewardAmount, unit: item.rewardUnit.trim().toUpperCase() } : null };
+        const wasPaid = item.done && item.rewardPaid ? then.reward : null;
+        const place = { id: item.completionId, choreId: item.choreId, dateDue: item.dateDue };
+        if (!choresById.has(item.choreId)) {
+            // Its chore is gone, and its completions with it. What was paid for the work stays paid.
+            const credit: Credit = { counted: item.done, weight: item.weight, reward: wasPaid, upForGrabs: false, lost: false, heldBy: null, linked: false };
+            pairs.push({ completion: item, credit, covered: coveredOf(place, credit) });
+            continue;
+        }
         const completion = byId.get(item.completionId);
-        // The weight and the reward it was settled with, whatever its chore says now.
-        const reward = item.rewardAmount !== null && item.rewardUnit ? { amount: item.rewardAmount, unit: item.rewardUnit.trim().toUpperCase() } : null;
-        const credit = creditOf(completion, { weight: item.weight, reward });
-        pairs.push({ completion: item, credit, covered: coveredOf({ id: item.completionId, choreId: item.choreId, dateDue: item.dateDue }, credit) });
-        const paidNow = Boolean(rewardPaid(credit));
-        const wasPaid = item.done && item.rewardPaid;
-        if (credit.counted === item.done && paidNow === wasPaid) continue;
-        const kind: PeriodChange['kind'] =
-            credit.counted === item.done ? 'reward' : credit.counted ? 'marked' : !completion || completion.completedBy !== member.id ? 'removed' : credit.lost ? 'lost' : 'unmarked';
-        const weight = (credit.counted ? item.weight : 0) - (item.done ? item.weight : 0);
-        const rewardChange = reward ? (paidNow ? reward.amount : 0) - (wasPaid ? reward.amount : 0) : 0;
-        changes.push({ completionId: item.completionId, choreId: item.choreId, dateDue: item.dateDue, kind, weight, reward: reward && rewardChange !== 0 ? { amount: rewardChange, unit: reward.unit } : null });
+        const now = recorded ? worthOn(item.choreId, item.dateDue) : then;
+        const credit = creditOf(completion, now);
+        pairs.push({ completion: item, credit, covered: coveredOf(place, credit) });
+        const paidNow = rewardPaid(credit);
+        const difference = [paidNow && { ...paidNow }, wasPaid && { amount: -wasPaid.amount, unit: wasPaid.unit }].filter((part): part is { amount: number; unit: string } => Boolean(part));
+        if (credit.counted !== item.done) {
+            const kind = credit.counted ? 'marked' : !completion || completion.completedBy !== member.id ? 'removed' : credit.lost ? 'lost' : 'unmarked';
+            changes.push({ completionId: item.completionId, choreId: item.choreId, dateDue: item.dateDue, kind, weight: (credit.counted ? now.weight : 0) - (item.done ? item.weight : 0), reward: difference[0] ?? null });
+            continue;
+        }
+        // Counted then and now. A reward that both would pay, and only one did, has been freed for it or taken from it.
+        if (Boolean(paidNow) !== Boolean(wasPaid) && now.reward && then.reward) {
+            changes.push({ completionId: item.completionId, choreId: item.choreId, dateDue: item.dateDue, kind: 'reward', weight: 0, reward: difference[0] ?? null });
+        } else {
+            const job = workOn(item.choreId);
+            job.rewards = addAmounts(job.rewards, ...difference.map(({ amount, unit }) => ({ [unit]: amount })));
+        }
+        if (credit.counted) {
+            const { done } = workOn(item.choreId);
+            done.before += item.weight;
+            done.after += now.weight;
+        }
     }
     for (const completion of mine) {
         if (counted.has(completion.id)) continue;
-        const credit = creditOf(completion);
+        const credit = creditOf(completion, worthOn(completion.choreId, completion.dateDue));
         pairs.push({ completion, credit, covered: coveredOf(completion, credit) });
         if (!credit.counted) continue;
         changes.push({
@@ -520,15 +583,26 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     // change in the work, and so it is for a period first settled before records were kept.
     const byHand = settlements.some((settlement) => settlement.edited);
     const baseline = byHand || settlements.some((settlement) => settlement.outcome === 'legacy') || latest.outcome === 'skipped' ? settledEntitlement : paid;
-    const kind: ReviewKind = changes.length === 0 && !baseChange && totalWeight === prior ? 'settled' : latest.outcome === 'skipped' ? 'skipped' : 'correction';
+
+    // A chore that is itself different reopens the period when that moves what it is owed, and not for its own sake.
+    const different: JobChange[] = [];
+    for (const chore of recorded ? evidence.chores : []) {
+        const assigned = { before: recorded![chore.id] ?? 0, after: weights[chore.id] ?? 0 };
+        const { done, rewards } = work.get(chore.id) ?? { done: { before: 0, after: 0 }, rewards: {} };
+        const movedRewards = tidyAmounts(rewards, precision);
+        if (assigned.before === assigned.after && done.before === done.after && Object.keys(movedRewards).length === 0) continue;
+        different.push({ choreId: chore.id, cause: causeOf(chore, latest), assigned, done, rewards: movedRewards });
+    }
+    const jobChanges = changes.length > 0 || baseChange || !sameAmounts(entitlement, settledEntitlement, precision) ? different : [];
+    const kind: ReviewKind = changes.length === 0 && !baseChange && jobChanges.length === 0 ? 'settled' : latest.outcome === 'skipped' ? 'skipped' : 'correction';
 
     return {
         ...common,
         kind,
-        priorWeight: totalWeight !== prior ? prior : undefined,
         ...shownBase(periodBase),
         baseChange,
         totalWeight,
+        assignedWeights: weights,
         completedWeight: completed,
         upForGrabsWeight,
         share,
@@ -541,6 +615,7 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
         due: kind === 'settled' ? {} : tidyAmounts(subtractAmounts(entitlement, baseline), precision),
         reviewReason: byHand ? 'edited' : settlements.some((settlement) => settlement.outcome === 'legacy') ? 'legacy-paid' : null,
         changes,
+        jobChanges,
         covered: pairs.map(({ covered }) => covered),
         heldRewards: held(pairs),
     };

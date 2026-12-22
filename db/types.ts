@@ -66,19 +66,10 @@ export interface ChoresTable {
     id: string;
     title: string;
     description: string | null;
-    start_date: Day;
-    rrule: string | null;
     exdates: Generated<Day[]>;
     pause_state: Json;
-    rotation_type: Generated<'none' | 'daily' | 'weekly' | 'monthly'>;
-    is_joint: Generated<boolean>;
-    is_up_for_grabs: Generated<boolean>;
     hide_from_day_list: Generated<boolean>;
     sort_order: Generated<number>;
-    weight: number | null;
-    reward_type: 'fixed' | 'weight' | null;
-    reward_amount: number | null;
-    reward_currency: string | null;
     estimated_duration_secs: number | null;
     timing_mode: Generated<ChoreTimingMode>;
     timing_window_key: string | null;
@@ -92,10 +83,24 @@ export interface ChoresTable {
     created_at: InstantWithDefault;
 }
 
-export interface ChoreAssigneesTable {
+/** What changed about a chore from a day. An empty column is as it was the day before. */
+export interface ChoreVersionsTable {
     chore_id: string;
-    family_member_id: string;
-    position: number;
+    effective_from: Day;
+    start_date: Day | null;
+    rrule: string | null;
+    is_ended: boolean | null;
+    assignee_ids: string[] | null;
+    rotation_type: 'none' | 'daily' | 'weekly' | 'monthly' | null;
+    starts_with: string | null;
+    is_joint: boolean | null;
+    is_up_for_grabs: boolean | null;
+    reward_type: 'fixed' | 'weight' | null;
+    weight: number | null;
+    reward_amount: number | null;
+    reward_currency: string | null;
+    changed_by: string | null;
+    changed_at: InstantWithDefault;
 }
 
 export interface ChoreCompletionsTable {
@@ -379,8 +384,8 @@ export interface AllowanceSettlementsTable {
     created_by: string | null;
     created_at: Instant;
     request_id: string;
-    time_off_weight: Generated<number>;
     base_parts: Json;
+    assigned_weights: Json;
 }
 
 export interface AllowanceSettlementItemsTable {
@@ -873,8 +878,8 @@ export interface Database {
     unit_definitions: UnitDefinitionsTable;
     family_members: FamilyMembersTable;
     chores: ChoresTable;
+    chore_versions: ChoreVersionsTable;
     chore_time_off: { id: string; group_id: string; chore_id: string; family_member_id: string; first_day: Day; return_day: Day };
-    chore_assignees: ChoreAssigneesTable;
     chore_completions: ChoreCompletionsTable;
     routines: RoutinesTable;
     routine_steps: RoutineStepsTable;
@@ -947,14 +952,16 @@ export const DATABASE_COLUMNS = {
         message_digest_window_minutes: true, default_envelope_id: true,
     },
     chores: {
-        id: true, title: true, description: true, start_date: true, rrule: true, exdates: true, pause_state: true, rotation_type: true,
-        is_joint: true, is_up_for_grabs: true, hide_from_day_list: true, sort_order: true, weight: true, reward_type: true, reward_amount: true,
-        reward_currency: true, estimated_duration_secs: true, timing_mode: true, timing_window_key: true, timing_time: true,
-        timing_start_time: true, timing_end_time: true, timing_marker_key: true, timing_chore_id: true, timing_event: true,
-        timing_fallback_time: true, created_at: true,
+        id: true, title: true, description: true, exdates: true, pause_state: true, hide_from_day_list: true, sort_order: true,
+        estimated_duration_secs: true, timing_mode: true, timing_window_key: true, timing_time: true, timing_start_time: true,
+        timing_end_time: true, timing_marker_key: true, timing_chore_id: true, timing_event: true, timing_fallback_time: true, created_at: true,
+    },
+    chore_versions: {
+        chore_id: true, effective_from: true, start_date: true, rrule: true, is_ended: true, assignee_ids: true, rotation_type: true,
+        starts_with: true, is_joint: true, is_up_for_grabs: true, reward_type: true, weight: true, reward_amount: true, reward_currency: true,
+        changed_by: true, changed_at: true,
     },
     chore_time_off: { id: true, group_id: true, chore_id: true, family_member_id: true, first_day: true, return_day: true },
-    chore_assignees: { chore_id: true, family_member_id: true, position: true },
     chore_completions: { id: true, chore_id: true, completed_by: true, marked_by: true, date_due: true, completed_at: true, not_done: true, allowance_awarded: true },
     routines: { id: true, name: true, on_step_overrun: true, sort_order: true, created_at: true },
     routine_steps: { routine_id: true, chore_id: true, position: true },
@@ -1018,7 +1025,7 @@ export const DATABASE_COLUMNS = {
     allowance_settlements: {
         id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true,
         allowance_rrule: true, allowance_start_date: true, payout_delay_days: true, total_weight: true, completed_weight: true, entitlement: true,
-        paid: true, edited: true, created_by: true, created_at: true, request_id: true, time_off_weight: true, base_parts: true,
+        paid: true, edited: true, created_by: true, created_at: true, request_id: true, base_parts: true, assigned_weights: true,
     },
     allowance_settlement_items: {
         settlement_id: true, completion_id: true, chore_id: true, date_due: true, done: true, weight: true, reward_amount: true, reward_unit: true, reward_paid: true,

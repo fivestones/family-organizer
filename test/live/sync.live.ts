@@ -78,7 +78,7 @@ afterAll(() => db.destroy());
 beforeEach(async () => {
     __resetParentElevationRateLimitForTests();
     await sql.raw(`UPDATE family_members SET default_envelope_id = NULL`).execute(db);
-    for (const table of ['maintenance_runs', 'write_refusals', 'sync_uploads', 'auth_sessions', 'calendar_sync_accounts', 'calendar_items', 'calendar_tags', 'message_threads', 'dashboard_configs', 'family_dashboard_layouts', 'content_attachments', 'family_rules', 'content_categories', 'announcements', 'exchange_rates', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'task_series', 'grade_types', 'history_event_members', 'history_events', 'countdown_runs', 'routine_marker_statuses', 'routine_steps', 'routines', 'chore_completions', 'chore_assignees', 'chores', 'family_members', 'unit_definitions', 'settings']) {
+    for (const table of ['maintenance_runs', 'write_refusals', 'sync_uploads', 'auth_sessions', 'calendar_sync_accounts', 'calendar_items', 'calendar_tags', 'message_threads', 'dashboard_configs', 'family_dashboard_layouts', 'content_attachments', 'family_rules', 'content_categories', 'announcements', 'exchange_rates', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'task_series', 'grade_types', 'history_event_members', 'history_events', 'countdown_runs', 'routine_marker_statuses', 'routine_steps', 'routines', 'chore_completions', 'chores', 'family_members', 'unit_definitions', 'settings']) {
         await sql.raw(`DELETE FROM ${table}`).execute(db);
     }
     await seedFamily({ sql: query } as any);
@@ -100,7 +100,7 @@ describe('what a device is sent', () => {
             { name: 'Dana', role: 'parent', has_pin: 1 }, { name: 'Eli', role: 'child', has_pin: 0 }, { name: 'Fay', role: 'child', has_pin: 1 },
         ]);
         expect((await local.getAll<{ title: string }>(`SELECT title FROM chores ORDER BY title`)).map((row) => row.title)).toEqual(['Dishes', 'Laundry']);
-        expect(await local.getAll(`SELECT id FROM chore_assignees ORDER BY id`)).toHaveLength(4);
+        expect(await local.getAll(`SELECT id, assignee_ids FROM chore_versions ORDER BY id`)).toEqual([DISHES, LAUNDRY].map((choreId) => ({ id: `${choreId}.2026-01-01`, assignee_ids: JSON.stringify([ELI, FAY]) })));
         const columns = (await local.getAll<{ name: string }>(`SELECT name FROM pragma_table_info('family_members')`)).map((row) => row.name);
         expect(columns).not.toContain('pin_hash');
     });

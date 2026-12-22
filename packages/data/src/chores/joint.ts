@@ -1,9 +1,10 @@
 import { currentDevice } from '../powersync/current';
-import { readChores, toChores, writeCompletion } from '../powersync/chores';
+import { readChore, writeCompletion } from '../powersync/chores';
 import { mutate } from '../powersync/mutate';
 import { dayToDate, isDay } from './family-day';
 import { assigneesOn, isDone } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
+import { termsOn } from './versions';
 
 /** A shared job still gives each participant their own completion and history entry. */
 export async function completeJointChore(input: { choreId: string; memberIds: string[]; day: Day; recorder: string; earlyFor?: Day }) {
@@ -11,8 +12,9 @@ export async function completeJointChore(input: { choreId: string; memberIds: st
     if (device.principal.type !== 'parent' || device.principal.familyMemberId !== input.recorder) throw new Error('Sign in again as the reviewing parent.');
     if (!isDay(input.day)) throw new Error('Choose a valid day.');
     return mutate(device, 'completeJointChore', async (writer) => {
-        const chore = toChores(await readChores(writer)).find((c) => c.id === input.choreId);
-        if (!chore?.isJoint || chore.isUpForGrabs) throw new Error('Only a joint chore can be marked together.');
+        const chore = await readChore(writer, input.choreId);
+        const terms = chore && termsOn(chore, input.day);
+        if (!chore || !terms?.isJoint || terms.isUpForGrabs) throw new Error('Only a joint chore can be marked together.');
         const eligible = assigneesOn(chore, dayToDate(input.day));
         const completed: string[] = [];
         for (const memberId of Array.from(new Set(input.memberIds))) {
@@ -35,7 +37,7 @@ export function reviewDay(chores: readonly Chore[], completions: readonly ChoreC
     for (const chore of chores) {
         const marks = completions.filter((c) => c.choreId === chore.id && c.dateDue === day);
         const assigned = assigneesOn(chore, date);
-        if (chore.isUpForGrabs) {
+        if (termsOn(chore, day).isUpForGrabs) {
             if (marks.some(isDone)) result.done.push(chore.id);
             continue;
         }

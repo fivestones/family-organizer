@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RRule } from 'rrule';
 import { vi } from 'vitest';
-import { allowancePeriodDetails, allowancePeriodForDate, choreDaysForMemberInPeriod, expandUpForGrabsAwardIds, upForGrabsClaims } from '@family-organizer/data';
+import { allowancePeriodDetails, allowancePeriodForDate, expandUpForGrabsAwardIds, upForGrabsClaims } from '@family-organizer/data';
+import { daysFor } from '@family-organizer/data/chores/schedule';
 import { freezeTime } from '@/test/utils/fake-clock';
 import { aChore, aCompletion } from '../../utils/chores';
 
@@ -34,14 +35,14 @@ describe('an allowance period', () => {
 describe('a chore’s days in a period', () => {
     it('are only those it falls to the member on', () => {
         const chore = aChore({ id: 'rotating', startDate: '2026-03-01', rrule: 'FREQ=DAILY', rotationType: 'daily', assigneeIds: ['kid-a', 'kid-b'] });
-        expect(days(choreDaysForMemberInPeriod(chore, 'kid-a', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-05T23:59:59Z')))).toEqual(['2026-03-01', '2026-03-03', '2026-03-05']);
+        expect(days(daysFor(chore, 'kid-a', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-05T23:59:59Z')))).toEqual(['2026-03-01', '2026-03-03', '2026-03-05']);
     });
 
     it('are the one day of a chore that does not repeat, when it is the member’s and in the period', () => {
         const chore = aChore({ id: 'one-off', startDate: '2026-03-04', rrule: null, assigneeIds: ['kid-a'] });
-        expect(days(choreDaysForMemberInPeriod(chore, 'kid-a', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-10T00:00:00Z')))).toEqual(['2026-03-04']);
-        expect(choreDaysForMemberInPeriod(chore, 'kid-b', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-10T00:00:00Z'))).toEqual([]);
-        expect(choreDaysForMemberInPeriod(chore, 'kid-a', new Date('2026-03-05T00:00:00Z'), new Date('2026-03-10T00:00:00Z'))).toEqual([]);
+        expect(days(daysFor(chore, 'kid-a', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-10T00:00:00Z')))).toEqual(['2026-03-04']);
+        expect(daysFor(chore, 'kid-b', new Date('2026-03-01T00:00:00Z'), new Date('2026-03-10T00:00:00Z'))).toEqual([]);
+        expect(daysFor(chore, 'kid-a', new Date('2026-03-05T00:00:00Z'), new Date('2026-03-10T00:00:00Z'))).toEqual([]);
     });
 });
 

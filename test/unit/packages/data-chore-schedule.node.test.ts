@@ -114,7 +114,7 @@ describe('XP for a day', () => {
         expect(xp['kid-b']).toEqual({ current: 0, possible: 0 });
     });
 
-    it('ignores what was un-ticked, what was marked not done, and other days', () => {
+    it('ignores what was unchecked, what was marked not done, and other days', () => {
         const chore = rotating({ weight: 4, rewardType: 'weight' });
         const done = [
             aCompletion(chore.id, 'kid-b', '2026-03-02', { completedAt: null }),
@@ -139,13 +139,13 @@ describe('time off advances from the actual holder',()=>{
         expect(xpForDay([chore],[],['A','B','C'],at(days[1]!))).toMatchObject({B:{possible:0},C:{possible:2}});
     });
     it.each(['monthly','weekly'] as const)('keeps a substitute for the rest of a %s block',rotationType=>{
-        const block={...chore,rotationType,timeOff:[off('A',1,2)]};
+        const block=aChore({...chore,rotationType,timeOff:[off('A',1,2)]});
         expect(turns(block)).toEqual(['A','B','B','B','B']);
         expect(assigneesOn(block,at(rotationType==='weekly'?'2026-11-09':'2026-12-01'))).toEqual(['C']);
     });
     it('unions overlapping dates and leaves joint and optional partners in place',()=>{
         const timeOff=[off('B'),off('B',2,4)];
-        expect(turns({...chore,isJoint:true,rotationType:'none',timeOff})).toEqual(['ABC','AC','AC','AC','ABC']);
-        expect(turns({...chore,isUpForGrabs:true,timeOff})).toEqual(['ABC','AC','AC','AC','ABC']);
+        expect(turns(aChore({...chore,isJoint:true,rotationType:'none',timeOff}))).toEqual(['ABC','AC','AC','AC','ABC']);
+        expect(turns(aChore({...chore,isUpForGrabs:true,timeOff}))).toEqual(['ABC','AC','AC','AC','ABC']);
     });
 });

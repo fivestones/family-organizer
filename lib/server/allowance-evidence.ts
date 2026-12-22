@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { Selectable, Transaction } from 'kysely';
-import { toChore, toCompletion } from '@family-organizer/data/powersync/chore-rows';
+import { toChores, toCompletion } from '@family-organizer/data/powersync/chore-rows';
 import type { AllowanceTerms, Payday } from '@family-organizer/data/chores/payday';
 import { readSettlementLedgerKey, type BasePart, type PeriodEvidence, type RewardPayment, type Settlement, type SettlementItem, type UnitAmounts } from '@family-organizer/data/chores/settlement';
 import type { Chore, Day } from '@family-organizer/data/chores/types';
@@ -19,14 +19,12 @@ function asDeviceRow<Row extends Record<string, unknown>>(row: Row): any {
     );
 }
 
-/** Every chore, with who it is assigned to in rotation order. */
+/** Every chore, with its versions. */
 export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
     const chores = await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute();
-    const assignees = await trx.selectFrom('chore_assignees').select(['chore_id', 'family_member_id']).orderBy('position').orderBy('family_member_id').execute();
+    const versions = await trx.selectFrom('chore_versions').selectAll().orderBy('effective_from').execute();
     const intervals = await trx.selectFrom('chore_time_off').selectAll().orderBy('id').execute();
-    const byChore = new Map<string, string[]>();
-    for (const row of assignees) byChore.set(row.chore_id, [...(byChore.get(row.chore_id) ?? []), row.family_member_id]);
-    return chores.map((row) => toChore(asDeviceRow(row), byChore.get(row.id) ?? [], intervals));
+    return toChores({ chores: chores.map(asDeviceRow), versions: versions.map(asDeviceRow), timeOff: intervals });
 }
 
 /** Every version of the family's payday, and of one member's terms, or everyone's. */
@@ -70,7 +68,7 @@ export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settle
         outcome: row.outcome,
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
         baseParts: (row.base_parts as BasePart[] | null) ?? null,
-        timeOffWeight: row.time_off_weight,
+        assignedWeights: (row.assigned_weights as Record<string, number> | null) ?? null,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: (row.entitlement as UnitAmounts | null) ?? null,

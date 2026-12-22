@@ -1,6 +1,8 @@
 import type { Day } from '../chores/types';
+import { repeats } from '../chores/versions';
 import { toServerForm } from '../policy';
 import { currentDevice } from '../powersync/current';
+import { readChore } from '../powersync/chores';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
@@ -155,14 +157,13 @@ export async function saveTaskSeries(seriesId: string, input: TaskSeriesDetails,
 
         // When the series was planned to end, against the chore's days.
         if (details.choreId && structureChanged) {
-            const chore = await first(writer, sqlFor.selectFrom('chores').select(['start_date', 'rrule', 'exdates']).where('id', '=', details.choreId));
-            if (chore?.rrule) {
+            const chore = await readChore(writer, details.choreId);
+            if (chore && repeats(chore)) {
                 const tasks = await seriesTasks(writer, seriesId);
                 const totalBlocks = countTaskDayBlocks(tasks);
                 const baseline = series?.baseline_day_break_count ?? null;
                 if (totalBlocks > 0 && (baseline === null || (totalBlocks !== baseline && series?.planned_end_date))) {
-                    const exdates = parseDays(chore.exdates);
-                    const end = plannedEndDate({ chore: { startDate: chore.start_date ?? details.startDate ?? at.slice(0, 10), rrule: chore.rrule, exdates }, seriesStartDate: details.startDate }, totalBlocks);
+                    const end = plannedEndDate({ chore, seriesStartDate: details.startDate }, totalBlocks);
                     if (end) await updateRow(device, writer, 'task_series', seriesId, { planned_end_date: end, baseline_day_break_count: totalBlocks });
                 }
             }
@@ -183,15 +184,6 @@ export async function saveTaskSeries(seriesId: string, input: TaskSeriesDetails,
         }
         return { created, structureChanged, metadataChanged, historyRecorded };
     });
-}
-
-function parseDays(text: string | null): string[] {
-    try {
-        const parsed: unknown = text ? JSON.parse(text) : [];
-        return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
-    } catch {
-        return [];
-    }
 }
 
 /** A series' tasks as the scheduler reads them, from inside a transaction. Only what scheduling needs is filled in. */

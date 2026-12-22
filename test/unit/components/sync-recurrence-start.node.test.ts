@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { firstOccurrences, followStartDate, savedRepeat } from '@/components/sync/chores/recurrence-start';
 import { getDefaultRecurrenceUiState, serializeRecurrenceToRrule, type RecurrenceUiState } from '@/lib/recurrence';
+import { aChore } from '../../utils/chores';
 
 // A new chore's repeat on the PowerSync form follows its start date until someone sets it, and the form shows the
 // first days it falls due. The Chicago walkthrough saved a Saturday van job with a Monday rule.
@@ -43,8 +44,10 @@ describe('a new chore whose start date moves', () => {
 });
 
 describe('the first days a chore falls due', () => {
+    const dueFirst = (startDate: string, rrule: string, exdates: string[] = []) => firstOccurrences(aChore({ startDate, rrule, exdates }), startDate);
+
     it('are its start date and the next when the repeat includes the start', () => {
-        expect(firstOccurrences({ startDate: '2026-11-07', rrule: 'RRULE:FREQ=WEEKLY;BYDAY=SA', exdates: [] })).toEqual({
+        expect(dueFirst('2026-11-07', 'RRULE:FREQ=WEEKLY;BYDAY=SA')).toEqual({
             days: ['2026-11-07', '2026-11-14'],
             startsLate: false,
         });
@@ -53,8 +56,8 @@ describe('the first days a chore falls due', () => {
     it('say so when the repeat begins a week or more after the start date', () => {
         for (const zone of ['America/Chicago', 'Asia/Kathmandu']) {
             process.env.TZ = zone;
-            expect(firstOccurrences({ startDate: '2026-11-07', rrule: 'RRULE:FREQ=WEEKLY;BYDAY=MO', exdates: [] })).toEqual({ days: ['2026-11-09', '2026-11-16'], startsLate: false });
-            expect(firstOccurrences({ startDate: '2026-11-07', rrule: 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', exdates: [] })).toEqual({ days: ['2026-11-16', '2026-11-30'], startsLate: true });
+            expect(dueFirst('2026-11-07', 'RRULE:FREQ=WEEKLY;BYDAY=MO')).toEqual({ days: ['2026-11-09', '2026-11-16'], startsLate: false });
+            expect(dueFirst('2026-11-07', 'RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toEqual({ days: ['2026-11-16', '2026-11-30'], startsLate: true });
         }
     });
 
@@ -74,18 +77,23 @@ describe('the first days a chore falls due', () => {
             ['2027-03-08', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH'],
             ['2027-03-08', 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE'],
         ];
-        const warned = entered.filter(([startDate, rrule]) => firstOccurrences({ startDate, rrule, exdates: [] }).startsLate);
+        const warned = entered.filter(([startDate, rrule]) => dueFirst(startDate, rrule).startsLate);
         expect(warned).toEqual([entered[7], entered[8]]);
-        expect(firstOccurrences({ startDate: '2027-03-05', rrule: entered[8]![1], exdates: [] }).days[0]).toBe('2027-03-15');
+        expect(dueFirst('2027-03-05', entered[8]![1]).days[0]).toBe('2027-03-15');
     });
 
     it('are one day for a repeat that stops after it, and none for one that cannot be read', () => {
-        expect(firstOccurrences({ startDate: '2026-11-07', rrule: 'RRULE:FREQ=DAILY;COUNT=1', exdates: [] }).days).toEqual(['2026-11-07']);
-        expect(firstOccurrences({ startDate: '2026-11-07', rrule: 'RRULE:FREQ=NOPE', exdates: [] }).days).toEqual([]);
+        expect(dueFirst('2026-11-07', 'RRULE:FREQ=DAILY;COUNT=1').days).toEqual(['2026-11-07']);
+        expect(dueFirst('2026-11-07', 'RRULE:FREQ=NOPE').days).toEqual([]);
+    });
+
+    it('are the next two from a later day, for a chore already going', () => {
+        const bins = aChore({ startDate: '2026-11-02', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO' });
+        expect(firstOccurrences(bins, '2026-12-02')).toEqual({ days: ['2026-12-14', '2026-12-28'], startsLate: true });
     });
 
     it('skip a skipped day', () => {
-        expect(firstOccurrences({ startDate: '2026-11-02', rrule: 'RRULE:FREQ=DAILY', exdates: ['2026-11-02'] })).toEqual({
+        expect(dueFirst('2026-11-02', 'RRULE:FREQ=DAILY', ['2026-11-02'])).toEqual({
             days: ['2026-11-03', '2026-11-04'],
             startsLate: false,
         });

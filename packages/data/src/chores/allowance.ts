@@ -1,7 +1,8 @@
 import { Frequency, RRule } from 'rrule';
 import { addDays, dateToDay } from './family-day';
-import { assigneesOn, isDone, occurrencesBetween, toUtcDay } from './schedule';
+import { dayKey, daysFor, isDone, toUtcDay } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
+import { termsOn, worthOf } from './versions';
 
 // An allowance period: the days between two of a member's paydays, how much of what they were given to do they
 // did, weighted, what that earns of their allowance, and what fixed rewards they picked up. Which completions it
@@ -141,32 +142,23 @@ export function allowanceWindows(rrule: string | null | undefined, startDate: Da
     return windows;
 }
 
-/** The days of a period a chore falls to a member on. */
-export function choreDaysForMemberInPeriod(chore: Chore, memberId: string, periodStart: Date, periodEnd: Date): Date[] {
-    if (!chore.rrule) {
-        const day = toUtcDay(`${chore.startDate}T00:00:00Z`);
-        return day >= periodStart && day <= periodEnd && assigneesOn(chore,day).includes(memberId) ? [day] : [];
+/** The weight each chore gives a member in a period, by chore: a day's own weight for each day it falls to them. One up for grabs gives nobody any. */
+export function assignedWeights(memberId: string, periodStart: Date, periodEnd: Date, chores: readonly Chore[]): Record<string, number> {
+    const weights: Record<string, number> = {};
+    for (const chore of chores) {
+        let total = 0;
+        for (const day of daysFor(chore, memberId, periodStart, periodEnd)) {
+            const terms = termsOn(chore, dayKey(day));
+            if (!terms.isUpForGrabs) total += terms.weight ?? 0;
+        }
+        if (total !== 0) weights[chore.id] = total;
     }
-    try {
-        return occurrencesBetween(chore, periodStart, periodEnd)
-            .filter((occurrence) => assigneesOn(chore, occurrence).includes(memberId))
-            .map((occurrence) => toUtcDay(occurrence));
-    } catch {
-        return [];
-    }
+    return weights;
 }
 
 /** The weight of every chore given a member in a period, each day it falls to them: what their share is out of. */
-export function assignedWeight(memberId: string, periodStart: Date, periodEnd: Date, chores: readonly Chore[]): number {
-    let total = 0;
-    for (const chore of chores) {
-        if (chore.isUpForGrabs) continue;
-        const weight = chore.weight ?? 0;
-        if (weight === 0) continue;
-        total += choreDaysForMemberInPeriod(chore, memberId, periodStart, periodEnd).length * weight;
-    }
-    return total;
-}
+export const assignedWeight = (memberId: string, periodStart: Date, periodEnd: Date, chores: readonly Chore[]): number =>
+    Object.values(assignedWeights(memberId, periodStart, periodEnd, chores)).reduce((total, weight) => total + weight, 0);
 
 /**
  * A period's sums for a member: the weight of every chore given them in it (not those up for grabs), the weight of
@@ -201,17 +193,11 @@ export function allowancePeriodDetails(
 
         completionsToMark.push(completion.id);
         if (!isDone(completion)) continue;
-        if (chore.isUpForGrabs) {
-            if (chore.rewardType === 'fixed' && chore.rewardAmount && chore.rewardCurrency) {
-                const currency = chore.rewardCurrency.toUpperCase();
-                fixedRewardsEarned[currency] = (fixedRewardsEarned[currency] ?? 0) + chore.rewardAmount;
-            } else if (chore.rewardType === 'weight' && chore.weight) {
-                completedWeight += chore.weight;
-                upForGrabsCompletedWeight += chore.weight;
-            }
-        } else if ((chore.weight ?? 0) !== 0) {
-            completedWeight += chore.weight ?? 0;
-        }
+        const terms = termsOn(chore, completion.dateDue);
+        const { weight, reward } = worthOf(terms);
+        completedWeight += weight;
+        if (terms.isUpForGrabs) upForGrabsCompletedWeight += weight;
+        if (reward) fixedRewardsEarned[reward.unit] = (fixedRewardsEarned[reward.unit] ?? 0) + reward.amount;
     }
 
     const percentage = totalWeight === 0 ? 0 : (completedWeight / totalWeight) * 100;
@@ -245,10 +231,11 @@ export interface UpForGrabsClaims {
  * other. The first to finish it has done it; the others are paid for with it, so none is paid twice.
  */
 export function upForGrabsClaims(completions: readonly ChoreCompletion[], chores: readonly Chore[]): UpForGrabsClaims {
-    const upForGrabs = new Set(chores.filter((chore) => chore.isUpForGrabs).map((chore) => chore.id));
+    const choresById = new Map(chores.map((chore) => [chore.id, chore]));
+    const upForGrabs = ({ choreId, dateDue }: ChoreCompletion) => choresById.has(choreId) && termsOn(choresById.get(choreId)!, dateDue).isUpForGrabs;
     const groups = new Map<string, ChoreCompletion[]>();
     for (const completion of completions) {
-        if (!isDone(completion) || !completion.dateDue || !upForGrabs.has(completion.choreId)) continue;
+        if (!isDone(completion) || !completion.dateDue || !upForGrabs(completion)) continue;
         const key = `${completion.choreId}:${completion.dateDue}`;
         groups.set(key, [...(groups.get(key) ?? []), completion]);
     }

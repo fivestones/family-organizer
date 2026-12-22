@@ -86,10 +86,8 @@ export const POLICY = {
     chores: {
         key: ['id'],
         columns: {
-            id: uuid, title: text, description: text, start_date: day, rrule: text, exdates: { kind: 'days' }, pause_state: json,
-            rotation_type: oneOf('none', 'daily', 'weekly', 'monthly'), is_joint: boolean, is_up_for_grabs: boolean, hide_from_day_list: boolean,
-            sort_order: integer, weight: number, reward_type: oneOf('fixed', 'weight'), reward_amount: number, reward_currency: text,
-            estimated_duration_secs: integer,
+            id: uuid, title: text, description: text, exdates: { kind: 'days' }, pause_state: json, hide_from_day_list: boolean,
+            sort_order: integer, estimated_duration_secs: integer,
             timing_mode: oneOf('anytime', 'named_window', 'before_time', 'after_time', 'between_times', 'before_marker', 'after_marker', 'before_chore', 'after_chore'),
             timing_window_key: text, timing_time: time, timing_start_time: time, timing_end_time: time, timing_marker_key: text,
             timing_chore_id: uuid, timing_event: oneOf('started', 'completed'), timing_fallback_time: time, created_at: instant,
@@ -97,9 +95,15 @@ export const POLICY = {
         ...parentsWrite,
     },
 
-    chore_assignees: {
-        key: ['chore_id', 'family_member_id'],
-        columns: { chore_id: uuid, family_member_id: uuid, position: integer },
+    chore_versions: {
+        // One for a chore and a day, so two devices that change the same chore from the same day write one row, and
+        // each column keeps the value last given it.
+        key: ['chore_id', 'effective_from'],
+        columns: {
+            chore_id: uuid, effective_from: day, start_date: day, rrule: text, is_ended: boolean, assignee_ids: { kind: 'uuids' },
+            rotation_type: oneOf('none', 'daily', 'weekly', 'monthly'), starts_with: uuid, is_joint: boolean, is_up_for_grabs: boolean,
+            reward_type: oneOf('fixed', 'weight'), weight: number, reward_amount: number, reward_currency: text, changed_by: uuid, changed_at: instant,
+        },
         ...parentsWrite,
     },
 

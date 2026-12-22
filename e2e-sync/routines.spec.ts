@@ -39,7 +39,7 @@ test('a parent makes a routine of typed steps, and its chores are made for the p
     await expect
         .poll(() => query(`SELECT r.name, c.title, c.estimated_duration_secs, c.hide_from_day_list FROM routines r JOIN routine_steps s ON s.routine_id = r.id JOIN chores c ON c.id = s.chore_id`))
         .toEqual([{ name: 'Morning', title: 'Brush teeth', estimated_duration_secs: 120, hide_from_day_list: true }]);
-    expect(await query(`SELECT a.family_member_id FROM chore_assignees a JOIN chores c ON c.id = a.chore_id WHERE c.title = 'Brush teeth'`)).toEqual([{ family_member_id: ELI }]);
+    expect(await query(`SELECT v.assignee_ids::text[] FROM chore_versions v JOIN chores c ON c.id = v.chore_id WHERE c.title = 'Brush teeth'`)).toEqual([{ assignee_ids: [ELI] }]);
 });
 
 test('a kid is told the routine manager is a parent’s', async ({ page }) => {

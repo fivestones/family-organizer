@@ -2,6 +2,7 @@ import { randomBytes, scryptSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
+import { choresSql } from '../../test/utils/chore-seed';
 
 // The invented family the browser tests run against, put straight into the test stack's Postgres.
 
@@ -38,7 +39,7 @@ export async function resetFamily(options: { empty?: boolean } = {}): Promise<vo
     await client.connect();
     try {
         await client.query(`UPDATE family_members SET default_envelope_id = NULL`);
-        for (const table of ['write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_paydays', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'dashboard_configs', 'family_dashboard_widgets', 'family_dashboard_layouts', 'content_attachments', 'content_queue_items', 'content_categories', 'announcements', 'family_rules', 'calendar_item_tags', 'calendar_item_members', 'calendar_items', 'calendar_tags', 'message_acknowledgements', 'message_reactions', 'message_attachments', 'messages', 'message_thread_members', 'message_threads', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chore_assignees', 'chores', 'family_members', 'unit_definitions', 'settings']) {
+        for (const table of ['write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_paydays', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'dashboard_configs', 'family_dashboard_widgets', 'family_dashboard_layouts', 'content_attachments', 'content_queue_items', 'content_categories', 'announcements', 'family_rules', 'calendar_item_tags', 'calendar_item_members', 'calendar_items', 'calendar_tags', 'message_acknowledgements', 'message_reactions', 'message_attachments', 'messages', 'message_thread_members', 'message_threads', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chores', 'family_members', 'unit_definitions', 'settings']) {
             await client.query(`DELETE FROM ${table}`);
         }
         await client.query(`UPDATE installation SET backend = 'powersync', writes_frozen = false,
@@ -50,13 +51,10 @@ export async function resetFamily(options: { empty?: boolean } = {}): Promise<vo
             [DANA, ELI, FAY, hashPin('2468'), hashPin('1357')]
         );
         await client.query(
-            `INSERT INTO chores (id, title, start_date, rrule, is_up_for_grabs, is_joint, sort_order) VALUES
-                ($1, 'Dishes', '2026-01-01', 'FREQ=DAILY', false, true, 1), ($2, 'Laundry', '2026-01-01', 'FREQ=DAILY', true, false, 2)`,
-            [DISHES, LAUNDRY]
-        );
-        await client.query(
-            `INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ($1, $3, 0), ($1, $4, 1), ($2, $3, 0), ($2, $4, 1)`,
-            [DISHES, LAUNDRY, ELI, FAY]
+            choresSql([
+                { id: DISHES, title: 'Dishes', startDate: '2026-01-01', rrule: 'FREQ=DAILY', people: [ELI, FAY], joint: true, columns: { sort_order: 1 } },
+                { id: LAUNDRY, title: 'Laundry', startDate: '2026-01-01', rrule: 'FREQ=DAILY', people: [ELI, FAY], upForGrabs: true, columns: { sort_order: 2 } },
+            ])
         );
     } finally {
         await client.end();

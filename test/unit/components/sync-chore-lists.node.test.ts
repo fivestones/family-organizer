@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { choreMatchesCatalogFilter, getChoreCatalogState } from '@/components/sync/chores/chore-catalog';
 import { startingPoint } from '@/components/sync/chores/duplicate';
 import { daysOf, sameTitleLines } from '@/components/sync/chores/same-title';
-import { pauseChore } from '@family-organizer/data/chores/pause';
-import { aChore } from '../../utils/chores';
+import { endChore, pauseChore } from '@family-organizer/data/chores/pause';
+import { aChore, changedFrom } from '../../utils/chores';
 
 // Telling jobs apart in a list, starting one from another, and what the list of all chores says about each.
 
@@ -59,8 +59,8 @@ describe('jobs with the same title', () => {
     });
 
     it('name the year of a day outside this one, and one day for a repeat that only happens once', () => {
-        expect(daysOf({ startDate: '2026-12-28', rrule: 'FREQ=DAILY;UNTIL=20270102', exdates: [] }, today)).toBe('Dec 28, 2026 to Jan 2');
-        expect(daysOf({ startDate: '2027-03-25', rrule: 'FREQ=DAILY;COUNT=1', exdates: [] }, today)).toBe('Mar 25');
+        expect(daysOf(aChore({ startDate: '2026-12-28', rrule: 'FREQ=DAILY;UNTIL=20270102' }), today)).toBe('Dec 28, 2026 to Jan 2');
+        expect(daysOf(aChore({ startDate: '2027-03-25', rrule: 'FREQ=DAILY;COUNT=1' }), today)).toBe('Mar 25');
     });
 });
 
@@ -70,9 +70,18 @@ describe('a copy to start a new chore from', () => {
     it('begins at the next turn, in the same weeks, and leaves the pause, skipped days and time off behind', () => {
         const bins = aChore({ id: 'bins', title: 'Bins', assigneeIds: ['anna'], weight: 2, startDate: '2027-03-01', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', ...skipped });
         const paused = { ...bins, ...pauseChore(bins, { from: '2027-03-29', backOn: '2027-04-12', today }) };
-        expect(startingPoint(paused, today)).toMatchObject({ id: '', title: 'Bins', weight: 2, assigneeIds: ['anna'], startDate: '2027-03-29', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', exdates: [], pauseState: null, timeOff: undefined });
+        const copy = startingPoint(paused, today);
+        expect(copy).toMatchObject({ title: 'Bins', weight: 2, assigneeIds: ['anna'], startDate: '2027-03-29', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', exdates: [], pauseState: null });
+        expect(copy).not.toHaveProperty('timeOff');
         // Due today, it begins today.
-        expect(startingPoint({ ...bins, startDate: '2027-03-08' }, today).startDate).toBe(today);
+        expect(startingPoint(aChore({ ...bins, startDate: '2027-03-08' }), today).startDate).toBe(today);
+    });
+
+    it('is of the job as it is now, and of one that has ended as it was', () => {
+        const pans = changedFrom(aChore({ startDate: '2027-03-01', assigneeIds: ['anna', 'grace'], weight: 2 }), '2027-03-15', { assigneeIds: ['anna'], weight: 3 });
+        expect(startingPoint(pans, today)).toMatchObject({ assigneeIds: ['anna'], weight: 3, startDate: today });
+        const ended = { ...pans, ...endChore(pans, { lastDay: '2027-03-18', today, changedBy: null }) };
+        expect(startingPoint(ended, today)).toMatchObject({ assigneeIds: ['anna'], isEnded: false, startDate: today });
     });
 
     it('keeps a start still to come, and starts one that is over again today, without its end', () => {
@@ -92,6 +101,13 @@ describe('the list of all chores', () => {
             expect(getChoreCatalogState(paused, '2027-03-29')).toMatchObject({ status: 'paused', statusBadge: 'Paused until Apr 12, 2027', occursToday: false });
             expect(getChoreCatalogState(paused, '2027-04-12')).toMatchObject({ status: 'active', auxiliaryBadge: null, occursToday: true });
         }
+    });
+
+    it('says when a chore is going to end, and that it has', () => {
+        const piano = aChore({ startDate: '2027-03-01' });
+        const ending = { ...piano, ...endChore(piano, { lastDay: '2027-03-28', today, changedBy: null }) };
+        expect(getChoreCatalogState(ending, '2027-03-28')).toMatchObject({ status: 'active', auxiliaryBadge: 'End scheduled', occursToday: true });
+        expect(getChoreCatalogState(ending, '2027-03-29')).toMatchObject({ status: 'ended', occursToday: false });
     });
 
     it('sorts one-time, later and finished chores into their filters', () => {

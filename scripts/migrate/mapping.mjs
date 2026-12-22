@@ -8,7 +8,7 @@
 
 /** The tables this mapping fills, in an order their foreign keys allow. */
 export const TABLES = [
-    'settings', 'unit_definitions', 'family_members', 'allowance_terms', 'chores', 'chore_assignees', 'chore_completions',
+    'settings', 'unit_definitions', 'family_members', 'allowance_terms', 'chores', 'chore_versions', 'chore_completions',
     'routines', 'routine_steps', 'routine_marker_statuses', 'countdown_runs', 'history_events', 'history_event_members',
     'grade_types', 'task_series', 'tasks', 'task_attachments', 'task_response_fields', 'task_updates', 'task_update_attachments',
     'task_response_field_values',
@@ -33,13 +33,14 @@ export const COLUMNS = {
     ],
     allowance_terms: ['id', 'family_member_id', 'version', 'effective_from', 'amount', 'unit', 'rrule', 'start_date', 'payout_delay_days', 'created_at', 'request_id'],
     chores: [
-        'id', 'title', 'description', 'start_date', 'rrule', 'exdates', 'pause_state',
-        'rotation_type', 'is_joint', 'is_up_for_grabs', 'hide_from_day_list', 'sort_order',
-        'weight', 'reward_type', 'reward_amount', 'reward_currency', 'estimated_duration_secs',
+        'id', 'title', 'description', 'exdates', 'pause_state', 'hide_from_day_list', 'sort_order', 'estimated_duration_secs',
         'timing_mode', 'timing_window_key', 'timing_time', 'timing_start_time', 'timing_end_time',
         'timing_marker_key', 'timing_chore_id', 'timing_event', 'timing_fallback_time', 'created_at',
     ],
-    chore_assignees: ['chore_id', 'family_member_id', 'position'],
+    chore_versions: [
+        'chore_id', 'effective_from', 'start_date', 'rrule', 'is_ended', 'assignee_ids', 'rotation_type', 'is_joint', 'is_up_for_grabs',
+        'reward_type', 'weight', 'reward_amount', 'reward_currency', 'changed_at',
+    ],
     chore_completions: ['id', 'chore_id', 'completed_by', 'marked_by', 'date_due', 'completed_at', 'not_done', 'allowance_awarded'],
     routines: ['id', 'name', 'on_step_overrun', 'sort_order', 'created_at'],
     routine_steps: ['routine_id', 'chore_id', 'position'],
@@ -493,28 +494,67 @@ function chores(rowsOf, out) {
         const startDate = day(row.startDate, out.notes, 'chores.startDate');
         if (!startDate) { hold(out, 'chores', row, 'It has no start date.'); continue; }
         const exdates = [...new Set(asList(row.exdates).map((value) => day(value, out.notes, 'chores.exdates')).filter(Boolean))].sort();
+        const createdAt = instant(row.createdAt, out.notes, 'chores.createdAt') ?? `${startDate}T00:00:00.000Z`;
+        const { rrule, pauseState, endedFrom } = chorePause(row, out.notes);
         out.tables.chores.push({
             id: row.id,
             title: trimmed(row.title) || 'Untitled',
             description: optionalText(row.description),
-            start_date: startDate,
-            rrule: optionalText(row.rrule),
             exdates,
-            pause_state: isRecord(row.pauseState) ? row.pauseState : null,
+            pause_state: pauseState,
+            hide_from_day_list: row.hideFromDayList === true,
+            sort_order: optionalInteger(row.sortOrder) ?? 0,
+            estimated_duration_secs: Number.isInteger(row.estimatedDurationSecs) && row.estimatedDurationSecs >= 0 ? row.estimatedDurationSecs : null,
+            ...choreTiming(row, choreIds, out.notes),
+            created_at: createdAt,
+        });
+        // Instant kept one version of a chore. It holds from its start, and who it is for is filled in next.
+        out.tables.chore_versions.push({
+            chore_id: row.id,
+            effective_from: startDate,
+            start_date: startDate,
+            rrule,
+            is_ended: endedFrom !== null && endedFrom <= startDate,
+            assignee_ids: [],
             rotation_type: oneOf(row.rotationType, ['none', 'daily', 'weekly', 'monthly']) ?? 'none',
             is_joint: row.isJoint === true,
             is_up_for_grabs: row.isUpForGrabs === true,
-            hide_from_day_list: row.hideFromDayList === true,
-            sort_order: optionalInteger(row.sortOrder) ?? 0,
+            reward_type: oneOf(row.rewardType, ['fixed', 'weight']) ?? 'weight',
             weight: optionalNumber(row.weight),
-            reward_type: oneOf(row.rewardType, ['fixed', 'weight']),
             reward_amount: optionalNumber(row.rewardAmount),
             reward_currency: optionalText(row.rewardCurrency),
-            estimated_duration_secs: Number.isInteger(row.estimatedDurationSecs) && row.estimatedDurationSecs >= 0 ? row.estimatedDurationSecs : null,
-            ...choreTiming(row, choreIds, out.notes),
-            created_at: instant(row.createdAt, out.notes, 'chores.createdAt') ?? `${startDate}T00:00:00.000Z`,
+            changed_at: createdAt,
         });
+        if (endedFrom !== null && endedFrom > startDate) {
+            out.tables.chore_versions.push({ ...EMPTY_VERSION, chore_id: row.id, effective_from: endedFrom, is_ended: true, changed_at: instant(row.pauseState.createdAt, out.notes, 'chores.pauseState.createdAt') ?? createdAt });
+        }
     }
+}
+
+const EMPTY_VERSION = {
+    start_date: null, rrule: null, is_ended: null, assignee_ids: null, rotation_type: null, is_joint: null, is_up_for_grabs: null,
+    reward_type: null, weight: null, reward_amount: null, reward_currency: null,
+};
+
+/**
+ * A chore's rule and its pause. A pause with no end, and an end, had cut the rule short on the day before and kept how
+ * it used to finish. The rule is given back its own finish, because the pause now stops the chore by itself, and an end
+ * is a version of its own.
+ */
+function chorePause(row, notes) {
+    const pause = isRecord(row.pauseState) ? row.pauseState : null;
+    const rrule = optionalText(row.rrule);
+    if (!pause) return { rrule, pauseState: null, endedFrom: null };
+    const { intent, ...pauseState } = pause;
+    const ended = intent === 'ended';
+    if (!rrule || pause.mode !== 'open-ended') return { rrule, pauseState: ended ? null : pauseState, endedFrom: null };
+    count(notes, 'chores: a rule cut short by a pause or an end, given back how it used to finish');
+    const label = /^RRULE:/i.test(rrule) ? 'RRULE:' : '';
+    const parts = rrule.replace(/^RRULE:/i, '').split(';').filter((part) => part && !/^(UNTIL|COUNT)=/i.test(part));
+    const finish = pause.originalEndCondition;
+    if (finish?.type === 'until' && finish.value) parts.push(`UNTIL=${finish.value}`);
+    if (finish?.type === 'count' && finish.count) parts.push(`COUNT=${finish.count}`);
+    return { rrule: label + parts.join(';'), pauseState: ended ? null : pauseState, endedFrom: ended ? day(pause.pauseStartDate, notes, 'chores.pauseState.pauseStartDate') : null };
 }
 
 /**
@@ -540,8 +580,9 @@ function choreAssignees(rowsOf, out) {
             .filter((member) => !inRotation.includes(member))
             .sort((a, b) => members.get(a).sort_order - members.get(b).sort_order || a.localeCompare(b));
         const ordered = [...new Set([...inRotation, ...rest])];
-        if (inRotation.some((member) => !assignees.includes(member))) count(out.notes, 'chore_assignees: someone in a rotation who was not an assignee, added as one');
-        ordered.forEach((member, position) => out.tables.chore_assignees.push({ chore_id: chore, family_member_id: member, position }));
+        if (inRotation.some((member) => !assignees.includes(member))) count(out.notes, 'chore_versions: someone in a rotation who was not an assignee, added as one');
+        // A chore's first version is the one that says who it is for.
+        out.tables.chore_versions.find((version) => version.chore_id === chore && version.assignee_ids !== null).assignee_ids = ordered;
     }
 }
 

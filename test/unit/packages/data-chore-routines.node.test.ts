@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choresInRoutines, isHiddenFromDayList, nextRoutineSortOrder, sortRoutines, summarizeRoutinesForDay, type Chore, type ChoreCompletion } from '@family-organizer/data';
+import { choresInRoutines, isHiddenFromDayList, nextRoutineSortOrder, sortRoutines, summarizeRoutinesForDay, type ChoreCompletion, type ChoreOnDay } from '@family-organizer/data';
 import { aChore, aCompletion, aRoutine } from '../../utils/chores';
 
 // The same cases the old shared-core suite holds for routines and their row in the day list, over the data layer's
@@ -12,7 +12,7 @@ const FAMILY = [
     { id: 'kid-b', name: 'Blair' },
 ];
 
-const chore = (id: string, overrides: Partial<Chore> = {}) => aChore({ id, title: id, startDate: DAY, rrule: null, weight: 2, assigneeIds: ['kid-a'], hideFromDayList: true, ...overrides });
+const chore = (id: string, overrides: Partial<ChoreOnDay> = {}) => aChore({ id, title: id, startDate: DAY, rrule: null, weight: 2, assigneeIds: ['kid-a'], hideFromDayList: true, ...overrides });
 const done = (choreId: string, memberId: string, day = DAY): ChoreCompletion => aCompletion(choreId, memberId, day);
 const routine = (name: string, choreIds: string[], sortOrder = 0) => aRoutine({ id: name, name, choreIds, sortOrder });
 

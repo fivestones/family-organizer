@@ -73,16 +73,12 @@ describe('a routine', () => {
 
         expect(await home.sync(device)).toEqual([{ ok: true }]);
         const made = await onServer(
-            `SELECT title, start_date::text, rrule, estimated_duration_secs, hide_from_day_list, timing_mode FROM chores WHERE id = ANY($1) ORDER BY sort_order`,
+            `SELECT title, start_date::text, rrule, estimated_duration_secs, hide_from_day_list, timing_mode, assignee_ids FROM chores JOIN chore_versions ON chore_id = id WHERE id = ANY($1) ORDER BY sort_order`,
             [createdChoreIds]
         );
         expect(made).toEqual([
-            { title: 'Brush teeth', start_date: '2026-03-09', rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', estimated_duration_secs: 150, hide_from_day_list: true, timing_mode: 'anytime' },
-            { title: 'Vitamins', start_date: '2026-03-09', rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', estimated_duration_secs: null, hide_from_day_list: true, timing_mode: 'anytime' },
-        ]);
-        expect(await onServer(`SELECT family_member_id, position FROM chore_assignees WHERE chore_id = $1 ORDER BY position`, [createdChoreIds[0]])).toEqual([
-            { family_member_id: ELI, position: 0 },
-            { family_member_id: FAY, position: 1 },
+            { title: 'Brush teeth', start_date: '2026-03-09', rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', estimated_duration_secs: 150, hide_from_day_list: true, timing_mode: 'anytime', assignee_ids: [ELI, FAY] },
+            { title: 'Vitamins', start_date: '2026-03-09', rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', estimated_duration_secs: null, hide_from_day_list: true, timing_mode: 'anytime', assignee_ids: [ELI, FAY] },
         ]);
         expect((await onServer(`SELECT chore_id FROM routine_steps ORDER BY position`)).map((row) => row.chore_id)).toEqual([createdChoreIds[0], DISHES, createdChoreIds[1]]);
     });

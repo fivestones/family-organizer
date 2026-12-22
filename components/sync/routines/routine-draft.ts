@@ -1,4 +1,4 @@
-import type { Chore, Routine, RoutineDraft, RoutineOverrunPolicy } from '@/lib/data';
+import type { Chore, ChoreOnDay, Routine, RoutineDraft, RoutineOverrunPolicy } from '@/lib/data';
 
 // ---------------------------------------------------------------------------
 // The editor's working copy of a routine.
@@ -50,7 +50,7 @@ export function createEditorKey(): string {
 /** Open an existing routine for editing, or start a blank one. */
 export function createRoutineEditorState(
     routine: Routine | null,
-    chores: readonly Chore[],
+    chores: readonly ChoreOnDay[],
 ): RoutineEditorState {
     const choresById = new Map(chores.map((chore) => [chore.id, chore]));
     const steps: EditorStep[] = [];

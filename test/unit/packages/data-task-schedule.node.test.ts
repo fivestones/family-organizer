@@ -13,11 +13,12 @@ import {
     taskSchedulePreview,
 } from '@family-organizer/data';
 import { aTask, anUpdate, dayBreak, doneTask } from '@/test/utils/tasks';
+import { aChore } from '../../utils/chores';
 
 // The same cases the old suite holds for a series against its chore's calendar, and for what deleting a task
 // loses, over the data layer's own tasks.
 
-const daily = (seriesStartDate: string | null = null) => ({ chore: { startDate: '2026-01-01', rrule: 'RRULE:FREQ=DAILY', exdates: [] }, seriesStartDate });
+const daily = (seriesStartDate: string | null = null) => ({ chore: aChore({ startDate: '2026-01-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate });
 
 afterEach(() => vi.useRealTimers());
 
@@ -25,7 +26,7 @@ describe('a series against its chore’s days', () => {
     it('separates the plan from where the rolling queue now puts each task', () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date('2026-04-03T12:00:00Z'));
-        const schedule = { chore: { startDate: '2026-04-01', rrule: 'RRULE:FREQ=DAILY', exdates: [] }, seriesStartDate: '2026-04-01' };
+        const schedule = { chore: aChore({ startDate: '2026-04-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate: '2026-04-01' };
         const tasks = [doneTask('done', 0, '2026-04-01'), dayBreak('break-1', 1), aTask({ id: 'current', sortOrder: 2, workflowState: 'in_progress' }), dayBreak('break-2', 3), aTask({ id: 'next', sortOrder: 4 })];
         const preview = taskSchedulePreview(schedule, tasks);
         expect(preview.done).toEqual({ plannedDateKey: '2026-04-01', projectedDateKey: null, completedDateKey: '2026-04-01' });

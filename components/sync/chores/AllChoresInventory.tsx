@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
-import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
+import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
 import ChoreDetailDialog from './ChoreDetailDialog';
 import SortableInventoryCard from '@/components/SortableInventoryCard';
 import {
@@ -30,15 +30,17 @@ import {
     timingSummary,
     type Chore,
     type ChoreCompletion,
-    type ChoreSchedule,
+    type ChoreOnDay,
+    type Day,
     type FamilyMember,
     type ResolvedTiming,
+    type ScheduleChange,
     type SeriesWithTasks,
     type UnitDefinition,
 } from '@/lib/data';
 
 type InventoryEntry = {
-    chore: Chore;
+    chore: ChoreOnDay;
     state: ReturnType<typeof getChoreCatalogState>;
     timing: ResolvedTiming;
     title: string;
@@ -51,14 +53,15 @@ type InventoryEntry = {
 };
 
 interface AllChoresInventoryProps {
-    chores: readonly Chore[];
+    /** As they are on the day in view. */
+    chores: readonly ChoreOnDay[];
     /** What has been done on the day in view. */
     completions: readonly ChoreCompletion[];
     taskSeries: readonly SeriesWithTasks[];
     familyMembers: readonly FamilyMember[];
     referenceDate: Date;
-    updateChore: (choreId: string, updatedChore: ChoreSaveData) => Promise<void> | void;
-    updateChoreSchedule: (choreId: string, patch: ChoreSchedule) => Promise<void>;
+    updateChore: (choreId: string, changes: ChoreEdits, from: Day) => Promise<void> | void;
+    updateChoreSchedule: (choreId: string, change: ScheduleChange) => Promise<void>;
     /** Starts a new chore from this one. */
     duplicateChore?: (chore: Chore) => void;
     unitDefinitions: readonly UnitDefinition[];
@@ -397,15 +400,15 @@ export default function AllChoresInventory({
         duplicateChore?.(detailChore);
     };
 
-    const handleUpdateChore = async (updatedChore: ChoreSaveData) => {
+    const handleUpdateChore = async (changes: ChoreEdits, from: Day) => {
         if (!editingChore?.id) return;
-        await updateChore(editingChore.id, updatedChore);
+        await updateChore(editingChore.id, changes, from);
         setEditingChore(null);
     };
 
-    const handleScheduleUpdate = async (patch: ChoreSchedule) => {
+    const handleScheduleUpdate = async (change: ScheduleChange) => {
         if (!editingChore?.id) return;
-        await updateChoreSchedule(editingChore.id, patch);
+        await updateChoreSchedule(editingChore.id, change);
         setEditingChore(null);
     };
 
@@ -657,7 +660,7 @@ export default function AllChoresInventory({
                     {editingChore ? (
                         <DetailedChoreForm
                             familyMembers={familyMembers}
-                            onSave={handleUpdateChore}
+                            onUpdate={handleUpdateChore}
                             onScheduleAction={handleScheduleUpdate}
                             initialChore={editingChore}
                             initialDate={referenceDate}

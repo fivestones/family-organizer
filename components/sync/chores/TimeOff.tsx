@@ -7,7 +7,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Input } from '@/components/ui/input';
 import {
     addDays,
+    assignedDuring,
     assigneesOn,
+    choreOn,
     dateToDay,
     dayToDate,
     formatDay,
@@ -58,7 +60,7 @@ function LoadTimeOff(props: Props & { close: () => void }) {
     const day = useFamilyDay();
     if (jobs.isLoading || family.isLoading || day.isLoading) return <p>Loading assignments…</p>;
     const chosen = jobs.data.find((c) => c.id === props.choreId);
-    const people = family.data.filter((m) => (props.memberId ? m.id === props.memberId : !chosen || chosen.assigneeIds.includes(m.id)));
+    const people = family.data.filter((m) => (props.memberId ? m.id === props.memberId : !chosen || assignedDuring(chosen).includes(m.id)));
     return <Editor {...props} day={props.day ?? day.today} people={people} family={family.data} chores={jobs.data} today={day.today} />;
 }
 
@@ -88,7 +90,7 @@ function Editor({
     const [ids, setIds] = useState<string[]>(choreId ? [choreId] : []);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const mine = chores.filter((c) => c.assigneeIds.includes(member));
+    const mine = chores.filter((c) => assignedDuring(c).includes(member));
     const alike = useMemo(() => sameTitleLines(chores, new Map(family.map((m) => [m.id, m.name])), today), [chores, family, today]);
     const groups = Array.from(
         new Map(mine.flatMap((c) => (c.timeOff ?? []).filter((t) => t.memberId === member).map((t) => [t.groupId, t] as const))).values()
@@ -126,7 +128,7 @@ function Editor({
                       const conflict = marks.data.some(
                           (m) => m.choreId === c.id && m.dateDue === key && m.completedAt && before.includes(m.completedBy) && !after.includes(m.completedBy)
                       );
-                      return [{ key, job: c, after, before, changed, conflict }];
+                      return [{ key, job: choreOn(c, key), after, before, changed, conflict }];
                   });
               })
               .sort((a, b) => a.key.localeCompare(b.key))

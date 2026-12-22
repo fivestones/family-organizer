@@ -65,18 +65,18 @@ const SPECS: Spec[] = [
     // A kid changes how the app behaves for themselves, on their own row and no other.
     { table: 'family_members', row: (n) => ({ id: u(2, n), data: { name: `Member ${n}`, role: 'child', sort_order: 10 + n } }), target: ELI, change: (i) => ({ last_display_currency: `C${i}` }), insert: PARENTS, update: OWN, delete: PARENTS },
     { table: 'chore_time_off', row: n => ({ id: u(91,n), data: { group_id:u(92,n), chore_id:DISHES, family_member_id:ELI, first_day:DAY, return_day:'2026-03-11' } }), change: i => ({return_day: '2026-04-'+String(i+1).padStart(2,'0')}), insert:PARENTS, update:PARENTS, delete:PARENTS },
-    { table: 'chores', row: (n) => ({ id: u(3, n), data: { title: `Chore ${n}`, start_date: '2026-03-01' } }), change: (i) => ({ title: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
+    { table: 'chores', row: (n) => ({ id: u(3, n), data: { title: `Chore ${n}` } }), change: (i) => ({ title: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     {
-        table: 'chore_assignees',
-        needs: `INSERT INTO chores (id, title, start_date) ${many(20, `${uSql(4)}, 'Chore', '2026-03-01'::date`)}`,
-        row: (n) => ({ id: `${u(4, n)}.${ELI}`, data: { position: 0 } }),
-        change: (i) => ({ position: i + 1 }),
+        table: 'chore_versions',
+        needs: `INSERT INTO chores (id, title) ${many(20, `${uSql(4)}, 'Chore'`)}`,
+        row: (n) => ({ id: `${u(4, n)}.${DAY}`, data: { start_date: DAY, assignee_ids: `["${ELI}"]` } }),
+        change: (i) => ({ weight: i + 1, reward_type: 'weight' }),
         insert: PARENTS, update: PARENTS, delete: PARENTS,
     },
     {
         // A kid records their own work. A completion that stands is theirs, so another kid cannot change it.
         table: 'chore_completions',
-        needs: `INSERT INTO chores (id, title, start_date) ${many(20, `${uSql(5)}, 'Chore', '2026-03-01'::date`)}`,
+        needs: `INSERT INTO chores (id, title) ${many(20, `${uSql(5)}, 'Chore'`)}`,
         row: (n) => ({ id: u(6, n), data: { chore_id: u(5, n), completed_by: ELI, date_due: DAY, completed_at: NOON, not_done: 0, allowance_awarded: 0 } }),
         change: (i) => ({ completed_at: `2026-03-09T1${i}:30:00.000Z` }),
         insert: OWN, update: OWN, delete: PARENTS,
@@ -84,7 +84,7 @@ const SPECS: Spec[] = [
     { table: 'routines', row: (n) => ({ id: u(7, n), data: { name: `Routine ${n}`, sort_order: n } }), change: (i) => ({ name: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     {
         table: 'routine_steps',
-        needs: `INSERT INTO routines (id, name) VALUES ('${u(8)}', 'Evening'); INSERT INTO chores (id, title, start_date) ${many(20, `${uSql(9)}, 'Chore', '2026-03-01'::date`)}`,
+        needs: `INSERT INTO routines (id, name) VALUES ('${u(8)}', 'Evening'); INSERT INTO chores (id, title) ${many(20, `${uSql(9)}, 'Chore'`)}`,
         row: (n) => ({ id: `${u(8)}.${u(9, n)}`, data: { position: n } }),
         change: (i) => ({ position: 50 + i }),
         insert: PARENTS, update: PARENTS, delete: PARENTS,

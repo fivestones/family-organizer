@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ChevronRight, Loader2, Trash2 } from 'lucide-react';
 import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
-import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
+import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';
 import { useToast } from '@/components/ui/use-toast';
 import { uploadFilesToS3 } from '@/lib/file-uploads';
@@ -36,7 +36,9 @@ import {
     updateTaskProgress,
     updateTasksProgress,
     type Chore,
-    type ChoreSchedule,
+    type ChoreOnDay,
+    type Day,
+    type ScheduleChange,
     type ChoreCompletion,
     type ChoreRemovalImpact,
     type CountdownPlan,
@@ -74,7 +76,7 @@ type SeriesRef = { id: string; ownerId: string | null };
 
 interface ChoreListProps {
     /** The day's chores, already narrowed to the person in view. */
-    chores: readonly Chore[];
+    chores: readonly ChoreOnDay[];
     /** What has been done about each on the day. */
     completions: readonly ChoreCompletion[];
     taskSeries: readonly SeriesWithTasks[];
@@ -83,8 +85,8 @@ interface ChoreListProps {
     selectedDate: Date;
     toggleChoreDone: (choreId: string, familyMemberId: string, before?:()=>Promise<void>) => Promise<void> | void;
     toggleChoreNotDone: (choreId: string, familyMemberId: string) => Promise<void> | void;
-    updateChore: (choreId: string, data: ChoreSaveData) => Promise<void> | void;
-    updateChoreSchedule: (choreId: string, patch: ChoreSchedule) => Promise<void>;
+    updateChore: (choreId: string, changes: ChoreEdits, from: Day) => Promise<void> | void;
+    updateChoreSchedule: (choreId: string, change: ScheduleChange) => Promise<void>;
     /** Starts a new chore from this one. */
     duplicateChore?: (chore: Chore) => void;
     deleteChore: (choreId: string) => Promise<void>;
@@ -487,16 +489,16 @@ function ChoreList({
         }
     };
 
-    const handleUpdateChore = (updatedChore: ChoreSaveData) => {
+    const handleUpdateChore = (changes: ChoreEdits, from: Day) => {
         if (editingChore?.id) {
-            updateChore(editingChore.id, updatedChore);
+            updateChore(editingChore.id, changes, from);
         }
         setEditingChore(null);
     };
 
-    const handleScheduleUpdate = async (patch: ChoreSchedule) => {
+    const handleScheduleUpdate = async (change: ScheduleChange) => {
         if (!editingChore?.id) return;
-        await updateChoreSchedule(editingChore.id, patch);
+        await updateChoreSchedule(editingChore.id, change);
         setEditingChore(null);
     };
 
@@ -690,7 +692,7 @@ function ChoreList({
         choreBeingDeleted && choreBeingDeleted.rotationType !== 'none' && !choreBeingDeleted.isUpForGrabs ? choreDeletionImpact?.assigneeCount || 0 : 0;
 
     /** One chore's row, for everyone it is for (`All`) or as one person's. */
-    const renderChore = ({ chore, timing }: { chore: Chore; timing: ResolvedTiming }, inView: string, showSectionHeader: boolean) => {
+    const renderChore = ({ chore, timing }: { chore: ChoreOnDay; timing: ResolvedTiming }, inView: string, showSectionHeader: boolean) => {
         const slots = selectedDateIsToday ? (countdownSlotsByChore.get(chore.id) ?? []).filter(({ personId }) => inView === 'All' || personId === inView) : [];
         const slot = mostUrgent(slots.map((entry) => entry.slot), minuteNow);
         // Determine assigned members for THIS specific date
@@ -1405,7 +1407,7 @@ function ChoreList({
                     {editingChore && (
                         <DetailedChoreForm
                             familyMembers={familyMembers}
-                            onSave={handleUpdateChore}
+                            onUpdate={handleUpdateChore}
                             onScheduleAction={handleScheduleUpdate}
                             initialChore={editingChore}
                             initialDate={selectedDate} // Pass selectedDate

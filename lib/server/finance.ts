@@ -22,6 +22,7 @@ import {
     type UnitAmounts,
 } from '@family-organizer/data/chores/settlement';
 import type { Day } from '@family-organizer/data/chores/types';
+import { termsOn, worthOf } from '@family-organizer/data/chores/versions';
 import { isParent, type Principal } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import { createAllowanceDistributionHistoryId, createAllowanceSettlementTransactionId } from '@/lib/allowance-distribution-key';
@@ -722,7 +723,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
                 allowance_start_date: schedule.startDate,
                 payout_delay_days: schedule.delayDays,
                 base_parts: jsonb(review.baseParts),
-                time_off_weight: review.timeOffWeight ?? 0,
+                assigned_weights: jsonb(review.assignedWeights),
                 total_weight: review.totalWeight,
                 completed_weight: review.completedWeight,
                 entitlement: jsonb(review.entitlement),
@@ -757,14 +758,19 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         // counts is given back, so that whoever won it instead can be paid for it. A skip pays none and gives none back.
         const payments = new Map(evidence.rewardPayments.map((payment) => [`${payment.choreId}:${payment.dateDue}`, payment]));
         for (const item of period.outcome === 'paid' ? review.covered : []) {
-            if (item.rewardAmount === null || !item.rewardUnit) continue;
             const payment = payments.get(`${item.choreId}:${item.dateDue}`);
-            if (item.rewardPaid && !payment) {
+            const settledHere = payment?.familyMemberId === memberId && payment.settlementId;
+            if (item.rewardPaid && item.rewardAmount !== null && item.rewardUnit) {
+                // Its reward may have been changed for the day since it was paid, and the difference is in this settlement.
+                if (settledHere && (payment.amount !== item.rewardAmount || payment.unit !== item.rewardUnit)) {
+                    await trx.updateTable('allowance_reward_payments').set({ amount: item.rewardAmount, unit: item.rewardUnit, settlement_id: settlementId }).where('chore_id', '=', item.choreId).where('date_due', '=', item.dateDue).execute();
+                }
+                if (payment) continue;
                 await trx
                     .insertInto('allowance_reward_payments')
                     .values({ chore_id: item.choreId, date_due: item.dateDue, family_member_id: memberId, completion_id: item.completionId, amount: item.rewardAmount, unit: item.rewardUnit, settlement_id: settlementId, transaction_id: null, created_by: actor.memberId, created_at: at })
                     .execute();
-            } else if (!item.rewardPaid && payment && payment.familyMemberId === memberId && payment.settlementId) {
+            } else if (settledHere) {
                 await trx.deleteFrom('allowance_reward_payments').where('chore_id', '=', item.choreId).where('date_due', '=', item.dateDue).execute();
             }
         }
@@ -946,7 +952,8 @@ async function linkReward(trx: Trx, actor: Actor, at: Date, request: Extract<Fin
     const envelopes = await lockEnvelopesOf(trx, memberId);
     const chores = await readChoresForSettlement(trx);
     const chore = chores.find((candidate) => candidate.id === completion.chore_id);
-    if (!chore || !chore.isUpForGrabs || chore.rewardType !== 'fixed' || !chore.rewardAmount || !chore.rewardCurrency) throw new FinanceError('That job has no fixed reward.', 409);
+    const reward = chore && worthOf(termsOn(chore, completion.date_due)).reward;
+    if (!chore || !reward) throw new FinanceError('That job has no fixed reward.', 409);
     if (!completion.completed_at) throw stale('That job is not done.');
     const claims = (await trx.selectFrom('chore_completions').selectAll().where('chore_id', '=', completion.chore_id).where('date_due', '=', completion.date_due).execute()).map((row) => ({
         id: row.id,
@@ -962,7 +969,7 @@ async function linkReward(trx: Trx, actor: Actor, at: Date, request: Extract<Fin
     const earlier = await trx.selectFrom('allowance_reward_payments').select('family_member_id').where('chore_id', '=', completion.chore_id).where('date_due', '=', completion.date_due).executeTakeFirst();
     if (earlier) throw stale('That reward has been paid already.');
 
-    const unit = chore.rewardCurrency.trim().toUpperCase();
+    const { unit } = reward;
     const deposit = await trx.selectFrom('allowance_transactions').select(['id', 'envelope_id', 'transaction_type', 'amount', 'currency', 'distribution_key']).where('id', '=', transactionId).executeTakeFirst();
     if (!deposit || !envelopes.some((envelope) => envelope.id === deposit.envelope_id)) throw new FinanceError(`That deposit is not in one of ${possessive(member.name)} envelopes.`, 409);
     if (deposit.transaction_type !== 'deposit' || deposit.amount <= 0 || deposit.distribution_key) throw new FinanceError('Only a deposit made by hand can be said to have paid a reward.', 409);
@@ -970,18 +977,18 @@ async function linkReward(trx: Trx, actor: Actor, at: Date, request: Extract<Fin
 
     await trx
         .insertInto('allowance_reward_payments')
-        .values({ chore_id: completion.chore_id, date_due: completion.date_due, family_member_id: memberId, completion_id: completionId, amount: chore.rewardAmount, unit, settlement_id: null, transaction_id: transactionId, created_by: actor.memberId, created_at: at })
+        .values({ chore_id: completion.chore_id, date_due: completion.date_due, family_member_id: memberId, completion_id: completionId, amount: reward.amount, unit, settlement_id: null, transaction_id: transactionId, created_by: actor.memberId, created_at: at })
         .execute();
     await recordHistory(trx, {
         occurredAt: at,
         domain: 'finance',
         actionType: 'allowance-reward-linked',
-        summary: `Recorded ${possessive(member.name)} ${amountText(chore.rewardAmount, unit)} reward for ${chore.title || 'a job'} as already paid`,
+        summary: `Recorded ${possessive(member.name)} ${amountText(reward.amount, unit)} reward for ${chore.title || 'a job'} as already paid`,
         source: 'manual',
         actorId: actor.memberId,
         affectedMemberIds: [memberId],
         allowanceTransactionId: transactionId,
-        metadata: { choreId: chore.id, dateDue: completion.date_due, completionId, amount: chore.rewardAmount, unit },
+        metadata: { choreId: chore.id, dateDue: completion.date_due, completionId, amount: reward.amount, unit },
     });
     return null;
 }

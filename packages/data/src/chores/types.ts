@@ -25,15 +25,15 @@ export type ChoreTiming =
 export type ChoreScheduleEndCondition = { type: 'none' } | { type: 'until'; value: string } | { type: 'count'; count: number };
 
 /**
- * A pause or an end put on a chore's schedule. The days it skips are added to the chore's skipped days, and are
- * named here so that resuming takes away only those.
+ * A pause put on a chore. One with a day to come back on adds the days it skips to the chore's skipped days, and names
+ * them here so that resuming takes away only those. One with none stops the chore from its first day by being there.
  */
 export interface ChorePauseState {
     mode: 'bounded' | 'open-ended';
-    intent: 'paused' | 'ended';
     pauseStartDate: Day;
     resumeOnDate: Day | null;
     generatedExdates: Day[];
+    /** How the chore's repeat finished before the pause, which gives a rule that runs so many times those times back. */
     originalEndCondition: ChoreScheduleEndCondition;
     /** ISO 8601. */
     createdAt: string;
@@ -49,42 +49,67 @@ export interface ChoreTimeOff {
     returnDay: Day;
 }
 
-export interface Chore {
-    timeOff?: readonly ChoreTimeOff[];
-    id: string;
-    title: string;
-    description: string | null;
-    /** The first day it is due. */
+/** What a chore is on a day: everything about it that can change from one day on. */
+export interface ChoreTerms {
+    /** Where its repeat is counted from, and the first day it can be due. */
     startDate: Day;
     /** An RFC 5545 recurrence rule. `null` means once, on `startDate`. */
     rrule: string | null;
-    /** Days the rule would give that are skipped. */
-    exdates: readonly Day[];
-    /** A pause in progress, with what is needed to undo it. */
-    pauseState: ChorePauseState | null;
+    /** It has stopped. */
+    isEnded: boolean;
+    /** Who it is assigned to, in the order of its rotation where it rotates. */
+    assigneeIds: readonly string[];
     rotationType: RotationType;
     /** Done together: everyone assigned completes it for themselves. */
     isJoint: boolean;
     /** Whoever does it first has done it for everyone. */
     isUpForGrabs: boolean;
+    rewardType: 'fixed' | 'weight';
+    weight: number | null;
+    rewardAmount: number | null;
+    rewardCurrency: string | null;
+}
+
+/** What changed about a chore from a day. What is left out is as it was the day before; the first leaves nothing out. */
+export interface ChoreVersion extends Partial<ChoreTerms> {
+    /** The first day it holds. The first version also holds for any day before. */
+    from: Day;
+    /** Whose turn is first from this day. The rotation is counted from a version that changes it. */
+    startsWith?: string | null;
+    changedBy: string | null;
+    /** ISO 8601. */
+    changedAt: string;
+}
+
+/** A chore: what is true of it every day, and its versions. `choreOn` says what it is on one day. */
+export interface Chore {
+    id: string;
+    title: string;
+    description: string | null;
+    /** Days it would be due that are skipped. */
+    exdates: readonly Day[];
+    /** A pause in progress, with what is needed to undo it. */
+    pauseState: ChorePauseState | null;
+    timeOff?: readonly ChoreTimeOff[];
     /** Folded into its routine's row in the day list. */
     hideFromDayList: boolean;
     sortOrder: number;
-    weight: number | null;
-    rewardType: 'fixed' | 'weight' | null;
-    rewardAmount: number | null;
-    rewardCurrency: string | null;
     estimatedDurationSecs: number | null;
     timing: ChoreTiming;
     /** ISO 8601. */
     createdAt: string;
-    /** Who it is assigned to, in the order of its rotation where it rotates. */
-    assigneeIds: readonly string[];
+    /** In the order of their days, and never none. */
+    versions: readonly ChoreVersion[];
+}
+
+/** A chore as it is on one day. It still has its versions, so it can be asked about any other. */
+export interface ChoreOnDay extends Chore, ChoreTerms {
+    day: Day;
 }
 
 /**
  * What one person did about one chore on one day it was due. It is done when `completedAt` is set, marked as not
- * done when `notDone` is, and otherwise cleared: ticked and un-ticked again.
+ * done when `notDone` is, and otherwise cleared: checked off and unchecked again.
  */
 export interface ChoreCompletion {
     id: string;
@@ -99,10 +124,10 @@ export interface ChoreCompletion {
     allowanceAwarded: boolean;
 }
 
-/** Every chore, with what has been done about each on one day. Which of them fall due that day is `shared-core`'s to say. */
+/** Every chore as it is on one day, with what has been done about each. Which of them fall due is `schedule.ts`'s to say. */
 export interface ChoreDay {
     day: Day;
-    chores: readonly Chore[];
+    chores: readonly ChoreOnDay[];
     completions: readonly ChoreCompletion[];
 }
 
@@ -112,7 +137,7 @@ export interface ChoreCompletionInput {
     memberId: string;
     /** The family day the chore is due on. */
     day: Day;
-    /** Who is making the change, when that is someone else: a parent ticking a kid's chore. */
+    /** Who is making the change, when that is someone else: a parent checking off a kid's chore. */
     markedBy?: string | null;
     /** Guard an undo against a later checkoff, including one uploaded while this device was offline. */
     undo?: { id: string; at: string };

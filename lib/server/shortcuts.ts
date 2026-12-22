@@ -94,8 +94,11 @@ export async function createShortcutChore(db: AppDatabase, input: { title: strin
         const dateKey = await householdDay(trx, now);
         const last = await trx.selectFrom('chores').select((expression) => expression.fn.max('sort_order').as('last')).executeTakeFirst();
         const choreId = randomUUID();
-        await trx.insertInto('chores').values({ id: choreId, title, description: '', start_date: dateKey, sort_order: (last?.last ?? -1) + 1, weight: 0, created_at: now }).execute();
-        await trx.insertInto('chore_assignees').values({ chore_id: choreId, family_member_id: assignee.id, position: 0 }).execute();
+        await trx.insertInto('chores').values({ id: choreId, title, description: '', sort_order: (last?.last ?? -1) + 1, created_at: now }).execute();
+        await trx
+            .insertInto('chore_versions')
+            .values({ chore_id: choreId, effective_from: dateKey, start_date: dateKey, is_ended: false, assignee_ids: [assignee.id], rotation_type: 'none', is_joint: false, is_up_for_grabs: false, reward_type: 'weight', weight: 0, changed_at: now })
+            .execute();
         return { choreId, title, assigneeFamilyMemberId: assignee.id, dateKey };
     });
 }

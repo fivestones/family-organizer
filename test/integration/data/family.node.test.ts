@@ -96,10 +96,10 @@ describe('removing someone', () => {
         await removeFamilyMember(ELI);
 
         expect(await device.rows(`SELECT name, sort_order FROM family_members ORDER BY sort_order`)).toEqual([{ name: 'Dana', sort_order: 0 }, { name: 'Fay', sort_order: 1 }]);
-        expect(await device.rows(`SELECT count(*) AS n FROM chore_assignees WHERE family_member_id = ?`, [ELI])).toEqual([{ n: 0 }]);
+        expect(await device.rows(`SELECT DISTINCT assignee_ids FROM chore_versions`)).toEqual([{ assignee_ids: JSON.stringify([FAY]) }]);
         expect(await home.sync(device)).toEqual([{ ok: true }]);
         expect(await family()).toEqual([{ name: 'Dana', role: 'parent', sort_order: 0 }, { name: 'Fay', role: 'child', sort_order: 1 }]);
-        expect(await onServer(`SELECT family_member_id FROM chore_assignees WHERE chore_id = $1`, [DISHES])).toEqual([{ family_member_id: FAY }]);
+        expect(await onServer(`SELECT assignee_ids FROM chore_versions WHERE chore_id = $1`, [DISHES])).toEqual([{ assignee_ids: [FAY] }]);
         // Removing someone who has already gone is nothing.
         await removeFamilyMember(ELI);
         expect(await device.takeUploads()).toEqual([]);

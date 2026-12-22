@@ -1,6 +1,7 @@
 import { familyDay, dayToDate, isDay } from '../chores/family-day';
 import { SETTING_DEFINITIONS } from '../settings/definitions';
 import { assigneesOn } from '../chores/schedule';
+import { choreOn, termsOn } from '../chores/versions';
 import { createChoreCompletionRecordId } from '@family-organizer/shared-core';
 import type { ChoresBackend } from '../chores/backend';
 import type { Chore, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, Day } from '../chores/types';
@@ -10,34 +11,35 @@ import type { Device } from './device';
 import { useLiveRead } from './live';
 import { ensureInsert, ensureUpdate, mutate } from './mutate';
 import type { ClientDatabase } from './schema';
-import { all, first, flag, fromJson, run, sqlFor, type Reader, type Writer } from './sql';
-import { toChore, toCompletion } from './chore-rows';
+import { all, first, fromJson, run, sqlFor, type Reader, type Writer } from './sql';
+import { toChores, toCompletion, type RawChores } from './chore-rows';
 
-export { toChore, toCompletion };
+export { toChores, toCompletion };
 
-type ChoreRow = ClientDatabase['chores'];
 type CompletionRow = ClientDatabase['chore_completions'];
-type AssigneeRow = Pick<ClientDatabase['chore_assignees'], 'chore_id' | 'family_member_id'>;
 
-interface RawChoreDay {
-    chores: ChoreRow[];
-    assignees: AssigneeRow[];
-    timeOff: ClientDatabase['chore_time_off'][];
+interface RawChoreDay extends RawChores {
     completions: CompletionRow[];
 }
 
-/** Every chore with who it is assigned to, in the family's order. */
-export async function readChores(reader: Reader): Promise<Pick<RawChoreDay, 'chores' | 'assignees' | 'timeOff'>> {
-    return {
-        chores: await all<ChoreRow>(reader, sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id')),
-        timeOff: await all(reader, sqlFor.selectFrom('chore_time_off').selectAll().orderBy('id')),
-        assignees: await all<AssigneeRow>(reader, sqlFor.selectFrom('chore_assignees').select(['chore_id', 'family_member_id']).orderBy('position').orderBy('family_member_id')),
-    };
+/** The tables a chore is read from. */
+export const CHORE_TABLES = ['chores', 'chore_versions', 'chore_time_off'] as const;
+
+/** Every chore with its versions, in the family's order; or one. */
+export async function readChores(reader: Reader, choreId?: string): Promise<RawChores> {
+    let chores = sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id');
+    let versions = sqlFor.selectFrom('chore_versions').selectAll().orderBy('effective_from');
+    let timeOff = sqlFor.selectFrom('chore_time_off').selectAll().orderBy('id');
+    if (choreId !== undefined) {
+        chores = chores.where('id', '=', choreId);
+        versions = versions.where('chore_id', '=', choreId);
+        timeOff = timeOff.where('chore_id', '=', choreId);
+    }
+    return { chores: await all(reader, chores), versions: await all(reader, versions), timeOff: await all(reader, timeOff) };
 }
 
-export function toChores(raw: Pick<RawChoreDay, 'chores' | 'assignees' | 'timeOff'>): Chore[] {
-    return [...toChoreDay('', { ...raw, completions: [] }).chores];
-}
+/** One chore, or `null` when there is no such chore. */
+export const readChore = async (reader: Reader, choreId: string): Promise<Chore | null> => toChores(await readChores(reader, choreId))[0] ?? null;
 
 /** Three flat reads, each on an indexed column, taken at one moment. */
 export async function readChoreDay(reader: Reader, day: Day): Promise<RawChoreDay> {
@@ -48,17 +50,10 @@ export async function readChoreDay(reader: Reader, day: Day): Promise<RawChoreDa
 }
 
 export function toChoreDay(day: Day, raw: RawChoreDay): ChoreDay {
-    const assigneesOf = new Map<string, string[]>();
-    for (const row of raw.assignees) {
-        if (!row.chore_id || !row.family_member_id) continue;
-        const list = assigneesOf.get(row.chore_id) ?? [];
-        list.push(row.family_member_id);
-        assigneesOf.set(row.chore_id, list);
-    }
-    return { day, chores: raw.chores.map((row) => toChore(row, assigneesOf.get(row.id) ?? [], raw.timeOff)), completions: raw.completions.map(toCompletion) };
+    return { day, chores: toChores(raw).map((chore) => choreOn(chore, day)), completions: raw.completions.map(toCompletion) };
 }
 
-/** The entry the family's history gets for a chore ticked or un-ticked, with whom it affected. */
+/** The entry the family's history gets for a chore marked done or not done, with whom it affected. */
 async function recordInHistory(device: Device, writer: Writer, input: ChoreCompletionInput, title: string, done: boolean, occurredAt: string): Promise<void> {
     const eventId = device.createId();
     const actorId = input.markedBy || input.memberId;
@@ -96,18 +91,16 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     if (input.day < today && device.principal.type !== 'parent') throw new Error('Only a parent can change work on a past day.');
     if (done && input.day > today && input.earlyFor !== input.day) throw new Error('Confirm the due day before marking early.');
     if (input.earlyFor && (input.earlyFor !== input.day || input.day <= today)) throw new Error('The day changed. Check the date again.');
-    const chore = await first(writer, sqlFor.selectFrom('chores').selectAll().where('id', '=', input.choreId));
+    const chore = await readChore(writer, input.choreId);
     if (!chore) throw new Error('That chore no longer exists.');
     const onDay = await all<CompletionRow>(writer, sqlFor.selectFrom('chore_completions').selectAll().where('chore_id', '=', input.choreId).where('date_due', '=', input.day));
     const mine = onDay.find((row) => row.completed_by === input.memberId) ?? null;
-    const upForGrabs = flag(chore.is_up_for_grabs);
-    const title = chore.title ?? '';
+    const upForGrabs = termsOn(chore, input.day).isUpForGrabs;
+    const { title } = chore;
     const occurredAt = instant.toISOString();
-    const hasTimeOff = done && await first(writer, sqlFor.selectFrom('chore_time_off').select('id').where('chore_id','=',input.choreId));
-    if (done && (input.earlyFor || hasTimeOff)) {
-        const current = toChores(await readChores(writer)).find(c => c.id === input.choreId);
+    if (done && (input.earlyFor || chore.timeOff?.length)) {
         const recipient = await first(writer, sqlFor.selectFrom('family_members').select('id').where('id', '=', input.memberId));
-        if (!recipient || !current || !assigneesOn(current, dayToDate(input.day)).includes(input.memberId)) throw new Error('This chore is no longer assigned to that person on this day.');
+        if (!recipient || !assigneesOn(chore, dayToDate(input.day)).includes(input.memberId)) throw new Error('This chore is no longer assigned to that person on this day.');
     }
     // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
     const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
@@ -161,7 +154,7 @@ export function createPowerSyncChoresBackend(device: Device): ChoresBackend {
         useChoreDay(day: Day, options?: ReadOptions): QueryResult<ChoreDay> {
             return useLiveRead(
                 device.db,
-                ['chores', 'chore_assignees', 'chore_time_off', 'chore_completions'],
+                [...CHORE_TABLES, 'chore_completions'],
                 (reader) => readChoreDay(reader, day),
                 (raw) => toChoreDay(day, raw),
                 EMPTY_DAY(day),

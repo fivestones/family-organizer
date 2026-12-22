@@ -48,6 +48,7 @@ import {
     taskHistoryEntries,
     taskSchedulePreview,
     updateTaskDetails,
+    repeats,
     useChores,
     useFamilyMembers,
     useGradeTypes,
@@ -792,7 +793,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
             // 1. Determine Logic Strategy
             // Do we use a Chores RRule? Or Manual Relative Days?
             const chore = scheduledActivityId ? data.chores.find((c) => c.id === scheduledActivityId) : null;
-            const useRRule = Boolean(chore?.rrule);
+            const useRRule = Boolean(chore && repeats(chore));
 
             try {
                 let currentDate: Date = startDate || startOfDay(new Date());

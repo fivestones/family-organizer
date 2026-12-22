@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { choresSql } from '../test/utils/chore-seed';
 import { DEVICE_KEY, DISHES, ELI, FAY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
@@ -15,7 +16,7 @@ function eightDaysAgo(): string {
 test.beforeEach(async () => {
     await resetFamily();
     await query(`INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-01-05', 10, 'USD', 'FREQ=WEEKLY;BYDAY=MO', '2026-01-05', 0, now(), gen_random_uuid() FROM family_members WHERE id = $1`, [ELI]);
-    await query(`UPDATE chores SET weight = 1 WHERE id = $1`, [DISHES]);
+    await query(`UPDATE chore_versions SET weight = 1 WHERE chore_id = $1`, [DISHES]);
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, $3, now())`, [DISHES, ELI, eightDaysAgo()]);
 });
 
@@ -84,7 +85,7 @@ for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
 
 const weekOne = (page: Page) => page.getByTestId('allowance-period').filter({ hasText: 'Nov 2 - Nov 8, 2026' });
 
-test('a chore ticked after payday is put right with one correction for the difference, and not offered again', async ({ page }) => {
+test('a chore checked off after payday is put right with one correction for the difference, and not offered again', async ({ page }) => {
     await weekFromMonday();
     await page.clock.setFixedTime(new Date('2026-11-09T18:00:00Z'));
     await open(page);
@@ -96,7 +97,7 @@ test('a chore ticked after payday is put right with one correction for the diffe
     await expect(weekOne(page)).toHaveCount(0);
     await expect(page.getByText('Nov 9 - Nov 15, 2026')).toBeVisible();
 
-    // Wednesday's dishes are ticked on another device after the week was paid.
+    // Wednesday's dishes are checked off on another device after the week was paid.
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-11-04', now())`, [DISHES, ELI]);
     const correction = page.getByTestId('allowance-correction');
     await expect(correction).toBeVisible();
@@ -119,6 +120,37 @@ test('a chore ticked after payday is put right with one correction for the diffe
     ]);
 });
 
+test('a job moved to someone else from a day in a paid week says so while it is edited, and is put right at payday', async ({ page }) => {
+    await weekFromMonday();
+    await page.clock.setFixedTime(new Date('2026-11-09T18:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto('/allowance-distribution');
+    await page.getByRole('button', { name: 'Deposit Amount' }).click();
+    await expect.poll(async () => (await deposits()).map((row) => row.amount)).toEqual([1.43]);
+
+    // Eli did Tuesday's dishes, one day of his seven. From Wednesday they are Fay's, so it was one of his two.
+    await page.goto('/chores/all');
+    await page.getByRole('button', { name: /Dishes.*Open details/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Edit Chore' }).click();
+    const form = page.getByRole('dialog');
+    await form.getByRole('button', { name: /^Eli$/ }).click();
+    await form.getByLabel('Applies from').fill('2026-11-04');
+    const past = form.getByRole('region', { name: 'Past days that change' });
+    await expect(past.getByRole('heading')).toHaveText('5 past days change');
+    await expect(past).toContainText('Eli · Nov 2 – Nov 8 is paid. A correction will be offered at payday.');
+    await form.getByRole('button', { name: 'Update Chore' }).click();
+    await expect(form).toHaveCount(0);
+
+    await page.goto('/allowance-distribution');
+    const correction = page.getByTestId('allowance-correction');
+    await expect(correction.getByRole('list', { name: 'What changed' }).getByRole('listitem')).toHaveText(['Dishes changed from Wed, Nov 4−5 weight to do']);
+    await expect(page.getByTestId('settled-period-difference')).toHaveText('$3.57');
+    await correction.getByRole('button', { name: 'Deposit Correction' }).click();
+    await expect.poll(async () => (await deposits()).map((row) => row.amount)).toEqual([1.43, 3.57]);
+    await expect(correction).toHaveCount(0);
+});
+
 test('a parent skips a week through the server, and nothing is paid for it', async ({ page }) => {
     await weekFromMonday();
     await page.clock.setFixedTime(new Date('2026-11-09T18:00:00Z'));
@@ -138,9 +170,9 @@ test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after 
     await page.setViewportSize({ width: 1600, height: 1000 });
     await query('DELETE FROM allowance_terms');
     await query('DELETE FROM chore_completions');
-    await query("UPDATE chores SET reward_type='fixed', reward_amount=20, reward_currency='NPR', weight=0 WHERE is_up_for_grabs");
+    await query("UPDATE chore_versions SET reward_type='fixed', reward_amount=20, reward_currency='NPR', weight=0 WHERE is_up_for_grabs");
     await query(
-        "INSERT INTO chore_completions (id,chore_id,completed_by,date_due,completed_at) SELECT gen_random_uuid(),id,$1,'2026-11-08',now() FROM chores WHERE is_up_for_grabs",
+        "INSERT INTO chore_completions (id,chore_id,completed_by,date_due,completed_at) SELECT gen_random_uuid(),chore_id,$1,'2026-11-08',now() FROM chore_versions WHERE is_up_for_grabs",
         [ELI]
     );
     await query(
@@ -193,10 +225,7 @@ test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after 
 test('a ten-person household pays five children and retries only the unpaid one', async ({ page }) => {
     await weekFromMonday();
     await query("INSERT INTO family_members (id,name,role,sort_order) SELECT gen_random_uuid(),'Child '||n,'child',n FROM generate_series(3,9) n");
-    await query(
-        'INSERT INTO chore_assignees(chore_id,family_member_id,position) SELECT $1,id,sort_order FROM family_members WHERE sort_order BETWEEN 3 AND 5',
-        [DISHES]
-    );
+    await query('UPDATE chore_versions SET assignee_ids = assignee_ids || ARRAY(SELECT id FROM family_members WHERE sort_order BETWEEN 3 AND 5 ORDER BY sort_order) WHERE chore_id = $1', [DISHES]);
     await query(
         "INSERT INTO allowance_terms (id,family_member_id,version,effective_from,amount,unit,rrule,start_date,payout_delay_days,created_at,request_id) SELECT gen_random_uuid(),id,1,'2026-11-02',7,'USD','FREQ=WEEKLY;BYDAY=MO','2026-11-02',0,now(),gen_random_uuid() FROM family_members WHERE sort_order BETWEEN 2 AND 5"
     );
@@ -241,10 +270,13 @@ test('a raise partway through a paid month is shown by days, and paid once as a 
     // 2026, because only the page's clock is moved and the server pays nothing for a month still to come.
     await query(`UPDATE allowance_terms SET amount = 12, unit = 'GBP', effective_from = '2026-04-01', start_date = '2026-04-01', rrule = 'FREQ=MONTHLY;BYMONTHDAY=1' WHERE family_member_id = $1`, [ELI]);
     await query(`DELETE FROM chore_completions`);
-    await query(`UPDATE chores SET start_date = '2026-04-05', rrule = NULL, weight = 208, is_joint = false WHERE id = $1`, [DISHES]);
-    await query(`DELETE FROM chore_assignees WHERE chore_id = $1 AND family_member_id = $2`, [DISHES, FAY]);
-    await query(`INSERT INTO chores (id, title, start_date, weight, is_up_for_grabs, is_joint, sort_order) VALUES ('00000000-0000-4000-8000-000000000012', 'Pans', '2026-04-06', 38, false, false, 3)`);
-    await query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ('00000000-0000-4000-8000-000000000012', $1, 0)`, [ELI]);
+    await query(`DELETE FROM chores WHERE id = $1`, [DISHES]);
+    await query(
+        choresSql([
+            { id: DISHES, title: 'Dishes', startDate: '2026-04-05', people: [ELI], weight: 208 },
+            { id: '00000000-0000-4000-8000-000000000012', title: 'Pans', startDate: '2026-04-06', people: [ELI], weight: 38, columns: { sort_order: 3 } },
+        ])
+    );
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-04-05', now())`, [DISHES, ELI]);
     await page.clock.setFixedTime(new Date('2026-05-02T12:00:00Z'));
     await open(page);

@@ -24,7 +24,7 @@ import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
 import ChoreList from './ChoreList';
 import AllChoresInventory from './AllChoresInventory';
 import SequenceTimeline from './SequenceTimeline';
-import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
+import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
 import DateCarousel from '@/components/sync/DateCarousel';
 import { useDeviceFlag } from '@/components/sync/useDeviceFlag';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
@@ -44,6 +44,8 @@ import Link from 'next/link';
 import {
     addChore as saveNewChore,
     addDays,
+    changeChoreSchedule,
+    choreOn,
     assigneesOn, occurrencesBetween,
     choresInRoutines,
     clearRoutineMarker,
@@ -75,9 +77,11 @@ import {
     useTaskSeriesWithTasks,
     useUnitDefinitions,
     type Chore,
-    type ChoreSchedule,
+    type ChoreDetails,
     type CountdownPlan,
+    type NewChore,
     type PersonCountdownTimeline,
+    type ScheduleChange,
 } from '@/lib/data';
 
 interface ChoresTrackerProps {
@@ -166,7 +170,7 @@ function ChoresTracker({
 
     // --- Derived Data ---
     const familyMembers = membersResult.data;
-    const chores = boardResult.data.chores as Chore[];
+    const chores = boardResult.data.chores;
     const completions = boardResult.data.completions;
     const routines = boardResult.data.routines;
     const routineMarkerStatuses = boardResult.data.markers;
@@ -322,13 +326,13 @@ function ChoresTracker({
     };
 
     // The chore a new one is being started from, while the add dialog is open on a copy.
-    const [template, setTemplate] = useState<Chore | null>(null);
+    const [template, setTemplate] = useState<ChoreDetails | null>(null);
     const duplicateChore = (chore: Chore) => {
         setTemplate(startingPoint(chore, todayDateKey));
         setIsDetailedChoreModalOpen(true);
     };
 
-    const addChore = async (choreData: ChoreSaveData) => {
+    const addChore = async (choreData: NewChore) => {
         setIsDetailedChoreModalOpen(false);
         try {
             await saveNewChore(choreData);
@@ -344,7 +348,8 @@ function ChoresTracker({
     // A change to a day that has been paid waits for the next payday, and says so where it is made.
     const { data: settledOn } = useSettledOn(selectedDateKey);
     const [paidDay, setPaidDay] = useState<{ day: string; outcome: 'paid' | 'skipped' } | null>(null);
-    const noticePaidDay = (chore: Chore, memberIds: readonly string[]) => {
+    const noticePaidDay = (job: Chore, memberIds: readonly string[]) => {
+        const chore = choreOn(job, selectedDateKey);
         const outcomes = memberIds.map((memberId) => settledOn.get(memberId));
         const outcome = outcomes.includes('paid') ? 'paid' : outcomes.includes('skipped') ? 'skipped' : null;
         const counts = Boolean(chore.weight) || chore.rewardType === 'fixed';
@@ -446,10 +451,10 @@ function ChoresTracker({
         }
     };
 
-    const updateChore = async (choreId: string, updatedChoreData: ChoreSaveData) => {
+    const updateChore = async (choreId: string, changes: ChoreEdits, from: string) => {
         try {
             if (!chores.some((c) => c.id === choreId)) throw new Error('Original chore data not found for update.');
-            await saveChore(choreId, updatedChoreData);
+            await saveChore(choreId, changes, from);
 
             toast({
                 title: 'Success',
@@ -465,13 +470,9 @@ function ChoresTracker({
         }
     };
 
-    const updateChoreSchedule = async (choreId: string, schedulePatch: ChoreSchedule) => {
+    const updateChoreSchedule = async (choreId: string, change: ScheduleChange) => {
         try {
-            await saveChore(choreId, {
-                rrule: schedulePatch.rrule ?? null,
-                exdates: schedulePatch.exdates ?? [],
-                pauseState: schedulePatch.pauseState ?? null,
-            });
+            await changeChoreSchedule(choreId, change, todayDateKey);
 
             toast({
                 title: 'Schedule updated',
@@ -516,7 +517,7 @@ function ChoresTracker({
     const filteredChores = useMemo(() => {
         const visible = chores.filter((chore) => {
             // Ensure chore is valid before processing
-            if (!chore || !chore.id || !chore.startDate) {
+            if (!chore || !chore.id) {
                 console.warn('Skipping invalid chore object:', chore);
                 return false;
             }
@@ -809,7 +810,7 @@ function ChoresTracker({
                                         
                                         <DetailedChoreForm
                                             familyMembers={familyMembers}
-                                            onSave={(data) => void addChore(data)}
+                                            onAdd={(chore) => void addChore(chore)}
                                             template={template}
                                             initialDate={selectedDate} // Pass the selected date
                                             unitDefinitions={unitDefinitions} // Pass definitions

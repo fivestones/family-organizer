@@ -1,6 +1,7 @@
 import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
 import { occurrencesBetween, toUtcDay } from '../chores/schedule';
-import type { Chore, Day } from '../chores/types';
+import type { Day } from '../chores/types';
+import { choreStart, repeats, type Scheduled } from '../chores/versions';
 import { hasResponseContent, isTaskNoted, latestUpdate as latestOf, sortUpdates, updateTime } from './progress';
 import type { Task, TaskUpdate, TaskWorkflowState } from './types';
 
@@ -13,7 +14,7 @@ export interface TaskBinSeries {
     name: string;
     startDate: Day | null;
     familyMemberId: string | null;
-    chore: Pick<Chore, 'startDate' | 'rrule' | 'exdates'> | null;
+    chore: Scheduled | null;
 }
 
 export interface TaskBinSource {
@@ -55,7 +56,7 @@ const SUBMITTED_LATE_STATES = new Set<TaskWorkflowState>(['needs_review', 'done'
 interface SeriesScheduleContext {
     startDate: Day;
     anchorDate: Day;
-    chore: Pick<Chore, 'startDate' | 'rrule' | 'exdates'> | null;
+    chore: Scheduled | null;
 }
 
 interface SeriesTaskContext {
@@ -73,11 +74,11 @@ function addUtcDays(day: Day, days: number): Day {
 }
 
 function scheduleContext(series: TaskBinSeries): SeriesScheduleContext | null {
-    const choreStart = series.chore?.startDate ?? null;
-    const anchorDate = [series.startDate, choreStart].filter((day): day is Day => !!day).sort().pop() ?? null;
-    const startDate = choreStart || anchorDate;
+    const start = series.chore ? choreStart(series.chore) : null;
+    const anchorDate = [series.startDate, start].filter((day): day is Day => !!day).sort().pop() ?? null;
+    const startDate = start || anchorDate;
     if (!startDate || !anchorDate) return null;
-    return { startDate, anchorDate, chore: series.chore?.rrule ? { ...series.chore, startDate } : null };
+    return { startDate, anchorDate, chore: series.chore && repeats(series.chore) ? series.chore : null };
 }
 
 function blockIndexByTaskId(tasks: readonly Task[]): Map<string, number> {

@@ -64,8 +64,10 @@ describe('the shape of a write', () => {
 
     it('knows a row by the key its table has', () => {
         expect(keyOf('settings', 'dashboardTheme')).toEqual({ name: 'dashboardTheme' });
-        expect(keyOf('chore_assignees', `${id(10)}.${ELI}`)).toEqual({ chore_id: id(10), family_member_id: ELI });
-        expect(keyOf('chore_assignees', id(10))).toBeNull();
+        expect(keyOf('routine_steps', `${id(80)}.${id(10)}`)).toEqual({ routine_id: id(80), chore_id: id(10) });
+        expect(keyOf('chore_versions', `${id(10)}.2026-03-09`)).toEqual({ chore_id: id(10), effective_from: '2026-03-09' });
+        expect(keyOf('chore_versions', `${id(10)}.soon`)).toBeNull();
+        expect(keyOf('routine_steps', id(10))).toBeNull();
         expect(keyOf('chores', 'not-an-id')).toBeNull();
     });
 
@@ -89,9 +91,9 @@ describe('the shape of a write', () => {
     });
 
     it('refuses a key column that disagrees with the id it came with', () => {
-        expect(checkOperation({ op: 'PUT', table: 'chore_assignees', id: `${id(10)}.${ELI}`, data: { chore_id: id(10), family_member_id: FAY, position: 0 } })).toEqual(invalid);
-        const good = checkOperation({ op: 'PUT', table: 'chore_assignees', id: `${id(10)}.${ELI}`, data: { chore_id: id(10), family_member_id: ELI, position: 0 } });
-        expect(good).toMatchObject({ valid: true, operation: { key: { chore_id: id(10), family_member_id: ELI }, values: { position: 0 } } });
+        expect(checkOperation({ op: 'PUT', table: 'chore_versions', id: `${id(10)}.2026-03-09`, data: { chore_id: id(10), effective_from: '2026-03-10', weight: 2 } })).toEqual(invalid);
+        const good = checkOperation({ op: 'PUT', table: 'chore_versions', id: `${id(10)}.2026-03-09`, data: { chore_id: id(10), effective_from: '2026-03-09', assignee_ids: JSON.stringify([ELI]) } });
+        expect(good).toMatchObject({ valid: true, operation: { key: { chore_id: id(10), effective_from: '2026-03-09' }, values: { assignee_ids: [ELI] } } });
     });
 
     it('lists pin_hash nowhere', () => {
@@ -126,7 +128,7 @@ describe('what parents write and everyone reads', () => {
         ['settings', 'dashboardTheme', { value: '"dark"' }],
         ['unit_definitions', id(20), { code: 'STARS' }],
         ['chores', id(10), { title: 'Dishes' }],
-        ['chore_assignees', `${id(10)}.${ELI}`, { position: 0 }],
+        ['chore_versions', `${id(10)}.2026-03-09`, { assignee_ids: JSON.stringify([ELI]), reward_type: 'weight', weight: 2 }],
         ['routines', id(80), { name: 'Evening' }],
         ['routine_steps', `${id(80)}.${id(10)}`, { position: 0 }],
         ['routine_marker_statuses', '2026-03-09.dinner', { started_at: '2026-03-09T18:00:00.000Z' }],

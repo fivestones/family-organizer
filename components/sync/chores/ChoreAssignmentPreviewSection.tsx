@@ -21,7 +21,7 @@ export default function ChoreAssignmentPreviewSection({
     title = 'Assignment Preview',
     description = 'Scroll through scheduled dates to see who was assigned and whether each occurrence was completed.',
 }: ChoreAssignmentPreviewSectionProps) {
-    if (!chore?.startDate) return null;
+    if (!chore) return null;
 
     return (
         <section className="rounded-xl border border-slate-200 bg-white/90 p-4 shadow-sm">

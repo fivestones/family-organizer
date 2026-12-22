@@ -48,7 +48,7 @@ import { DraggableCalendarEvent, CalendarItem } from '@/components/DraggableCale
 import { RecurrenceScopeDialog, type RecurrenceEditScope, type RecurrenceSeriesScopeMode } from '@/components/RecurrenceScopeDialog';
 import { useSession } from '@/components/sync/session';
 import { buildCalendarHistoryMetadata, buildCalendarHistorySnapshot } from '@/lib/calendar-history';
-import { assigneesOn, changeCalendar, newId, useCalendar, useChores, useFamilyMembers, type CalendarChange, type CalendarHistory, type Chore } from '@/lib/data';
+import { assigneesOn, changeCalendar, choreOn, dayKey, termsOn, newId, useCalendar, useChores, useFamilyMembers, type CalendarChange, type CalendarHistory, type Chore } from '@/lib/data';
 import { useDashboardTheme } from '@/lib/freeform-dashboard/useDashboardTheme';
 import { useActiveDashboardTheme } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { cn } from '@/lib/utils';
@@ -4982,6 +4982,10 @@ const Calendar = ({
         [calendarQuery.data.items, choresQuery.data, familyQuery.data, isLoading]
     );
     const chores = useMemo<Chore[]>(() => data?.chores || [], [data?.chores]);
+    const detailChore = useMemo(() => {
+        const chore = chores.find((c) => c.id === choreDetailChoreId);
+        return chore ? choreOn(chore, dayKey(choreDetailDate ?? new Date())) : null;
+    }, [choreDetailChoreId, choreDetailDate, chores]);
     const familyMembers = useMemo(
         () =>
             (((data?.familyMembers as CalendarMemberWithColor[]) || []).filter(
@@ -5382,12 +5386,13 @@ const Calendar = ({
                 if (!utcDay) continue;
 
                 for (const chore of chores) {
-                    if (!chore?.id || !chore?.title || !chore?.startDate) continue;
+                    if (!chore?.id || !chore?.title) continue;
                     if (!matchesChoreIdFilter(chore.id)) continue;
 
                     const assignedMembers = resolveMemberColors(choreMembersOn(chore, utcDay), memberColorsById);
                     if (!matchesChoreMemberFilter(assignedMembers)) continue;
 
+                    const onDay = termsOn(chore, dateKey);
                     const choreItem = {
                         id: `chore-${chore.id}-${dateKey}`,
                         title: chore.title,
@@ -5398,8 +5403,8 @@ const Calendar = ({
                         pertainsTo: assignedMembers,
                         calendarItemKind: 'chore',
                         sourceChoreId: chore.id,
-                        isJoint: chore.isJoint ?? false,
-                        isUpForGrabs: chore.isUpForGrabs ?? false,
+                        isJoint: onDay.isJoint,
+                        isUpForGrabs: onDay.isUpForGrabs,
                     } as CalendarItem;
                     if (!calendarItemMatchesPersistentFilters(choreItem, effectivePersistentFilters)) {
                         continue;
@@ -5688,12 +5693,13 @@ const Calendar = ({
                     if (!utcDay) continue;
 
                     for (const chore of chores) {
-                        if (!chore?.id || !chore?.title || !chore?.startDate) continue;
+                        if (!chore?.id || !chore?.title) continue;
                         if (!matchesChoreIdFilter(chore.id)) continue;
 
                         const assignedMembers = resolveMemberColors(choreMembersOn(chore, utcDay), memberColorsById);
                         if (!matchesChoreMemberFilter(assignedMembers)) continue;
 
+                        const onDay = termsOn(chore, dateKey);
                         const choreItem = {
                             id: `chore-${chore.id}-${dateKey}`,
                             title: chore.title,
@@ -5704,8 +5710,8 @@ const Calendar = ({
                             pertainsTo: assignedMembers,
                             calendarItemKind: 'chore',
                             sourceChoreId: chore.id,
-                            isJoint: chore.isJoint ?? false,
-                            isUpForGrabs: chore.isUpForGrabs ?? false,
+                            isJoint: onDay.isJoint,
+                            isUpForGrabs: onDay.isUpForGrabs,
                         } as CalendarItem;
 
                         if (!calendarItemMatchesPersistentFilters(choreItem, effectivePersistentFilters)) {
@@ -6146,7 +6152,7 @@ const Calendar = ({
             />
 
             <ChoreDetailDialog
-                chore={chores.find((c) => c.id === choreDetailChoreId) ?? null}
+                chore={detailChore}
                 completions={[]}
                 taskSeries={[]}
                 familyMembers={familyQuery.data}

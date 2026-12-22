@@ -44,14 +44,14 @@ async function deviceFor(principal: Principal, now = NOON): Promise<TestDevice> 
         { id: FAY, name: 'Fay', role: 'child', sort_order: 2, has_pin: 1 },
     ]);
     await device.receive('chores', [
-        { id: DISHES, title: 'Dishes', start_date: '2026-01-01', rrule: 'FREQ=DAILY', exdates: '["2026-03-01"]', is_up_for_grabs: 0, is_joint: 1, sort_order: 1, timing_mode: 'after_marker', timing_marker_key: 'dinner', timing_event: 'completed', timing_fallback_time: '18:30:00.000', created_at: '2026-01-01T00:00:00.000Z' },
-        { id: LAUNDRY, title: 'Laundry', start_date: '2026-01-01', rrule: 'FREQ=DAILY', exdates: '[]', is_up_for_grabs: 1, is_joint: 0, sort_order: 2, timing_mode: 'anytime', created_at: '2026-01-01T00:00:00.000Z' },
+        { id: DISHES, title: 'Dishes', exdates: '["2026-03-01"]', sort_order: 1, timing_mode: 'after_marker', timing_marker_key: 'dinner', timing_event: 'completed', timing_fallback_time: '18:30:00.000', created_at: '2026-01-01T00:00:00.000Z' },
+        { id: LAUNDRY, title: 'Laundry', exdates: '[]', sort_order: 2, timing_mode: 'anytime', created_at: '2026-01-01T00:00:00.000Z' },
     ]);
-    await device.receive('chore_assignees', [
-        { id: `${DISHES}.${FAY}`, chore_id: DISHES, family_member_id: FAY, position: 0 },
-        { id: `${DISHES}.${ELI}`, chore_id: DISHES, family_member_id: ELI, position: 1 },
-        { id: `${LAUNDRY}.${ELI}`, chore_id: LAUNDRY, family_member_id: ELI, position: 0 },
-    ]);
+    const version = (choreId: string, people: string[], rest: Record<string, unknown>) => ({
+        id: `${choreId}.2026-01-01`, chore_id: choreId, effective_from: '2026-01-01', start_date: '2026-01-01', rrule: 'FREQ=DAILY', is_ended: 0,
+        assignee_ids: JSON.stringify(people), rotation_type: 'none', reward_type: 'weight', changed_at: '2026-01-01T00:00:00.000Z', ...rest,
+    });
+    await device.receive('chore_versions', [version(DISHES, [FAY, ELI], { is_up_for_grabs: 0, is_joint: 1 }), version(LAUNDRY, [ELI], { is_up_for_grabs: 1, is_joint: 0 })]);
     return device;
 }
 

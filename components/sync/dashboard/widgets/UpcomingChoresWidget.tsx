@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown } from 'lucide-react';
 import { formatDateKeyUTC } from '@family-organizer/shared-core';
-import { assigneesOn, isDone, useChoreCompletionsBetween, useChores } from '@/lib/data';
+import { assigneesOn, isDone, termsOn, useChoreCompletionsBetween, useChores } from '@/lib/data';
 import { addUtcDays, buildDueLabel } from '@/components/sync/dashboard/dashboard-utils';
 import type { WidgetProps } from './types';
 import { registerWidget } from './widget-store';
@@ -42,7 +42,7 @@ function UpcomingChoresWidget({ memberId, todayUtc }: WidgetProps) {
                     title: chore.title || 'Untitled chore',
                     dueDate: futureDate,
                     dueLabel: buildDueLabel(futureDate, todayUtc),
-                    isUpForGrabs: !!chore.isUpForGrabs,
+                    isUpForGrabs: termsOn(chore, futureDateKey).isUpForGrabs,
                 });
             });
         }

@@ -2,11 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { isSeriesActiveForDate, splitTaskDayBlocks, tasksForDate, type Task } from '@family-organizer/data';
 import { freezeTime } from '@/test/utils/fake-clock';
 import { aTask, dayBreak, doneTask } from '@/test/utils/tasks';
+import { aChore } from '../../utils/chores';
 
 // The same cases the old suite holds for the rolling queue, over the data layer's own tasks.
 
-const daily = { rrule: 'FREQ=DAILY', startDate: '2026-03-01', exdates: [] as string[] };
-const weekly = (byDay: string, exdates: string[] = []) => ({ rrule: `FREQ=WEEKLY;BYDAY=${byDay}`, startDate: '2026-03-02', exdates });
+const daily = aChore({ rrule: 'FREQ=DAILY', startDate: '2026-03-01' });
+const weekly = (byDay: string, exdates: string[] = []) => aChore({ rrule: `FREQ=WEEKLY;BYDAY=${byDay}`, startDate: '2026-03-02', exdates });
 const on = (day: number) => new Date(2026, 2, day, 12, 0, 0);
 const ids = (tasks: Task[]) => tasks.map((task) => task.id);
 const threeBlocks = () => [aTask({ id: 'a', sortOrder: 1 }), dayBreak('br1', 2), aTask({ id: 'b', sortOrder: 3 }), dayBreak('br2', 4), aTask({ id: 'c', sortOrder: 5 })];

@@ -19,7 +19,7 @@ vi.mock('@/lib/data', async () => {
     return {
         ...actual,
         useRoutines: () => result(mocks.routines),
-        useChores: () => result(mocks.chores),
+        useChoresOn: () => result(mocks.chores),
         useFamilyMembers: () => result(mocks.members),
         useSetting: () => result(null),
         saveRoutine: (...args: any[]) => mocks.saveRoutine(...args),

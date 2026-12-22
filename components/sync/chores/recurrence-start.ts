@@ -1,5 +1,5 @@
 import { getDefaultRecurrenceUiState, parseRecurrenceUiStateFromRrule, type RecurrenceUiState } from '@/lib/recurrence';
-import { dayKey, dayName, dayToDate, daysBetween, nextOccurrence, type Chore, type Day } from '@/lib/data';
+import { dayKey, dayName, dayToDate, daysBetween, nextOccurrence, type Day, type Scheduled } from '@/lib/data';
 
 // How a new chore's repeat follows its start date, how a saved one is read back, and what the form says about the days
 // it gives.
@@ -38,24 +38,24 @@ export function savedRepeat(rrule: string | null, startDate: Day): RecurrenceUiS
 }
 
 export interface FirstOccurrences {
-    /** The first two days the chore falls due from its start date, fewer when it stops before then. */
+    /** The first two days the chore falls due from the day asked about, fewer when it stops before then. */
     days: Day[];
     /**
-     * Set when the first of them is a week or more after the start date, which is seldom what was meant. A weekend job
-     * that starts on a Friday is first due a day later, and that needs no warning.
+     * Set when the first of them is a week or more after that day, which for a start date is seldom what was meant. A
+     * weekend job that starts on a Friday is first due a day later, and that needs no warning.
      */
     startsLate: boolean;
 }
 
 const LATE_START_DAYS = 7;
 
-/** The first two days a chore as the form stands falls due, from its start date. */
-export function firstOccurrences(chore: Pick<Chore, 'rrule' | 'startDate' | 'exdates'>): FirstOccurrences {
-    const first = nextOccurrence(chore, dayToDate(chore.startDate), true);
+/** The first two days a chore as the form stands falls due, from a day on. */
+export function firstOccurrences(chore: Scheduled, from: Day): FirstOccurrences {
+    const first = nextOccurrence(chore, dayToDate(from), true);
     if (!first) return { days: [], startsLate: false };
     const firstDay = dayKey(first);
     const second = nextOccurrence(chore, first, false);
-    return { days: second ? [firstDay, dayKey(second)] : [firstDay], startsLate: daysBetween(chore.startDate, firstDay) >= LATE_START_DAYS };
+    return { days: second ? [firstDay, dayKey(second)] : [firstDay], startsLate: daysBetween(from, firstDay) >= LATE_START_DAYS };
 }
 
 /** "Sat, Nov 7", for the form's list of first days. */

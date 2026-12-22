@@ -368,7 +368,7 @@ export default function AllowanceDistributionPage() {
     const payableTogether = (allowance: MemberAllowance) => [
         ...allowance.corrections.filter(
             (review) =>
-                review.priorWeight == null &&
+                review.jobChanges.length === 0 &&
                 review.reviewReason === null &&
                 (!review.unit || review.unit === allowance.unit) &&
                 !isDebitPlan(planFor(review, allowance.unit))
@@ -856,12 +856,6 @@ export default function AllowanceDistributionPage() {
                                                                             Needs review · Partial period ({Math.round(review.fraction * 100)}% of a cycle).{' '}
                                                                             {Object.keys(review.base).length > 0 && `Base ${moneyText(review.base)}. `}Pay
                                                                             separately after checking these dates.
-                                                                        </p>
-                                                                    )}
-                                                                    {review.priorWeight != null && (
-                                                                        <p className="text-sm text-amber-700">
-                                                                            Review time off · Assigned weight changed from {review.priorWeight} to{' '}
-                                                                            {review.totalWeight}.
                                                                         </p>
                                                                     )}
                                                                     {review.baseChange && (

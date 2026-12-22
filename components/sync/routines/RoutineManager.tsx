@@ -22,13 +22,14 @@ import {
     removeRoutine,
     saveRoutine as saveRoutineDraft,
     sortRoutines,
-    useChores,
+    useChoresOn,
     useFamilyMembers,
     useRoutines,
-    type Chore,
+    type ChoreOnDay,
     type Routine,
     type RoutineDraft,
 } from '@/lib/data';
+import { useFamilyDay } from '../useFamilyDay';
 import RoutineEditor from './RoutineEditor';
 import { sumRoutineDurationSecs } from './routine-draft';
 
@@ -43,7 +44,8 @@ function formatTotal(secs: number): string | null {
 export default function RoutineManager() {
     const { toast } = useToast();
     const routineQuery = useRoutines();
-    const choreQuery = useChores();
+    const { today } = useFamilyDay();
+    const choreQuery = useChoresOn(today);
     const memberQuery = useFamilyMembers();
     const isLoading = routineQuery.isLoading || choreQuery.isLoading || memberQuery.isLoading;
     const error = routineQuery.error || choreQuery.error || memberQuery.error;
@@ -130,7 +132,7 @@ export default function RoutineManager() {
                     {routines.map((routine) => {
                         const stepChores = routine.choreIds
                             .map((choreId) => choresById.get(choreId))
-                            .filter((chore): chore is Chore => !!chore);
+                            .filter((chore): chore is ChoreOnDay => !!chore);
                         const people = Array.from(
                             new Set(stepChores.flatMap((chore) => chore.assigneeIds.map((assigneeId) => memberNames.get(assigneeId)))),
                         ).filter(Boolean);

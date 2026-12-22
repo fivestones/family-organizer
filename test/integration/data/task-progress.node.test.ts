@@ -4,6 +4,7 @@ import { readTaskSeries, toSeriesWithTasks } from '@family-organizer/data/tasks/
 import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
+import { aChore } from '../../utils/chores';
 
 // Moving a task on, on a device, carried to the server by the real upload route.
 
@@ -78,7 +79,7 @@ describe('moving a task on', () => {
             nextState: 'not_started',
             day: DAY,
             restoreTiming: 'next_scheduled',
-            schedule: { startDate: '2026-03-02', rrule: 'FREQ=WEEKLY;BYDAY=MO,TH', exdates: [] },
+            schedule: aChore({ startDate: '2026-03-02', rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' }),
             referenceDate: new Date(`${DAY}T00:00:00Z`),
         });
         expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }]);

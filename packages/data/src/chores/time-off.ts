@@ -6,6 +6,7 @@ import { all, sqlFor } from '../powersync/sql';
 import { isDay, dayToDate } from './family-day';
 import { assigneesOn } from './schedule';
 import type { Chore, Day } from './types';
+import { assignedDuring } from './versions';
 
 export interface TimeOffChange {
     groupId?: string;
@@ -47,7 +48,7 @@ export async function saveTimeOff(change: TimeOffChange): Promise<void> {
         const first = previous.reduce((day, t) => (t.first_day! < day ? t.first_day! : day), change.firstDay);
         for (const id of Array.from(affected)) {
             const chore = chores.find((c) => c.id === id);
-            if (!chore || (selected.has(id) && !chore.assigneeIds.includes(change.memberId)))
+            if (!chore || (selected.has(id) && !assignedDuring(chore, change.firstDay, change.returnDay).includes(change.memberId)))
                 throw new Error('The assignment has changed. Check the selection.');
             const next = withTimeOff(chore, change);
             const marks = await all(

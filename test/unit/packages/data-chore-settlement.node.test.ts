@@ -16,7 +16,7 @@ import {
     type BasePart,
 } from '@family-organizer/data/chores/settlement';
 import { createAllowanceDistributionKey } from '@/lib/allowance-distribution-key';
-import { aChore, aCompletion } from '../../utils/chores';
+import { aChore, aCompletion, changedFrom } from '../../utils/chores';
 
 // Settling an allowance period and putting it right afterwards, on the Bristol walkthrough's figures: Theo's £5 a
 // week for feeding the cat every day and folding towels on Mondays, with a £2 sweep up for grabs on Nov 4.
@@ -74,6 +74,7 @@ function settle(review: PeriodReview, member: string, outcome: 'paid' | 'skipped
         outcome,
         unit: review.unit,
         baseParts: [...review.baseParts],
+        assignedWeights: review.assignedWeights,
         totalWeight: review.totalWeight,
         completedWeight: review.completedWeight,
         entitlement: review.entitlement,
@@ -162,18 +163,8 @@ describe('a period paid, and then the work changes', () => {
         const second = settle(review, THEO, 'paid');
         const both = { settlements: [first.settlement, second.settlement], items: second.items, rewardPayments: first.rewards };
         expect(reviewPeriod(theo, evidence([...completions, thursday], both), precision)).toMatchObject({ kind: 'settled', basis: 1, paid: { GBP: 7 } });
-        const unticked = completions.map((completion) => (completion.dateDue === '2026-11-08' && completion.choreId === 'cat' ? { ...completion, completedAt: null } : completion));
-        expect(reviewPeriod(theo, evidence([...unticked, thursday], both), precision)).toMatchObject({ kind: 'correction', basis: 1, correctionsPaid: { GBP: 0.62 }, entitlement: { GBP: 6.38 }, due: { GBP: -0.62 } });
-    });
-
-    it("counts a chore at the weight it was settled at, whatever it weighs now, and the denominator it was settled with", () => {
-        const completions = weekOne();
-        const first = settle(reviewPeriod(theo, evidence(completions), precision), THEO, 'paid');
-        const heavier = [aChore({ ...cat, weight: 5 }), aChore({ ...towels, weight: 3 }), sweep];
-        const thursday = aCompletion('cat', THEO, '2026-11-05');
-        const review = reviewPeriod(theo, evidence([...completions, thursday], { chores: heavier, settlements: [first.settlement], items: first.items, rewardPayments: first.rewards }), precision);
-        // Settled weights for what it already counted, today's weight for the late one, out of the settled 8.
-        expect(review).toMatchObject({ totalWeight: 8, completedWeight: 12, due: { GBP: 7.5 - 4.38 } });
+        const undone = completions.map((completion) => (completion.dateDue === '2026-11-08' && completion.choreId === 'cat' ? { ...completion, completedAt: null } : completion));
+        expect(reviewPeriod(theo, evidence([...undone, thursday], both), precision)).toMatchObject({ kind: 'correction', basis: 1, correctionsPaid: { GBP: 0.62 }, entitlement: { GBP: 6.38 }, due: { GBP: -0.62 } });
     });
 
     it('keeps a parent\'s own amount, and offers only the change in the work, for review', () => {
@@ -212,6 +203,73 @@ describe('a period paid, and then the work changes', () => {
     });
 });
 
+describe('a chore that changes, for days already settled', () => {
+    const completions = weekOne();
+    const first = settle(reviewPeriod(theo, evidence(completions), precision), THEO, 'paid');
+    const settled = { settlements: [first.settlement], items: first.items, rewardPayments: first.rewards };
+    const after = (more: Partial<PeriodEvidence>, given = completions) => reviewPeriod(theo, evidence(given, { ...settled, ...more }), precision);
+
+    it('leaves a settled period alone when the change is from a day after it', () => {
+        const heavier = changedFrom(cat, '2026-11-09', { weight: 5 });
+        expect(after({ chores: [heavier, towels, sweep] })).toMatchObject({ kind: 'settled', due: {}, jobChanges: [] });
+        // A late checkoff is counted at what the chore was worth on its own day.
+        const late = after({ chores: [heavier, towels, sweep] }, [...completions, aCompletion('cat', THEO, '2026-11-05')]);
+        expect(late).toMatchObject({ totalWeight: 8, completedWeight: 8, due: { GBP: 0.62 }, jobChanges: [] });
+    });
+
+    it('puts it right from the day the chore changed, says which chore and when, and only once', () => {
+        const heavier = changedFrom(cat, '2026-11-07', { weight: 5 }, '2026-11-10T09:00:00.000Z');
+        const review = after({ chores: [heavier, towels, sweep] });
+        // Five days at 1 and two at 5, with towels, are 16. All but Thursday are done: 15 of 16 of £5 is £4.69.
+        expect(review).toMatchObject({ kind: 'correction', totalWeight: 16, completedWeight: 15, share: { GBP: 4.69 }, due: { GBP: 0.31 }, changes: [] });
+        expect(review.jobChanges).toEqual([
+            { choreId: 'cat', cause: { kind: 'changed', from: '2026-11-07' }, assigned: { before: 7, after: 15 }, done: { before: 6, after: 14 }, rewards: {} },
+        ]);
+        const second = settle(review, THEO, 'paid');
+        expect(after({ chores: [heavier, towels, sweep], settlements: [first.settlement, second.settlement], items: second.items })).toMatchObject({ kind: 'settled', basis: 1 });
+    });
+
+    it('puts right a fixed reward that changed for its day', () => {
+        const dearer = changedFrom(sweep, '2026-11-04', { rewardAmount: 3 }, '2026-11-10T09:00:00.000Z');
+        const review = after({ chores: [cat, towels, dearer] });
+        expect(review).toMatchObject({ kind: 'correction', due: { GBP: 1 }, changes: [] });
+        expect(review.jobChanges).toMatchObject([{ choreId: 'sweep', cause: { kind: 'changed', from: '2026-11-04' }, rewards: { GBP: 1 } }]);
+    });
+
+    it('names time off for a member as the reason their days moved', () => {
+        const away = { ...cat, timeOff: [{ id: 'off', groupId: 'trip', memberId: THEO, firstDay: '2026-11-05', returnDay: '2026-11-06' }] };
+        const review = after({ chores: [away, towels, sweep] });
+        expect(review).toMatchObject({ kind: 'correction', totalWeight: 7, completedWeight: 7, due: { GBP: 0.62 } });
+        expect(review.jobChanges).toMatchObject([{ choreId: 'cat', cause: { kind: 'time-off', memberIds: [THEO] }, assigned: { before: 7, after: 6 } }]);
+    });
+
+    it('says when a chore was added for days already settled', () => {
+        const bins = aChore({ id: 'bins', startDate: '2026-11-07', assigneeIds: [THEO], weight: 2, createdAt: '2026-11-10T09:00:00.000Z' });
+        const review = after({ chores: [...chores, bins] });
+        expect(review).toMatchObject({ kind: 'correction', totalWeight: 12, due: { GBP: -1.46 } });
+        expect(review.jobChanges).toMatchObject([{ choreId: 'bins', cause: { kind: 'added', from: '2026-11-07' }, assigned: { before: 0, after: 4 } }]);
+    });
+
+    it('is not reopened by a chore that gives more to do without moving what is owed', () => {
+        const idle = settle(reviewPeriod(theo, evidence([]), precision), THEO, 'paid');
+        const heavier = changedFrom(cat, '2026-11-07', { weight: 5 }, '2026-11-10T09:00:00.000Z');
+        expect(reviewPeriod(theo, evidence([], { chores: [heavier, towels, sweep], settlements: [idle.settlement] }), precision)).toMatchObject({ kind: 'settled', due: {} });
+    });
+
+    it('leaves what was paid for a chore alone once the chore is removed, and its completions with it', () => {
+        expect(after({ chores: [towels, sweep] }, completions.filter((completion) => completion.choreId !== 'cat'))).toMatchObject({ kind: 'settled', due: {} });
+        // Unchecking the towels is still a change of one in eight.
+        const undone = completions.filter((completion) => completion.choreId === 'sweep');
+        expect(after({ chores: [towels, sweep] }, undone)).toMatchObject({ kind: 'correction', totalWeight: 8, completedWeight: 6, due: { GBP: -0.63 } });
+    });
+
+    it('keeps the total of a period settled before each chore’s part was recorded', () => {
+        const heavier = changedFrom(cat, '2026-11-07', { weight: 5 }, '2026-11-10T09:00:00.000Z');
+        const old = { ...first.settlement, assignedWeights: null };
+        expect(after({ chores: [heavier, towels, sweep], settlements: [old] })).toMatchObject({ kind: 'settled', due: {} });
+    });
+});
+
 describe('terms that change for days already settled', () => {
     const completions = weekOne();
     const first = settle(reviewPeriod(theo, evidence(completions), precision), THEO, 'paid');
@@ -230,7 +288,7 @@ describe('terms that change for days already settled', () => {
         const review = reviewPeriod(theo, evidence(completions, { ...settled, base: fromThursday(12) }), precision);
         // 3 days at £5 and 4 at £12 are £9, and 7 of 8 weight is £7.88, against the £4.38 paid.
         expect(review).toMatchObject({ kind: 'correction', changes: [], base: { GBP: 9 }, share: { GBP: 7.88 }, due: { GBP: 3.5 }, baseChange: { since: '2026-11-05', from: { GBP: 5 }, to: { GBP: 9 } } });
-        expect(review.priorWeight).toBeUndefined();
+        expect(review.jobChanges).toEqual([]);
 
         const second = settle(review, THEO, 'paid');
         expect(second.settlement.baseParts).toHaveLength(2);

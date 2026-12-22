@@ -1,31 +1,45 @@
-import type { Chore, ChoreCompletion, Routine, RoutineMarkerStatus } from '@family-organizer/data';
+import { choreOn, withEdit, type Chore, type ChoreChanges, type ChoreCompletion, type ChoreOnDay, type ChoreTerms, type Day, type Routine, type RoutineMarkerStatus } from '@family-organizer/data';
 
 // Chores, completions, routines and moments as the data layer gives them, for tests of the logic over them.
 
-export function aChore(overrides: Partial<Chore> = {}): Chore {
+/** A chore as it has been since it began, with everything about it to read as on a day. `changedFrom` gives one a history. */
+export function aChore(overrides: Partial<ChoreOnDay> = {}): ChoreOnDay {
+    const terms: ChoreTerms = {
+        startDate: '2026-03-01',
+        rrule: 'FREQ=DAILY',
+        isEnded: false,
+        assigneeIds: [],
+        rotationType: 'none',
+        isJoint: false,
+        isUpForGrabs: false,
+        rewardType: 'weight',
+        weight: null,
+        rewardAmount: null,
+        rewardCurrency: null,
+    };
+    const given = Object.entries(overrides).filter(([field, value]) => field in terms && value !== undefined);
+    Object.assign(terms, Object.fromEntries(given));
     return {
         id: 'chore-1',
         title: 'Dishes',
         description: null,
-        startDate: '2026-03-01',
-        rrule: 'FREQ=DAILY',
         exdates: [],
         pauseState: null,
-        rotationType: 'none',
-        isJoint: false,
-        isUpForGrabs: false,
         hideFromDayList: false,
         sortOrder: 0,
-        weight: null,
-        rewardType: null,
-        rewardAmount: null,
-        rewardCurrency: null,
         estimatedDurationSecs: null,
         timing: { mode: 'anytime' },
         createdAt: '2026-03-01T00:00:00.000Z',
-        assigneeIds: [],
+        day: terms.startDate,
         ...overrides,
+        ...terms,
+        versions: [{ ...terms, from: terms.startDate, changedBy: null, changedAt: overrides.createdAt ?? '2026-03-01T00:00:00.000Z' }],
     };
+}
+
+/** The chore changed from a day on, as a parent saving the form would change it. */
+export function changedFrom(chore: Chore, from: Day, changes: ChoreChanges, changedAt = `${from}T12:00:00.000Z`): ChoreOnDay {
+    return choreOn(withEdit(chore, { from, changes, changedBy: 'parent', changedAt }), from);
 }
 
 let nextCompletion = 1;

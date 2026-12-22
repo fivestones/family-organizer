@@ -5,6 +5,9 @@ export { completeChore, reopenChore } from './mutations';
 export type {
     AnchorEvent,
     Chore,
+    ChoreOnDay,
+    ChoreTerms,
+    ChoreVersion,
     ChoreTimeOff,
     ChoreCompletion,
     ChoreCompletionInput,
@@ -23,7 +26,35 @@ export type {
     RotationType,
     TimeOfDay,
 } from './types';
-export { addChore, removeChore, reorderChores, setChoresTiming, updateChore, useChores, type ChoreDetails, type NewChore } from './catalog';
+export {
+    addChore,
+    changeChoreSchedule,
+    removeChore,
+    reorderChores,
+    setChoresTiming,
+    updateChore,
+    useChores,
+    useChoresOn,
+    type ChoreDetails,
+    type ChoreFacts,
+    type NewChore,
+    type ScheduleChange,
+} from './catalog';
+export { assignedDuring, choreOn, choreStart, repeats, termsOn, worthOf, type Scheduled, type Worth } from './versions';
+export {
+    changesBetween,
+    dayChanges,
+    endOf,
+    plannedAfter,
+    settledPeriodsMoved,
+    versionDayFor,
+    withEdit,
+    type ChoreChanges,
+    type ChoreEdit,
+    type ChoreEnd,
+    type DayChange,
+    type SettledPeriod,
+} from './edits';
 export { saveTimeOff, withTimeOff, type TimeOffChange } from './time-off';
 export { useChoreBoard, type ChoreBoard } from './board';
 export { useChoreCompletionsBetween } from './completions';
@@ -55,8 +86,21 @@ export {
     type DayNameLength,
     type DayNameOptions,
 } from './family-day';
-export { assigneesOn, dayKey, firstCompletion, isDone, isDoneBy, isDueOn, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
-export { cancelPause, endChore, nextDayWithoutPause, pauseChore, pauseStatus, resumeChore, type ChorePauseStatus, type ChoreSchedule, type PausableChore, type PauseRequest } from './pause';
+export { assigneesOn, dayKey, firstCompletion, isDone, isDoneBy, isDueOn, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
+export {
+    cancelEnd,
+    cancelPause,
+    endChore,
+    nextDayWithoutPause,
+    pauseChore,
+    pauseStatus,
+    restartChore,
+    resumeChore,
+    type ChorePauseStatus,
+    type ChoreSchedule,
+    type EndRequest,
+    type PauseRequest,
+} from './pause';
 export { fitWindowsToFamilyDay, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
     choresInRoutines,
@@ -140,7 +184,7 @@ export {
     allowanceRule,
     allowanceWindows,
     assignedWeight,
-    choreDaysForMemberInPeriod,
+    assignedWeights,
     expandUpForGrabsAwardIds,
     upForGrabsClaims,
     type AllowancePeriod,
@@ -154,7 +198,7 @@ export {
     toAllowanceBoard,
     toPaydayRow,
     toTermsRow,
-    useAllowanceBoard, usePaydayVersions, useSettledOn,
+    useAllowanceBoard, usePaidPeriodsFrom, usePaydayVersions, useSettledOn,
     type AllowanceBoard,
     type BoardPeriod,
     type BoardReview,
@@ -187,6 +231,7 @@ export {
     unitPrecision,
     type BasePart,
     type CoveredItem,
+    type JobChange,
     type PeriodBase,
     type PeriodChange,
     type PeriodEvidence,

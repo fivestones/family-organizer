@@ -2,6 +2,7 @@ import { getDayBoundaryMinute, getRoutineMarkerPreset, type CountdownSettings, t
 import { assigneesOn, dayKey, isDone } from './schedule';
 import { resolveTiming, type TimingContext, type TimingMode } from './timing';
 import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from './types';
+import { termsOn } from './versions';
 
 // The countdown's plan for a day: when each person should start each timed chore so that everything is done in
 // time. It is the yardstick the countdown measures ahead and behind by, never the clock that drives it
@@ -103,14 +104,15 @@ export function countdownChoresOn(chores: readonly Chore[], completions: readonl
             memberCompletions[completion.completedBy] = completion.completedAt ?? now.toISOString();
         }
 
-        const claimedBy = chore.isUpForGrabs ? Object.keys(memberCompletions) : [];
+        const terms = termsOn(chore, day);
+        const claimedBy = terms.isUpForGrabs ? Object.keys(memberCompletions) : [];
         result.push({
             id: chore.id,
             title: chore.title,
             estimatedDurationSecs: chore.estimatedDurationSecs,
-            weight: chore.weight,
+            weight: terms.weight,
             sortOrder: chore.sortOrder,
-            isJoint: chore.isJoint,
+            isJoint: terms.isJoint,
             assigneeIds: claimedBy.length > 0 ? claimedBy : assigned,
             timing: chore.timing,
             completedAt: null,

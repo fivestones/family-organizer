@@ -16,7 +16,7 @@ import {
     runStopChange,
     selectNextRunnerStep,
     shouldRecordRunInteraction,
-    type Chore,
+    type ChoreOnDay,
     type ChoreCompletion,
     type CountdownChore,
     type CountdownPlanInput,
@@ -78,7 +78,7 @@ function afterChore(id: string, sourceChoreId: string, overrides: Partial<TestCh
 }
 
 /** The chore itself, as every chore on the board is, for a chore timed against another. */
-function toChore(chore: CountdownChore): Chore {
+function toChore(chore: CountdownChore): ChoreOnDay {
     return aChore({ id: chore.id, title: chore.title, startDate: DATE_KEY, timing: chore.timing, sortOrder: chore.sortOrder ?? 0, assigneeIds: chore.assigneeIds });
 }
 
@@ -152,7 +152,7 @@ describe('the countdown runner', () => {
     });
 
     describe('a day\'s chores, as the countdown takes them', () => {
-        const chore = (overrides: Partial<Chore> = {}) => aChore({ id: 'c1', title: 'Chore', startDate: DATE_KEY, rrule: null, assigneeIds: [PERSON, 'person-b'], ...overrides });
+        const chore = (overrides: Partial<ChoreOnDay> = {}) => aChore({ id: 'c1', title: 'Chore', startDate: DATE_KEY, rrule: null, assigneeIds: [PERSON, 'person-b'], ...overrides });
 
         it('includes anytime and untimed chores, which the plan cannot pack', () => {
             const inputs = countdownChoresOn([chore({ id: 'vitamins' })], [], TEST_DATE);

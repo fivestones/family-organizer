@@ -165,10 +165,9 @@ describe('iOS Shortcuts', () => {
         const created = await createShortcutChore(database.db, { title: '  Water the plants ', assigneeFamilyMemberId: ELI }, new Date('2026-03-10T02:00:00'));
 
         expect(created).toMatchObject({ title: 'Water the plants', assigneeFamilyMemberId: ELI, dateKey: '2026-03-09' });
-        expect(await rows(`SELECT title, start_date, rrule, timing_mode, is_up_for_grabs, weight, sort_order > (SELECT max(sort_order) FROM chores WHERE id <> $1) AS last FROM chores WHERE id = $1`, [created.choreId])).toEqual([
-            { title: 'Water the plants', start_date: '2026-03-09', rrule: null, timing_mode: 'anytime', is_up_for_grabs: false, weight: 0, last: true },
+        expect(await rows(`SELECT title, start_date, rrule, timing_mode, is_up_for_grabs, weight, assignee_ids, sort_order > (SELECT max(sort_order) FROM chores WHERE id <> $1) AS last FROM chores JOIN chore_versions ON chore_id = id WHERE id = $1`, [created.choreId])).toEqual([
+            { title: 'Water the plants', start_date: '2026-03-09', rrule: null, timing_mode: 'anytime', is_up_for_grabs: false, weight: 0, assignee_ids: [ELI], last: true },
         ]);
-        expect(await rows(`SELECT family_member_id, position FROM chore_assignees WHERE chore_id = $1`, [created.choreId])).toEqual([{ family_member_id: ELI, position: 0 }]);
 
         await expect(createShortcutChore(database.db, { title: ' ', assigneeFamilyMemberId: ELI })).rejects.toThrow('Title is required');
         await expect(createShortcutChore(database.db, { title: 'Sweep', assigneeFamilyMemberId: '' })).rejects.toThrow('assigneeFamilyMemberId is required');
@@ -199,7 +198,7 @@ describe('iOS Shortcuts', () => {
         expect((await family.json()).familyMembers.map((member: { label: string }) => member.label)).toEqual(['Dana', 'Eli', 'Fay']);
         const made = await createChoreRoute(new NextRequest('http://localhost:3000/api/mobile/shortcuts/chore-create', { method: 'POST', headers: withToken, body: JSON.stringify({ title: 'Feed the cat', assigneeFamilyMemberId: FAY }) }));
         expect(made.status).toBe(200);
-        expect(await rows(`SELECT c.title, a.family_member_id FROM chores c JOIN chore_assignees a ON a.chore_id = c.id WHERE c.id = $1`, [(await made.json()).choreId])).toEqual([{ title: 'Feed the cat', family_member_id: FAY }]);
+        expect(await rows(`SELECT title, assignee_ids FROM chores JOIN chore_versions ON chore_id = id WHERE id = $1`, [(await made.json()).choreId])).toEqual([{ title: 'Feed the cat', assignee_ids: [FAY] }]);
 
         const without = await createChoreRoute(new NextRequest('http://localhost:3000/api/mobile/shortcuts/chore-create', { method: 'POST', headers: { [SHORTCUT_TOKEN_HEADER]: 'fost_made_up' }, body: '{}' }));
         expect([without.status, (await without.json()).reason]).toEqual([401, 'invalid']);

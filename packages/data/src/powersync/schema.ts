@@ -22,16 +22,20 @@ const family_members = new Table({
 });
 
 const chores = new Table({
-    title: text, description: text, start_date: text, rrule: text, exdates: text, pause_state: text,
-    rotation_type: text, is_joint: integer, is_up_for_grabs: integer, hide_from_day_list: integer, sort_order: integer,
-    weight: real, reward_type: text, reward_amount: real, reward_currency: text, estimated_duration_secs: integer,
+    title: text, description: text, exdates: text, pause_state: text, hide_from_day_list: integer, sort_order: integer,
+    estimated_duration_secs: integer,
     timing_mode: text, timing_window_key: text, timing_time: text, timing_start_time: text, timing_end_time: text,
     timing_marker_key: text, timing_chore_id: text, timing_event: text, timing_fallback_time: text, created_at: text,
 });
 
-const chore_assignees = new Table(
-    { chore_id: text, family_member_id: text, position: integer },
-    { indexes: { chore: ['chore_id'], member: ['family_member_id'] } }
+// What changed about a chore from a day. An empty column is as it was the day before.
+const chore_versions = new Table(
+    {
+        chore_id: text, effective_from: text, start_date: text, rrule: text, is_ended: integer, assignee_ids: text, rotation_type: text,
+        starts_with: text, is_joint: integer, is_up_for_grabs: integer, reward_type: text, weight: real, reward_amount: real,
+        reward_currency: text, changed_by: text, changed_at: text,
+    },
+    { indexes: { chore: ['chore_id', 'effective_from'] } }
 );
 
 const chore_time_off = new Table({ group_id: text, chore_id: text, family_member_id: text, first_day: text, return_day: text });
@@ -163,7 +167,7 @@ const allowance_settlements = new Table(
     {
         family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text,
         allowance_rrule: text, allowance_start_date: text, payout_delay_days: integer, total_weight: real, completed_weight: real, entitlement: text,
-        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, time_off_weight: real, base_parts: text,
+        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, base_parts: text, assigned_weights: text,
     },
     { indexes: { period: ['family_member_id', 'period_start', 'revision'] } }
 );
@@ -315,7 +319,7 @@ const write_refusals = new Table({
 const local_transactions = new Table({ mutation: text }, { insertOnly: true });
 
 export const AppSchema = new Schema({
-    settings, unit_definitions, family_members, chores, chore_assignees, chore_time_off, chore_completions, routines, routine_steps, routine_marker_statuses,
+    settings, unit_definitions, family_members, chores, chore_versions, chore_time_off, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
     allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,

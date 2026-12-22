@@ -21,14 +21,15 @@ streams:
         default_envelope_id
         FROM family_members
       - >-
-        SELECT id, title, description, start_date, rrule, exdates, pause_state,
-        rotation_type, is_joint, is_up_for_grabs, hide_from_day_list, sort_order,
-        weight, reward_type, reward_amount, reward_currency, estimated_duration_secs,
+        SELECT id, title, description, exdates, pause_state, hide_from_day_list, sort_order, estimated_duration_secs,
         timing_mode, timing_window_key, timing_time, timing_start_time, timing_end_time,
         timing_marker_key, timing_chore_id, timing_event, timing_fallback_time, created_at
         FROM chores
-      # A join table has two columns for a key; its id is built from them.
-      - SELECT chore_id || '.' || family_member_id AS id, chore_id, family_member_id, position FROM chore_assignees
+      # A table with two columns for a key has an id built from them.
+      - >-
+        SELECT chore_id || '.' || effective_from AS id, chore_id, effective_from, start_date, rrule, is_ended, assignee_ids, rotation_type,
+        starts_with, is_joint, is_up_for_grabs, reward_type, weight, reward_amount, reward_currency, changed_by, changed_at
+        FROM chore_versions
       - SELECT id, group_id, chore_id, family_member_id, first_day, return_day FROM chore_time_off
       - SELECT id, chore_id, completed_by, marked_by, date_due, completed_at, not_done, allowance_awarded FROM chore_completions
       - SELECT id, name, on_step_overrun, sort_order, created_at FROM routines
@@ -82,7 +83,7 @@ streams:
       # What each paid or skipped allowance period covered, and who each fixed reward went to.
       - >-
         SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_rrule, allowance_start_date,
-        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, time_off_weight, base_parts
+        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, base_parts, assigned_weights
         FROM allowance_settlements
       - >-
         SELECT settlement_id || '.' || completion_id AS id, settlement_id, completion_id, chore_id, date_due, done, weight, reward_amount, reward_unit, reward_paid

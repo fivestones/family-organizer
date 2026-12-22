@@ -14,13 +14,14 @@ import {
     type AllowanceBoard,
     type Chore,
     type ChoreCompletion,
+    type ChoreOnDay,
     type FamilyMember,
 } from '@/lib/data';
 import { sameTitleLines } from './same-title';
 
 type DayProps = { day: string; completions: readonly ChoreCompletion[]; family: readonly FamilyMember[] };
 
-export function FamilyReview({ day, chores, completions, family }: DayProps & { chores: readonly Chore[] }) {
+export function FamilyReview({ day, chores, completions, family }: DayProps & { chores: readonly ChoreOnDay[] }) {
     const groups = reviewDay(chores, completions, day);
     const [filter, setFilter] = useState<keyof typeof groups | null>(null);
     const alike = useMemo(() => sameTitleLines(chores, new Map(family.map((m) => [m.id, m.name])), day), [chores, family, day]);

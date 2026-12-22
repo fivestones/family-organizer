@@ -82,7 +82,7 @@ test('a kid ticks their chore: it shows at once, reaches the server, and is ther
     await expect(second.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Eli');
     await expect(person(second, DISHES, ELI)).toHaveAttribute('aria-pressed', 'true');
 
-    // Un-ticked in the second tab, it is un-ticked in the first.
+    // Unchecked in the second tab, it is unchecked in the first.
     await person(second, DISHES, ELI).click();
     await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(completions).toEqual([]);
@@ -105,7 +105,7 @@ test('a kid ticks a sister\'s chore for her: it is hers, with his name on it', a
     await expect.poll(completions).toEqual([]);
 });
 
-test('a chore ticked with no network waits on the device and is sent when the network returns', async ({ page, context }) => {
+test('a chore checked off with no network waits on the device and is sent when the network returns', async ({ page, context }) => {
     await open(page);
     await signInAs(page, 'Eli');
     await openChores(page);
@@ -134,10 +134,10 @@ test('a parent adds a chore with the old form: it is on the day at once and on t
     await dialog.getByRole('button', { name: /save chore/i }).click();
 
     await expect(page.locator('li[id^="chore-"]').filter({ hasText: 'Water plants' })).toBeVisible();
-    await expect.poll(async () => query(`SELECT c.title, a.family_member_id FROM chores c JOIN chore_assignees a ON a.chore_id = c.id WHERE c.title = 'Water plants'`)).toEqual([{ title: 'Water plants', family_member_id: ELI }]);
+    await expect.poll(async () => query(`SELECT c.title, v.assignee_ids::text[] FROM chores c JOIN chore_versions v ON v.chore_id = c.id WHERE c.title = 'Water plants'`)).toEqual([{ title: 'Water plants', assignee_ids: [ELI] }]);
 });
 
-test('the app starts with no network from what it kept, and a chore ticked then is sent later', async ({ page, context, browserName }) => {
+test('the app starts with no network from what it kept, and a chore checked off then is sent later', async ({ page, context, browserName }) => {
     // Playwright's WebKit cannot load or reload any page while offline: it stops with "WebKit encountered an
     // internal error" before the service worker is asked. That says nothing about Safari either way, so on WebKit
     // this is a check for a real iPad and iPhone (docs/powersync-staging.md).
@@ -273,8 +273,8 @@ test.describe('in Chicago, where the clocks go back on Nov 1', () => {
     test.use({ timezoneId: 'America/Chicago' });
 
     test('a daily chore is on its first day, a Saturday chore on Saturday, and each day once on the strip', async ({ page }) => {
-        await query(`UPDATE chores SET start_date = '2026-11-02' WHERE id = $1`, [DISHES]);
-        await query(`UPDATE chores SET start_date = '2026-11-07', rrule = 'FREQ=WEEKLY;BYDAY=SA' WHERE id = $1`, [LAUNDRY]);
+        await query(`UPDATE chore_versions SET effective_from = '2026-11-02', start_date = '2026-11-02' WHERE chore_id = $1`, [DISHES]);
+        await query(`UPDATE chore_versions SET effective_from = '2026-11-07', start_date = '2026-11-07', rrule = 'FREQ=WEEKLY;BYDAY=SA' WHERE chore_id = $1`, [LAUNDRY]);
         // Monday Nov 2, 6:30 pm in Chicago: already Tuesday in UTC.
         await page.clock.setFixedTime(new Date('2026-11-03T00:30:00Z'));
         await open(page);
@@ -354,7 +354,7 @@ test.describe('the chore form in Chicago', () => {
         await dialog.locator('#chore-repeat-mode').selectOption('weekly');
         await dialog.getByRole('button', { name: /save chore/i }).click();
         await expect
-            .poll(async () => query<{ start_date: string; rrule: string }>(`SELECT start_date::text, rrule FROM chores WHERE title = 'Saturday sweep'`))
+            .poll(async () => query<{ start_date: string; rrule: string }>(`SELECT v.start_date::text, v.rrule FROM chores c JOIN chore_versions v ON v.chore_id = c.id WHERE c.title = 'Saturday sweep'`))
             .toEqual([{ start_date: '2026-11-07', rrule: expect.stringContaining('BYDAY=SA') }]);
     });
 });

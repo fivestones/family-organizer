@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { hashPinServer } from '@/lib/server/pin';
 import { SESSION_TOKEN_HEADER } from '@/lib/server/request-session';
+import { choresSql } from './chore-seed';
 import type { TestDatabase } from './postgres';
 
 // An invented family for tests of the server on Postgres: a parent with a PIN, a kid with none, a kid with one,
@@ -22,14 +23,10 @@ export async function seedFamily({ sql }: TestDatabase): Promise<void> {
         [DANA, ELI, FAY, hashPinServer(PINS[DANA]), hashPinServer(PINS[FAY])]
     );
     await sql.query(
-        `INSERT INTO chores (id, title, start_date, rrule, is_up_for_grabs) VALUES
-            ($1, 'Dishes', '2026-01-01', 'FREQ=DAILY', false), ($2, 'Laundry', '2026-01-01', 'FREQ=DAILY', true)`,
-        [DISHES, LAUNDRY]
-    );
-    await sql.query(
-        `INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES
-            ($1, $3, 0), ($1, $4, 1), ($2, $3, 0), ($2, $4, 1)`,
-        [DISHES, LAUNDRY, ELI, FAY]
+        choresSql([
+            { id: DISHES, title: 'Dishes', startDate: '2026-01-01', rrule: 'FREQ=DAILY', people: [ELI, FAY] },
+            { id: LAUNDRY, title: 'Laundry', startDate: '2026-01-01', rrule: 'FREQ=DAILY', people: [ELI, FAY], upForGrabs: true },
+        ])
     );
 }
 

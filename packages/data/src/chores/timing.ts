@@ -10,8 +10,10 @@ import {
     type SharedScheduleSettings,
     type SharedTimeBucketDefinition,
 } from '@family-organizer/shared-core';
+import { dayToDate } from './family-day';
 import { isDone } from './schedule';
 import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from './types';
+import { choreStart } from './versions';
 
 // When in the day a chore is due, worked out for one day: the window it is due in, how to say so, and whether it
 // is late, due now or still to come.
@@ -258,7 +260,7 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
 
 /** How a chore's timing reads, worked out for its start day. */
 export function timingSummary(chore: Chore, schedule?: SharedScheduleSettings | null): string {
-    return windowOf(chore, { date: new Date(`${chore.startDate}T00:00:00Z`), schedule, chores: [chore] }).summary;
+    return windowOf(chore, { date: dayToDate(choreStart(chore)), schedule, chores: [chore] }).summary;
 }
 
 /** A chore's timing on a day, and whether, at `now`, it is late, due now or still to come. */

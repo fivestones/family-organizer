@@ -1,4 +1,5 @@
 import { writeCompletion } from '../powersync/chores';
+import { CHORE_TABLES } from '../powersync/chores';
 import { currentDevice } from '../powersync/current';
 import type { Device } from '../powersync/device';
 import { useLiveRead } from '../powersync/live';
@@ -69,7 +70,7 @@ export function toCountdownDay(day: Day, raw: RawCountdownDay): CountdownDay {
 
 const emptyDay = (day: Day): CountdownDay => ({ day, chores: [], completions: [], routines: [], markers: [], runs: [] });
 
-export const COUNTDOWN_TABLES = ['chores', 'chore_time_off', 'chore_assignees', 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses', 'countdown_runs'] as const;
+export const COUNTDOWN_TABLES = [...CHORE_TABLES, 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses', 'countdown_runs'] as const;
 
 /** Live. A day's chore board and its countdown runs, at one moment. */
 export function useCountdownDay(day: Day, options?: ReadOptions): QueryResult<CountdownDay> {

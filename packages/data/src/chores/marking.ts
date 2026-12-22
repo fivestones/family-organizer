@@ -1,9 +1,11 @@
+import { readChore } from '../powersync/chores';
 import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
 import { insertRow, updateRow } from '../powersync/rows';
 import { all, first, sqlFor } from '../powersync/sql';
 import type { Day } from './types';
+import { assignedDuring } from './versions';
 
 // What a day's board changes besides ticking a chore: marking one as not done, the household's moments, and the
 // family's order of chores as the sequence view moves them.
@@ -135,16 +137,16 @@ export async function readChoreRemovalImpact(choreId: string): Promise<ChoreRemo
     const id = checkedId(choreId, 'The chore');
     const db = currentDevice().db;
     return db.readTransaction(async (reader) => {
-        const chore = await first(reader, sqlFor.selectFrom('chores').select(['id', 'title']).where('id', '=', id));
-        if (!chore) return null;
+        const row = await first(reader, sqlFor.selectFrom('chores').select(['id', 'title']).where('id', '=', id));
+        if (!row) return null;
         const completions = await all(reader, sqlFor.selectFrom('chore_completions').select('id').where('chore_id', '=', id));
-        const assignees = await all(reader, sqlFor.selectFrom('chore_assignees').select('id').where('chore_id', '=', id));
+        const chore = await readChore(reader, id);
         const series = await all(reader, sqlFor.selectFrom('task_series').select(['id', 'name']).where('chore_id', '=', id).orderBy('name').orderBy('id'));
         return {
             choreId: id,
-            title: chore.title ?? '',
+            title: row.title ?? '',
             completionCount: completions.length,
-            assigneeCount: assignees.length,
+            assigneeCount: chore ? assignedDuring(chore).length : 0,
             taskSeries: series.map((row) => ({ id: row.id, name: row.name || 'Untitled task series' })),
         };
     });

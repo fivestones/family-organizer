@@ -60,8 +60,8 @@ test('activate a blank installation, create the first parent, add a child and as
     await dialog.locator('#title').fill('Water herbs');
     await dialog.getByRole('button', { name: 'Sam', exact: true }).click();
     await dialog.getByRole('button', { name: 'Save Chore' }).click();
-    await expect.poll(async () => query(`SELECT title, name FROM chores JOIN chore_assignees ON chores.id = chore_id
-        JOIN family_members ON family_members.id = family_member_id`)).toEqual([{ title: 'Water herbs', name: 'Sam' }]);
+    await expect.poll(async () => query(`SELECT title, name FROM chores JOIN chore_versions ON chores.id = chore_id
+        JOIN family_members ON family_members.id = ANY (assignee_ids)`)).toEqual([{ title: 'Water herbs', name: 'Sam' }]);
     await page.reload();
     await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Morgan');
     await signOut(page);

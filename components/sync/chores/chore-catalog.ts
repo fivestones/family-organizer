@@ -1,5 +1,5 @@
 import { parseRecurrenceUiStateFromRrule, recurrenceSummary } from '@/lib/recurrence';
-import { dayKey, dayToDate, formatDay, nextOccurrence, occurrencesBetween, pauseStatus, type Chore, type Day } from '@/lib/data';
+import { dayKey, dayToDate, formatDay, nextOccurrence, occurrencesBetween, pauseStatus, repeats, termsOn, type Chore, type ChoreTerms, type Day } from '@/lib/data';
 
 // What the list of all chores says about each one on a day: whether it is active, paused, still to start or over, and
 // when it is next due.
@@ -25,7 +25,7 @@ export interface ChoreCatalogState {
 /** "Mar 22, 2027" */
 export const formatCatalogDateLabel = (day: Day | Date) => formatDay(typeof day === 'string' ? day : dayKey(day), { month: 'short', day: 'numeric', year: 'numeric' });
 
-export function getChoreRecurrenceSummary(chore: Pick<Chore, 'rrule' | 'startDate'>): string {
+export function getChoreRecurrenceSummary(chore: Pick<ChoreTerms, 'rrule' | 'startDate'>): string {
     if (!chore.rrule) return 'One-time';
     try {
         return recurrenceSummary(parseRecurrenceUiStateFromRrule(chore.rrule, chore.startDate), chore.startDate);
@@ -36,23 +36,24 @@ export function getChoreRecurrenceSummary(chore: Pick<Chore, 'rrule' | 'startDat
 
 export function getChoreCatalogState(chore: Chore, day: Day): ChoreCatalogState {
     const date = dayToDate(day);
+    const { startDate } = termsOn(chore, day);
     const pause = pauseStatus(chore, day);
     const next = nextOccurrence(chore, date, true);
     const created = chore.createdAt ? new Date(chore.createdAt) : null;
     const known = {
-        isOneTime: !chore.rrule,
+        isOneTime: !repeats(chore),
         oneTimeTiming: null,
         occursToday: occurrencesBetween(chore, date, date).length > 0,
         nextActiveDate: next,
         createdAtDate: created && !Number.isNaN(created.getTime()) ? created : null,
-        startDateToken: chore.startDate,
+        startDateToken: startDate,
         auxiliaryBadge: null,
         auxiliaryTone: 'slate' as const,
     };
     const is = (status: ChoreCatalogStatus, statusBadge: string): ChoreCatalogState => ({ ...known, status, statusTone: status, statusBadge });
 
     if (known.isOneTime) {
-        const when = chore.startDate === day ? 'Today' : chore.startDate > day ? 'Future' : 'Past';
+        const when = startDate === day ? 'Today' : startDate > day ? 'Future' : 'Past';
         const state = when === 'Today' ? is('active', 'Active') : when === 'Future' ? is('starts_later', 'Starts later') : is('ended', 'Ended');
         return { ...state, oneTimeTiming: when.toLowerCase() as 'today' | 'future' | 'past', auxiliaryBadge: `One-time • ${when}`, auxiliaryTone: 'sky' };
     }
@@ -61,9 +62,10 @@ export function getChoreCatalogState(chore: Chore, day: Day): ChoreCatalogState 
         return is('paused', back ? `Paused until ${formatCatalogDateLabel(back)}` : 'Paused');
     }
     if (pause.kind === 'ended') return is('ended', 'Ended');
-    if (chore.startDate > day) return is('starts_later', `Starts ${formatCatalogDateLabel(chore.startDate)}`);
+    if (startDate > day) return is('starts_later', `Starts ${formatCatalogDateLabel(startDate)}`);
     if (!next) return is('ended', 'Ended');
-    return pause.kind === 'scheduled' ? { ...is('active', 'Active'), auxiliaryBadge: 'Pause scheduled', auxiliaryTone: 'amber' } : is('active', 'Active');
+    const planned = pause.kind === 'pauses_later' ? 'Pause scheduled' : pause.kind === 'ends_later' ? 'End scheduled' : null;
+    return planned ? { ...is('active', 'Active'), auxiliaryBadge: planned, auxiliaryTone: 'amber' } : is('active', 'Active');
 }
 
 export function choreMatchesCatalogFilter(state: ChoreCatalogState, filter: ChoreCatalogFilter): boolean {

@@ -4,7 +4,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { format } from 'date-fns';
-import { RRule } from 'rrule';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress'; // if you don’t have this, we can inline a div-based bar
@@ -34,6 +33,9 @@ import {
     removeTaskSeries,
     scheduleDrift,
     seriesGrade as computeSeriesGrade,
+    choreStart,
+    lastOccurrence,
+    repeats,
     useChores,
     useFamilyMembers,
     useGradeTypes,
@@ -133,32 +135,17 @@ const TaskSeriesManager: React.FC = () => {
             const hasScheduledActivity = !!s.scheduledActivity;
 
             const seriesStartDate = s.startDate ? new Date(s.startDate) : null;
-            const choreStartDate = s.scheduledActivity?.startDate ? new Date(s.scheduledActivity.startDate) : null;
+            const choreStartDate = s.scheduledActivity ? new Date(choreStart(s.scheduledActivity)) : null;
 
             // Effective start = explicit series start, else chore start, else null
             const effectiveStartDate = seriesStartDate ?? choreStartDate ?? null;
 
             // Last scheduled day:
-            // Prefer chore.rrule if we can interpret it (with UNTIL or small COUNT),
+            // Prefer the last day the chore falls due, when it has one,
             // else fall back to series.targetEndDate, else null (open-ended).
             let lastScheduledDate: Date | null = null;
 
-            if (s.scheduledActivity?.rrule) {
-                try {
-                    const rule = RRule.fromString(s.scheduledActivity.rrule);
-
-                    if (rule.options.until) {
-                        lastScheduledDate = rule.options.until;
-                    } else if (typeof rule.options.count === 'number' && rule.options.count > 0 && rule.options.count <= 365) {
-                        const all = rule.all();
-                        if (all.length > 0) {
-                            lastScheduledDate = all[all.length - 1];
-                        }
-                    }
-                } catch (e) {
-                    console.warn('Failed to parse rrule for chore', s.scheduledActivity?.id, e);
-                }
-            }
+            if (s.scheduledActivity && repeats(s.scheduledActivity)) lastScheduledDate = lastOccurrence(s.scheduledActivity);
 
             if (!lastScheduledDate && s.targetEndDate) {
                 lastScheduledDate = new Date(s.targetEndDate);
@@ -263,7 +250,7 @@ const TaskSeriesManager: React.FC = () => {
 
             let drift: ScheduleDrift = { status: 'on_target', days: 0, label: 'On target' };
             const activity = s.scheduledActivity;
-            if (activity?.rrule) {
+            if (activity && repeats(activity)) {
                 const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate };
                 const plannedEnd = s.plannedEndDate ?? plannedEndDate(schedule, totalBlocks);
                 const liveEnd = liveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount);
@@ -378,7 +365,7 @@ const TaskSeriesManager: React.FC = () => {
         e.stopPropagation();
         const s = item.raw;
         const activity = s.scheduledActivity;
-        if (!activity?.rrule) return;
+        if (!activity || !repeats(activity)) return;
 
         const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate };
 

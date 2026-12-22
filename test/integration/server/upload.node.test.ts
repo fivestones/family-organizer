@@ -201,11 +201,11 @@ describe('a write that is malformed', () => {
         ['a table no device may write', { op: 'PUT', table: 'auth_sessions', id: id(1), data: {} }],
         ['a column no device may send', { op: 'PATCH', table: 'family_members', id: ELI, data: { pin_hash: 'x' } }],
         ['a name that is really SQL', { op: 'PATCH', table: 'chores', id: DISHES, data: { 'title = (SELECT pin_hash FROM family_members LIMIT 1) --': 'x' } }],
-        ['a value of the wrong kind', { op: 'PATCH', table: 'chores', id: DISHES, data: { start_date: 'tomorrow' } }],
+        ['a value of the wrong kind', { op: 'PATCH', table: 'chore_versions', id: `${DISHES}.2026-01-01`, data: { start_date: 'tomorrow' } }],
     ] as Array<[string, DeviceOperation]>)('is refused as invalid, with nothing run: %s', async (_what, operation) => {
         const result = await send(await asParent(), [operation]);
         expect(result.outcome).toMatchObject({ ok: false, reason: 'invalid' });
-        expect((await rows(`SELECT title, start_date FROM chores WHERE id = $1`, [DISHES]))[0]).toEqual({ title: 'Dishes', start_date: '2026-01-01' });
+        expect((await rows(`SELECT title, start_date FROM chores JOIN chore_versions ON chore_id = id WHERE id = $1`, [DISHES]))[0]).toEqual({ title: 'Dishes', start_date: '2026-01-01' });
     });
 
     it('is refused as invalid when the database will not hold it', async () => {
@@ -349,17 +349,15 @@ describe('what a parent writes', () => {
     it('reaches each kind of column in the form the database keeps it', async () => {
         const result = await send(await asParent(), [
             { op: 'PUT', table: 'settings', id: 'dashboardTheme', data: { value: '"dark"' } },
-            { op: 'PATCH', table: 'chores', id: DISHES, data: { exdates: '["2026-03-11","2026-03-10"]', timing_mode: 'before_time', timing_time: '07:30', pause_state: '{"mode":"bounded"}', is_joint: 1 } },
-            { op: 'PUT', table: 'chore_assignees', id: `${DISHES}.${DANA}`, data: { chore_id: DISHES, family_member_id: DANA, position: 2 } },
-            { op: 'DELETE', table: 'chore_assignees', id: `${DISHES}.${FAY}` },
+            { op: 'PATCH', table: 'chores', id: DISHES, data: { exdates: '["2026-03-11","2026-03-10"]', timing_mode: 'before_time', timing_time: '07:30', pause_state: '{"mode":"bounded"}' } },
+            { op: 'PATCH', table: 'chore_versions', id: `${DISHES}.2026-01-01`, data: { assignee_ids: JSON.stringify([ELI, DANA]), is_joint: 1 } },
         ]);
 
         expect(result.outcome).toEqual({ ok: true });
         expect(await rows(`SELECT value FROM settings`)).toEqual([{ value: 'dark' }]);
-        expect((await rows(`SELECT exdates, timing_mode, timing_time, pause_state, is_joint FROM chores WHERE id = $1`, [DISHES]))[0]).toEqual({
-            exdates: ['2026-03-11', '2026-03-10'], timing_mode: 'before_time', timing_time: '07:30:00', pause_state: { mode: 'bounded' }, is_joint: true,
+        expect((await rows(`SELECT exdates, timing_mode, timing_time, pause_state, is_joint, assignee_ids FROM chores JOIN chore_versions ON chore_id = id WHERE id = $1`, [DISHES]))[0]).toEqual({
+            exdates: ['2026-03-11', '2026-03-10'], timing_mode: 'before_time', timing_time: '07:30:00', pause_state: { mode: 'bounded' }, is_joint: true, assignee_ids: [ELI, DANA],
         });
-        expect((await rows(`SELECT family_member_id FROM chore_assignees WHERE chore_id = $1 ORDER BY position`, [DISHES])).map((row) => row.family_member_id)).toEqual([ELI, DANA]);
     });
 
     it('is refused when a kid sends it', async () => {

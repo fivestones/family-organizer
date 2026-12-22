@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, FastForward, Hand, ListPlus, Plus, Sea
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { validateRoutineDraft, type Chore, type FamilyMember, type Routine, type RoutineDraft } from '@/lib/data';
+import { validateRoutineDraft, type Chore, type ChoreOnDay, type FamilyMember, type Routine, type RoutineDraft } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { sameTitleLines } from '../chores/same-title';
 import { useFamilyDay } from '../useFamilyDay';
@@ -28,7 +28,8 @@ import {
 interface RoutineEditorProps {
     /** The routine being edited; null to create one. */
     routine: Routine | null;
-    chores: readonly Chore[];
+    /** As they are today. */
+    chores: readonly ChoreOnDay[];
     familyMembers: ReadonlyArray<Pick<FamilyMember, 'id' | 'name'>>;
     onSave: (draft: RoutineDraft) => Promise<void> | void;
     onCancel: () => void;

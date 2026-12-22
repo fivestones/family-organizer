@@ -311,7 +311,7 @@ describe('importing an export', () => {
         const { rowsOf, report } = await importInto(db, family());
 
         expect(report.rows).toEqual({
-            settings: 2, unit_definitions: 1, family_members: 3, allowance_terms: 1, chores: 4, chore_assignees: 7, chore_completions: 4,
+            settings: 2, unit_definitions: 1, family_members: 3, allowance_terms: 1, chores: 4, chore_versions: 4, chore_completions: 4,
             routines: 1, routine_steps: 2, routine_marker_statuses: 1, countdown_runs: 1, history_events: 3, history_event_members: 2,
             grade_types: 2, task_series: 1, tasks: 4, task_attachments: 1, task_response_fields: 1, task_updates: 2, task_update_attachments: 1,
             task_response_field_values: 1,
@@ -343,7 +343,7 @@ describe('importing an export', () => {
         expect(ada).toEqual({ email: null, has_pin: true, photo_urls: { '64': 'a64.png', '320': 'a320.png', '1200': 'a1200.png' } });
         const ben = await one(db, `SELECT has_pin, start_date::text AS start, payout_delay_days AS delay, message_quiet_hours_start::text AS quiet FROM family_members m JOIN allowance_terms a ON a.family_member_id = m.id WHERE m.id = $1`, [BEN]);
         expect(ben).toEqual({ has_pin: false, start: '2026-01-05', delay: 2, quiet: '21:30:00' });
-        const dishes = await one(db, `SELECT start_date::text AS start, exdates::text[] AS exdates, description FROM chores WHERE id = $1`, [DISHES]);
+        const dishes = await one(db, `SELECT start_date::text AS start, exdates::text[] AS exdates, description FROM chores JOIN chore_versions ON chore_id = id WHERE id = $1`, [DISHES]);
         expect(dishes).toEqual({ start: '2026-01-01', exdates: ['2026-01-02', '2026-01-03'], description: null });
     });
 
@@ -375,12 +375,28 @@ describe('importing an export', () => {
         });
     });
 
-    it('makes one table of who is assigned, in the rotation\'s order where there is one and the family\'s where there is not', async () => {
+    it('makes one list of who is assigned, in the rotation\'s order where there is one and the family\'s where there is not', async () => {
         await importInto(db, family());
-        const order = async (choreId: string) => (await db.query<{ member: string }>(`SELECT family_member_id AS member FROM chore_assignees WHERE chore_id = $1 ORDER BY position`, [choreId])).rows.map((row) => row.member);
+        const order = async (choreId: string) => (await one(db, `SELECT assignee_ids FROM chore_versions WHERE chore_id = $1`, [choreId])).assignee_ids;
 
         expect(await order(TRASH)).toEqual([CAL, ADA, BEN]);
         expect(await order(DISHES)).toEqual([ADA, BEN]);
+    });
+
+    it('gives a rule cut short by a pause or an end its own finish back, and makes the end a version of its own', async () => {
+        const rows = family();
+        const cut = { mode: 'open-ended', pauseStartDate: '2026-02-01', resumeOnDate: null, generatedExdates: [], createdAt: '2026-01-20T00:00:00.000Z' };
+        Object.assign(rows.chores.find((chore) => chore.id === DISHES)!, { rrule: 'RRULE:FREQ=DAILY;UNTIL=20260131', pauseState: { ...cut, intent: 'vacation', originalEndCondition: { type: 'until', value: '20260630' } } });
+        Object.assign(rows.chores.find((chore) => chore.id === TRASH)!, { rrule: 'FREQ=WEEKLY;UNTIL=20260131', pauseState: { ...cut, intent: 'ended', originalEndCondition: { type: 'none' } } });
+        const { rowsOf } = await importInto(db, rows);
+        const versions = async (choreId: string) => (await db.query(`SELECT effective_from::text AS "from", rrule, is_ended AS ended FROM chore_versions WHERE chore_id = $1 ORDER BY effective_from`, [choreId])).rows;
+        const pause = async (choreId: string) => (await one(db, `SELECT pause_state FROM chores WHERE id = $1`, [choreId])).pause_state;
+
+        expect(await versions(DISHES)).toEqual([{ from: '2026-01-01', rrule: 'RRULE:FREQ=DAILY;UNTIL=20260630', ended: false }]);
+        expect(await pause(DISHES)).toMatchObject({ mode: 'open-ended', pauseStartDate: '2026-02-01' });
+        expect(await versions(TRASH)).toEqual([{ from: '2026-01-01', rrule: 'FREQ=WEEKLY', ended: false }, { from: '2026-02-01', rrule: null, ended: true }]);
+        expect(await pause(TRASH)).toBeNull();
+        expect(failed(await verifyImport(db, rowsOf, choreTiming))).toEqual([]);
     });
 
     it('reads a link from either side, since which side an export holds it on is the old schema\'s business', async () => {
@@ -391,9 +407,9 @@ describe('importing an export', () => {
         rows.chores.find((chore) => chore.id === PIANO)!.assignees = [BEN];
         rows.chores.find((chore) => chore.id === LAUNDRY)!.assignees = [BEN];
 
-        const { rowsOf, report } = await importInto(db, rows);
+        const { rowsOf } = await importInto(db, rows);
 
-        expect(report.rows.chore_assignees).toBe(7);
+        expect((await one(db, `SELECT sum(cardinality(assignee_ids))::int AS n FROM chore_versions`)).n).toBe(7);
         expect(failed(await verifyImport(db, rowsOf, choreTiming))).toEqual([]);
     });
 
@@ -865,10 +881,11 @@ describe('the verification', () => {
     const alterations: Array<[string, string, string]> = [
         ['a changed setting', `UPDATE settings SET value = '"light"' WHERE name = 'dashboardTheme'`, 'settings: each setting holds the value it held'],
         ['a changed role', `UPDATE family_members SET role = 'parent' WHERE id = '${BEN}'`, 'family_members: every member, field by field'],
-        ['a start date a day out', `UPDATE chores SET start_date = start_date + 1 WHERE id = '${DISHES}'`, 'chores: every chore, field by field'],
+        ['a start date a day out', `UPDATE chore_versions SET start_date = start_date + 1 WHERE chore_id = '${DISHES}'`, 'chore_versions: every chore begins with one version, as it was exported'],
         ['a different timing', `UPDATE chores SET timing_marker_key = 'breakfast' WHERE id = '${PIANO}'`, 'chores: the app resolves the same timing from the new columns as from the old attributes'],
-        ['a missing assignee', `DELETE FROM chore_assignees WHERE chore_id = '${DISHES}' AND family_member_id = '${BEN}'`, 'chore_assignees: each chore is assigned to exactly the people it was'],
-        ['a rotation out of order', `UPDATE chore_assignees SET position = 9 WHERE chore_id = '${TRASH}' AND family_member_id = '${CAL}'`, 'chore_assignees: each rotation runs in the order it did'],
+        ['a chore that has ended when it had not', `INSERT INTO chore_versions (chore_id, effective_from, is_ended) VALUES ('${DISHES}', '2026-02-01', true)`, 'chore_versions: a pause with no end and an end no longer cut the rule short, and an end is a version of its own'],
+        ['a missing assignee', `UPDATE chore_versions SET assignee_ids = array_remove(assignee_ids, '${BEN}') WHERE chore_id = '${DISHES}'`, 'chore_versions: each chore is assigned to exactly the people it was'],
+        ['a rotation out of order', `UPDATE chore_versions SET assignee_ids = array_remove(assignee_ids, '${CAL}') || '${CAL}'::uuid WHERE chore_id = '${TRASH}'`, 'chore_versions: each rotation runs in the order it did'],
         ['a completion moved to another person', `UPDATE chore_completions SET completed_by = '${CAL}' WHERE id = '${id(42)}'`, 'chore_completions: every completion loaded, field by field'],
         ['a completion that is missing', `DELETE FROM chore_completions WHERE id = '${id(43)}'`, 'chore_completions: one for each chore, person and day that had one'],
         ['a completion undone', `UPDATE chore_completions SET completed_at = NULL WHERE id = '${id(40)}'`, 'chore_completions: each person has done as many chores as before'],

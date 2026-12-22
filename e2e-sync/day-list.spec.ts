@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { choresSql } from '../test/utils/chore-seed';
 import { DEVICE_KEY, DISHES, ELI, LAUNDRY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
@@ -22,11 +23,19 @@ async function bigFamily() {
     const shared = NAMES.map((_, child) => ({ n: 300 + child, title: 'Change the beds and carry the washing down together', people: [child, (child + 1) % NAMES.length] }));
     const jobs = [...own, ...shared];
     await query(
-        `INSERT INTO chores (id, title, start_date, rrule, weight, is_up_for_grabs, is_joint, sort_order, estimated_duration_secs, timing_mode, timing_start_time, timing_end_time) VALUES ${jobs
-            .map(({ n, title, people }, index) => `('${id(n)}', '${title}', '2026-10-01', 'FREQ=DAILY', 1, false, ${people.length > 1}, ${index + 10}, ${index % 2 ? 600 : 'NULL'}, 'between_times', '06:15', '07:15')`)
-            .join(', ')}`
+        choresSql(
+            jobs.map(({ n, title, people }, index) => ({
+                id: id(n),
+                title,
+                startDate: '2026-10-01',
+                rrule: 'FREQ=DAILY',
+                people: people.map((child) => id(100 + child)),
+                joint: people.length > 1,
+                weight: 1,
+                columns: { sort_order: index + 10, estimated_duration_secs: index % 2 ? 600 : null, timing_mode: 'between_times', timing_start_time: '06:15', timing_end_time: '07:15' },
+            }))
+        )
     );
-    await query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ${jobs.flatMap(({ n, people }) => people.map((child, position) => `('${id(n)}', '${id(100 + child)}', ${position})`)).join(', ')}`);
     // Francis has done three of his nine.
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ${[210, 211, 212].map((n) => `(gen_random_uuid(), '${id(n)}', '${id(101)}', '${DAY}', now())`).join(', ')}`);
 }
@@ -94,8 +103,14 @@ test.describe('on a phone', () => {
         const routine = id(900);
         const step = id(901);
         await query(`INSERT INTO routines (id, name, sort_order) VALUES ('${routine}', 'Bedtime for everyone', 0)`);
-        await query(`INSERT INTO chores (id, title, start_date, rrule, weight, is_up_for_grabs, is_joint, sort_order, hide_from_day_list) VALUES ('${step}', 'Clothes in the hamper', '2026-10-01', 'FREQ=DAILY', 1, false, true, 1, true)`);
-        await query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ${NAMES.map((_, child) => `('${step}', '${id(100 + child)}', ${child})`).join(', ')}`);
+        await query(
+            choresSql([
+                {
+                    id: step, title: 'Clothes in the hamper', startDate: '2026-10-01', rrule: 'FREQ=DAILY', people: NAMES.map((_, child) => id(100 + child)), joint: true, weight: 1,
+                    columns: { sort_order: 1, hide_from_day_list: true },
+                },
+            ])
+        );
         await query(`INSERT INTO routine_steps (routine_id, chore_id, position) VALUES ('${routine}', '${step}', 0)`);
         await openChores(page);
 
@@ -144,7 +159,7 @@ test('a big family’s day a person at a time: open jobs under each, done ones p
 
 test('checking off a chore on a day already paid says what will happen', async ({ page }) => {
     await page.clock.setFixedTime(new Date(`${DAY}T18:00:00Z`));
-    await query(`UPDATE chores SET weight = 1 WHERE id = '${DISHES}'`);
+    await query(`UPDATE chore_versions SET weight = 1 WHERE chore_id = '${DISHES}'`);
     await query(`INSERT INTO allowance_settlements (id, family_member_id, period_start, period_end, revision, outcome, unit, total_weight, completed_weight, entitlement, paid, base_parts, allowance_rrule, allowance_start_date, payout_delay_days, created_at, request_id)
         VALUES (gen_random_uuid(), '${ELI}', '2026-10-26', '2026-11-01', 0, 'paid', 'USD', 7, 3, '{"USD": 3}', '{"USD": 3}', '[]', 'FREQ=WEEKLY;BYDAY=MO', '2026-10-26', 0, now(), gen_random_uuid())`);
     await openChores(page);

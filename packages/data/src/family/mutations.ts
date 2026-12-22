@@ -1,4 +1,5 @@
 import type { Row } from '../policy';
+import { toChoreVersion } from '../powersync/chore-rows';
 import { currentDevice } from '../powersync/current';
 import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
@@ -126,8 +127,8 @@ export async function removeFamilyMember(memberId: string): Promise<void> {
     return mutate(device, 'removeFamilyMember', async (writer) => {
         if (!(await deleteRow(device, writer, 'family_members', memberId))) return;
         // A chore is no longer theirs on this device either, without waiting to hear so.
-        const theirs = await all(writer, sqlFor.selectFrom('chore_assignees').select('id').where('family_member_id', '=', memberId));
-        for (const assignment of theirs) await deleteRow(device, writer, 'chore_assignees', assignment.id);
+        const versions = await all(writer, sqlFor.selectFrom('chore_versions').selectAll().where('assignee_ids', 'like', `%${memberId}%`));
+        for (const row of versions) await updateRow(device, writer, 'chore_versions', row.id, { assignee_ids: (toChoreVersion(row).assigneeIds ?? []).filter((id) => id !== memberId) });
         const remaining = await all(writer, sqlFor.selectFrom('family_members').select('id').orderBy('sort_order').orderBy('id'));
         let place = 0;
         for (const row of remaining) await updateRow(device, writer, 'family_members', row.id, { sort_order: place++ });

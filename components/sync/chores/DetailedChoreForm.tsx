@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,10 +9,11 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import CurrencySelector from '@/components/sync/money/CurrencySelector';
 import ChoreRecurrenceFields from '@/components/ChoreRecurrenceFields';
 import { useFamilyDay } from '../useFamilyDay';
+import AppliesFrom from './AppliesFrom';
 import ChoreScheduleActions from './ChoreScheduleActions';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
-import { firstOccurrences, followStartDate, formatOccurrence, savedRepeat } from './recurrence-start';
-import { getDefaultRecurrenceUiState, normalizeRrule, serializeRecurrenceToRrule, type RecurrenceUiState } from '@/lib/recurrence';
+import { changesFrom, fieldsOf, freshFields, likelyFrom, movedTo, termsFrom, withField, type DatedFields } from './dated-fields';
+import { firstOccurrences, followStartDate, formatOccurrence } from './recurrence-start';
 import {
     getRoutineMarkerOptions,
     getTimeBucketOptions,
@@ -23,21 +24,28 @@ import {
 } from '@family-organizer/shared-core';
 import {
     assigneesOn,
+    dayKey,
+    dayToDate,
     isDone,
     pauseStatus,
     planCountdowns,
-    toUtcDay as toUTCDate,
+    termsOn,
     useCurrencies,
+    withEdit,
     wouldCreateTimingCycle,
     type AnchorEvent,
     type Chore,
     type ChoreCompletion,
     type ChoreDetails,
-    type ChoreSchedule,
+    type ChoreFacts,
+    type ChoreTerms,
     type ChoreTiming,
     type CountdownChore,
+    type Day,
     type FamilyMember,
+    type NewChore,
     type RoutineMarkerStatus,
+    type ScheduleChange,
     type UnitDefinition,
 } from '@/lib/data';
 import { AlertTriangle } from 'lucide-react';
@@ -45,19 +53,22 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HelpCircle } from 'lucide-react';
 
-/** What the form saves: everything a chore is made of. Who it is for comes in the order of its rotation where it rotates. */
-export type ChoreSaveData = Omit<ChoreDetails, 'hideFromDayList'>;
+/** What the form changes about a chore: what is true every day, and only what differs of the rest, from the day chosen. */
+export type ChoreEdits = Partial<ChoreDetails>;
 
 type TimingMode = ChoreTiming['mode'];
 
 interface DetailedChoreFormProps {
     familyMembers: readonly FamilyMember[];
-    onSave: (data: ChoreSaveData) => void;
-    onScheduleAction?: (patch: ChoreSchedule) => Promise<void> | void;
+    /** Adds the new chore. */
+    onAdd?: (chore: NewChore) => void;
+    /** Changes the chore given, from a day on. */
+    onUpdate?: (changes: ChoreEdits, from: Day) => void;
+    onScheduleAction?: (change: ScheduleChange) => Promise<void> | void;
     /** The chore being changed; without one, the form adds a new chore. */
     initialChore?: Chore | null;
     /** What a new chore starts out as: a copy of another, from `startingPoint`. */
-    template?: Chore | null;
+    template?: ChoreDetails | null;
     initialDate: Date;
     unitDefinitions: readonly UnitDefinition[];
     availableChoreAnchors?: readonly Chore[];
@@ -104,7 +115,8 @@ function TimingHelpPopover({ title, lines }: { title: string; lines: string[] })
 
 function DetailedChoreForm({
     familyMembers,
-    onSave,
+    onAdd,
+    onUpdate,
     onScheduleAction,
     initialChore = null,
     template = null,
@@ -116,26 +128,28 @@ function DetailedChoreForm({
     routineMarkerStatuses = [],
     countdownSettings: countdownSettingsProp = null,
 }: DetailedChoreFormProps) {
+    const { data: currencies } = useCurrencies();
+    const { today: familyToday } = useFamilyDay();
     const [title, setTitle] = useState('');
-    const [assignees, setAssignees] = useState<string[]>([]);
     const [description, setDescription] = useState('');
-    const [startDate, setStartDate] = useState<Date>(toUTCDate(initialDate || new Date()));
-    const [rotationType, setRotationType] = useState<'none' | 'daily' | 'weekly' | 'monthly'>('none');
-    const [rotationOrder, setRotationOrder] = useState<string[]>([]);
-    const [useRotation, setUseRotation] = useState(false);
-    const [weight, setWeight] = useState<string>('0'); // Default to '0'
+    // What a change to a chore changes from a day on, and that day: today, until someone picks another. The form shows
+    // the chore as it is on that day, and keeps what has been changed about it. A new chore's fields are for its start.
+    const [chosenFrom, setChosenFrom] = useState<Day | null>(null);
+    const from = initialChore ? (chosenFrom ?? likelyFrom(initialChore, familyToday)) : '';
+    const [held, setHeld] = useState(() => ({ on: '', fields: freshFields(dayKey(initialDate)) }));
+    const fieldsNow = ({ on, fields }: typeof held): DatedFields => (initialChore && on && on !== from ? movedTo(initialChore, fields, on, from, currencies.main) : fields);
+    const dated = useMemo(() => fieldsNow(held), [held, initialChore, from, currencies.main]);
+    const change = (fields: Partial<DatedFields> | ((current: DatedFields) => Partial<DatedFields>)) =>
+        setHeld((current) => {
+            const now = fieldsNow(current);
+            return { on: from, fields: withField(now, typeof fields === 'function' ? fields(now) : fields) };
+        });
+    const { startDate: startDateValue, repeat: recurrenceUi, assigneeIds: assignees, rotates: useRotation, rotationType, rotationOrder, isJoint, isUpForGrabs, weight, rewardType, rewardAmount } = dated;
+    // The family's main currency, until this chore's reward says or someone picks another.
+    const rewardCurrency = dated.rewardCurrency ?? currencies.main;
     const [durationHours, setDurationHours] = useState<string>('');
     const [durationMinutes, setDurationMinutes] = useState<string>('');
     const [durationSeconds, setDurationSeconds] = useState<string>('');
-    const [isUpForGrabs, setIsUpForGrabs] = useState(false);
-    const [isJoint, setIsJoint] = useState(false);
-    const [rewardType, setRewardType] = useState<'fixed' | 'weight'>('weight'); // Default to weight-based
-    const [rewardAmount, setRewardAmount] = useState<string>('');
-    // The family's main currency, until this chore's reward says or someone picks another.
-    const [chosenRewardCurrency, setRewardCurrency] = useState<string | null>(null);
-    const { data: currencies } = useCurrencies();
-    const { today: familyToday } = useFamilyDay();
-    const rewardCurrency = chosenRewardCurrency ?? currencies.main;
     const [timeBucket, setTimeBucket] = useState<string>('');
     const [timingMode, setTimingMode] = useState<TimingMode>('anytime');
     const [triggerTime, setTriggerTime] = useState<string>('');
@@ -149,12 +163,6 @@ function DetailedChoreForm({
     const [validationError, setValidationError] = useState<string | null>(null);
     const [timelineWarnings, setTimelineWarnings] = useState<string[]>([]);
     const [showWarningConfirm, setShowWarningConfirm] = useState(false);
-    const [recurrenceUi, setRecurrenceUi] = useState<RecurrenceUiState>(() => ({
-        ...getDefaultRecurrenceUiState(
-            initialDate instanceof Date && !Number.isNaN(initialDate.getTime()) ? initialDate.toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10)
-        ),
-        mode: 'daily',
-    }));
     const timeBucketOptions = React.useMemo(() => getTimeBucketOptions(scheduleSettings), [scheduleSettings]);
     const routineMarkerOptions = React.useMemo(() => getRoutineMarkerOptions(scheduleSettings), [scheduleSettings]);
     const availableAnchorChores = availableChoreAnchors
@@ -162,135 +170,77 @@ function DetailedChoreForm({
         .sort((left, right) => String(left?.title || '').localeCompare(String(right?.title || ''), undefined, { sensitivity: 'base' }));
 
     useEffect(() => {
-        const filledFrom = initialChore ?? template;
-        if (filledFrom) {
-            const timing = filledFrom.timing;
-            setTitle(filledFrom.title);
-            setDescription(filledFrom.description || '');
-            setStartDate(toUTCDate(new Date(filledFrom.startDate)));
-            setWeight(filledFrom.weight !== null && filledFrom.weight !== undefined ? String(filledFrom.weight) : '');
-            if (filledFrom.estimatedDurationSecs != null && filledFrom.estimatedDurationSecs > 0) {
-                const totalSecs = filledFrom.estimatedDurationSecs;
-                const h = Math.floor(totalSecs / 3600);
-                const m = Math.floor((totalSecs % 3600) / 60);
-                const s = totalSecs % 60;
-                setDurationHours(h > 0 ? String(h) : '');
-                setDurationMinutes(m > 0 ? String(m) : '');
-                setDurationSeconds(s > 0 ? String(s) : '');
-            } else {
-                setDurationHours('');
-                setDurationMinutes('');
-                setDurationSeconds('');
-            }
-            setIsUpForGrabs(filledFrom.isUpForGrabs ?? false);
-            setIsJoint(filledFrom.isJoint ?? false);
-            setRewardType(filledFrom.rewardType === 'fixed' ? 'fixed' : 'weight');
-            setRewardAmount(filledFrom.rewardAmount !== null && filledFrom.rewardAmount !== undefined ? String(filledFrom.rewardAmount) : '');
-            setRewardCurrency(filledFrom.rewardCurrency || null);
-            setTimeBucket((timing.mode === 'named_window' ? timing.windowKey : null) || timeBucketOptions[0]?.value || '');
-            setTimingMode(timing.mode);
-            setTriggerTime(timing.mode === 'before_time' || timing.mode === 'after_time' ? timing.time || '' : '');
-            setWindowStartTime(timing.mode === 'between_times' ? timing.startTime || '' : '');
-            setWindowEndTime(timing.mode === 'between_times' ? timing.endTime || '' : '');
-            setAnchorRoutineKey((timing.mode === 'before_marker' || timing.mode === 'after_marker' ? timing.markerKey : null) || 'breakfast');
-            setAnchorChoreId((timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.choreId : null) || '');
-            setAnchorFallbackTime(
-                (timing.mode === 'before_marker' || timing.mode === 'after_marker' || timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.fallbackTime : null) || ''
-            );
-            setAnchorEvent(timing.mode === 'before_marker' || timing.mode === 'after_marker' || timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.event : 'completed');
-            const startDateValue = toUTCDate(new Date(filledFrom.startDate)).toISOString().slice(0, 10);
-            setRecurrenceUi(savedRepeat(filledFrom.rrule, startDateValue));
-
-            const isRotatingChore = filledFrom.rotationType !== 'none';
-            setUseRotation(isRotatingChore);
-            setRotationType(filledFrom.rotationType);
-            // Its assignees, in the order of its rotation where it rotates.
-            setAssignees([...filledFrom.assigneeIds]);
-            setRotationOrder(isRotatingChore ? [...filledFrom.assigneeIds] : []);
-        } else {
-            setTitle('');
-            setDescription('');
-            setStartDate(toUTCDate(initialDate || new Date()));
-            setRecurrenceUi({
-                ...getDefaultRecurrenceUiState(toUTCDate(initialDate || new Date()).toISOString().slice(0, 10)),
-                mode: 'daily',
-            });
-            setWeight('0');
-            setDurationHours('');
-            setDurationMinutes('');
-            setDurationSeconds('');
-            setIsUpForGrabs(false);
-            setIsJoint(false);
-            setRewardType('weight');
-            setRewardAmount('');
-            setRewardCurrency(null);
-            setTimeBucket(timeBucketOptions[0]?.value || '');
-            setTimingMode('anytime');
-            setTriggerTime('');
-            setWindowStartTime('');
-            setWindowEndTime('');
-            setAnchorRoutineKey('breakfast');
-            setAnchorChoreId('');
-            setAnchorFallbackTime('');
-            setAnchorEvent('completed');
-            setAssignees([]);
-            setUseRotation(false);
-            setRotationType('none');
-            setRotationOrder([]);
-        }
-    }, [initialChore, template, initialDate, timeBucketOptions]);
+        const facts: Pick<ChoreFacts, 'title' | 'description' | 'estimatedDurationSecs' | 'timing'> | null = initialChore ?? template;
+        const timing = facts?.timing ?? { mode: 'anytime' as const };
+        const anchored = timing.mode === 'before_marker' || timing.mode === 'after_marker' || timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing : null;
+        setTitle(facts?.title ?? '');
+        setDescription(facts?.description || '');
+        const totalSecs = facts?.estimatedDurationSecs ?? 0;
+        const part = (value: number) => (value > 0 ? String(value) : '');
+        setDurationHours(part(Math.floor(totalSecs / 3600)));
+        setDurationMinutes(part(Math.floor((totalSecs % 3600) / 60)));
+        setDurationSeconds(part(totalSecs % 60));
+        setTimeBucket((timing.mode === 'named_window' ? timing.windowKey : null) || timeBucketOptions[0]?.value || '');
+        setTimingMode(timing.mode);
+        setTriggerTime(timing.mode === 'before_time' || timing.mode === 'after_time' ? timing.time || '' : '');
+        setWindowStartTime(timing.mode === 'between_times' ? timing.startTime || '' : '');
+        setWindowEndTime(timing.mode === 'between_times' ? timing.endTime || '' : '');
+        setAnchorRoutineKey((timing.mode === 'before_marker' || timing.mode === 'after_marker' ? timing.markerKey : null) || 'breakfast');
+        setAnchorChoreId((timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.choreId : null) || '');
+        setAnchorFallbackTime(anchored?.fallbackTime || '');
+        setAnchorEvent(anchored?.event ?? 'completed');
+    }, [initialChore, template, timeBucketOptions]);
 
     useEffect(() => {
-        // +++ Condition added: Only apply rotation logic if NOT Up for Grabs +++
-        if (useRotation && assignees.length > 0 && !isUpForGrabs) {
-            // When rotation is turned on, initialize rotation order from current assignees
-            // only if rotationOrder is empty or doesn't match assignees
-            if (rotationOrder.length !== assignees.length || !assignees.every((id) => rotationOrder.includes(id))) {
-                setRotationOrder(assignees);
-            }
-            // Set a default rotation type if none is set
-            if (rotationType === 'none') {
-                setRotationType('daily');
-            }
-        } else if (!useRotation || isUpForGrabs) {
-            // +++ Reset if rotation toggled off OR if marked Up for Grabs +++
-            // When rotation is turned off, reset rotation type and order
-            setRotationType('none');
-            setRotationOrder([]);
+        const on = initialChore ? likelyFrom(initialChore, familyToday) : '';
+        setChosenFrom(null);
+        setHeld({ on, fields: initialChore ? fieldsOf(termsOn(initialChore, on)) : template ? fieldsOf(template) : freshFields(dayKey(initialDate)) });
+        // Only what the form is for fills it again: a new family day moves the chore on by itself, with what has been typed.
+    }, [initialChore, template, initialDate]);
+
+    // What the form would change, and the chore as it would leave it. A number half typed is no number yet.
+    const changes = useMemo(() => (initialChore ? changesFrom(initialChore, from, dated, currencies.main) : {}), [initialChore, from, dated, currencies.main]);
+    const draftTerms = useMemo((): ChoreTerms => {
+        const terms = termsFrom(dated, currencies.main);
+        const sound = (value: number | null) => (Number.isNaN(value) ? null : value);
+        return { ...terms, weight: sound(terms.weight), rewardAmount: sound(terms.rewardAmount), isEnded: false };
+    }, [dated, currencies.main]);
+    const drafted = useMemo((): Chore => {
+        const by = { changedBy: null, changedAt: '' };
+        if (initialChore) {
+            const sound = Object.fromEntries(Object.entries(changes).map(([field, value]) => [field, Number.isNaN(value) ? null : value]));
+            return withEdit(initialChore, { from, changes: sound, ...by });
         }
-        // We're not setting rotationOrder to an empty array if assignees is empty
-    }, [assignees, useRotation, isUpForGrabs]); // +++ Added isUpForGrabs dependency +++
+        return {
+            id: 'temp-preview-id',
+            title: '',
+            description: null,
+            exdates: [],
+            pauseState: null,
+            hideFromDayList: false,
+            sortOrder: 0,
+            estimatedDurationSecs: null,
+            timing: { mode: 'anytime' },
+            createdAt: '',
+            versions: [{ ...draftTerms, from: draftTerms.startDate, ...by }],
+        };
+    }, [initialChore, from, changes, draftTerms]);
 
     const handleAssigneeToggle = (memberId: string) => {
         const currentlySelected = assignees.includes(memberId);
         const newAssignees = currentlySelected ? assignees.filter((id) => id !== memberId) : [...assignees, memberId];
 
-        setAssignees(newAssignees);
-
-        // If using rotation, update rotation order accordingly
-        // +++ Only update rotation if NOT Up for Grabs +++
-        if (useRotation && !isUpForGrabs) {
-            setRotationOrder(newAssignees);
-        }
+        change({ assigneeIds: newAssignees });
     };
 
-    const moveAssigneeUp = (index: number) => {
-        if (index === 0) return;
-        setRotationOrder((prev) => {
-            const newOrder = [...prev];
-            [newOrder[index - 1], newOrder[index]] = [newOrder[index], newOrder[index - 1]];
-            return newOrder;
-        });
+    const swapTurns = (index: number, other: number) => {
+        if (other < 0 || other >= rotationOrder.length) return;
+        const order = [...rotationOrder];
+        [order[index], order[other]] = [order[other], order[index]];
+        change({ rotationOrder: order });
     };
-
-    const moveAssigneeDown = (index: number) => {
-        if (index === rotationOrder.length - 1) return;
-        setRotationOrder((prev) => {
-            const newOrder = [...prev];
-            [newOrder[index], newOrder[index + 1]] = [newOrder[index + 1], newOrder[index]];
-            return newOrder;
-        });
-    };
+    const moveAssigneeUp = (index: number) => swapTurns(index, index - 1);
+    const moveAssigneeDown = (index: number) => swapTurns(index, index + 1);
 
     /**
      * The chore's timing as the form stands. The save path, the live preview and the pre-save lint all read this
@@ -315,6 +265,8 @@ function DetailedChoreForm({
         return { mode: 'anytime' };
     };
 
+    const durationSecs = (parseInt(durationHours, 10) || 0) * 3600 + (parseInt(durationMinutes, 10) || 0) * 60 + (parseInt(durationSeconds, 10) || 0) || null;
+
     /** Check if saving this chore would cause timeline overflow warnings. */
     const checkTimelineOverflow = (): string[] => {
         if (!scheduleSettings || !availableChoreAnchors || availableChoreAnchors.length === 0) return [];
@@ -327,10 +279,6 @@ function DetailedChoreForm({
             const todayKey = today.toISOString().slice(0, 10);
 
             // Build the synthetic chore from form state
-            const durH = parseInt(durationHours, 10) || 0;
-            const durM = parseInt(durationMinutes, 10) || 0;
-            const durS = parseInt(durationSeconds, 10) || 0;
-            const totalDurSecs = durH * 3600 + durM * 60 + durS;
             const parsedWeight = parseFloat(weight) || 0;
 
             const formTiming = buildTiming();
@@ -339,11 +287,11 @@ function DetailedChoreForm({
             const syntheticChoreInput: CountdownChore = {
                 id: syntheticId,
                 title: title || 'New Chore',
-                estimatedDurationSecs: totalDurSecs > 0 ? totalDurSecs : null,
+                estimatedDurationSecs: durationSecs,
                 weight: parsedWeight > 0 ? parsedWeight : null,
                 sortOrder: initialChore?.sortOrder ?? null,
                 isJoint: isJoint,
-                assigneeIds: assignees,
+                assigneeIds: [...assignees],
                 timing: formTiming,
                 completedAt: null,
                 memberCompletions: {},
@@ -357,6 +305,7 @@ function DetailedChoreForm({
                     return assigneesOn(c, today).length > 0;
                 })
                 .map((c) => {
+                    const terms = termsOn(c, todayKey);
                     const memberCompletions: Record<string, string> = {};
                     for (const comp of completions) {
                         if (comp.choreId === c.id && isDone(comp) && comp.dateDue === todayKey) {
@@ -367,9 +316,9 @@ function DetailedChoreForm({
                         id: c.id,
                         title: c.title,
                         estimatedDurationSecs: c.estimatedDurationSecs ?? null,
-                        weight: c.weight ?? null,
+                        weight: terms.weight,
                         sortOrder: c.sortOrder ?? null,
-                        isJoint: c.isJoint,
+                        isJoint: terms.isJoint,
                         assigneeIds: assigneesOn(c, today),
                         timing: c.timing,
                         completedAt: null,
@@ -382,36 +331,11 @@ function DetailedChoreForm({
                 return [];
             }
 
-            // The chore as it would be stored, beside every other, for chores timed against each other.
-            const syntheticChore: Chore = {
-                ...(initialChore ?? {
-                    description: null,
-                    startDate: todayKey,
-                    rrule: null,
-                    exdates: [],
-                    pauseState: null,
-                    rotationType: 'none' as const,
-                    isUpForGrabs: false,
-                    hideFromDayList: false,
-                    sortOrder: 0,
-                    rewardType: null,
-                    rewardAmount: null,
-                    rewardCurrency: null,
-                    createdAt: '',
-                }),
-                id: syntheticId,
-                title: title || 'New Chore',
-                timing: formTiming,
-                estimatedDurationSecs: totalDurSecs > 0 ? totalDurSecs : null,
-                weight: parsedWeight > 0 ? parsedWeight : null,
-                isJoint,
-                assigneeIds: assignees,
-            };
-
             const result = planCountdowns({
                 chores: [...existingInputs, syntheticChoreInput],
                 markers: routineMarkerStatuses || [],
-                allChores: [...availableChoreAnchors.filter((c) => c.id !== syntheticId), syntheticChore],
+                // The chore as it would be stored, beside every other, for chores timed against each other.
+                allChores: [...availableChoreAnchors.filter((c) => c.id !== syntheticId), { ...drafted, id: syntheticId, title: title || 'New Chore', timing: formTiming, estimatedDurationSecs: durationSecs }],
                 completions,
                 countdownSettings: cdSettings,
                 schedule: effectiveSettings,
@@ -442,9 +366,8 @@ function DetailedChoreForm({
         };
 
         setValidationError(null);
-        const startDateValue = startDate.toISOString().slice(0, 10);
-        const finalRrule = normalizeRrule(serializeRecurrenceToRrule(recurrenceUi, startDateValue)) || null;
-        if (recurrenceUi.mode !== 'never' && !finalRrule) {
+        const terms = termsFrom(dated, currencies.main);
+        if (recurrenceUi.mode !== 'never' && !terms.rrule) {
             failValidation('Please configure a valid repeat pattern before saving.');
             return;
         }
@@ -453,31 +376,13 @@ function DetailedChoreForm({
             return;
         }
 
-        // +++ NEW: Validate and parse reward fields based on type +++
-        let finalWeight: number | null = null;
-        let finalRewardAmount: number | null = null;
-        let finalRewardCurrency: string | null = null;
-
-        // Use weight from state if not Up for Grabs or if type is weight
-        if (!isUpForGrabs || rewardType === 'weight') {
-            const trimmedWeight = weight.trim();
-            finalWeight = trimmedWeight === '' ? null : parseFloat(trimmedWeight);
-            if (finalWeight !== null && isNaN(finalWeight)) {
-                failValidation('Invalid weight. Please enter a valid number.');
-                return;
-            }
+        if (Number.isNaN(terms.weight)) {
+            failValidation('Invalid weight. Please enter a valid number.');
+            return;
         }
-
-        // Use reward amount/currency only if Up for Grabs and type is fixed
-        if (isUpForGrabs && rewardType === 'fixed') {
-            finalRewardAmount = parseFloat(rewardAmount);
-            finalRewardCurrency = rewardCurrency;
-            if (isNaN(finalRewardAmount) || finalRewardAmount <= 0) {
-                failValidation('Invalid fixed reward amount. Please enter a positive number.');
-                return;
-            }
-            // If fixed, ensure weight is nullified in save data
-            finalWeight = null;
+        if (terms.rewardType === 'fixed' && !(Number(terms.rewardAmount) > 0)) {
+            failValidation('Invalid fixed reward amount. Please enter a positive number.');
+            return;
         }
 
         if (timingMode === 'between_times' && windowStartTime && windowEndTime && windowStartTime >= windowEndTime) {
@@ -520,32 +425,7 @@ function DetailedChoreForm({
             }
         }
 
-        const rotates = useRotation && !isUpForGrabs;
-        const saveData: ChoreSaveData = {
-            title,
-            description,
-            startDate: startDateValue,
-            rrule: finalRrule,
-            exdates: initialChore?.exdates ?? [],
-            pauseState: initialChore?.pauseState ?? null,
-            rotationType: rotates ? rotationType : 'none',
-            weight: finalWeight,
-            estimatedDurationSecs: (() => {
-                const h = parseInt(durationHours, 10) || 0;
-                const m = parseInt(durationMinutes, 10) || 0;
-                const s = parseInt(durationSeconds, 10) || 0;
-                const total = h * 3600 + m * 60 + s;
-                return total > 0 ? total : null;
-            })(),
-            isUpForGrabs: isUpForGrabs,
-            isJoint: isJoint,
-            rewardType: isUpForGrabs ? rewardType : null, // Only set rewardType if up for grabs
-            rewardAmount: finalRewardAmount,
-            rewardCurrency: finalRewardCurrency,
-            timing: buildTiming(),
-            // Who it is for: in the order of its rotation where it rotates, as they were picked otherwise.
-            assigneeIds: rotates && rotationOrder.length > 0 ? rotationOrder : rotates ? [] : assignees,
-        };
+        const facts: Pick<ChoreFacts, 'title' | 'description' | 'estimatedDurationSecs' | 'timing'> = { title, description, estimatedDurationSecs: durationSecs, timing: buildTiming() };
 
         // Check for timeline overflow warnings before saving
         const warnings = checkTimelineOverflow();
@@ -558,45 +438,20 @@ function DetailedChoreForm({
         // Reset warning state and save
         setTimelineWarnings([]);
         setShowWarningConfirm(false);
-        onSave(saveData);
+        if (initialChore) onUpdate?.({ ...facts, ...changes }, from);
+        else onAdd?.({ ...facts, ...terms });
     };
 
-    // The chore as the form stands, for the preview.
-    const previewRotates = useRotation && !isUpForGrabs;
-    const choreForPreview: Chore = {
-        id: initialChore?.id || 'temp-preview-id',
-        title,
-        description,
-        startDate: startDate.toISOString().slice(0, 10),
-        rrule: normalizeRrule(serializeRecurrenceToRrule(recurrenceUi, startDate.toISOString().slice(0, 10))) || null,
-        exdates: initialChore?.exdates || [],
-        pauseState: initialChore?.pauseState || null,
-        timeOff: initialChore?.timeOff,
-        rotationType: previewRotates ? rotationType : 'none',
-        isJoint: isJoint,
-        isUpForGrabs: isUpForGrabs,
-        hideFromDayList: initialChore?.hideFromDayList ?? false,
-        sortOrder: initialChore?.sortOrder ?? 0,
-        weight: !isUpForGrabs || rewardType === 'weight' ? parseFloat(weight) || 0 : 0,
-        rewardType: isUpForGrabs ? rewardType : null,
-        rewardAmount: isUpForGrabs && rewardType === 'fixed' ? parseFloat(rewardAmount) || 0 : null,
-        rewardCurrency: isUpForGrabs && rewardType === 'fixed' ? rewardCurrency : null,
-        estimatedDurationSecs: initialChore?.estimatedDurationSecs ?? null,
-        timing: buildTiming(),
-        createdAt: initialChore?.createdAt ?? '',
-        assigneeIds: previewRotates ? rotationOrder : assignees,
-    };
-
+    const previewFrom = useMemo(() => dayToDate(initialChore ? from : startDateValue), [initialChore, from, startDateValue]);
     // Determine if preview should be shown
-    const showPreview = !!(
-        ((assignees.length > 0 || (useRotation && rotationOrder.length > 0)) && choreForPreview.rrule) // Only show if recurrence is set
-    );
-    const startDateValue = startDate instanceof Date && !Number.isNaN(startDate.getTime()) ? startDate.toISOString().slice(0, 10) : '';
+    const showPreview = assignees.length > 0 && Boolean(draftTerms.rrule); // Only show if recurrence is set
     // The first two days the chore falls due as the form stands, so a repeat that begins later than its start date
-    // is seen before it is saved.
-    const firstDue = choreForPreview.rrule && startDateValue ? firstOccurrences(choreForPreview) : null;
-    const activePauseStatus = initialChore ? pauseStatus(initialChore, familyToday) : { kind: 'none' as const, pauseState: null };
-    const recurrenceEditingDisabled = activePauseStatus.kind === 'scheduled' || activePauseStatus.kind === 'paused' || activePauseStatus.kind === 'ended';
+    // is seen before it is saved. A chore already going is due next from the day the change applies.
+    const dueFrom = initialChore && from > startDateValue ? from : startDateValue;
+    const firstDue = draftTerms.rrule && startDateValue ? firstOccurrences(drafted, dueFrom) : null;
+    const startsLate = Boolean(firstDue?.startsLate) && dueFrom === startDateValue;
+    const activePauseStatus = initialChore ? pauseStatus(initialChore, familyToday).kind : 'none';
+    const recurrenceEditingDisabled = activePauseStatus !== 'none' && activePauseStatus !== 'pause_over';
     const familyDayStartsAt = scheduleSettings?.dayBoundaryTime || '03:00';
     const routineAnchorHelpLines = timingMode === 'before_marker'
         ? [
@@ -704,8 +559,7 @@ function DetailedChoreForm({
                         id="isUpForGrabs"
                         checked={isUpForGrabs}
                         onCheckedChange={(checked) => {
-                            setIsUpForGrabs(checked);
-                            if (checked) setIsJoint(false); // Mutually exclusive
+                            change(checked ? { isUpForGrabs: true, isJoint: false } : { isUpForGrabs: false }); // Mutually exclusive
                         }}
                     />
                     <Label htmlFor="isUpForGrabs">Up for Grabs Chore</Label>
@@ -721,7 +575,7 @@ function DetailedChoreForm({
                     {/* +++ NEW: Reward Type Selection +++ */}
                     <div className="space-y-2 pt-3 border-t">
                         <Label className="font-semibold">Reward / Allowance Value:</Label>
-                        <RadioGroup value={rewardType} onValueChange={(value: 'fixed' | 'weight') => setRewardType(value)} className="flex flex-col space-y-1">
+                        <RadioGroup value={rewardType} onValueChange={(value: 'fixed' | 'weight') => change({ rewardType: value })} className="flex flex-col space-y-1">
                             <div className="flex items-center space-x-2">
                                 <RadioGroupItem value="weight" id="reward-weight" />
                                 <Label htmlFor="reward-weight" className="font-normal flex flex-col">
@@ -757,7 +611,7 @@ function DetailedChoreForm({
                         step="any" // Allow decimals and negatives
                         placeholder="e.g., 1, 0.5, -2 (0=exclude)"
                         value={weight}
-                        onChange={(e) => setWeight(e.target.value)}
+                        onChange={(e) => change({ weight: e.target.value })}
                     />
                     <p className="text-xs text-muted-foreground">
                         Enter a number (positive or negative). Leave blank or use 0 to exclude this chore from allowance calculation.
@@ -778,7 +632,7 @@ function DetailedChoreForm({
                             step="0.01"
                             placeholder="e.g., 2.50"
                             value={rewardAmount}
-                            onChange={(e) => setRewardAmount(e.target.value)}
+                            onChange={(e) => change({ rewardAmount: e.target.value })}
                             min="0" // Fixed rewards likely non-negative
                             required={rewardType === 'fixed'} // Require if fixed is selected
                         />
@@ -790,7 +644,7 @@ function DetailedChoreForm({
                         <CurrencySelector
                             id="reward-currency"
                             value={rewardCurrency}
-                            onChange={setRewardCurrency}
+                            onChange={(code) => change({ rewardCurrency: code })}
                             choices={currencies.choices}
                             units={unitDefinitions}
                             placeholder="Select reward currency..."
@@ -811,13 +665,9 @@ function DetailedChoreForm({
                     disabled={recurrenceEditingDisabled}
                     onChange={(e) => {
                         const dateValue = e.target.value;
-                        if (dateValue) {
-                            const [year, month, day] = dateValue.split('-').map(Number);
-                            setStartDate(new Date(Date.UTC(year, month - 1, day)));
-                            // A new chore's weekday, monthday and month follow the date until someone sets them. A
-                            // saved chore's repeat is kept as it was saved.
-                            if (!initialChore) setRecurrenceUi((current) => followStartDate(current, startDateValue, dateValue));
-                        }
+                        // A new chore's weekday, monthday and month follow the date until someone sets them. A
+                        // saved chore's repeat is kept as it was saved.
+                        if (dateValue) change((now) => ({ startDate: dateValue, ...(!initialChore && { repeat: followStartDate(now.repeat, now.startDate, dateValue) }) }));
                     }}
                     required
                 />
@@ -829,7 +679,7 @@ function DetailedChoreForm({
             <ChoreRecurrenceFields
                 startDateValue={startDateValue}
                 recurrenceUi={recurrenceUi}
-                setRecurrenceUi={setRecurrenceUi}
+                setRecurrenceUi={(next) => change((now) => ({ repeat: typeof next === 'function' ? next(now.repeat) : next }))}
                 disableEditing={recurrenceEditingDisabled}
             />
 
@@ -837,18 +687,18 @@ function DetailedChoreForm({
                 <div
                     data-testid="chore-first-occurrences"
                     className={
-                        firstDue.startsLate
+                        startsLate
                             ? 'flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'
                             : 'flex gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700'
                     }
                 >
-                    {firstDue.startsLate ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> : null}
+                    {startsLate ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> : null}
                     <div className="space-y-0.5">
                         <p>
-                            <span className="font-medium">First due</span> {formatOccurrence(firstDue.days[0])}
+                            <span className="font-medium">{dueFrom === startDateValue ? 'First due' : 'Next due'}</span> {formatOccurrence(firstDue.days[0])}
                             {firstDue.days[1] ? <span className="text-muted-foreground"> · then {formatOccurrence(firstDue.days[1])}</span> : null}
                         </p>
-                        {firstDue.startsLate ? (
+                        {startsLate ? (
                             <p className="text-xs">
                                 It starts {formatOccurrence(startDateValue)}, but this repeat first falls on {formatOccurrence(firstDue.days[0])}. Check
                                 the days before saving.
@@ -861,9 +711,7 @@ function DetailedChoreForm({
             {initialChore && onScheduleAction ? (
                 <ChoreScheduleActions
                     chore={initialChore}
-                    onApplySchedulePatch={async (patch) => {
-                        await onScheduleAction(patch);
-                    }}
+                    onChange={onScheduleAction}
                 />
             ) : null}
 
@@ -1072,7 +920,7 @@ function DetailedChoreForm({
             {assignees.length > 1 && !isUpForGrabs && (
                 <div className="space-y-2 pt-2">
                     <div className="flex items-center space-x-2">
-                        <Switch id="isJoint" checked={isJoint} onCheckedChange={setIsJoint} />
+                        <Switch id="isJoint" checked={isJoint} onCheckedChange={(checked) => change({ isJoint: checked })} />
                         <Label htmlFor="isJoint">Joint Chore</Label>
                     </div>
                     <p className="text-xs text-muted-foreground pl-8">
@@ -1081,8 +929,8 @@ function DetailedChoreForm({
                     </p>
                     {/* What the flag does today, so the control does not promise more than it delivers. */}
                     <p className="text-xs text-muted-foreground pl-8">
-                        A joint chore is labelled &ldquo;with&hellip;&rdquo; in each person&rsquo;s list and is planned for everyone at the same time. Each
-                        person still ticks it off and earns its full XP; the XP is not shared out.
+                        A joint chore is labeled &ldquo;with&hellip;&rdquo; in each person&rsquo;s list and is planned for everyone at the same time. Each
+                        person still checks it off and earns its full XP; the XP is not shared out.
                     </p>
                 </div>
             )}
@@ -1091,7 +939,7 @@ function DetailedChoreForm({
             {assignees.length > 1 && !isUpForGrabs && (
                 <div className="space-y-3 pt-3 border-t">
                     <div className="flex items-center space-x-2">
-                        <Switch id="useRotation" checked={useRotation} onCheckedChange={setUseRotation} />
+                        <Switch id="useRotation" checked={useRotation} onCheckedChange={(checked) => change({ rotates: checked })} />
                         <Label htmlFor="useRotation">Rotate between selected assignees</Label>
                     </div>
 
@@ -1102,7 +950,7 @@ function DetailedChoreForm({
                             {/* Rotation Frequency */}
                             <div className="space-y-2">
                                 <Label className="font-semibold">Rotation Frequency:</Label>
-                                <RadioGroup value={rotationType} onValueChange={(value: 'daily' | 'weekly' | 'monthly') => setRotationType(value)}>
+                                <RadioGroup value={rotationType} onValueChange={(value: 'daily' | 'weekly' | 'monthly') => change({ rotationType: value })}>
                                     <div className="flex items-center space-x-2">
                                         <RadioGroupItem value="daily" id="rotate-daily" />
                                         <Label htmlFor="rotate-daily">Rotate Each Scheduled Day</Label>
@@ -1166,14 +1014,29 @@ function DetailedChoreForm({
             {showPreview && (
                 <div className="pt-3 border-t">
                     <ChoreAssignmentPreviewSection
-                        chore={choreForPreview}
+                        chore={drafted}
                         completions={completions}
                         familyMembers={familyMembers}
-                        anchorDate={startDate}
+                        anchorDate={previewFrom}
                         description="Preview how this chore will be assigned over time, including completion state for each occurrence."
                     />
                 </div>
             )}
+
+            {initialChore ? (
+                <div className="border-t pt-3">
+                    <AppliesFrom
+                        chore={initialChore}
+                        edited={drafted}
+                        changes={changes}
+                        from={from}
+                        onFrom={setChosenFrom}
+                        today={familyToday}
+                        familyMembers={familyMembers}
+                        unitDefinitions={unitDefinitions}
+                    />
+                </div>
+            ) : null}
 
             {/* Timeline overflow warnings */}
             {showWarningConfirm && timelineWarnings.length > 0 && (

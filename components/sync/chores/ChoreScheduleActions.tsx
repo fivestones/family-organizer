@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { addDays, cancelPause, endChore, formatDay, nextDayWithoutPause, pauseChore, pauseStatus, resumeChore, type Chore, type ChoreSchedule, type Day } from '@/lib/data';
+import { addDays, choreStart, formatDay, nextDayWithoutPause, pauseStatus, repeats, type Chore, type Day, type ScheduleChange } from '@/lib/data';
 import { useFamilyDay } from '../useFamilyDay';
 
 // Pausing, ending and resuming a repeating chore, from its form. The rules are in the data layer and count in family
@@ -14,12 +14,12 @@ import { useFamilyDay } from '../useFamilyDay';
 
 interface ChoreScheduleActionsProps {
     chore: Chore;
-    onApplySchedulePatch: (patch: ChoreSchedule) => Promise<void> | void;
+    onChange: (change: ScheduleChange) => Promise<void> | void;
 }
 
 const formatDateLabel = (day: Day) => formatDay(day, { month: 'short', day: 'numeric', year: 'numeric' });
 
-export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: ChoreScheduleActionsProps) {
+export default function ChoreScheduleActions({ chore, onChange }: ChoreScheduleActionsProps) {
     const { today } = useFamilyDay();
     // The next day it would be due, from tomorrow on: the day a pause most likely ends.
     const usualReturn = useMemo(() => nextDayWithoutPause(chore, addDays(today, 1), today) ?? addDays(today, 1), [chore, today]);
@@ -32,14 +32,14 @@ export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: Ch
     const [resumeOnDate, setResumeOnDate] = useState<Day>(usualReturn);
     const [isSaving, setIsSaving] = useState(false);
 
-    const { kind, pauseState } = pauseStatus(chore, today);
+    const { kind, pauseState, endsFrom } = pauseStatus(chore, today);
     const title = chore.title || 'this chore';
 
     useEffect(() => {
         if (!pauseDialogOpen) return;
         const existing = chore.pauseState;
         if (pauseIntent === 'ended') {
-            setPauseStartDate(existing?.mode === 'open-ended' ? addDays(existing.pauseStartDate, -1) : today);
+            setPauseStartDate(endsFrom ? addDays(endsFrom, -1) : today);
             setResumeAutomatically(false);
             setPauseResumeDate(usualReturn);
             return;
@@ -47,34 +47,28 @@ export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: Ch
         setPauseStartDate(existing?.pauseStartDate || today);
         setResumeAutomatically(Boolean(existing?.resumeOnDate));
         setPauseResumeDate(existing?.resumeOnDate || usualReturn);
-    }, [chore, pauseDialogOpen, pauseIntent, today, usualReturn]);
+    }, [chore, endsFrom, pauseDialogOpen, pauseIntent, today, usualReturn]);
 
     useEffect(() => {
         if (resumeDialogOpen) setResumeOnDate(usualReturn);
     }, [resumeDialogOpen, usualReturn]);
 
-    if (!chore.rrule) return null;
+    if (!repeats(chore)) return null;
 
     const statusDescription = (() => {
+        if (kind === 'ends_later') return `Scheduled to end after ${formatDateLabel(addDays(endsFrom!, -1))}.`;
+        if (kind === 'ended') return `This chore is ended as of ${formatDateLabel(endsFrom!)}.`;
         if (!pauseState) return 'This recurring chore is active.';
         const { pauseStartDate: from, resumeOnDate: back } = pauseState;
-        switch (kind) {
-            case 'scheduled':
-                if (pauseState.intent === 'ended') return `Scheduled to end after ${formatDateLabel(addDays(from, -1))}.`;
-                return back ? `Scheduled pause from ${formatDateLabel(from)} to ${formatDateLabel(addDays(back, -1))}.` : `Scheduled pause beginning ${formatDateLabel(from)}.`;
-            case 'ended':
-                return `This chore is ended as of ${formatDateLabel(from)}.`;
-            case 'paused':
-                return back ? `Paused until ${formatDateLabel(back)}.` : `Paused since ${formatDateLabel(from)}.`;
-            default:
-                return 'The current pause window has completed.';
-        }
+        if (kind === 'pauses_later') return back ? `Scheduled pause from ${formatDateLabel(from)} to ${formatDateLabel(addDays(back, -1))}.` : `Scheduled pause beginning ${formatDateLabel(from)}.`;
+        if (kind === 'paused') return back ? `Paused until ${formatDateLabel(back)}.` : `Paused since ${formatDateLabel(from)}.`;
+        return 'The current pause window has completed.';
     })();
 
-    const save = async (patch: ChoreSchedule, close?: () => void) => {
+    const save = async (change: ScheduleChange, close?: () => void) => {
         try {
             setIsSaving(true);
-            await onApplySchedulePatch(patch);
+            await onChange(change);
             close?.();
         } finally {
             setIsSaving(false);
@@ -82,22 +76,21 @@ export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: Ch
     };
     const handlePauseSave = () =>
         save(
-            pauseIntent === 'ended'
-                ? endChore(chore, { lastDay: pauseStartDate, today })
-                : pauseChore(chore, { from: pauseStartDate, backOn: resumeAutomatically ? pauseResumeDate : null, today }),
+            pauseIntent === 'ended' ? { kind: 'end', lastDay: pauseStartDate } : { kind: 'pause', from: pauseStartDate, backOn: resumeAutomatically ? pauseResumeDate : null },
             () => setPauseDialogOpen(false)
         );
-    const handleResumeSave = () => save(resumeChore(chore, { on: resumeOnDate, today }), () => setResumeDialogOpen(false));
-    const handleCancelPause = () => save(cancelPause(chore, today));
+    const handleResumeSave = () => save({ kind: kind === 'ended' ? 'restart' : 'resume', on: resumeOnDate }, () => setResumeDialogOpen(false));
+    const handleCancelScheduled = () => save({ kind: endsLater ? 'cancel-end' : 'cancel-pause' });
 
     const openPauseEditor = (intent: 'paused' | 'ended') => {
         setPauseIntent(intent);
         setPauseDialogOpen(true);
     };
 
-    const showActiveActions = kind === 'none' || kind === 'completed';
+    const endsLater = kind === 'ends_later';
+    const showActiveActions = kind === 'none' || kind === 'pause_over';
     const showPausedActions = kind === 'paused' || kind === 'ended';
-    const showScheduledActions = kind === 'scheduled';
+    const showScheduledActions = kind === 'pauses_later' || endsLater;
     const resumeLabel = kind === 'ended' ? 'Restart chore' : 'Unpause';
 
     return (
@@ -123,12 +116,12 @@ export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: Ch
                             <Button
                                 type="button"
                                 variant="outline"
-                                onClick={() => openPauseEditor(pauseState?.intent === 'ended' ? 'ended' : 'paused')}
+                                onClick={() => openPauseEditor(endsLater ? 'ended' : 'paused')}
                             >
-                                {pauseState?.intent === 'ended' ? 'Edit end' : 'Edit pause'}
+                                {endsLater ? 'Edit end' : 'Edit pause'}
                             </Button>
-                            <Button type="button" variant="outline" onClick={handleCancelPause} disabled={isSaving}>
-                                {pauseState?.intent === 'ended' ? 'Cancel end' : 'Cancel pause'}
+                            <Button type="button" variant="outline" onClick={handleCancelScheduled} disabled={isSaving}>
+                                {endsLater ? 'Cancel end' : 'Cancel pause'}
                             </Button>
                         </>
                     ) : null}
@@ -164,7 +157,7 @@ export default function ChoreScheduleActions({ chore, onApplySchedulePatch }: Ch
                                 id="chore-pause-start"
                                 type="date"
                                 value={pauseStartDate}
-                                min={chore.startDate}
+                                min={choreStart(chore)}
                                 onChange={(event) => setPauseStartDate(event.target.value)}
                             />
                         </div>

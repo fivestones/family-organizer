@@ -1,6 +1,7 @@
 import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
 import { occurrencesBetween, toUtcDay } from '../chores/schedule';
-import type { Chore, Day } from '../chores/types';
+import type { Day } from '../chores/types';
+import { choreStart, repeats, type Scheduled } from '../chores/versions';
 import { isTaskDone, splitTaskDayBlocks } from './progress';
 import { tasksForDate } from './scheduler';
 import type { Task } from './types';
@@ -10,7 +11,7 @@ import type { Task } from './types';
 
 /** The chore's days, and the day the series starts. */
 export interface SeriesSchedule {
-    chore: Pick<Chore, 'startDate' | 'rrule' | 'exdates'>;
+    chore: Scheduled;
     seriesStartDate: Day | null;
 }
 
@@ -50,7 +51,7 @@ function anchorDate(seriesStartDate: Day | null): Date {
 
 /** The chore's `n`th day from the anchor, counting from nought. */
 function nthOccurrence(schedule: SeriesSchedule, n: number): Date | null {
-    if (!schedule.chore.rrule || n < 0) return null;
+    if (!repeats(schedule.chore) || n < 0) return null;
     const anchor = anchorDate(schedule.seriesStartDate);
     const far = new Date(anchor.getTime());
     far.setFullYear(far.getFullYear() + 5);
@@ -83,7 +84,7 @@ export interface ScheduleDrift {
 /** How far the live end is from the planned one, in the chore's days. */
 export function scheduleDrift(planned: Day | null, live: Day | null, schedule: SeriesSchedule): ScheduleDrift {
     const onTarget: ScheduleDrift = { status: 'on_target', days: 0, label: 'On target' };
-    if (!planned || !live || planned === live || !schedule.chore.rrule) return onTarget;
+    if (!planned || !live || planned === live || !repeats(schedule.chore)) return onTarget;
     const [earlier, later] = planned < live ? [planned, live] : [live, planned];
     const from = toUtcDay(earlier);
     from.setUTCDate(from.getUTCDate() + 1);
@@ -124,7 +125,7 @@ export interface TaskSchedulePreview {
  * asking the same scheduler the checklist uses which day shows it.
  */
 export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Task[], pullForwardCount = 0): Record<string, TaskSchedulePreview> {
-    if (!schedule.chore.rrule) return {};
+    if (!repeats(schedule.chore)) return {};
     const blocks = taskDayBlocks(tasks);
     if (blocks.length === 0) return {};
 
@@ -134,7 +135,7 @@ export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Ta
         result[task.id] = { plannedDateKey: null, projectedDateKey: null, completedDateKey };
     }
 
-    const plannedAnchor = toUtcDay(schedule.seriesStartDate || schedule.chore.startDate);
+    const plannedAnchor = toUtcDay(schedule.seriesStartDate || choreStart(schedule.chore));
     const plannedFar = new Date(plannedAnchor.getTime());
     plannedFar.setUTCFullYear(plannedFar.getUTCFullYear() + 5);
     const planned = occurrencesBetween(schedule.chore, plannedAnchor, plannedFar);

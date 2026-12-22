@@ -1,10 +1,10 @@
-import { readChoreDay, toChoreDay } from '../powersync/chores';
+import { CHORE_TABLES, readChoreDay, toChoreDay } from '../powersync/chores';
 import { currentDevice } from '../powersync/current';
 import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
 import { all, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
-import type { Chore, ChoreCompletion, Day, Routine, RoutineMarkerStatus } from './types';
+import type { ChoreCompletion, ChoreOnDay, Day, Routine, RoutineMarkerStatus } from './types';
 
 // The chore board: everything the day list, the countdown and the sequence view draw a day from, read at one
 // moment. Which chores fall due that day, and for whom, is worked out from it by `schedule.ts`.
@@ -15,8 +15,8 @@ type MarkerRow = ClientDatabase['routine_marker_statuses'];
 
 export interface ChoreBoard {
     day: Day;
-    /** Every chore, with who it is assigned to, in the family's order. */
-    chores: readonly Chore[];
+    /** Every chore as it is on the day, in the family's order. */
+    chores: readonly ChoreOnDay[];
     /** What has been done about each on the day. */
     completions: readonly ChoreCompletion[];
     /** Every routine, with its chores in order. */
@@ -88,7 +88,7 @@ const emptyBoard = (day: Day): ChoreBoard => ({ day, chores: [], completions: []
 export function useChoreBoard(day: Day, options?: ReadOptions): QueryResult<ChoreBoard> {
     return useLiveRead(
         currentDevice().db,
-        ['chores', 'chore_time_off', 'chore_assignees', 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses'],
+        [...CHORE_TABLES, 'chore_completions', 'routines', 'routine_steps', 'routine_marker_statuses'],
         (reader) => readChoreBoard(reader, day),
         (raw) => toChoreBoard(day, raw),
         emptyBoard(day),

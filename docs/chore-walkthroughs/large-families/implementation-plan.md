@@ -164,15 +164,15 @@ The cause is structural. `chore_assignees` and the chore's own columns hold one 
    - weight, reward type, amount and currency;
    - who made the version, and when.
 
-   `chore_version_assignees` holds each version's people and their order. A version also stores the person its rotation starts with, worked out at save time and never inferred later.
+   A version holds only what changed on its day. A field left empty is as it was the day before. The people are one ordered list on the version, because of two parents' lists the later must win whole. A version also stores the person its rotation starts with, worked out at save time and never inferred later.
 
    There is one version per job and first day. Build its id from the two, as the join tables do, so two devices that edit the same job from the same day write one row, and each field keeps its latest value.
 
    A forward migration makes each chore's present columns into version 1, effective from its start date, and drops `chore_assignees`. Update the Postgres types, publication, sync configuration, device schema, write rules and the Instant mapping, as CLAUDE.md lists.
-2. **The schedule reads the version for each day.** A job's occurrences are those of each version, between its effective date and the next version's. Rotation counts from the version's anchor and its starting person.
+2. **The schedule reads the version for each day.** A job's occurrences are those of each version, between its effective date and the next version's. Rotation counts from the version's first day and its starting person, in blocks that line up with the repeat's start.
 3. **The form asks "From when?".** Beside Save, "Applies from" starts on the family's today. It allows any day back to the job's start, and any future day, so a new school term can be set up ahead. The form shows the job as it is on the day chosen. The preview lists the past days that change, and whose pay moves in a paid period ("A correction will be offered at payday"). A note on the form says that title, description and time of day change every day.
-4. **An edit carries through later versions.** The fields a parent changed are written to the version for that day, and to each later version that did not change the same field itself. So a new weight from April 1 also holds after the people changed on April 18, and a weight already planned for May 1 stays. The preview names any later change that stays: "A change from Saturday, May 1 is already planned."
-5. **Settlement follows the versions.** `assignedWeight` and `creditOf` read the version in force on each day. A settled period then changes only when a version, a time off or a checkoff is dated into it. The settled branch can recompute in full instead of patching the time-off weight (settlement.ts:341–342 and 420). Drop `allowance_settlements.time_off_weight`. A correction's label names the cause: "Wash the pans changed from Mon, Apr 12", "Time off for Thomas", or "Done after it was settled".
+4. **An edit carries through later versions.** The fields a parent changed are written to the version for that day alone, and hold until a later version that changed the same field itself. So a new weight from April 1 also holds after the people changed on April 18, and a weight already planned for May 1 stays. The preview names any later change that stays: "A change from Saturday, May 1 is already planned."
+5. **Settlement follows the versions.** `assignedWeight` and `creditOf` read the version in force on each day. A settled period then changes only when a version, a time off or a checkoff is dated into it. The settled branch recomputes in full instead of patching the time-off weight (settlement.ts:341–342 and 420). Drop `allowance_settlements.time_off_weight`, and record in `assigned_weights` what each job put into the total, so a correction can name the job that changed. A job that is deleted keeps its part, so its settled pay stays. A correction's label names the cause: "Wash the pans changed from Mon, Apr 12", "Time off for Thomas", or "Done after it was settled".
 6. **Ending a job is a version too.** "Stop from" writes a version with no further occurrences, so the job's history stays. Scope 4's end dates build on this instead of editing the rule.
 
 **Pass when:**
@@ -480,3 +480,21 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *Shared parts copied.* The sidebar's member row and the pop-up messages have their own copies on the new screens, for "XP today" and for a name on the button that closes a message.
 
 *Checks.* The browser test's big day has 65 jobs for eight children. At 390 px nothing reaches past the screen's edge and every button has a name. The day list, chore, routine, countdown, task series and dashboard specs passed in Chromium, Firefox and WebKit (109 passed, 2 skipped in WebKit), and so did every unit test.
+
+**Section 5 · Edits from a date** (December 22, 2026). The work changed how versions are stored, and steps 1, 2, 4 and 5 above now say how. What the app does is as planned.
+
+*Storage.* Copying a parent's change into every later version would have needed both devices to agree on which later versions there were. A version now holds only what changed on its day, and reading a day puts them together. An edit writes one row, and two devices that change different things about the same job from the same day both keep their change.
+
+*The Brennans.* Replaying their walkthrough from its own records gives the numbers above to the penny: Anna 69 of 103 (£16.08), Grace 254 of 305 (£18.32), Patrick 124 of 217 (£13.71). No day before April 18 differs from the list they saw that morning, and March offers no correction. Dated March 15, the same edit offers three: Anna −£0.79, Patrick +£0.87 and Grace −£0.48.
+
+*Work already done still counts.* When a past day's job moves to someone else, whoever did it keeps the credit, as before. A child whose finished work moves away can therefore come out above 100%, and is offered the difference. The form shows the days before saving, and a parent can skip the correction.
+
+*Pauses and ends.* A pause with no end, and "End chore", used to cut the repeat rule short and keep the old finish beside it. Neither touches the rule now. An end is a version, so "End scheduled" has its own label on the list of all chores, where it used to read "Pause scheduled". The import and the migration give each cut rule its finish back.
+
+*Rotations.* Adding or removing someone used to reset a rotation to the family's order. It now keeps the order that was set, with a new person at the end.
+
+*Deleted jobs.* Deleting an old job no longer takes back pay for a period already settled.
+
+*What is left.* If two parents, both offline, change one job's repeat from the same day and one of them makes it a one-time job, the other's repeat rule stays. Either can set it again.
+
+*Checks.* The import rehearsal passed on the latest export: 40 chores became 40 versions. A test converts chores in the old shape, with every kind of pause and end. Tests cover a weight change from a date, two devices editing one job, an edit saved offline, stopping and restarting a job, and corrections paid by the server. Two new browser tests hand a job over from a day with no network, and move a day in a paid week and put it right at payday. They passed with the chore, day list, allowance, routine, task series, countdown and dashboard specs in Chromium, Firefox and WebKit (151 passed, 2 skipped in WebKit, as before). Looking for changed jobs across three years of weekly settlements (40 jobs, five children) took 0.1 to 0.35 seconds on David's Mac; it has not been timed on a phone.

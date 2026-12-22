@@ -1,21 +1,22 @@
 import { RRule, RRuleSet } from 'rrule';
-import type { Chore, ChoreCompletion, Day } from './types';
+import { addDays, dayToDate } from './family-day';
+import type { Chore, ChoreCompletion, ChoreTerms, Day } from './types';
+import { choreStart, stretchesOf, stretchOn, termsOn, type Scheduled, type Stretch } from './versions';
 
 // When a chore falls due, and whose turn it is.
 //
-// A chore with no rule is due once, on its start day. One with a rule is due on each day the rule gives, less its
-// skipped days. A rotating chore is due for one of its assignees at a time, in the order they are assigned: the
-// next each day, week or month the chore falls due, counted from its start.
+// Each of a chore's days is worked out from the version of it in force that day. With no rule it is due once, on its
+// start day. With one it is due on each day the rule gives, less its skipped days and any it is paused or ended for. A
+// rotating chore is due for one of its assignees at a time, in the order they are assigned: the next each day, week or
+// month the chore falls due.
 //
 // Days are handled as dates at UTC midnight, as the day list draws them. Working out a rule's days is the costly
 // part, so recent answers are kept.
 
 const SET_CACHE_LIMIT = 128;
 const RANGE_CACHE_LIMIT = 256;
-const ROTATION_CACHE_LIMIT = 512;
 const setCache = new Map<string, RRuleSet | null>();
 const rangeCache = new Map<string, number[]>();
-const rotationCache = new Map<string, number>();
 
 /** Reads a kept answer, and marks it as the most recently used. */
 function recall<T>(cache: Map<string, T>, key: string): T | undefined {
@@ -46,8 +47,6 @@ export function dayKey(date: Date): Day {
     return toUtcDay(date).toISOString().slice(0, 10);
 }
 
-const isSameUtcDay = (left: Date, right: Date) => dayKey(left) === dayKey(right);
-
 /** A skipped day as `YYYY-MM-DD`, from however it was written. */
 function skippedDay(value: string): Day | null {
     const trimmed = String(value || '').trim();
@@ -62,20 +61,21 @@ function skippedDays(exdates: readonly string[]): Day[] {
     return Array.from(new Set(exdates.map(skippedDay).filter((day): day is Day => day !== null))).sort();
 }
 
-type Schedule = Pick<Chore, 'rrule' | 'startDate' | 'exdates'>;
+/** One rule, and the days skipped from it. */
+type Repeat = Pick<ChoreTerms, 'rrule' | 'startDate'> & Pick<Chore, 'exdates'>;
 
-const ruleOf = (chore: Schedule) =>
+const ruleOf = (chore: Pick<Repeat, 'rrule'>) =>
     String(chore.rrule || '')
         .replace(/^RRULE:/i, '')
         .trim();
 
-function scheduleKey(chore: Schedule): string | null {
+function scheduleKey(chore: Repeat): string | null {
     const rule = ruleOf(chore);
     if (!rule) return null;
     return JSON.stringify([rule, dayKey(new Date(chore.startDate)), skippedDays(chore.exdates)]);
 }
 
-function occurrenceSet(chore: Schedule): RRuleSet | null {
+function occurrenceSet(chore: Repeat): RRuleSet | null {
     const key = scheduleKey(chore);
     if (key === null) return null;
     const kept = recall(setCache, key);
@@ -92,8 +92,8 @@ function occurrenceSet(chore: Schedule): RRuleSet | null {
     }
 }
 
-/** The days between two dates, both included, that a chore falls due. */
-export function occurrencesBetween(chore: Schedule, start: Date, end: Date): Date[] {
+/** The days between two dates, both included, that one rule gives. */
+function repeatDays(chore: Repeat, start: Date, end: Date): Date[] {
     const from = toUtcDay(start);
     const to = toUtcDay(end);
     if (to.getTime() < from.getTime()) return [];
@@ -124,87 +124,111 @@ export function occurrencesBetween(chore: Schedule, start: Date, end: Date): Dat
     return days;
 }
 
-/** How many turns a rotation has moved on by `date`: one per day, week or month in which the chore fell due. */
-function rotationIndex(chore: Pick<Chore, 'rrule' | 'startDate' | 'exdates' | 'rotationType'>, date: Date): number {
-    if (chore.rotationType === 'none') return 0;
-    const start = toUtcDay(chore.startDate);
-    const on = toUtcDay(date);
-    const schedule = scheduleKey(chore);
-    const key = schedule ? JSON.stringify([schedule, chore.rotationType, on.getTime()]) : null;
-    if (key) {
-        const kept = recall(rotationCache, key);
-        if (kept !== undefined) return kept;
-    }
-
-    const days = occurrencesBetween(chore, start, on);
-    let index = 0;
-    if (days.length > 0) {
-        if (chore.rotationType === 'daily') {
-            index = days.length - 1;
-        } else if (chore.rotationType === 'weekly') {
-            index = new Set(days.map((day) => Math.floor(Math.floor((day.getTime() - start.getTime()) / 86400000) / 7))).size - 1;
-        } else {
-            index = new Set(days.map((day) => (day.getUTCFullYear() - start.getUTCFullYear()) * 12 + (day.getUTCMonth() - start.getUTCMonth()))).size - 1;
-        }
-    }
-    index = Math.max(0, index);
-    return key ? keep(rotationCache, key, index, ROTATION_CACHE_LIMIT) : index;
+/** The last day of a stretch on which its chore may be due; `null` when there is none to it. An open pause stops it. */
+function lastDayOf(chore: Scheduled, stretch: Stretch): Day | null {
+    const pausedFrom = chore.pauseState?.mode === 'open-ended' ? chore.pauseState.pauseStartDate : null;
+    const end = stretch.until && pausedFrom ? (stretch.until < pausedFrom ? stretch.until : pausedFrom) : (stretch.until ?? pausedFrom);
+    return end && addDays(end, -1);
 }
 
-// Replay from the anchor, even for a one-day view. Keep the actual holder within a week or month.
-// If everyone is away, leave the cursor in place until someone can take the job.
-const availableTurns = new Map<string, Map<Day, string | null>>();
-function availableTurn(chore: Chore, on: Date): string | null {
-    const key = JSON.stringify([scheduleKey(chore), chore.rotationType, chore.assigneeIds, chore.timeOff]);
-    const prior = recall(availableTurns, key);
-    const target = dayKey(on);
-    if (prior?.has(target)) return prior.get(target)!;
-    const turns = new Map<Day, string | null>();
-    const start = toUtcDay(chore.startDate);
-    const people = chore.assigneeIds;
-    let cursor = 0;
+const repeatOf = (chore: Scheduled, stretch: Stretch): Repeat => ({ rrule: stretch.terms.rrule, startDate: stretch.terms.startDate, exdates: chore.exdates });
+
+/** The days between two dates, both included, that a chore falls due. */
+export function occurrencesBetween(chore: Scheduled, start: Date, end: Date): Date[] {
+    const days: Date[] = [];
+    stretchesOf(chore.versions).forEach((stretch, index) => {
+        if (stretch.terms.isEnded) return;
+        const lastDay = lastDayOf(chore, stretch);
+        const from = index === 0 ? start : new Date(Math.max(toUtcDay(start).getTime(), dayToDate(stretch.from).getTime()));
+        const to = lastDay ? new Date(Math.min(toUtcDay(end).getTime(), dayToDate(lastDay).getTime())) : end;
+        if (toUtcDay(from).getTime() <= toUtcDay(to).getTime()) days.push(...repeatDays(repeatOf(chore, stretch), from, to));
+    });
+    return days;
+}
+
+/** Which day, week or month of a rotation a day is in. Weeks are counted from the chore's start. */
+function blockOf(terms: ChoreTerms, day: Date): number {
+    if (terms.rotationType === 'monthly') return day.getUTCFullYear() * 12 + day.getUTCMonth();
+    const offset = Math.round((day.getTime() - toUtcDay(terms.startDate).getTime()) / 86400000);
+    return terms.rotationType === 'weekly' ? Math.floor(offset / 7) : offset;
+}
+
+interface Turns {
+    /** The last day they have been worked out to. */
+    through: Day;
+    holders: Map<Day, string | null>;
+}
+const turnsOf = new WeakMap<object, Map<Day, Turns>>();
+/** Turns are worked out this far past the day asked for, so that a list of days asks once. */
+const TURNS_AHEAD_DAYS = 62;
+
+const rotates = (terms: ChoreTerms) => Boolean(terms.rrule) && terms.rotationType !== 'none' && !terms.isUpForGrabs && terms.assigneeIds.length > 0;
+
+/**
+ * Whose turn a day is. The turns are played forward from the day they began, even for one day's answer, so that a week
+ * or a month stays with whoever holds it. With everyone away the turn waits until someone can take it.
+ */
+function turnOn(chore: Scheduled, on: Date): string | null {
+    const day = dayKey(on);
+    const first = stretchOn(chore.versions, day);
+    const known = turnsOf.get(chore) ?? new Map<Day, Turns>();
+    turnsOf.set(chore, known);
+    const had = known.get(first.turnsFrom);
+    if (had && day <= had.through) return had.holders.get(day) ?? null;
+
+    // Nothing about whose turn it is changes between one stretch that begins the turns again and the next.
+    const people = first.terms.assigneeIds;
+    const away = (id: string, when: Day) => chore.timeOff?.some((time) => time.memberId === id && time.firstDay <= when && when < time.returnDay);
+    const holders = new Map<Day, string | null>();
+    const through = addDays(day, TURNS_AHEAD_DAYS);
+    const next = stretchesOf(chore.versions).find((stretch) => stretch.from > day && stretch.turnsFrom !== first.turnsFrom);
+    const last = next && next.from <= through ? addDays(next.from, -1) : through;
+    let cursor = Math.max(0, first.startsWith ? people.indexOf(first.startsWith) : 0);
     let holder = -1;
-    let block = -1;
-    for (const date of occurrencesBetween(chore, start, on)) {
-        const day = dayKey(date);
-        const offset = Math.round((date.getTime() - start.getTime()) / 86400000);
-        const index =
-            chore.rotationType === 'weekly'
-                ? Math.floor(offset / 7)
-                : chore.rotationType === 'monthly'
-                  ? date.getUTCFullYear() * 12 + date.getUTCMonth()
-                  : offset;
-        const away = (id: string) => chore.timeOff?.some((t) => t.memberId === id && t.firstDay <= day && day < t.returnDay);
-        if (block !== index || holder < 0 || away(people[holder]!)) {
+    let block = Number.NaN;
+    for (const date of occurrencesBetween(chore, dayToDate(first.turnsFrom), dayToDate(last))) {
+        const due = dayKey(date);
+        const index = blockOf(first.terms, date);
+        if (block !== index || holder < 0 || away(people[holder]!, due)) {
             block = index;
             holder = -1;
-            for (let i = 0; i < people.length; i++) {
-                const candidate = (cursor + i) % people.length;
-                if (!away(people[candidate]!)) {
-                    holder = candidate;
-                    cursor = (holder + 1) % people.length;
-                    break;
-                }
+            for (let step = 0; step < people.length; step += 1) {
+                const candidate = (cursor + step) % people.length;
+                if (away(people[candidate]!, due)) continue;
+                holder = candidate;
+                cursor = (holder + 1) % people.length;
+                break;
             }
         }
-        turns.set(day, holder < 0 ? null : people[holder]!);
+        holders.set(due, holder < 0 ? null : people[holder]!);
     }
-    keep(availableTurns, key, turns, ROTATION_CACHE_LIMIT);
-    return turns.get(target) ?? null;
+    known.set(first.turnsFrom, { through: last < day ? day : last, holders });
+    return holders.get(day) ?? null;
 }
 
-/** Resolve availability block by block. Optional jobs never rotate. */
-export function assigneesOn(chore: Chore, date: Date): string[] {
-    const on = toUtcDay(date);
-    if (occurrencesBetween(chore, on, on).length === 0) return [];
+/** Whom a chore falls to on a day it is due. */
+export function peopleOn(chore: Scheduled, on: Date): string[] {
     const day = dayKey(on);
-    if (!ruleOf(chore) || chore.rotationType === 'none' || chore.isUpForGrabs || !chore.assigneeIds.length)
-        return chore.assigneeIds.filter((id) => !chore.timeOff?.some((t) => t.memberId === id && t.firstDay <= day && day < t.returnDay));
-    const turn = chore.timeOff?.length ? availableTurn(chore, on) : chore.assigneeIds[rotationIndex(chore, on) % chore.assigneeIds.length];
-    return turn ? [turn] : [];
+    const terms = termsOn(chore, day);
+    if (rotates(terms)) {
+        const turn = turnOn(chore, on);
+        return turn ? [turn] : [];
+    }
+    return terms.assigneeIds.filter((id) => !chore.timeOff?.some((time) => time.memberId === id && time.firstDay <= day && day < time.returnDay));
 }
 
-export function isDueOn(chore: Chore, date: Date): boolean {
+/** Whom a chore falls to on a day: nobody when it is not due. */
+export function assigneesOn(chore: Scheduled, date: Date): string[] {
+    const on = toUtcDay(date);
+    return occurrencesBetween(chore, on, on).length === 0 ? [] : peopleOn(chore, on);
+}
+
+/** The days between two dates, both included, that a chore falls to someone. */
+export function daysFor(chore: Scheduled, memberId: string, start: Date, end: Date): Date[] {
+    return occurrencesBetween(chore, start, end).filter((day) => peopleOn(chore, day).includes(memberId));
+}
+
+export function isDueOn(chore: Scheduled, date: Date): boolean {
     return assigneesOn(chore, date).length > 0;
 }
 
@@ -212,9 +236,9 @@ export function isDueOn(chore: Chore, date: Date): boolean {
 export const isDone = (completion: Pick<ChoreCompletion, 'completedAt'>) => completion.completedAt !== null;
 
 /** Whether `people` have nothing left to do of a chore on a day: each has done it, or it was up for grabs and someone has. */
-export function isDoneBy(chore: Pick<Chore, 'id' | 'isUpForGrabs'>, completions: readonly ChoreCompletion[], day: Day, people: readonly string[]): boolean {
+export function isDoneBy(chore: Pick<Chore, 'id' | 'versions'>, completions: readonly ChoreCompletion[], day: Day, people: readonly string[]): boolean {
     const done = completions.filter((completion) => completion.choreId === chore.id && completion.dateDue === day && isDone(completion));
-    if (chore.isUpForGrabs) return done.length > 0;
+    if (termsOn(chore, day).isUpForGrabs) return done.length > 0;
     return people.length > 0 && people.every((person) => done.some((completion) => completion.completedBy === person));
 }
 
@@ -263,13 +287,14 @@ export function xpForDay(chores: readonly Chore[], completions: readonly ChoreCo
     }
 
     for (const chore of chores) {
-        if (chore.rewardType === 'fixed') continue;
-        const weight = Number(chore.weight || 0);
+        const terms = termsOn(chore, day);
+        if (terms.rewardType === 'fixed') continue;
+        const weight = Number(terms.weight || 0);
         if (!Number.isFinite(weight) || weight === 0) continue;
         const done = doneByChore.get(chore.id) ?? [];
         const assigned = assigneesOn(chore, date);
 
-        if (chore.isUpForGrabs) {
+        if (terms.isUpForGrabs) {
             const winner = firstCompletion(done);
             if (winner) {
                 const entry = tally[winner.completedBy];
@@ -298,22 +323,40 @@ export function xpForDay(chores: readonly Chore[], completions: readonly ChoreCo
 }
 
 /** The last day a chore ever falls due; `null` when it goes on without end, or never falls due at all. */
-export function lastOccurrence(chore: Schedule): Date | null {
-    const rule = ruleOf(chore);
-    if (!rule) return toUtcDay(chore.startDate);
-    if (!/(^|;)(COUNT|UNTIL)=/i.test(rule)) return null;
-    const days = occurrenceSet(chore)?.all() ?? [];
-    return days.length > 0 ? toUtcDay(days[days.length - 1]!) : null;
+export function lastOccurrence(chore: Scheduled): Date | null {
+    const stretches = stretchesOf(chore.versions);
+    for (let index = stretches.length - 1; index >= 0; index -= 1) {
+        const stretch = stretches[index]!;
+        if (stretch.terms.isEnded) continue;
+        const repeat = repeatOf(chore, stretch);
+        const lastDay = lastDayOf(chore, stretch);
+        const from = index === 0 ? repeat.startDate : stretch.from;
+        const rule = ruleOf(repeat);
+        if (!lastDay && rule && !/(^|;)(COUNT|UNTIL)=/i.test(rule)) return null;
+        const set = occurrenceSet(repeat);
+        const last = set ? (lastDay ? set.before(dayToDate(lastDay), true) : (set.all().pop() ?? null)) : rule ? null : toUtcDay(repeat.startDate);
+        if (last && dayKey(last) >= from && (!lastDay || dayKey(last) <= lastDay)) return toUtcDay(last);
+    }
+    return null;
 }
 
 /** The first day after `date`, or from it when `inclusive`, that a chore falls due; `null` when it never does again. */
-export function nextOccurrence(chore: Schedule, date: Date, inclusive = false): Date | null {
-    const from = toUtcDay(date);
-    const set = occurrenceSet(chore);
-    if (!set) {
-        if (ruleOf(chore)) return null;
-        const day = toUtcDay(chore.startDate);
-        return (inclusive ? day.getTime() >= from.getTime() : day.getTime() > from.getTime()) ? day : null;
+export function nextOccurrence(chore: Scheduled, date: Date, inclusive = false): Date | null {
+    const earliest = inclusive ? dayKey(date) : addDays(dayKey(date), 1);
+    let index = -1;
+    for (const stretch of stretchesOf(chore.versions)) {
+        index += 1;
+        if (stretch.terms.isEnded) continue;
+        const lastDay = lastDayOf(chore, stretch);
+        const from = index > 0 && stretch.from > earliest ? stretch.from : earliest;
+        if (lastDay && lastDay < from) continue;
+        const repeat = repeatOf(chore, stretch);
+        const set = occurrenceSet(repeat);
+        const next = set ? set.after(dayToDate(from), true) : !ruleOf(repeat) && repeat.startDate >= from ? toUtcDay(repeat.startDate) : null;
+        if (next && (!lastDay || dayKey(next) <= lastDay)) return toUtcDay(next);
     }
-    return set.after(from, inclusive) ?? null;
+    return null;
 }
+
+/** The first day a chore ever falls due. */
+export const firstOccurrence = (chore: Scheduled): Date | null => nextOccurrence(chore, dayToDate(choreStart(chore)), true);

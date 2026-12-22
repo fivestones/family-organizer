@@ -5,7 +5,8 @@ import type { ClientDatabase } from '../powersync/schema';
 import { all, flag, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
 import { upForGrabsClaims } from './allowance';
-import { addDays } from './family-day';
+import { addDays, dayToDate } from './family-day';
+import type { SettledPeriod } from './edits';
 import { basePartsOf, memberPeriods, versionOn, type AllowanceSchedule, type AllowanceTerms, type Payday } from './payday';
 import {
     baseOf,
@@ -20,14 +21,17 @@ import {
     type SettlementItem,
     type UnitAmounts,
 } from './settlement';
+import { dayKey, occurrencesBetween, peopleOn } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
+import { stretchesOf, termsOn, worthOf } from './versions';
 
 // What allowance distribution works from: each member's periods still to pay, and each period already settled
 // whose work has changed since, with what it takes to work each of them out.
 //
 // A family's history grows every week, and most of it is settled and unchanged, so it is not all read. First the
 // days that might need a look: work done that no settlement has seen, and work a settlement counted that no longer
-// stands as it did. Then only the periods those days fall in, and each member's periods from their last payday on.
+// stands as it did, or no longer counts for what it did. Then only the periods those days fall in, the settled ones
+// whose chores now give someone more or less to do, and each member's periods from their last payday on.
 
 type CompletionRow = ClientDatabase['chore_completions'];
 type SettlementRow = ClientDatabase['allowance_settlements'];
@@ -124,7 +128,7 @@ export function toSettlementRow(row: SettlementRow): Settlement {
         outcome: row.outcome === 'skipped' || row.outcome === 'legacy' ? row.outcome : 'paid',
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
         baseParts: Array.isArray(parts) ? (parts as BasePart[]) : null,
-        timeOffWeight: row.time_off_weight ?? 0,
+        assignedWeights: amounts(row.assigned_weights),
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: amounts(row.entitlement),
@@ -169,6 +173,80 @@ function latestOf(settlements: readonly Settlement[]): Map<string, Settlement> {
     return latest;
 }
 
+/** The settled periods for which a chore now gives the member more or less to do than was recorded, by settlement. */
+function reassignedSince(chores: readonly Chore[], settlements: readonly Settlement[]): Set<string> {
+    const recorded = settlements.filter((settlement) => settlement.assignedWeights);
+    const changed = new Set<string>();
+    if (recorded.length === 0) return changed;
+    const periodsOf = new Map<string, Settlement[]>();
+    for (const settlement of recorded) periodsOf.set(settlement.familyMemberId, [...(periodsOf.get(settlement.familyMemberId) ?? []), settlement]);
+    const first = recorded.reduce((day, { periodStart }) => (periodStart < day ? periodStart : day), recorded[0]!.periodStart);
+    const last = recorded.reduce((day, { periodEnd }) => (periodEnd > day ? periodEnd : day), recorded[0]!.periodEnd);
+    for (const chore of chores) {
+        // Each chore's days are gone through once for everyone, not once for each person and period.
+        const weights = new Map<string, number>();
+        for (const date of occurrencesBetween(chore, dayToDate(first), dayToDate(last))) {
+            const day = dayKey(date);
+            const terms = termsOn(chore, day);
+            if (terms.isUpForGrabs || !terms.weight) continue;
+            for (const person of peopleOn(chore, date)) {
+                const period = periodsOf.get(person)?.find(({ periodStart, periodEnd }) => periodStart <= day && day <= periodEnd);
+                if (period) weights.set(period.id, (weights.get(period.id) ?? 0) + terms.weight);
+            }
+        }
+        for (const settlement of recorded) if ((settlement.assignedWeights![chore.id] ?? 0) !== (weights.get(settlement.id) ?? 0)) changed.add(settlement.id);
+    }
+    return changed;
+}
+
+/** The days on which work a settlement counted would now count for something else. */
+async function reworthedDays(reader: Reader, chores: readonly Chore[]): Promise<Day[]> {
+    // The worths each chore was settled at, and the days each was given for. Only a chore with one that no longer
+    // holds on all of those days has its work looked through.
+    const settledAt = await all(
+        reader,
+        sqlFor
+            .selectFrom('allowance_settlement_items as item')
+            .select((select) => ['item.chore_id', 'item.weight', 'item.reward_amount', 'item.reward_unit', select.fn.min('item.date_due').as('first'), select.fn.max('item.date_due').as('last')])
+            .groupBy(['item.chore_id', 'item.weight', 'item.reward_amount', 'item.reward_unit'])
+    );
+    const byId = new Map(chores.map((chore) => [chore.id, chore]));
+    type Counted = { weight: number | null; reward_amount: number | null; reward_unit: string | null };
+    const holds = (terms: Parameters<typeof worthOf>[0], item: Counted) => {
+        const now = worthOf(terms);
+        return now.weight === (item.weight ?? 0) && (now.reward?.amount ?? null) === item.reward_amount && (now.reward?.unit ?? null) === (item.reward_unit?.trim().toUpperCase() ?? null);
+    };
+    const changed = new Set<string>();
+    for (const row of settledAt) {
+        const chore = byId.get(row.chore_id ?? '');
+        if (!chore || !row.first || !row.last) continue;
+        const during = stretchesOf(chore.versions).filter((stretch, index) => (index === 0 || stretch.from <= row.last!) && (!stretch.until || stretch.until > row.first!));
+        if (during.some((stretch) => !holds(stretch.terms, row))) changed.add(chore.id);
+    }
+    if (changed.size === 0) return [];
+    const items = await all(
+        reader,
+        sqlFor
+            .selectFrom('allowance_settlement_items as item')
+            .innerJoin('allowance_settlements as settlement', 'settlement.id', 'item.settlement_id')
+            .select(['item.chore_id', 'item.date_due', 'item.weight', 'item.reward_amount', 'item.reward_unit'])
+            .where('item.chore_id', 'in', Array.from(changed))
+            .where('settlement.assigned_weights', 'is not', null)
+            .where((eb) =>
+                eb(
+                    'settlement.revision',
+                    '=',
+                    eb
+                        .selectFrom('allowance_settlements as later')
+                        .select((select) => select.fn.max('later.revision').as('revision'))
+                        .whereRef('later.family_member_id', '=', 'settlement.family_member_id')
+                        .whereRef('later.period_start', '=', 'settlement.period_start')
+                )
+            )
+    );
+    return Array.from(new Set(items.filter((item) => item.date_due && !holds(termsOn(byId.get(item.chore_id!)!, item.date_due), item)).map((item) => item.date_due!)));
+}
+
 export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<RawAllowanceBoard> {
     const chores = await readChores(reader);
     const choreList = toChores(chores);
@@ -187,14 +265,14 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
     const changedDays = new Set<Day>();
 
     // Claims on a chore up for grabs that someone else also claimed: who won is decided among them all.
+    const claimable = choreList.filter((chore) => stretchesOf(chore.versions).some((stretch) => stretch.terms.isUpForGrabs)).map((chore) => chore.id);
     const contested = (
         await all(
             reader,
             sqlFor
                 .selectFrom('chore_completions as c')
-                .innerJoin('chores as chore', 'chore.id', 'c.chore_id')
                 .selectAll('c')
-                .where('chore.is_up_for_grabs', '=', 1)
+                .where('c.chore_id', 'in', claimable.length > 0 ? claimable : [''])
                 .where('c.completed_at', 'is not', null)
                 .where((eb) => eb.or([eb('c.not_done', 'is', null), eb('c.not_done', '<>', 1)]))
                 .where((eb) =>
@@ -226,12 +304,13 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
     for (const row of unseen) if (row.date_due && !beaten.has(row.id)) changedDays.add(row.date_due);
 
     // Work the latest settlement of its period counted that no longer stands as it did: undone, gone, someone
-    // else's, done since, or its fixed reward no longer someone else's.
+    // else's, done since, or its fixed reward no longer someone else's. A removed chore's work stays as it was paid.
     const drifted = await all(
         reader,
         sqlFor
             .selectFrom('allowance_settlement_items as item')
             .innerJoin('allowance_settlements as settlement', 'settlement.id', 'item.settlement_id')
+            .innerJoin('chores as chore', 'chore.id', 'item.chore_id')
             .leftJoin('chore_completions as c', 'c.id', 'item.completion_id')
             .select(['item.completion_id', 'item.date_due', 'item.done'])
             .where((eb) =>
@@ -295,6 +374,9 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         changedDays.add(row.date_due);
     }
 
+    for (const day of await reworthedDays(reader, choreList)) changedDays.add(day);
+    const reassigned = reassignedSince(choreList, Array.from(latest.values()));
+
     // The last day each member's work was paid for before settlements were kept.
     const lastAwarded = await all(
         reader,
@@ -313,7 +395,7 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         const mine = Array.from(latest.values()).filter((settlement) => settlement.familyMemberId === member.id);
         for (const settlement of mine) {
             if (
-                settlement.timeOffWeight || choreList.some(c => c.timeOff?.some(t => t.firstDay <= settlement.periodEnd)) ||
+                reassigned.has(settlement.id) ||
                 (versionOn(terms, settlement.periodEnd)?.id ?? null) !== latestTermsIn(settlement.baseParts) ||
                 days.some((day) => day >= settlement.periodStart && day <= settlement.periodEnd)
             ) {
@@ -410,14 +492,15 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         const { completed_by: memberId, date_due: day, chore_id: choreId } = row;
         if (!day || !memberId || day > asOf || beaten.has(row.id)) continue;
         const chore = choreList.find((c) => c.id === choreId);
-        if (!chore?.isUpForGrabs || chore.rewardType !== 'fixed' || !chore.rewardAmount || !chore.rewardCurrency) continue;
+        const reward = chore && worthOf(termsOn(chore, day)).reward;
+        if (!chore || !reward) continue;
         if (periods.some((p) => p.memberId === memberId && p.periodStart <= day && p.periodEnd >= day)) continue;
         if (settlements.some((s) => s.familyMemberId === memberId && s.periodStart <= day && s.periodEnd >= day)) continue;
         const paid = await all(
             reader,
             sqlFor.selectFrom('allowance_reward_payments').select('completion_id').where('chore_id', '=', chore.id).where('date_due', '=', day)
         );
-        if (!paid.length) unscheduled.push({ memberId, day, choreId: chore.id, amount: chore.rewardAmount, unit: chore.rewardCurrency });
+        if (!paid.length) unscheduled.push({ memberId, day, choreId: chore.id, ...reward });
     }
     return { unscheduled, paydays: paydayRows, terms: termsRows, chores, completions, settlements: settlementRows, items, rewards, ledger, periods };
 }
@@ -480,7 +563,8 @@ const EMPTY: AllowanceBoard = {
 /** The tables the board is read from: a change to any of them reads it again. */
 export const ALLOWANCE_BOARD_TABLES = [
     'chores',
-    'chore_time_off', 'chore_assignees',
+    'chore_versions',
+    'chore_time_off',
     'chore_completions',
     'family_members',
     'allowance_settlements',
@@ -604,6 +688,26 @@ export function useSettledOn(day: Day): QueryResult<ReadonlyMap<string, 'paid' |
         // Later revisions replace earlier ones.
         (rows): ReadonlyMap<string, 'paid' | 'skipped'> => new Map(rows.map((row) => [row.family_member_id!, row.outcome === 'skipped' ? 'skipped' : 'paid'])),
         NOTHING_SETTLED,
+        [day]
+    );
+}
+
+const NO_PERIODS: SettledPeriod[] = [];
+
+/**
+ * Live. The periods paid that reach `day` or later, and that a change to a chore could move. One settled before each
+ * job's part was recorded cannot be: it keeps the sums it was paid by.
+ */
+export function usePaidPeriodsFrom(day: Day): QueryResult<SettledPeriod[]> {
+    return useLiveRead(
+        currentDevice().db,
+        ['allowance_settlements'],
+        (reader) => all(reader, sqlFor.selectFrom('allowance_settlements').selectAll().where('period_end', '>=', day).orderBy('period_start')),
+        (rows) =>
+            Array.from(latestOf(rows.map(toSettlementRow)).values())
+                .filter((settlement) => settlement.outcome === 'paid' && settlement.assignedWeights)
+                .map(({ familyMemberId, periodStart, periodEnd }) => ({ memberId: familyMemberId, periodStart, periodEnd })),
+        NO_PERIODS,
         [day]
     );
 }

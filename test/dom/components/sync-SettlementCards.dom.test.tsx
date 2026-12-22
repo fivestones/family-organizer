@@ -51,6 +51,7 @@ describe('a settled period whose work has changed', () => {
         outcome: 'paid',
         unit: 'GBP',
         baseParts: [{ termsId: 'terms', firstDay: '2026-11-02', lastDay: '2026-11-08', amount: 7, unit: 'GBP', fraction: 1 }],
+        assignedWeights: { cat: 7 },
         totalWeight: 7,
         completedWeight: 6,
         entitlement: { GBP: 6 },
@@ -84,6 +85,21 @@ describe('a settled period whose work has changed', () => {
         expect(screen.getByTestId('settled-period-difference').textContent).toBe('£1.00');
         expect(within(card).getByRole('list', { name: 'What changed' }).textContent).toMatch(/Cat, .*Nov 5.*: done after it was settled\+1 weight/);
         expect(within(card).queryByText(/Corrections so far/)).toBeNull();
+    });
+
+    it('names what a parent changed: the job and the day, and one line for a time off however many jobs it is from', () => {
+        const change = (choreId: string, cause: BoardReview['jobChanges'][number]['cause'], before: number, after: number) => ({ choreId, cause, assigned: { before, after }, done: { before: 0, after: 0 }, rewards: {} });
+        const jobChanges = [
+            change('cat', { kind: 'changed', from: '2026-11-05' }, 7, 3),
+            change('pans', { kind: 'time-off', memberIds: ['theo'] }, 6, 2),
+            change('bins', { kind: 'time-off', memberIds: ['theo'] }, 1, 0),
+        ];
+        const titles = new Map([['cat', 'Cat'], ['pans', 'Wash the pans'], ['bins', 'Bins']]);
+        render(<SettledPeriodReview review={{ ...review, changes: [], jobChanges }} currency="GBP" unitDefinitions={UNITS} choreTitles={titles} memberNames={new Map([['theo', 'Theo']])} />);
+        expect(within(screen.getByRole('list', { name: 'What changed' })).getAllByRole('listitem').map((line) => line.textContent)).toEqual([
+            'Cat changed from Thu, Nov 5−4 weight to do',
+            'Time off for TheoWash the pans, Bins−5 weight to do',
+        ]);
     });
 
     it('says why a parent should look before paying a period they once paid by hand', () => {

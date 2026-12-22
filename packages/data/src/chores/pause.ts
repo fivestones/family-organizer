@@ -1,26 +1,27 @@
+import { endOf, versionDayFor } from './edits';
 import { addDays, dayToDate } from './family-day';
 import { dayKey, nextOccurrence, occurrencesBetween } from './schedule';
-import type { Chore, ChorePauseState, ChoreScheduleEndCondition, Day } from './types';
+import type { Chore, ChorePauseState, ChoreScheduleEndCondition, ChoreVersion, Day } from './types';
+import { stretchesOf, stretchOn, type Scheduled } from './versions';
 
 // Pausing a repeating chore, ending it, and starting it again.
 //
-// A pause with a day to come back on skips each day the chore would have fallen due in between. A pause with none, and
-// an end, stop the rule on the day before. Either way the pause remembers what it changed, so undoing it puts back
-// exactly that and leaves the days a parent skipped by hand.
+// A pause with a day to come back on skips each day the chore would have fallen due in between, and names them so that
+// undoing it leaves the days a parent skipped by hand. A pause with none stops the chore by being there, until someone
+// resumes it. An end is a version of the chore that is due on no day, so what the chore was before it stays.
 //
 // Every date here is a day key, and every sum is done on days. A pause is a range on the family's calendar, so it
 // must not matter which side of UTC the device that saved it was on.
 
-/** What a pause reads from a chore. */
-export type PausableChore = Pick<Chore, 'startDate' | 'rrule' | 'exdates' | 'pauseState'>;
-
-/** What pausing or resuming changes about a chore. */
-export type ChoreSchedule = Pick<Chore, 'rrule' | 'exdates' | 'pauseState'>;
+/** What pausing, ending or resuming changes about a chore. */
+export type ChoreSchedule = Pick<Chore, 'versions' | 'exdates' | 'pauseState'>;
 
 export interface ChorePauseStatus {
-    /** `scheduled` before it begins, `completed` once the day to come back on has arrived. */
-    kind: 'none' | 'scheduled' | 'paused' | 'ended' | 'completed';
+    /** `ends_later` and `pauses_later` have yet to begin; `pause_over` is one whose day to come back on has arrived. */
+    kind: 'none' | 'pauses_later' | 'paused' | 'pause_over' | 'ends_later' | 'ended';
     pauseState: ChorePauseState | null;
+    /** The first day it is no longer due, for a chore that has ended or will. */
+    endsFrom: Day | null;
 }
 
 const partsOf = (rule: string | null): string[] =>
@@ -43,40 +44,57 @@ export function endConditionOf(rule: string | null): ChoreScheduleEndCondition {
     return { type: 'none' };
 }
 
-/** A rule with its ending replaced. A chore with no rule has no ending to replace. */
-function endingWith(rule: string | null, end: ChoreScheduleEndCondition): string | null {
-    const parts = partsOf(rule).filter((part) => !isEnd(part));
-    if (parts.length === 0) return null;
-    if (end.type === 'until') parts.push(`UNTIL=${end.value}`);
-    if (end.type === 'count') parts.push(`COUNT=${Math.max(1, Math.trunc(end.count))}`);
-    return parts.join(';');
-}
-
 const sorted = (days: readonly Day[]): Day[] => Array.from(new Set(days)).sort();
 
-/** Where a chore's pause stands on a day. */
-export function pauseStatus(chore: Pick<Chore, 'pauseState'>, on: Day): ChorePauseStatus {
+/** Whether a pause's day to come back on has arrived. */
+const isOver = (pause: ChorePauseState, on: Day) => pause.mode === 'bounded' && Boolean(pause.resumeOnDate) && on >= pause.resumeOnDate!;
+
+/** Where a chore's pause, or its end, stands on a day. */
+export function pauseStatus(chore: Pick<Chore, 'pauseState' | 'versions'>, on: Day): ChorePauseStatus {
     const pauseState = chore.pauseState ?? null;
-    if (!pauseState) return { kind: 'none', pauseState: null };
-    if (on < pauseState.pauseStartDate) return { kind: 'scheduled', pauseState };
-    if (pauseState.mode === 'bounded') return { kind: pauseState.resumeOnDate && on >= pauseState.resumeOnDate ? 'completed' : 'paused', pauseState };
-    return { kind: pauseState.intent === 'ended' ? 'ended' : 'paused', pauseState };
+    const end = endOf(chore, on);
+    const is = (kind: ChorePauseStatus['kind']): ChorePauseStatus => ({ kind, pauseState, endsFrom: end?.from ?? null });
+    if (end?.reached) return is('ended');
+    if (pauseState && !isOver(pauseState, on)) return is(on < pauseState.pauseStartDate ? 'pauses_later' : 'paused');
+    if (end) return is('ends_later');
+    return is(pauseState ? 'pause_over' : 'none');
+}
+
+/** The rule a chore repeats by on a day, and the version that gave it. */
+function repeatOn(chore: Pick<Chore, 'versions'>, day: Day): { from: Day; rrule: string | null } {
+    const { rrule } = stretchOn(chore.versions, day).terms;
+    const gave = chore.versions.filter((version, index) => index === 0 || (version.from <= day && version.startDate !== undefined)).pop()!;
+    return { from: gave.from, rrule };
+}
+
+/** The versions with a rule that runs so many times made to run another number. A rule that ends some other way is left alone. */
+function runningFor(chore: Pick<Chore, 'versions'>, day: Day, times: number): readonly ChoreVersion[] {
+    const { from, rrule } = repeatOn(chore, day);
+    if (endConditionOf(rrule).type !== 'count') return chore.versions;
+    const rule = [...partsOf(rrule).filter((part) => !isEnd(part)), `COUNT=${Math.max(1, Math.trunc(times))}`].join(';');
+    return chore.versions.map((version) => (version.from === from ? { ...version, rrule: rule } : version));
 }
 
 /** The chore as it would be with its pause taken away. A pause that is over has had its effect, which stays. */
-function withoutPause(chore: PausableChore, today: Day): Pick<Chore, 'rrule' | 'exdates'> {
-    const { kind, pauseState } = pauseStatus(chore, today);
-    if (!pauseState || kind === 'completed') return { rrule: endingWith(chore.rrule, endConditionOf(chore.rrule)), exdates: sorted(chore.exdates) };
+function withoutPause<T extends Scheduled>(chore: T, today: Day): T {
+    const { pauseState } = chore;
+    if (!pauseState || isOver(pauseState, today)) return { ...chore, exdates: sorted(chore.exdates), pauseState: null };
     const skippedByPause = new Set(pauseState.generatedExdates ?? []);
-    return { rrule: endingWith(chore.rrule, pauseState.originalEndCondition), exdates: sorted(chore.exdates.filter((day) => !skippedByPause.has(day))) };
+    const { originalEndCondition: finish } = pauseState;
+    return {
+        ...chore,
+        versions: pauseState.mode === 'bounded' && finish.type === 'count' ? runningFor(chore, pauseState.pauseStartDate, finish.count) : chore.versions,
+        exdates: sorted(chore.exdates.filter((day) => !skippedByPause.has(day))),
+        pauseState: null,
+    };
 }
 
-/** The chore with the days from `from` until the day before `backOn` skipped. A rule that ends after so many times gets those times back later. */
-function skipping(chore: PausableChore, base: Pick<Chore, 'rrule' | 'exdates'>, end: ChoreScheduleEndCondition, from: Day, backOn: Day) {
-    const skipped = occurrencesBetween({ ...base, startDate: chore.startDate }, dayToDate(from), dayToDate(addDays(backOn, -1))).map(dayKey);
+/** The chore with the days from `from` until the day before `backOn` skipped. A rule that runs so many times gets those times back later. */
+function skipping<T extends Scheduled>(chore: T, from: Day, backOn: Day): { chore: T; skipped: Day[] } {
+    const skipped = occurrencesBetween(chore, dayToDate(from), dayToDate(addDays(backOn, -1))).map(dayKey);
+    const finish = endConditionOf(repeatOn(chore, from).rrule);
     return {
-        rrule: endingWith(base.rrule, end.type === 'count' ? { type: 'count', count: end.count + skipped.length } : end),
-        exdates: sorted([...base.exdates, ...skipped]),
+        chore: { ...chore, versions: finish.type === 'count' ? runningFor(chore, from, finish.count + skipped.length) : chore.versions, exdates: sorted([...chore.exdates, ...skipped]) },
         skipped,
     };
 }
@@ -86,57 +104,75 @@ export interface PauseRequest {
     from: Day;
     /** The first day it is back, or `null` to stay paused until someone resumes it. */
     backOn: Day | null;
-    intent?: ChorePauseState['intent'];
     /** The family's today. */
     today: Day;
     now?: Date;
 }
 
+const scheduleOf = ({ versions, exdates, pauseState }: ChoreSchedule): ChoreSchedule => ({ versions, exdates, pauseState });
+
 /** Pauses a repeating chore, or changes the pause it has. A chore that does not repeat, or a pause that would skip nothing, is left unpaused. */
-export function pauseChore(chore: PausableChore, { from, backOn, intent = 'paused', today, now = new Date() }: PauseRequest): ChoreSchedule {
+export function pauseChore(chore: Scheduled, { from, backOn, today, now = new Date() }: PauseRequest): ChoreSchedule {
     const base = withoutPause(chore, today);
-    if (!base.rrule || (backOn && backOn <= from)) return { ...base, pauseState: null };
-    const originalEndCondition = endConditionOf(base.rrule);
-    const pause = { intent, pauseStartDate: from, resumeOnDate: backOn, originalEndCondition, createdAt: now.toISOString() };
-
-    if (backOn) {
-        const { rrule, exdates, skipped } = skipping(chore, base, originalEndCondition, from, backOn);
-        return { rrule, exdates, pauseState: { ...pause, mode: 'bounded', generatedExdates: skipped } };
-    }
-
-    const firstSkipped = nextOccurrence({ ...base, startDate: chore.startDate }, dayToDate(from), true);
-    if (!firstSkipped) return { ...base, pauseState: null };
-    const lastDay = addDays(dayKey(firstSkipped), -1);
-    return {
-        rrule: endingWith(base.rrule, { type: 'until', value: lastDay.replaceAll('-', '') }),
-        exdates: base.exdates,
-        pauseState: { ...pause, mode: 'open-ended', generatedExdates: [] },
-    };
-}
-
-/** Ends a repeating chore after its last day, keeping what is needed to start it again. */
-export function endChore(chore: PausableChore, { lastDay, today, now }: { lastDay: Day; today: Day; now?: Date }): ChoreSchedule {
-    return pauseChore(chore, { from: addDays(lastDay, 1), backOn: null, intent: 'ended', today, now });
+    const { rrule } = repeatOn(base, from);
+    if (!rrule || (backOn && backOn <= from) || !nextOccurrence(base, dayToDate(from), true)) return scheduleOf(base);
+    const pause = { pauseStartDate: from, resumeOnDate: backOn, originalEndCondition: endConditionOf(rrule), createdAt: now.toISOString() };
+    if (!backOn) return { ...scheduleOf(base), pauseState: { ...pause, mode: 'open-ended', generatedExdates: [] } };
+    const { chore: paused, skipped } = skipping(base, from, backOn);
+    return { ...scheduleOf(paused), pauseState: { ...pause, mode: 'bounded', generatedExdates: skipped } };
 }
 
 /** Takes a pause away as if it had never been. */
-export function cancelPause(chore: PausableChore, today: Day): ChoreSchedule {
-    return { ...withoutPause(chore, today), pauseState: null };
-}
+export const cancelPause = (chore: Scheduled, today: Day): ChoreSchedule => scheduleOf(withoutPause(chore, today));
 
-/** Brings a paused or ended chore back on a day. The days it was away for stay skipped. */
-export function resumeChore(chore: PausableChore, { on, today, now }: { on: Day; today: Day; now?: Date }): ChoreSchedule {
+/** Brings a paused chore back on a day. The days it was away for stay skipped. */
+export function resumeChore(chore: Scheduled, { on, today, now }: { on: Day; today: Day; now?: Date }): ChoreSchedule {
     const pause = chore.pauseState;
     if (!pause || on <= pause.pauseStartDate) return cancelPause(chore, today);
-    if (pause.mode === 'bounded') return pauseChore(chore, { from: pause.pauseStartDate, backOn: on, intent: pause.intent, today, now });
-    const base = withoutPause(chore, today);
-    if (!base.rrule) return { ...base, pauseState: null };
-    const { rrule, exdates } = skipping(chore, base, pause.originalEndCondition, pause.pauseStartDate, on);
-    return { rrule, exdates, pauseState: null };
+    if (pause.mode === 'bounded') return pauseChore(chore, { from: pause.pauseStartDate, backOn: on, today, now });
+    return scheduleOf(skipping(withoutPause(chore, today), pause.pauseStartDate, on).chore);
 }
 
-/** The first day from `from` that the chore would fall due if it were not paused. */
-export function nextDayWithoutPause(chore: PausableChore, from: Day, today: Day): Day | null {
-    const next = nextOccurrence({ ...withoutPause(chore, today), startDate: chore.startDate }, dayToDate(from), true);
+export interface EndRequest {
+    /** The last day it is due. */
+    lastDay: Day;
+    today: Day;
+    changedBy: string | null;
+    now?: Date;
+}
+
+/** A version of a chore that stops or restarts it from a day, among its others. `null` says nothing of its own, so the one before holds. */
+function markingEnd(chore: ChoreSchedule, day: Day, isEnded: boolean | null, changedBy: string | null, now: Date): ChoreSchedule {
+    const from = versionDayFor(chore, day);
+    const held = chore.versions.find((version) => version.from === from);
+    const { isEnded: _was, ...rest } = held ?? { from, changedBy, changedAt: '' };
+    // The first version leaves nothing out.
+    const said = isEnded ?? (from === chore.versions[0]!.from ? false : null);
+    const next: ChoreVersion = { ...rest, ...(said !== null && { isEnded: said }), changedBy, changedAt: now.toISOString() };
+    return { ...scheduleOf(chore), versions: [...chore.versions.filter((version) => version.from !== from), next].sort((left, right) => (left.from < right.from ? -1 : 1)) };
+}
+
+/** Takes away a chore's end, or the end it is going to have, as if it had never been. */
+export function cancelEnd(chore: ChoreSchedule, { today, changedBy, now = new Date() }: Omit<EndRequest, 'lastDay'>): ChoreSchedule {
+    const end = endOf(chore, today);
+    return end ? markingEnd(chore, end.from, null, changedBy, now) : scheduleOf(chore);
+}
+
+/** Ends a chore after its last day, or moves the end it has. Everything before stays as it was. */
+export function endChore(chore: ChoreSchedule, request: EndRequest): ChoreSchedule {
+    return markingEnd(cancelEnd(chore, request), addDays(request.lastDay, 1), true, request.changedBy, request.now ?? new Date());
+}
+
+/** Starts an ended chore again on a day. It stays off the days between. */
+export function restartChore(chore: ChoreSchedule, { on, today, changedBy, now = new Date() }: { on: Day; today: Day; changedBy: string | null; now?: Date }): ChoreSchedule {
+    const end = endOf(chore, today);
+    if (!end || on <= end.from) return cancelEnd(chore, { today, changedBy, now });
+    return markingEnd(chore, on, false, changedBy, now);
+}
+
+/** The first day from `from` that the chore would fall due if it were neither paused nor ended. */
+export function nextDayWithoutPause(chore: Scheduled, from: Day, today: Day): Day | null {
+    const going = { ...withoutPause(chore, today), versions: stretchesOf(chore.versions).map(({ from: day, terms }) => ({ ...terms, isEnded: false, from: day, changedBy: null, changedAt: '' })) };
+    const next = nextOccurrence(going, dayToDate(from), true);
     return next ? dayKey(next) : null;
 }
