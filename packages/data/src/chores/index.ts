@@ -204,7 +204,7 @@ export {
     toAllowanceBoard,
     toPaydayRow,
     toTermsRow,
-    useAllowanceBoard, usePaidPeriodsFrom, usePaydayVersions, useSettledOn,
+    useAllowanceBoard, usePaidPeriodsFrom, usePaydayVersions, settledOn,
     type AllowanceBoard,
     type BoardPeriod,
     type BoardReview,

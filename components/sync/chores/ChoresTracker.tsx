@@ -70,7 +70,7 @@ import {
     updateChore as saveChore,
     updateFamilyMember,
     useCurrencies,
-    useChoreBoard, usePaydayVersions, useSettledOn, memberPeriods,
+    useChoreBoard, usePaydayVersions, settledOn, memberPeriods,
     useEnvelopes,
     useFamilyMembers,
     useGradeTypes,
@@ -347,11 +347,13 @@ function ChoresTracker({
         completions.some((completion) => completion.choreId === choreId && completion.completedBy === familyMemberId && completion.dateDue === dateKey && isDone(completion));
 
     // A change to a day that has been paid waits for the next payday, and says so where it is made.
-    const { data: settledOn } = useSettledOn(selectedDateKey);
     const [paidDay, setPaidDay] = useState<{ day: string; outcome: 'paid' | 'skipped' } | null>(null);
-    const noticePaidDay = (job: Chore, memberIds: readonly string[]) => {
+    const noticePaidDay = async (job: Chore, memberIds: readonly string[]) => {
         const chore = choreOn(job, selectedDateKey);
-        const outcomes = memberIds.map((memberId) => settledOn.get(memberId));
+        // Asked for now, not kept from before: just after the day changes, what was kept is still the last day's.
+        const settled = await settledOn(selectedDateKey).catch(() => null);
+        if (!settled) return;
+        const outcomes = memberIds.map((memberId) => settled.get(memberId));
         const outcome = outcomes.includes('paid') ? 'paid' : outcomes.includes('skipped') ? 'skipped' : null;
         const counts = Boolean(chore.weight) || chore.rewardType === 'fixed';
         setPaidDay(outcome && counts ? { day: selectedDateKey, outcome } : null);
@@ -402,7 +404,7 @@ function ChoresTracker({
             }
             if (change.status === 'unchanged') return;
             setUndo(null);
-            noticePaidDay(chore, [familyMemberId]);
+            void noticePaidDay(chore, [familyMemberId]);
             if (change.status === 'completed' && change.recordedAt && currentUser?.id !== familyMemberId) {
                 setUndo({id:change.completionId, at:change.recordedAt, choreId, memberId:familyMemberId, day:formattedDate});
                 return;
@@ -1104,7 +1106,7 @@ function ChoresTracker({
                                 countdownTimelines={countdownTimelines}
                                 countdownSettings={countdownSettings}
                                 groupPeople={groupPeople}
-                                onRecorded={noticePaidDay}
+                                onRecorded={(chore, memberIds) => void noticePaidDay(chore, memberIds)}
                             />
                             {/* Optional: Add back allowance balance display if needed */}
                             {/* {selectedMember !== 'All' && ( ... allowance display ... )} */}
