@@ -84,16 +84,17 @@ export interface UnitRule {
     decimalPlaces: number | null;
 }
 
+// The currencies ISO 4217 does not count to two places. They are written out because engines disagree: one gives
+// forints no decimals and another two, and a device and the server have to count alike.
+const NO_PLACES = new Set(['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF']);
+const THREE_PLACES = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+
 /** How many decimal places a unit is counted to: its own setting, a currency's usual, or two. */
 export function unitPrecision(unit: string, units: readonly UnitRule[] = []): number {
     const code = unit.trim().toUpperCase();
     const definition = units.find((candidate) => candidate.code.trim().toUpperCase() === code);
     if (definition) return definition.decimalPlaces ?? (definition.isMonetary ? 2 : 0);
-    try {
-        return new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
-    } catch {
-        return 2;
-    }
+    return NO_PLACES.has(code) ? 0 : THREE_PLACES.has(code) ? 3 : 2;
 }
 
 /** An amount at a unit's precision, half away from zero. */

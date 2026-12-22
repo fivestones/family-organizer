@@ -116,8 +116,10 @@ describe('money in and out', () => {
     it('writes the ledger row, the balance and the history entry together', async () => {
         const savings = await firstEnvelope(ELI);
 
-        expect(await ask(PARENT, { operation: 'deposit', envelopeId: savings, amount: 12.5, currency: 'usd', description: 'Birthday' })).toBeNull();
-        expect(await ask(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 2.5, currency: 'USD' })).toBeNull();
+        const put = await ask(PARENT, { operation: 'deposit', envelopeId: savings, amount: 12.5, currency: 'usd', description: 'Birthday' });
+        const took = await ask(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 2.5, currency: 'USD' });
+        // Each answers with its own ledger row, which is how the device that asked knows its balance has arrived.
+        expect(await rows(`SELECT id, amount FROM allowance_transactions WHERE transaction_type <> 'init' ORDER BY amount`)).toEqual([{ id: took, amount: -2.5 }, { id: put, amount: 12.5 }]);
 
         expect(await holds(savings)).toEqual({ USD: 10 });
         expect(await ledger(savings)).toEqual([
@@ -280,6 +282,64 @@ describe('archiving an envelope', () => {
         const upload = { uploadId: 'upload-000000000001', dataGeneration: 1, mutation: 'setDefaultEnvelope', operations: [{ op: 'PATCH' as const, table: 'family_members', id: ELI, data: { default_envelope_id: spending } }] };
         expect((await applyUpload(database.db, session, upload)).outcome).toMatchObject({ ok: false, reason: 'conflict' });
         expect(await defaultOf(ELI)).toBe(savings);
+    });
+});
+
+describe('a balance at its unit\'s precision', () => {
+    // Jack's reward and share, from the Hayes–Tran walkthrough: added as doubles they came to 13.629999999999999.
+    const JACKS = [6.06, 7.57];
+
+    it('lets a balance made of several deposits be taken out whole, leaving nothing', async () => {
+        const savings = await firstEnvelope(ELI);
+        expect(JACKS[0] + JACKS[1]).not.toBe(13.63);
+        for (const amount of JACKS) await deposit(savings, amount, 'AUD');
+        expect(await holds(savings)).toEqual({ AUD: 13.63 });
+
+        await ask(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 13.63, currency: 'AUD' });
+        expect(await holds(savings)).toEqual({});
+    });
+
+    it('lets one written before balances were rounded be moved whole, and keeps both sides exact', async () => {
+        const savings = await firstEnvelope(ELI);
+        const spending = await another(ELI, 'Spending');
+        await deposit(spending, 0.1, 'AUD');
+        await database.sql.query(`INSERT INTO envelope_balances (envelope_id, currency, amount) VALUES ($1, 'AUD', $2)`, [savings, 6.06 + 7.57]);
+
+        await ask(ELI_HIMSELF, { operation: 'transfer', sourceEnvelopeId: savings, destinationEnvelopeId: spending, amount: 13.63, currency: 'AUD' });
+        expect([await holds(savings), await holds(spending)]).toEqual([{}, { AUD: 13.73 }]);
+
+        await ask(PARENT, { operation: 'archive', envelopeId: spending, transferToEnvelopeId: savings });
+        expect(await holds(savings)).toEqual({ AUD: 13.73 });
+    });
+
+    it('refuses an amount finer than its unit, and takes the tail a sum of cents leaves', async () => {
+        const savings = await firstEnvelope(ELI);
+        await database.sql.exec(`INSERT INTO unit_definitions (id, code, name, symbol, is_monetary, decimal_places) VALUES ('${id(80)}', 'STARS', 'Stars', '⭐', false, NULL), ('${id(81)}', 'HRS', 'Hours', 'h', false, 1)`);
+
+        await refused(PARENT, { operation: 'deposit', envelopeId: savings, amount: 1.005, currency: 'USD' }, 400, 'USD is counted to 2 decimal places.');
+        await refused(PARENT, { operation: 'deposit', envelopeId: savings, amount: 0.001, currency: 'USD' }, 400, 'USD is counted to 2 decimal places.');
+        await refused(PARENT, { operation: 'deposit', envelopeId: savings, amount: 0.5, currency: 'stars' }, 400, 'STARS is counted in whole numbers.');
+        await refused(PARENT, { operation: 'deposit', envelopeId: savings, amount: 10.5, currency: 'JPY' }, 400, 'JPY is counted in whole numbers.');
+        await deposit(savings, 0.1 + 0.2);
+        await deposit(savings, 1.5, 'HRS');
+        await deposit(savings, 10.5, 'HUF');
+        expect(await holds(savings)).toEqual({ HRS: 1.5, HUF: 10.5, USD: 0.3 });
+        expect((await ledger(savings)).map((entry) => entry.amount).sort((a, b) => a - b)).toEqual([0.3, 1.5, 10.5]);
+    });
+
+    it('is not taken for a mistake where an old ledger holds a fraction of a cent', async () => {
+        const savings = await firstEnvelope(ELI);
+        // The old app paid shares it never rounded. The ledger keeps them, and the balance is what the screen shows.
+        await database.sql.query(`INSERT INTO allowance_transactions (id, envelope_id, transaction_type, amount, currency, description, created_at) VALUES ($1, $2, 'deposit', 3.3333333, 'USD', 'Old allowance', now())`, [id(90), savings]);
+        await database.sql.query(`INSERT INTO envelope_balances (envelope_id, currency, amount) VALUES ($1, 'USD', 3.3333333)`, [savings]);
+        await deposit(savings, 1);
+
+        expect(await holds(savings)).toEqual({ USD: 4.33 });
+        expect(await ask(PARENT, { operation: 'reconcile', familyMemberId: ELI })).toEqual({ fixedEnvelopeIds: [], unverifiableEnvelopeIds: [] });
+        // A whole cent is still a mistake.
+        await database.sql.query(`UPDATE envelope_balances SET amount = 4.32 WHERE envelope_id = $1`, [savings]);
+        expect(await ask(PARENT, { operation: 'reconcile', familyMemberId: ELI })).toEqual({ fixedEnvelopeIds: [savings], unverifiableEnvelopeIds: [] });
+        expect(await holds(savings)).toEqual({ USD: 4.33 });
     });
 });
 

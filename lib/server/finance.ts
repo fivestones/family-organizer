@@ -186,14 +186,43 @@ async function namesOf(trx: Trx, memberIds: ReadonlyArray<string | null>): Promi
     return new Map(rows.map((row) => [row.id, row]));
 }
 
-async function balanceOf(trx: Trx, envelopeId: string, currency: string): Promise<number> {
-    const row = await trx.selectFrom('envelope_balances').select('amount').where('envelope_id', '=', envelopeId).where('currency', '=', currency).executeTakeFirst();
-    return row?.amount ?? 0;
+/** How many decimal places a unit is counted to, as the family has defined it. */
+async function placesOf(trx: Trx, currency: string): Promise<number> {
+    const defined = await trx
+        .selectFrom('unit_definitions')
+        .select(['is_monetary', 'decimal_places'])
+        .where(sql<string>`upper(trim(code))`, '=', currency)
+        .executeTakeFirst();
+    return unitPrecision(currency, defined ? [{ code: currency, isMonetary: defined.is_monetary, decimalPlaces: defined.decimal_places }] : []);
 }
 
-/** An envelope holds a row for each currency it holds any of, so nothing is no row. */
-async function setBalance(trx: Trx, envelopeId: string, currency: string, amount: number): Promise<void> {
-    if (Math.abs(amount) < Number.EPSILON) {
+/**
+ * An amount someone typed, as its unit counts it. One that is finer than the unit is refused, because rounding it
+ * would move a different amount from the one they asked for. What is left over from a sum of cents is not finer.
+ */
+async function wholeUnits(trx: Trx, amount: number, currency: string): Promise<number> {
+    const places = await placesOf(trx, currency);
+    const rounded = roundAmount(amount, places);
+    if (rounded === 0 || Math.abs(rounded - amount) > 1e-6) {
+        throw new FinanceError(places === 0 ? `${currency} is counted in whole numbers.` : `${currency} is counted to ${places} decimal places.`);
+    }
+    return rounded;
+}
+
+/** What an envelope holds of a currency, at the unit's precision, which is how every screen shows it. */
+async function balanceOf(trx: Trx, envelopeId: string, currency: string): Promise<number> {
+    const row = await trx.selectFrom('envelope_balances').select('amount').where('envelope_id', '=', envelopeId).where('currency', '=', currency).executeTakeFirst();
+    return row ? roundAmount(row.amount, await placesOf(trx, currency)) : 0;
+}
+
+/**
+ * Writes what an envelope holds of a currency, at the unit's precision: adding cents as doubles leaves a tail, and
+ * a balance of 13.629999999999999 would not let go of its $13.63. An envelope has a row for each currency it holds
+ * any of, so nothing is no row.
+ */
+async function setBalance(trx: Trx, envelopeId: string, currency: string, exact: number): Promise<void> {
+    const amount = roundAmount(exact, await placesOf(trx, currency));
+    if (amount === 0) {
         await trx.deleteFrom('envelope_balances').where('envelope_id', '=', envelopeId).where('currency', '=', currency).execute();
         return;
     }
@@ -318,11 +347,15 @@ async function createNamed(trx: Trx, actor: Actor, at: Date, request: Extract<Fi
 
 // ---- Money in, out and across ----
 
-async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'deposit' | 'withdraw' }>): Promise<null> {
+// Each answers with the id of a ledger row it wrote. The device that asked knows its new balance has arrived when that
+// row has, because a transaction reaches a device whole.
+
+async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'deposit' | 'withdraw' }>): Promise<string> {
     const isDeposit = request.operation === 'deposit';
     const envelopeId = id(request.envelopeId, 'Envelope ID');
-    const amount = positive(request.amount, isDeposit ? 'Deposit' : 'Withdrawal');
+    const asked = positive(request.amount, isDeposit ? 'Deposit' : 'Withdrawal');
     const currency = currencyCode(request.currency);
+    const amount = await wholeUnits(trx, asked, currency);
     const description = optionalText(request.description) ?? (isDeposit ? 'Deposit' : 'Withdrawal');
 
     const envelope = (await lockEnvelopes(trx, [envelopeId])).get(envelopeId)!;
@@ -346,16 +379,17 @@ async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extr
         allowanceTransactionId: entry,
         metadata: { amount, currency, description, envelopeId, envelopeName: envelope.name, memberId: envelope.family_member_id, memberName: owner?.name ?? null },
     });
-    return null;
+    return entry;
 }
 
-async function transfer(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'transfer' | 'transfer-person' }>): Promise<null> {
+async function transfer(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'transfer' | 'transfer-person' }>): Promise<string> {
     const betweenPeople = request.operation === 'transfer-person';
     const sourceId = id(request.sourceEnvelopeId, 'Source envelope ID');
     const destinationId = id(request.destinationEnvelopeId, 'Destination envelope ID');
-    const amount = positive(request.amount, 'Transfer');
+    const asked = positive(request.amount, 'Transfer');
     const currency = currencyCode(request.currency);
     if (sourceId === destinationId) throw new FinanceError('Cannot transfer funds to the same envelope.');
+    const amount = await wholeUnits(trx, asked, currency);
 
     const envelopes = await lockEnvelopes(trx, [sourceId, destinationId]);
     const [source, destination] = [envelopes.get(sourceId)!, envelopes.get(destinationId)!];
@@ -398,7 +432,7 @@ async function transfer(trx: Trx, actor: Actor, at: Date, request: Extract<Finan
         allowanceTransactionId: out,
         metadata: { amount, currency, description, ...names },
     });
-    return null;
+    return out;
 }
 
 async function archive(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'archive' }>): Promise<null> {
@@ -424,7 +458,8 @@ async function archive(trx: Trx, actor: Actor, at: Date, request: Extract<Financ
     // Everything moves, a debt included, so that archiving cannot change what the member has in all.
     const description = `Transfer from deleted envelope ${envelope.name} to ${target.name}`;
     const held = await trx.selectFrom('envelope_balances').select(['currency', 'amount']).where('envelope_id', '=', envelopeId).orderBy('currency').execute();
-    for (const { currency, amount } of held) {
+    for (const { currency, amount: exact } of held) {
+        const amount = roundAmount(exact, await placesOf(trx, currency));
         if (amount === 0) continue;
         const both = { sourceEnvelopeId: envelopeId, destinationEnvelopeId: targetId, currency, description };
         await post(trx, actor, at, { ...both, envelopeId, type: 'transfer-out', amount: -amount });
@@ -490,7 +525,13 @@ async function reconcileLocked(trx: Trx, envelopes: readonly Envelope[]): Promis
             continue;
         }
         const currencies = Array.from(new Set(Array.from(fromLedger.keys()).concat(Array.from(held.keys()))));
-        const agrees = currencies.every((currency) => Math.abs((held.get(currency) ?? 0) - (fromLedger.get(currency) ?? 0)) <= TOLERANCE);
+        // The ledger keeps every fraction it was ever written with, and a balance is kept at its unit's precision, so
+        // the two may differ by up to half of the smallest amount there is.
+        let agrees = true;
+        for (const currency of currencies) {
+            const allowed = 0.5 / 10 ** (await placesOf(trx, currency)) + TOLERANCE;
+            if (Math.abs((held.get(currency) ?? 0) - (fromLedger.get(currency) ?? 0)) > allowed) agrees = false;
+        }
         if (agrees) continue;
         await trx.deleteFrom('envelope_balances').where('envelope_id', '=', envelope.id).execute();
         for (const [currency, total] of Array.from(fromLedger)) await setBalance(trx, envelope.id, currency, total);
@@ -654,7 +695,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
             await trx.updateTable('family_members').set({ default_envelope_id: envelope.id }).where('id', '=', memberId).execute();
         }
         for (const [currency, total] of Object.entries(moving)) {
-            const held = roundAmount(await balanceOf(trx, envelope.id, currency), precision(currency));
+            const held = await balanceOf(trx, envelope.id, currency);
             if (held + total < -TOLERANCE) throw new FinanceError(`Insufficient funds. Available: ${held} ${currency}.`);
         }
     }
@@ -735,7 +776,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         for (const [currency, amount] of Object.entries(pay)) {
             const distributionKey = settlementLedgerKey(memberId, period.start, period.end, currency, revision);
             const entryId = createAllowanceSettlementTransactionId(distributionKey);
-            await setBalance(trx, envelope!.id, currency, roundAmount((await balanceOf(trx, envelope!.id, currency)) + amount, precision(currency)));
+            await setBalance(trx, envelope!.id, currency, (await balanceOf(trx, envelope!.id, currency)) + amount);
             const type = amount < 0 ? 'allowance-withdrawal' : 'allowance-distribution';
             await post(trx, actor, at, { id: entryId, envelopeId: envelope!.id, type, amount, currency, description, distributionKey });
             await recordHistory(trx, {

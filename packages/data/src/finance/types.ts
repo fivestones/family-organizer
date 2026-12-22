@@ -103,7 +103,10 @@ export interface ReconcileResult {
     unverifiableEnvelopeIds: string[];
 }
 
-/** An envelope's id from the two operations that make one; nothing from those that only move money. */
+/**
+ * An envelope's id from the two operations that make one, the id of a ledger row from a deposit, a withdrawal or a
+ * transfer, and nothing from putting an envelope away.
+ */
 export type FinanceResult = string | null | AllowanceSettlementResult | AllowanceVersionResult | ReconcileResult;
 
 /** A place a member keeps money, or anything else the family counts. */
