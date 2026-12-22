@@ -72,6 +72,8 @@ The inline `<head>` script in [layout.tsx:81-115](app/layout.tsx:81) patches `wi
 
 **Completed 2026-07-13:** the inline bootstrap and widget share one `isTimeMachineEnabled` policy. Development and tests stay enabled; production emits neither the script nor widget unless `NEXT_PUBLIC_ENABLE_TIME_MACHINE=true` is deliberately set. Existing E2E helpers continue to run against development servers.
 
+**Corrected 2026-12-22:** the policy read `process.env` as a whole, which is empty in a browser, so the widget still showed in production builds. It now names each variable, and a browser spec on a production build checks that the clock button is gone.
+
 ## 4. Calendar & CalDAV sync
 
 - **`components/Calendar.tsx` is ~4,600 lines** — day/week/year views, infinite scroll bookkeeping, drag-and-drop, search, Nepali calendar, and theme broadcasting in one file. It works, but it's where future regressions will hide. Extract per-view modules next time it's touched; don't do a big-bang rewrite.
