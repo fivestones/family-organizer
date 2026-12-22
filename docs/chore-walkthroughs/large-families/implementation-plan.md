@@ -404,7 +404,7 @@ Keep the first reports. Add a comparison to the [README](README.md) of what each
 | --- | --- |
 | [Kesslers](ohio-homestead/report.md) | Zones 28 each after the sick days. The spring-break pause lands on the right days. No currency pick on a withdrawal. |
 | [Hayes–Tran](nsw-blended/report.md) | Entered without every-two-weeks rules. No routine step for an absent child. Liam's time off saves. Balances in whole cents. |
-| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid £11.33. Taps and logins at the tablet, measured with section 9 in place. |
+| [Brennans](lancashire-home-ed/report.md) | The pans edit leaves March and early April untouched. Thomas's camp saves late. The cat has a stand-in. 12 forest-school jobs skipped on the birth morning. Lucy paid from £13.40, her raise shared out by days: £11.33 for 208 of 246 weight, or £11.28 for 208 of 247 once Thomas's camp saves. Taps and logins at the tablet, measured with section 9 in place. |
 
 ## Delivery and checks
 
@@ -620,3 +620,24 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *What is left.* A deposit's own description in the ledger still says "period ending 2026-11-08". The server writes it once for every device, so it cannot follow a device's region.
 
 *Checks.* Type check clean. 1,359 unit and contract tests, 505 screen tests, 176 data tests and 910 server tests passed. All 81 browser tests ran in each browser: Chromium and Firefox passed 81, and WebKit passed 79 with its two expected offline skips. A contract test fails if a new screen writes a date in a form of its own.
+
+**Section 11 · The large families again** (December 22, 2026). The comparison is in the [README](README.md#the-same-families-after-the-fixes). Every item in the table above was met.
+
+*How they were run.* A second driver under `.migration/big-families/second/`, outside the repository, entered and lived all three households through the screens on a production build. The family's days were worked out apart from the app, from what was entered: time off, covers, skips and turns. That was compared with the family list on all 141 mornings, and nothing was missing or extra. Every payout matched the day lists it was drawn from, 70 of 70.
+
+*Lucy's £11.33.* The plan took her weight from a month in which Thomas's camp could not be entered. It now can, and it passes her the dishwasher on the Sunday it was entered, as section 6 said it would. She is paid £11.28 for 208 of 247. The table above says so now.
+
+*Faults the runs found, both fixed:*
+
+- **Undo was refused with nobody logged in.** The server asked who was undoing and got nobody, though the entry names the person picked. It now takes the name from the entry, and still refuses anyone but the person who did it.
+- **A second tab could keep showing someone who had logged out.** The tab was told of the change before the browser let it read the change. It read the old value in 16 of 400 tries in WebKit, 1 in 400 in Firefox and none in Chromium. Tabs now follow the browser's own storage event, which comes once the new value can be read.
+
+*One thing about looks, fixed.* On a screen the width of an iPad, a routine step's name was cut short when four or more people stood beside it. The people now take the next line when they don't fit, as they already did on a phone.
+
+*Left for David:*
+
+- **A routine step has no time of day.** Time away that ends in the afternoon covers the morning's jobs on the day of return. A step typed into the routine editor has no time, so "School morning" isn't known to be the morning's. Giving four steps a time took 20 form actions in the chore form, and nothing suggests doing it. A time of day beside "who" and "days" in the routine editor would settle it.
+- **Repeating time away takes no exceptions.** For a holiday week, a visit has to be ended and entered again, 16 actions a child.
+- **When a login on a shared device ends, the day shows for about a sixth of a second as it was before that login.** The shared view's own copy doesn't sync while someone is logged in. With no network, it stays behind until the connection is back.
+
+*Checks.* Type check clean. 1,359 unit and contract tests, 506 screen tests, 178 data tests and 910 server tests passed. The full browser suite ran twice in Chromium, Firefox and WebKit side by side. The last run was on the finished build: Chromium and Firefox passed all 81, and WebKit passed 78 with its two expected offline skips and one failure, a page that never got an answer from the server. In the run before, one test in each browser failed within the same 17 seconds, waiting for something to be saved. None of these four could be made to fail again: the three passed 8 times and the fourth 10 times in every browser. What caused them is not known. The new test for step names fails on the old layout and passes on the new one, in all three browsers. Not checked: any of this on a real iPad or iPhone.
