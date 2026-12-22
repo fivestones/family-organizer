@@ -45,6 +45,13 @@ test('a name is asked for once, beside the first chore, and then each chore is o
     await expect.poll(checkoffs).toEqual([{ chore_id: DISHES, completed_by: ELI, marked_by: FAY }]);
     await expect.poll(history).toEqual([{ action_type: 'chore_marked_done', actor_id: FAY }]);
 
+    // A wrong tap is taken back on the spot, with nobody logged in.
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(checkoffs).toEqual([]);
+    await person(page, DISHES, ELI).click();
+    await expect.poll(checkoffs).toEqual([{ chore_id: DISHES, completed_by: ELI, marked_by: FAY }]);
+
     // Her own is one tap, and nobody else's name goes on it.
     await person(page, DISHES, FAY).click();
     await expect(asking(page)).toHaveCount(0);

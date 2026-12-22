@@ -200,7 +200,9 @@ export async function applyUpload(db: AppDatabase, session: Session, upload: Upl
                 const expected = metadata?.undo;
                 if (!row || !expected || row.id !== expected.id || !Number.isFinite(Date.parse(expected.at))) throw new Refused('invalid', 'chore_completions', row?.id ?? null);
                 const current = await trx.selectFrom('chore_completions').select(['completed_at','marked_by']).where('id','=',row.id).forUpdate().executeTakeFirst();
-                if (!current?.completed_at || new Date(current.completed_at).getTime() !== Date.parse(expected.at) || current.marked_by !== session.principal.familyMemberId)
+                // With nobody logged in, whoever picked their name is the one the history names.
+                const undoneBy = session.principal.familyMemberId ?? history?.data?.actor_id;
+                if (!undoneBy || !current?.completed_at || new Date(current.completed_at).getTime() !== Date.parse(expected.at) || current.marked_by !== undoneBy)
                     throw new Refused('conflict', 'chore_completions', row.id);
             }
             let last: CheckedOperation | null = null;

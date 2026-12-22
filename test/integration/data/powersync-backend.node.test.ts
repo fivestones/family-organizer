@@ -322,6 +322,37 @@ it('a queued undo cannot overwrite a newer checkoff on the server', async () => 
     expect(await onServer('SELECT 1 AS present FROM chore_completions WHERE completed_at IS NOT NULL')).toEqual([{present:1}]);
 });
 
+it('takes back a checkoff on a device nobody is logged in on, for whoever picked their name and made it', async () => {
+    const device = await deviceFor({ type: 'kid', familyMemberId: null });
+    device.pick(ELI);
+    const input = { choreId: DISHES, memberId: FAY, markedBy: ELI, day: DAY };
+    const first = await chores(device).completeChore(input);
+    if (first.status !== 'completed' || !first.recordedAt) throw new Error('Missing version');
+    expect(await upload(device)).toEqual([{ ok: true }]);
+
+    await chores(device).reopenChore({ ...input, undo: { id: first.completionId, at: first.recordedAt } });
+    expect(await upload(device)).toEqual([{ ok: true }]);
+    expect(await onServer('SELECT completed_at FROM chore_completions')).toEqual([{ completed_at: null }]);
+    expect(await onServer(`SELECT action_type, actor_id FROM history_events ORDER BY action_type`)).toEqual([
+        { action_type: 'chore_marked_done', actor_id: ELI },
+        { action_type: 'chore_marked_undone', actor_id: ELI },
+    ]);
+});
+
+it('keeps a checkoff someone else has made since, when the undo comes from a device nobody is logged in on', async () => {
+    const device = await deviceFor({ type: 'kid', familyMemberId: null });
+    device.pick(ELI);
+    const input = { choreId: DISHES, memberId: FAY, markedBy: ELI, day: DAY };
+    const first = await chores(device).completeChore(input);
+    if (first.status !== 'completed' || !first.recordedAt) throw new Error('Missing version');
+    await upload(device);
+
+    await chores(device).reopenChore({ ...input, undo: { id: first.completionId, at: first.recordedAt } });
+    await server.sql.query('UPDATE chore_completions SET marked_by = $1', [DANA]);
+    expect(await upload(device)).toMatchObject([{ ok: false, reason: 'conflict' }]);
+    expect(await onServer('SELECT marked_by FROM chore_completions WHERE completed_at IS NOT NULL')).toEqual([{ marked_by: DANA }]);
+});
+
 it('requires explicit early credit for the assigned due day and records the actual instant', async () => {
     const device = await deviceFor(eli);
     const commands = chores(device);
