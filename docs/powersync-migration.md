@@ -1046,6 +1046,7 @@ Done when staging runs every page of the app on an imported copy of the live dat
 4. Set the backend to `powersync` and advance the data generation. Open clients restart on it, and phones at their next check.
 5. Read-only checks on each kind of device; then write checks from David's session alone, on a member and a chore made for the purpose and deleted after. **Until a real write lands, going back is free** — turn read-only off and set the backend back.
 6. Lift the freeze. After that, fix forward: going back would discard everything written since.
+7. Each person logs in once on their own devices with "Remember me" checked. Leave shared devices logged out, so they show everyone's name for checking off chores ([7.7D.9](chore-walkthroughs/large-families/implementation-plan.md#9-checking-off-chores-with-nobody-logged-in)). **(you)**
 
 Keep the Instant app read-only and untouched until the August deadline, and download a final backup. **(you)**
 

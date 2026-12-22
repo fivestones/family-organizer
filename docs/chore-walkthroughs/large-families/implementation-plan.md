@@ -6,6 +6,8 @@ The three large-family walkthroughs found problems the small households of 7.7C 
 
 Each section starts with what the runs measured, linked to the report. A step that depends on an inference, a threshold for example, says so.
 
+**Order.** Work in number order, with one exception: do step 1 of [section 10](#10-headings-that-say-whose-and-when), the shared way to write a day, before section 1, because most sections add text with a date in it. Section 6 needs section 5. Sections 7 and 8 need section 6. Section 9 uses only "Group by person" from section 4.
+
 ## Decisions
 
 David made these on December 21 and 22, 2026, after reading the three reports.
@@ -18,6 +20,9 @@ David made these on December 21 and 22, 2026, after reading the three reports.
 - **Time off can repeat.** "Away every other week from Friday" covers all of a person's jobs and routine steps, including jobs added later.
 - **This queue comes first in Next up**, before the remaining 7.7 migration work.
 - **Anyone can check off chores on a device nobody is logged in on, after saying who they are** ([section 9](#9-checking-off-chores-with-nobody-logged-in)). Picking a name only lets that person check off chores. Anything more needs a full login, with their PIN if they have one. David tried the mockup and kept the design on December 22, 2026, with changes that section 9 includes.
+- **"Remember me" says whose device it is** (section 9, step 2). There is no "shared screen" setting. David agreed to try this, as long as it can be changed later, so step 2 keeps the rule in one place.
+- **A login without "Remember me" lasts 15 minutes untouched**, for children and parents alike. A name picked only to check off chores clears after 3.
+- **When "Not today" skips a job that rotates, the skipped person's turn waits.** They do it the next time, and every later turn moves by one (section 8). Time off is different: there, nobody else's days move.
 - **Headings say whose chores they are, and spell the day out where there is room** ([section 10](#10-headings-that-say-whose-and-when)): "Patrick's chores for Monday, March 1".
 - **American English** in the app, the code and the documents. The British and Australian reports keep the words those families typed.
 
@@ -27,7 +32,8 @@ Decided while planning. These are easy to change if David disagrees:
 - **Copying a job and a Family view grouped by person are in scope** (sections 3 and 4). Both answer measured setup and day-list costs.
 - **A payday split rule** ("10% to Give, 30% to Save") and **dusk and dawn windows** go to the idea backlog. Each came from one family, as an inference, not a measured cost.
 - **A main currency in Settings** (section 1). The money forms need one family default, and nothing stores one today.
-- **"Remember me" says whose device it is** (section 9, step 2). There is no "shared screen" setting. A login without it is short and goes back to the shared view, and picking another name ends it (step 5).
+- **An edit can also start on a future day**, and it carries through changes already planned after it (section 5, steps 3 and 4).
+- **A new job added during someone's repeating time away** follows that time off's own default (section 7, step 1).
 
 ## 1. Money in the family's currency
 
@@ -42,7 +48,7 @@ Decided while planning. These are easy to change if David disagrees:
 
 Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanceDetail.tsx), the shared `TransferFundsForm`, `WithdrawForm` and `CombinedBalanceDisplay` under `components/allowance/`, the shared [CurrencySelector](../../../components/CurrencySelector.tsx), the [payday page](../../../app/sync/allowance-distribution/page.tsx) and the [finance service](../../../lib/server/finance.ts).
 
-1. **Main currency.** Add "Main currency" to Settings, beside the enabled currencies. On a household's first save, suggest it from the device locale: en-GB gives GBP, en-AU gives AUD. Every money form starts from it:
+1. **Main currency.** Add "Main currency" to Settings, beside the enabled currencies, stored as a `mainCurrency` setting that only parents write. Until a parent chooses, use the currency most of the ledger's entries are in. A household with no money yet gets a suggestion from the device locale: en-GB gives GBP, en-AU gives AUD. Every money form starts from it:
    - The deposit form, which today starts from a hard-coded `'USD'` (MemberAllowanceDetail.tsx:111).
    - The reward currency picker, which should list the main currency and the enabled currencies, so AUD is always offered.
    - A savings goal's currency.
@@ -59,6 +65,7 @@ Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanc
 
 **Pass when:**
 - A new household in en-GB, en-AU and en-US sees its own currency first in every money form, and AUD appears in the reward picker.
+- An imported household with two currencies starts from the one it uses most, and a parent can change it.
 - A one-currency withdrawal needs no currency pick.
 - A Spend envelope holding GBP and EUR moves GBP to Save without a pick.
 - Clothes money is deposited straight into Clothes.
@@ -94,7 +101,7 @@ Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanc
 - The routine editor put a parent on every step in all three families. Its "who" group only appears after the first step (Brennans).
 - Setting up took 13 to 15 form actions a job. Seven of the Kesslers' 65 jobs were near copies of another.
 
-1. **Pause dates in family days.** The shared [lib/chore-schedule.ts](../../../lib/chore-schedule.ts):384 turns `resumeOn − 1 day` into a date with date-fns `format`, which uses the device's own time zone. West of UTC, the UTC midnight it formats falls on the day before. Write the pause in the data layer (`packages/data/src/chores/pause.ts`) with day keys and the family-day `addDays`. Give the migrated tree its own copy of `ChoreScheduleActions` that calls it.
+1. **Pause dates in family days.** The shared [lib/chore-schedule.ts](../../../lib/chore-schedule.ts):384 turns `resumeOn − 1 day` into a date with date-fns `format`, which uses the device's own time zone. West of UTC, the UTC midnight it formats falls on the day before. Write the pause in the data layer (`packages/data/src/chores/pause.ts`) with day keys and the family-day `addDays`. Give the migrated tree its own copy of `ChoreScheduleActions` that calls it. A pause saved by the old app keeps the wrong days it was saved with. The export of October 12 has no pause with an end date, so nothing needs repairing today. Look again at the final import, and re-enter any that has not ended yet.
 2. **Every N weeks reopens as saved.** In [DetailedChoreForm](../../../components/sync/chores/DetailedChoreForm.tsx), read the interval, unit and weekdays back from a saved rule, so the parent sees what they chose.
 3. **A first-due warning that means something.** Warn only when the first occurrence is a week or more after the start date. Both useful Hayes–Tran warnings were a week late. The nine false ones were weekend jobs a day or two later. This threshold is inferred from those 11 cases.
 4. **Anytime reads "Anytime".** Drop the "3:00 AM–3:00 AM" range from the anytime summary in [timing.ts](../../../packages/data/src/chores/timing.ts):167.
@@ -159,16 +166,20 @@ The cause is structural. `chore_assignees` and the chore's own columns hold one 
 
    `chore_version_assignees` holds each version's people and their order. A version also stores the person its rotation starts with, worked out at save time and never inferred later.
 
+   There is one version per job and first day. Build its id from the two, as the join tables do, so two devices that edit the same job from the same day write one row, and each field keeps its latest value.
+
    A forward migration makes each chore's present columns into version 1, effective from its start date, and drops `chore_assignees`. Update the Postgres types, publication, sync configuration, device schema, write rules and the Instant mapping, as CLAUDE.md lists.
 2. **The schedule reads the version for each day.** A job's occurrences are those of each version, between its effective date and the next version's. Rotation counts from the version's anchor and its starting person.
-3. **The form asks "From when?".** Beside Save, "Applies from" starts on the family's today and allows any day back to the job's start. The preview lists the past days that change, and whose pay moves in a paid period ("A correction will be offered at payday"). A note on the form says that title, description and time of day change every day.
-4. **Settlement follows the versions.** `assignedWeight` and `creditOf` read the version in force on each day. A settled period then changes only when a version, a time off or a checkoff is dated into it. The settled branch can recompute in full instead of patching the time-off weight (settlement.ts:341–342 and 420). Drop `allowance_settlements.time_off_weight`. A correction's label names the cause: "Wash the pans changed from Mon, Apr 12", "Time off for Thomas", or "Done after it was settled".
-5. **Ending a job is a version too.** "Stop from" writes a version with no further occurrences, so the job's history stays. Scope 4's end dates build on this instead of editing the rule.
+3. **The form asks "From when?".** Beside Save, "Applies from" starts on the family's today. It allows any day back to the job's start, and any future day, so a new school term can be set up ahead. The form shows the job as it is on the day chosen. The preview lists the past days that change, and whose pay moves in a paid period ("A correction will be offered at payday"). A note on the form says that title, description and time of day change every day.
+4. **An edit carries through later versions.** The fields a parent changed are written to the version for that day, and to each later version that did not change the same field itself. So a new weight from April 1 also holds after the people changed on April 18, and a weight already planned for May 1 stays. The preview names any later change that stays: "A change from Saturday, May 1 is already planned."
+5. **Settlement follows the versions.** `assignedWeight` and `creditOf` read the version in force on each day. A settled period then changes only when a version, a time off or a checkoff is dated into it. The settled branch can recompute in full instead of patching the time-off weight (settlement.ts:341–342 and 420). Drop `allowance_settlements.time_off_weight`. A correction's label names the cause: "Wash the pans changed from Mon, Apr 12", "Time off for Thomas", or "Done after it was settled".
+6. **Ending a job is a version too.** "Stop from" writes a version with no further occurrences, so the job's history stays. Scope 4's end dates build on this instead of editing the rule.
 
 **Pass when:**
 - The Brennans' pans edit, from April 18, leaves March 1 to April 17 as they were shown. Under the present advancing rotation, which section 6 replaces, April pays Anna 69 of 103 weight (£16.08), Grace 254 of 305 (£18.32) and Patrick 124 of 217 (£13.71). March offers no correction.
 - The same edit dated March 15 offers one correction per affected child, with its own label.
 - A rotation continues from the right person across an edit.
+- An edit from an earlier day keeps a later version's own changes and carries through the rest. An edit from a future day changes nothing until then.
 - Also test a weight change from a date, two devices editing the same job, an edit while offline, and stopping a job.
 
 ## 6. Time off that covers only the days off
@@ -190,6 +201,7 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
      - `rotation`, the next available person in the rotation;
      - `person`, a named stand-in;
      - `none`, skipped.
+   - `time_off` also holds the cover for a job with no row of its own: next in the rotation where there is one, and otherwise the stand-in or "Nobody" chosen for the whole time off.
    - Migrate each existing group into one `time_off` with `rotation` cover. Because this changes the rule they were entered under, the log notes it.
 2. **Cover only the days off.** For each occurrence, the holder comes from the version's rotation, exactly as if nobody were away. If the holder is away that day, the job's cover decides:
    - the stand-in;
@@ -197,7 +209,7 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
    - or nobody.
 
    Weekly and monthly blocks move only the days off, and the holder resumes on their return. A job that each person does for themselves (several people, no rotation) drops the absent person's share. Replace `availableTurn`'s cursor with this.
-3. **Owed turns, when switched on.** Each covered day or block puts the absent person in the stand-in's debt on that job. After the return, at the stand-in's next turn, the absent person takes it, until the debt is clear. Replay this from the version's anchor so a short date range gives the same answer.
+3. **Owed turns, when switched on.** Each covered day or block puts the absent person in the stand-in's debt on that job. After the return, at the stand-in's next turn, the absent person takes it, until the debt is clear. Replay this from the version's anchor so a short date range gives the same answer. A debt carries into the job's next version while both people are still on the job, and is dropped when either leaves it.
 4. **A dialog built around the dates.** Choose the person and the dates first. Then list only the jobs they have in those dates, grouped:
    - **Rotations.** The stand-in starts on "Next in the rotation".
    - **Only them.** A stand-in must be chosen: anyone, or "Nobody, skip it".
@@ -232,7 +244,7 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
 
 With repeating time off, custody jobs become plain daily jobs.
 
-1. **Repeat a time off.** Add a repeat to `time_off`: every 1 to 4 weeks, with an optional last date. Also add a scope: "All their jobs, including new ones", or the jobs chosen. For a child who visits, add the inverse: "Only here on", for example alternate weekends from Friday and every Wednesday night. It is stored as the gaps between those stays.
+1. **Repeat a time off.** Add a repeat to `time_off`: every 1 to 4 weeks, with an optional last date. Also add a scope: "All their jobs, including new ones", or the jobs chosen. A job added later takes the time off's own cover from section 6, which starts on "Nobody, skip it" for a job only they do. The new job's form says so: "Liam is away every other week from Friday. Nobody covers this then", with a link to change it. For a child who visits, add the inverse: "Only here on", for example alternate weekends from Friday and every Wednesday night. It is stored as the gaps between those stays.
 2. **One place to set it.** The member's card in Settings gets "Time away", listing one-off and repeating entries. The time-off dialog gets "Repeats", using section 6's cover choices. Cover applies to every repeat.
 3. **Say who is away.** The day list's person row and the login picker show "Away until Fri, Mar 19".
 4. **Everything follows it.** The day list, routines, calendar, dashboard, countdown, XP and pay all read the same resolved assignments, as 7.7C.7 already requires.
@@ -242,6 +254,7 @@ With repeating time off, custody jobs become plain daily jobs.
 - It reproduces the day lists of their corrected run on all 42 days.
 - No routine step belongs to an absent child.
 - Jack's full-time load is unchanged.
+- A job given to Liam in week 3 is skipped in his away weeks without editing the time off.
 - Liam's turns in a shared rotation pass on in away weeks and resume on his return.
 - Pay matches.
 
@@ -253,17 +266,26 @@ With repeating time off, custody jobs become plain daily jobs.
 - School jobs on Good Friday and Easter Monday counted against five Hayes–Tran children.
 
 1. **A parent menu on the day list:** "Not today".
-   - "Skip jobs": pick open jobs for the selected day. They are removed for that day only, and nobody is charged. Each skip is recorded as an exdate with the reason in history.
+   - "Skip jobs": pick open jobs for the selected day. They are removed for that day only, for everyone on them, and nobody is charged.
    - "Day off for…": a one-day time off for a person, with section 6's cover choices.
-2. Jobs already checked off are not offered for skipping.
-3. Skipping a past day in a paid period offers a correction at payday.
-4. Undo restores the day.
+2. **Store each skip.** Add `chore_skips`: the job, the day, the reason, who skipped it and when, with an id built from the job and the day so two devices make one skip. Only parents write it. Skips are kept apart from `exdates`, which pauses and imports go on using as they do now.
+3. **On a rotation, the skipped person's turn waits** (David, December 22, 2026). With Ezra, Naomi and Jonah on the dishes one night each, skipping Ezra's night gives him the next one, and every later night moves by one.
+   - *Nights already past never change hands.* The waiting turn goes to the first turn after both the skipped day and the day the skip was entered. Skipping last Monday on Thursday gives Ezra Friday, and leaves Tuesday to Thursday as they were.
+   - *Weekly and monthly rotations* move only when every day of that week or month is skipped. One skipped day leaves the rest with the same person.
+   - *If the person whose turn it was is away,* the turn that waits is theirs, not the stand-in's.
+   - Build it into the same walk through a job's turns as sections 5 and 6. A waiting turn carries into the job's next version while its person is still on the job.
+   - The menu says what will happen before it saves: "Ezra does the dishes tomorrow instead. Later turns move by one."
+4. Jobs already checked off are not offered for skipping.
+5. Skipping a past day in a paid period offers a correction at payday.
+6. **Undo restores the day** and the turns after it. On a rotation it is offered until the turn that waited comes due, because undoing it later would change nights already past.
 
 **Pass when:**
 - The birth morning's 12 jobs can be skipped in one pass of the menu.
 - March pay recovers the 44p.
 - Good Friday's school jobs can be skipped for all five children together.
-- Also test a skip on a rotation day (the rotation does not move), offline, two devices and undo.
+- For A, B, C daily with day 2 skipped on the day: A, –, B, C, A, B. Skipped on day 4 instead: A, –, C, A, B, B, C.
+- For the same three, "Day off for B" on day 2 moves nobody else's day: A, C, C, A, B, C.
+- Also test one day and then a whole week skipped in a weekly rotation, a skip while its person is away, offline, two devices skipping the same job, and undo.
 
 ## 9. Checking off chores with nobody logged in
 
@@ -282,9 +304,10 @@ With repeating time off, custody jobs become plain daily jobs.
 He also kept these recommendations:
 
 - **No PIN to check off,** even for someone who has one. Any child may already check off anyone's chore, so a PIN would only guard the name recorded.
-- **Parents are in the list** and check off as a child does: today's chores only. Marking a chore not done, another day's chores and editing all need their login.
+- **Parents are in the list** and check off as a child does: today's chores only. A parent's "Not done" mark, another day's chores and editing all need their login.
 - **Picking yourself keeps the Family view.** With Group by person on (section 4, step 6), the picked person's group comes first.
 - **The countdown and a routine's Run count as checking off.**
+- **Unchecking works as it does today.** With a name picked, tapping one of today's finished chores marks it open again, and history says who did that.
 - **The pick ends** 3 minutes after the screen was last touched, when Done is pressed, or when someone else is picked.
 
 **Why this isn't a fast login.** This comes from the code and the [migration plan](../../powersync-migration.md#one-database-per-person); nobody has timed it on a tablet.
@@ -295,20 +318,24 @@ He also kept these recommendations:
 
 In the code, call the picked person the *marker*, after the `marked_by` column.
 
-1. **Who appears.** Everyone in the family, in the family's own order, which is the sidebar's and which a parent sets by dragging. Add "Show on the login screen" to each member's card in Settings, on by default. Turn it off for someone with no chores and no money, such as a baby. The names, the login picker and the Family view's person list all leave that person out.
+1. **Who appears.** Everyone in the family, in the family's own order, which is the sidebar's and which a parent sets by dragging. Add "Show on the login screen" to each member's card in Settings, on by default. Turn it off for someone with no chores and no money, such as a baby. The names, the login picker and the Family view's person list all leave that person out. The Family view still shows them on a day they have a chore. The last parent cannot be turned off, because nobody could then log in to undo it. This is a new `show_on_login` column on `family_members`. With nobody in the family yet, the strip does not appear and first-parent setup works as today.
 2. **"Remember me" says whose device it is.** It is the one thing that tells a person's own phone from a shared iPad, and it replaces "Shared device mode" in the [login dialog](../../../components/sync/auth/LoginModal.tsx) and the one-hour limit in `sign-in-timing.ts`.
    - *Checked:* the device rests on that person, with no time limit, as today. It never shows the names.
-   - *Not checked:* they step in over the shared view, as a parent does today. A child is logged out after 3 minutes untouched and a parent after 15. The device then goes back to the shared view at once, offline too.
+   - *Not checked:* anyone steps in over the shared view, as a parent does today, and is logged out after 15 minutes untouched. The device then goes back to the shared view at once, offline too. A child's own running countdown keeps them logged in until it stops. A parent's doesn't.
    - Its line in the dialog says so: "Leave this off on a device you share."
    - Keep it with the resting person in [manager.ts](../../../packages/data/src/session/manager.ts). Today it is one flag for the whole browser, and every login overwrites it. By reading the code, a parent who logs in on a child's remembered iPad without checking it leaves the child on the one-hour limit.
-   - A login over a remembered child goes back to that child. A login over a remembered **parent** ends the parent's session, and the device rests on the shared view. A device must never return to a parent without their PIN.
-3. **The marker.** On a device resting on the shared session with nobody logged in, keep who was picked and when the screen was last touched, in the device's own storage, never synced. Clear it after 3 minutes untouched, at Done, and when a login starts. Provide it with the session (`components/sync/session.tsx`). The day list, routine rows, shared-chore checkoffs, a task series inside a chore row and the countdown then record `logged-in member ?? marker`. A running countdown keeps its marker until it stops, however long a step takes.
+   - A login over a remembered child goes back to that child. A login over a remembered **parent** ends the parent's session, and the device rests on the shared view. That needs a shared session, so ask for one in the same step, while the device is online. A device must never return to a parent without their PIN.
+   - **Keep it easy to change.** David wants to try this and may change it. Put the whole rule in one function beside manager.ts: given who is logging in, whether they checked the box and whom the device rests on, it says whom the device rests on next and how long the login lasts. Nothing else reads the checkbox. Keep the two times as named constants. A setting for each device, or other times, is then a change to that function alone, with no migration.
+   - **At cutover,** every device starts logged out and shows the names. Each person logs in once on their own devices with "Remember me" checked. The [cutover steps](../../powersync-migration.md#phase-8--rehearsal-and-cutover) say so. On staging, a device whose old flag is set keeps its person remembered.
+3. **The marker.** On a device resting on the shared session with nobody logged in, keep who was picked and when the screen was last touched, in the device's own storage, never synced. Clear it after 3 minutes untouched, at Done, and when a login starts. Provide it with the session (`components/sync/session.tsx`). The day list, routine rows, shared-chore checkoffs, a task series inside a chore row and the countdown then record `logged-in member ?? marker`. A running countdown keeps its marker until it stops, however long a step takes. Every tab of the browser shares the one marker.
 4. **The names above the list.** The gray strip in [ChoresTracker.tsx](../../../components/sync/chores/ChoresTracker.tsx) (today "Shared device · Viewing Family") asks "Who's checking off chores?" over one button per person: photo and name. The person picked has to look selected in the list itself: their button turns dark, with a ring around it and a green check on their photo, without moving. The strip stays gray. The line above reads "Naomi is checking off chores", with Done. The names look the same way in the person button's menu, and for whoever is logged in (step 5). The names wrap onto more lines when they don't fit. On a phone they stay on one line that scrolls sideways, far enough to show the person picked.
-5. **Handing over from a login.** While someone is logged in without "Remember me", the names stay in the strip under "Naomi is logged in". Picking another name logs Naomi out and hands over, so the next child isn't recorded as Naomi.
+5. **Handing over from a login.** While someone is logged in without "Remember me", the names stay in the strip under "Naomi is logged in". Picking another name logs Naomi out and hands over, so the next child isn't recorded as Naomi. This works offline. It applies only when the device rests on the shared view. A parent who steps in on a child's remembered iPad sees "Log out", which goes back to that child.
+   - **Nothing sits unsent.** Today a login closes the resting person's database, and whatever it had not sent waits until the device goes back to it. A child who checks off a chore and logs in straight away would not see it. Keep the shared session's database sending while someone is logged in over it, as the manager already does for a person who has left, but without emptying it.
+   - **Drafts belong to a person.** Unsent messages and task updates are saved in the browser by thread or task, not by person ([FamilyMessagesPage.tsx](../../../components/sync/messages/FamilyMessagesPage.tsx):207, [TaskUpdatePanel.tsx](../../../components/sync/tasks/TaskUpdatePanel.tsx):100). Add the person to both keys, so a draft waits for the child who wrote it and the next child doesn't see it.
 6. **Asking at the chore.** With nobody picked, tapping a chore, a routine step or a task opens the same names beside it, in the same order, with the chore's own person outlined. The person picked checks it off and stays picked.
-7. **The person button.** [UserMenu.tsx](../../../components/sync/auth/UserMenu.tsx) already has this button and a "Log in" item. With nobody logged in, its menu reads "Shared screen · Nobody is logged in" (today "Guest Access"), then the names, then "Log in". With someone picked, it adds "Done checking off" and "Log in as Naomi", and the button gets a ring. It is in the header, so a name can be picked from any page.
+7. **The person button.** [UserMenu.tsx](../../../components/sync/auth/UserMenu.tsx) already has this button and a "Log in" item. With nobody logged in, its menu reads "Shared screen · Nobody is logged in" (today "Guest Access"), then the names, then "Log in". With someone picked, it adds "Done checking off" and "Log in as Naomi", and the button gets a ring. It is in the header, so a name can be picked from any page. While someone is logged in, the menu keeps today's "Switch User" and "Log out". "Auto-expires after 15 min idle" shows for anyone logged in without "Remember me", not only parents.
 8. **The write rules.** Today the rules refuse the shared session's checkoffs, because it names nobody. In `packages/data/src/policy/tables.ts` let it:
-   - insert and update `chore_completions` under a child's checks, with `marked_by` left empty (the chore's own person did it) or naming a family member;
+   - insert and update `chore_completions`, unchecking included, under a child's checks, with `marked_by` left empty (the chore's own person did it) or naming a family member;
    - insert `history_events` and their `history_event_members` for those checkoffs, with `actor_id` naming a family member;
    - start and change a `countdown_runs` row for any family member. The screen offers only the marker's own run.
 
@@ -324,9 +351,12 @@ In the code, call the picked person the *marker*, after the `marked_by` column.
 - Every checkoff says who made it: `marked_by` on someone else's chore, and the history entry's actor on every one.
 - Offline, checking off and changing who is picked both work. The checkoffs arrive, naming the marker, when the device is back online.
 - The write-rules matrix shows the shared session checking off, undoing, running a countdown and writing those history entries, and refused for money, messages and another person's record.
-- A child's login without "Remember me" returns to the names after 3 minutes untouched, offline too, and a parent's after 15. A remembered child is still remembered after a parent steps in and out.
+- A picked name clears after 3 minutes untouched. A login without "Remember me", a child's or a parent's, returns to the names after 15, offline too. A child following a 30-minute countdown step stays logged in. A remembered child is still remembered after a parent steps in and out.
+- A chore checked off just before a login shows as done to the person who logs in.
+- A message one child leaves half written is not shown to the next child, and is there when the first logs in again.
+- Changing the time limits, or letting a device be marked as shared by hand, touches the one rule function and its tests.
 - A remembered parent's phone, handed to a child who logs in, asks for the parent's PIN afterward.
-- Babies turned off in Settings do not appear. Undo, PINs, two devices and two tabs behave as they do today.
+- Babies turned off in Settings do not appear. The last parent cannot be hidden. Undo, PINs, two devices and two tabs behave as they do today.
 
 ## 10. Headings that say whose and when
 
@@ -360,7 +390,7 @@ What the code does now:
 Start only when 1 to 10 have passed. Run the Kesslers, the Hayes–Tran family and the Brennans again on empty installs:
 
 - with the same seeds and the same devices;
-- entering each household the way the fixes now allow: daily custody jobs with repeating time away, cover choices, "Not today" and edits from a date;
+- entering each household the way the fixes now allow: daily custody jobs with repeating time away, cover choices, "Not today", with the skipped person's turn waiting, and edits from a date;
 - driving every write through the screens and reading the database only to check.
 
 Keep the first reports. Add a comparison to the [README](README.md) of what each problem became, with the same measures: form actions, logins, notices, routine steps for absent children, currency picks, pay against the day lists, and corrections.
@@ -376,7 +406,7 @@ Keep the first reports. Add a comparison to the [README](README.md) of what each
 Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 
 - Make one focused commit per finished change. Each schema change gets a forward migration, database types, publication, sync configuration, device schema, write rules and mapping, held together by the contract tests.
-- Run `node scripts/migrate/rehearse.mjs` after sections 2, 5 and 6, which reshape tables the family's data fills.
+- Run `node scripts/migrate/rehearse.mjs` after sections 2, 5, 6, 8 and 9, which add or reshape tables and columns the import fills.
 - Per item, run `npm test` and the browser specs for the area in Chromium, Firefox and WebKit. Run the full suite when the queue is done, and for any item that touches the frame, sign-in or the data layer everywhere.
 
 ## Implementation log

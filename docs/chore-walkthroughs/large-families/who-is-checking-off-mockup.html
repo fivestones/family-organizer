@@ -65,7 +65,7 @@
 .ph .ttl{font-size:18px}
 </style>
 <div id="wrap">
-<div class="bar"><button id="bT" onclick="size(0)">Tablet</button><button id="bP" onclick="size(1)">Phone</button><button onclick="idle()">Leave it alone for 3 minutes</button><button onclick="reset()">Start over</button></div>
+<div class="bar"><button id="bT" onclick="size(0)">Tablet</button><button id="bP" onclick="size(1)">Phone</button><button onclick="idle(3)">Leave it alone for 3 minutes</button><button onclick="idle(15)">15 minutes</button><button onclick="reset()">Start over</button></div>
 <div id="fit"><div class="scr" id="scr"></div></div>
 </div>
 <script>
@@ -121,9 +121,9 @@ function tap(i){s.menu=0;s.toast=null;if(s.log||s.who)check(i);else{s.pop=s.pop=
 function check(i){const k=key(i),by=s.log||s.who,[t,w]=J[i];if(s.done[k]){delete s.done[k];s.toast=['Not done',t]}else{s.done[k]=by;s.toast=by===w?['Chore marked done',t]:['Done for '+w,t+' · Recorded by '+by,k]}draw()}
 function need(why){s.menu=0;s.toast=null;s.err='';if(s.log)return say(s.log+' is logged in','It would open here.');s.dlg=s.who?{who:s.who,why}:{pick:1};draw()}
 function ask(n){s.err='';s.dlg={who:n,why:'go on'};draw()}
-function login(){const n=s.dlg.who,rem=$('rem').checked;if(PIN[n]&&!/^\d{4}$/.test($('pin').value)){s.err='Enter 4 digits.';draw();$('rem').checked=rem;return}s.log=n;s.who=null;s.rem=rem;s.dlg=null;say('Welcome back, '+n+'!',rem?'This device is yours until you log out.':'You are logged out after a few minutes without a touch.')}
+function login(){const n=s.dlg.who,rem=$('rem').checked;if(PIN[n]&&!/^\d{4}$/.test($('pin').value)){s.err='Enter 4 digits.';draw();$('rem').checked=rem;return}s.log=n;s.who=null;s.rem=rem;s.dlg=null;say('Welcome back, '+n+'!',rem?'This device is yours until you log out.':'You are logged out after 15 minutes without a touch.')}
 function logout(){s.log=null;s.rem=0;s.menu=0;say('Logged out','Back to the names.')}
-function idle(){s.pop=null;s.dlg=null;s.menu=0;if(s.log&&s.rem)return say(s.log+' is still logged in','"Remember me" is on.');if(s.log)return logout();if(s.who){const n=s.who;s.who=null;return say(n+' is no longer picked','Nobody touched the screen for 3 minutes.')}draw()}
+function idle(min){s.pop=null;s.dlg=null;s.menu=0;if(s.log&&s.rem)return say(s.log+' is still logged in','"Remember me" is on.');if(s.log&&min<15)return say(s.log+' is still logged in','A login lasts 15 minutes.');if(s.log)return logout();if(s.who){const n=s.who;s.who=null;return say(n+' is no longer picked','Nobody touched the screen for 3 minutes.')}draw()}
 function size(p){phone=p;s.pop=null;s.menu=0;draw();fit()}
 function fit(){const w=$('wrap').clientWidth||800,b=phone?390:800,k=Math.min(1,w/b);$('scr').style.transform=`scale(${k})`;$('fit').style.height=1120*k+'px'}
 window.addEventListener('resize',fit);reset();fit();
