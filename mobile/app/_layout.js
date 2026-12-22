@@ -7,7 +7,9 @@ import { AppProviders } from '../src/providers/AppProviders';
 import { recordDiagnostic } from '../src/lib/diagnostics';
 import { ThemeProvider, useAppTheme } from '../src/theme/ThemeProvider';
 import { preloadServerConfig, preloadServerUrl, refreshServerConfig } from '../src/lib/server-url';
-import { getInstantDbConfig, initInstantDb, resetInstantDb } from '../src/lib/instant-db';
+import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
+import { PowerSyncHome } from '../src/powersync/PowerSyncHome';
+import { initInstantDb, resetInstantDb } from '../src/lib/instant-db';
 
 const BootstrapContext = createContext(null);
 
@@ -21,66 +23,36 @@ function ServerUrlGate({ children }) {
   // Incrementing the key forces AppProviders to fully remount after re-bootstrap
   const [mountKey, setMountKey] = useState(0);
 
+  const [config, setConfig] = useState(null);
   const runBootstrap = useCallback(async ({ resetDb = false } = {}) => {
     setBootstrapError(null);
-    recordDiagnostic('bootstrap_config', 'start', { resetDb });
     await preloadServerUrl();
-    const cachedConfig = await preloadServerConfig();
-    recordDiagnostic('bootstrap_config', 'cache_probe', {
-      hasCachedConfig: Boolean(cachedConfig?.instantAppId),
-    });
+    const cached = await preloadServerConfig();
+    const apply = async (next) => {
+      if (resetDb || next?.backend === 'powersync') resetInstantDb();
+      if (next?.instantAppId) {
+        await initInstantDb({
+          appId: next.instantAppId,
+          apiURI: next.instantApiURI,
+          websocketURI: next.instantWebsocketURI,
+        }, { force: resetDb });
+      } else if (next?.backend !== 'powersync') {
+        setConfig(null);
+        throw new Error('Could not load the mobile server configuration.');
+      }
+      setConfig(next);
+    };
 
-    if (resetDb) {
-      resetInstantDb();
+    if (cached && !resetDb) {
+      await apply(cached);
+      void refreshServerConfig().then(async fresh => {
+        if (!fresh || JSON.stringify(fresh) === JSON.stringify(cached)) return;
+        await apply(fresh);
+        setMountKey(key => key + 1);
+      }).catch(error => recordDiagnostic('bootstrap_config_refresh', 'error', { message: error.message }));
+    } else {
+      await apply(await refreshServerConfig());
     }
-
-    if (cachedConfig?.instantAppId) {
-      recordDiagnostic('bootstrap_config', 'init_from_cache', {
-        appId: cachedConfig.instantAppId,
-      });
-      await initInstantDb(
-        {
-          appId: cachedConfig.instantAppId,
-          apiURI: cachedConfig.instantApiURI,
-          websocketURI: cachedConfig.instantWebsocketURI,
-        },
-        { force: resetDb }
-      );
-      void refreshServerConfig().catch((error) => {
-        console.warn('[ServerUrlGate] Background config refresh failed.', error);
-        recordDiagnostic('bootstrap_config_refresh', 'error', {
-          status: error?.status || null,
-          message: error?.message || 'unknown',
-        });
-      });
-      return;
-    }
-
-    const config = await refreshServerConfig();
-    if (config?.instantAppId) {
-      recordDiagnostic('bootstrap_config', 'init_from_network', {
-        appId: config.instantAppId,
-      });
-      const currentConfig = getInstantDbConfig();
-      const needsForceInit =
-        resetDb ||
-        !currentConfig ||
-        currentConfig.appId !== config.instantAppId ||
-        currentConfig.apiURI !== config.instantApiURI ||
-        currentConfig.websocketURI !== config.instantWebsocketURI;
-      await initInstantDb(
-        {
-          appId: config.instantAppId,
-          apiURI: config.instantApiURI,
-          websocketURI: config.instantWebsocketURI,
-        },
-        { force: needsForceInit }
-      );
-      return;
-    }
-
-    recordDiagnostic('bootstrap_config', 'missing', null);
-    throw new Error('Could not load the mobile server configuration.');
   }, []);
 
   useEffect(() => {
@@ -123,7 +95,7 @@ function ServerUrlGate({ children }) {
   }
 
   return (
-    <BootstrapContext.Provider value={{ rebootstrap, bootstrapError }}>
+    <BootstrapContext.Provider value={{ rebootstrap, bootstrapError, config }}>
       <React.Fragment key={mountKey}>{children}</React.Fragment>
     </BootstrapContext.Provider>
   );
@@ -148,6 +120,13 @@ function BootstrapSplash() {
 
 function RootNavigator() {
   const { colors } = useAppTheme();
+  const { config } = useBootstrap();
+  const { activationRequired, isBootstrapping } = useDeviceSession();
+
+  if (config?.backend === 'powersync') {
+    if (isBootstrapping) return <BootstrapSplash />;
+    if (!activationRequired) return <PowerSyncHome config={config} />;
+  }
 
   return (
     <>

@@ -13,6 +13,8 @@
   "dependencies": {
     "@instantdb/react-native": "0.22.143",
     "@instantdb/react-native-mmkv": "^0.22.169",
+    "@op-engineering/op-sqlite": "18.2.5",
+    "@powersync/react-native": "2.3.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "11.4.1",
     "@shopify/flash-list": "2.0.2",

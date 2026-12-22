@@ -2,9 +2,22 @@
 
 This is the Expo / React Native client for Family Organizer.
 
-It shares the same InstantDB-backed data model as the web app, but it also depends on the Next.js server for device activation, parent elevation, mobile configuration, and some file-related APIs.
+The Next.js server activates each device and selects the backend. An Instant deployment opens the existing tabs. A PowerSync deployment opens the [Scope 7.2](../roadmap.md#72-one-slice-end-to-end) chore day. Other native screens move in Scope 7.7.
 
-## Features
+## PowerSync on iPhone and iPad
+
+Use a native build with the pods from this checkout. After installing npm dependencies, run `pod install` in `mobile/ios` and rebuild the app. Expo Go lacks the native database modules. Activate with the staging server URL and its device access key. A physical device needs an address it can reach, including the sync service at `/powersync`.
+
+The app reads `/api/client-config` with the device token and caches the choice for offline launches. The [platform binding](src/powersync/platform.ts) opens a separate SQLite file for each server, installation, generation and person. The [shared session manager](../packages/data/src/session/manager.ts) keeps member sessions in the Keychain through Expo SecureStore.
+
+To check a build on two devices, use a test household with a parent, two children, a daily job and an up-for-grabs job.
+
+1. Activate each device. Compare the family day, roster and chores. Open the account menu to check the day boundary, time zone and units.
+2. Pick a name without logging in, check off a job and finish. Sign in with and without a PIN. Remember a child on their own device, sign in as a parent without remembering them, then sign out. The child's view should return.
+3. Check off and undo a chore. Check the other device after each action. Check off a sibling's chore and verify both names.
+4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and a dismissible explanation on the other device.
+
+## Instant features
 
 - **Dashboard.** The dashboard is a member-centered daily overview. It pulls together XP, due chores, scheduled task-series work, upcoming calendar items, unread message activity, and current finance balances so someone can open the app and quickly see what matters today. It also acts as a launch point into the deeper task-series, messages, calendar, and finance flows.
 
@@ -61,5 +74,5 @@ npm run mobile:ios
 ## Notes
 
 - Instant configuration is loaded from `/api/mobile/config`
-- The mobile client uses `@instantdb/react-native` for live queries and writes
+- The Instant screens use `@instantdb/react-native` for live queries and writes
 - Privileged flows still go through the Next.js `/api/mobile/*` routes

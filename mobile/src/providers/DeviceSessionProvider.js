@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { getDeviceSessionToken, setDeviceSessionToken } from '../lib/device-session-store';
 import { refreshMobileDeviceSession } from '../lib/api-client';
@@ -15,7 +15,13 @@ export function DeviceSessionProvider({ children }) {
   const [activationRequired, setActivationRequired] = useState(true);
   const [activationIssue, setActivationIssue] = useState(null);
   const [networkValidated, setNetworkValidated] = useState(false);
-  const refreshInFlightRef = useRef(false);
+  const refreshInFlightRef = useRef(null);
+  // Refresh revokes the old bearer token before the replacement reaches the Keychain.
+  // Local reads can start immediately, but a new request must wait for the rotation.
+  const readDeviceToken = useCallback(async () => {
+    await refreshInFlightRef.current;
+    return getDeviceSessionToken();
+  }, []);
   const hasLaunchValidationRef = useRef(false);
 
   useEffect(() => {
@@ -84,10 +90,7 @@ export function DeviceSessionProvider({ children }) {
 
     let isMounted = true;
 
-    async function refreshDeviceSession(source) {
-      if (refreshInFlightRef.current) return;
-
-      refreshInFlightRef.current = true;
+    async function rotateToken(source) {
       recordDiagnostic('device_session_refresh', 'start', { source });
       try {
         const refreshed = await refreshMobileDeviceSession();
@@ -133,9 +136,16 @@ export function DeviceSessionProvider({ children }) {
           message: error?.message || 'unknown',
         });
         // Keep the existing token on transient failures. The backend will reject stale tokens and the UI can re-activate.
-      } finally {
-        refreshInFlightRef.current = false;
       }
+    }
+
+    function refreshDeviceSession(source) {
+      if (!refreshInFlightRef.current) {
+        refreshInFlightRef.current = rotateToken(source).finally(() => {
+          refreshInFlightRef.current = null;
+        });
+      }
+      return refreshInFlightRef.current;
     }
 
     if (!hasLaunchValidationRef.current) {
@@ -159,6 +169,7 @@ export function DeviceSessionProvider({ children }) {
       isBootstrapping,
       activationRequired,
       deviceSessionToken,
+      readDeviceToken,
       activationIssue,
       networkValidated,
       async completeActivation(token) {
@@ -181,7 +192,7 @@ export function DeviceSessionProvider({ children }) {
         setActivationIssue(null);
       },
     }),
-    [activationIssue, activationRequired, deviceSessionToken, isBootstrapping, networkValidated]
+    [activationIssue, activationRequired, deviceSessionToken, isBootstrapping, networkValidated, readDeviceToken]
   );
 
   return <DeviceSessionContext.Provider value={value}>{children}</DeviceSessionContext.Provider>;

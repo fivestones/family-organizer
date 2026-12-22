@@ -1,3 +1,3 @@
-// The phone's door to the data layer. The implementation is bound in instant-db.js, once the database is open.
+// The phone binds the data layer in instant-db.js or, for each active person, in PowerSyncHome.
 // Screens import their reads and writes from here.
 export * from '@family-organizer/data';

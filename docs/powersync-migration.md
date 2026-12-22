@@ -1,7 +1,7 @@
 # Moving from InstantDB to PowerSync
 
 **Date:** 2026-10-12
-**Status:** In progress. The web pages are built on PowerSync. The [native SDK spike](#implementation-log) passed on iPhone and iPad simulators. The [Phase 2 phone development build](#phase-2--one-slice-end-to-end), the rest of the native screens and physical device checks are still ahead. See the [roadmap](../roadmap.md#scope-7--the-move-to-powersync) for progress and the [staging guide](powersync-staging.md) for device checks.
+**Status:** In progress. The web pages and the [native chore day](#the-phone) run on PowerSync. The remaining phone screens belong to Phase 7. See the [roadmap](../roadmap.md#scope-7--the-move-to-powersync) for progress and the [mobile checks](../mobile/README.md#powersync-on-iphone-and-ipad) for the development build.
 **Roadmap:** [Scope 7](../roadmap.md#scope-7--the-move-to-powersync).
 **Measured against:** commit `a4aed13`. The counts below were taken from the code on that commit, not estimated.
 
@@ -10,6 +10,14 @@
 ## Implementation log
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
+
+- **2026-12-22 — Phase 2, the chore day in the iOS app.** The [Expo app](../mobile/app/_layout.js) now opens the [native chore day](../mobile/src/powersync/ChoreDay.js) on a PowerSync deployment. It uses the same session manager, schedule, completion writes and refusal stream as the web app. The household menu reads the roster, family day settings, currencies and units. Choosing a name to check off chores uses the shared session. Signing in uses the member's own database and the family's Remember me rule.
+
+  **Two failures on the simulators changed the implementation.** The first household request could carry the old bearer token just as the server revoked it on refresh. Requests now wait for rotation, while local reads can start immediately. The browser's forced WebSocket transport stalled after an offline restart when the app server came back before the sync service. With the native SDK's default HTTP stream through Expo, both devices recovered those same queued writes when the service returned.
+
+  **Checked on an iPhone 17 and an iPad (A16) simulator on 26.5.** The full app ran with an embedded bundle and a fictional household on a local Next.js build, Postgres and PowerSync. Fresh activation reached the chore day on both. A name-only checkoff and its undo crossed devices. Sign-in worked with and without a PIN, and signing a parent out returned to a remembered child. With both services stopped, both children claimed Laundry and one recorded Dishes for the other. After quitting and reopening, one device still had one change waiting and the other had two. Postgres had no completed jobs yet. Once connected, both devices caught up. Postgres held one claim and the assisted completion with the right recorder. The second claimant saw and dismissed the refusal.
+
+  **Physical check pending.** The development copy installed on David's iPhone 15 Pro is named Family Sync. It uses a separate bundle ID and URL scheme. Its development profile omits push notifications. The [device checks](../mobile/README.md#powersync-on-iphone-and-ipad) still need a run against staging. The simulator tests stopped the services on the Mac. They do not establish what happens when iOS suspends the app or the radio is off.
 
 - **2026-12-22 — S2, the native SDK on Expo 54.** The iPhone 17 and iPad (A16) simulators, both on 26.5, ran the app's iOS target with a separate bundle ID and an embedded test screen. The code and the steps to repeat it are on `codex/powersync-ios-spike` at `7f4dda2`, in `mobile/spike/README.md`. The shipping app still uses Instant.
 
@@ -809,7 +817,7 @@ PowerSync supports all three ([supported platforms](https://docs.powersync.com/r
 
 - `@powersync/react-native` 2.x uses `@op-engineering/op-sqlite` (17.1 or later, below 19) directly. The app already ships native builds, so no capability is lost.
 - **One database per person** applies exactly as on the web. The phone has no tabs and its storage is the phone's own, so none of the browser questions arise.
-- **The build made before cutover carries both backends**, so that cutover does not depend on every phone installing a new build the same day. That does not happen by itself. Today the phone starts from the configuration it cached last time and refreshes it in the background without acting on any change, so relaunching it would not move it. The build that carries both treats the cached answer as provisional: it starts on it, so it still opens offline; it asks the server again; and if the backend or the data generation has changed it stops, deals with anything it has not sent, and restarts on the new one ([the cutover protocol](#the-cutover-protocol)). A cleanup build removes Instant afterwards.
+- **The development build carries both backends.** It starts on the server configuration it cached, refreshes that configuration on launch and remounts the providers if it changes. The server URL scopes the Keychain session and database files. The manager also checks the installation and data generation. A PowerSync server opens the chore day. An Instant server opens the old app. The rest of the screens and the [cutover protocol](#the-cutover-protocol), including unconfirmed Instant writes, are still ahead.
 - **The Expo upgrade in [Scope 0](../roadmap.md#scope-0--dependency-maintenance)** stays separate from the change of sync library, either before the slice's phone work or after cutover. [S2](#implementation-log) showed Expo 54 can run the native SDK on both simulators.
 
 ## Infrastructure
@@ -867,7 +875,7 @@ The scripts and the mapping are documented in the README for other people runnin
 
 On cutover day every copy of the app has to stop writing to Instant, and none may be left behind still doing so. The copies are not all within reach: a tab left open since last week, a build held in a service worker's cache, a phone in a drawer, a device that is offline with changes it has not sent. Changing a setting on the server does not reach them. This is what does.
 
-**What the server says.** One row in Postgres, `installation`, holds four things. The server gives them to every client through its configuration route — `/api/client-config` on the web, the existing `/api/mobile/config` on the phone — and in a header on every API response:
+**What the server says.** One row in Postgres, `installation`, holds four things. Both clients read `/api/client-config`. The phone also reads `/api/mobile/config` for Instant credentials on an Instant deployment. The cutover build must also send these values in a header on every API response.
 
 - the **backend** in use, `instant` or `powersync`;
 - the **data generation**, which changes whenever the data under the app is replaced: at cutover, and after any restore;
@@ -926,7 +934,7 @@ The order is Phase 0, the start of Phase 1, then Phase 2. Phase 2 exists to chan
 The spike code stays on throwaway branches. Its findings and the resulting revisions to later phases belong here. **The simulator work is done. The checks marked (you) remain open.**
 
 - **S1 — Web.** PowerSync's web SDK in this Next 16 app under Turbopack, in development and in the standalone Docker build, with the service worker caching its assets. Run it in Chromium, Firefox and WebKit under Playwright, in ordinary and private windows, with two tabs open. **(you)** Open it on an iPad and an iPhone — in a Safari tab, as a home-screen app, and in Orion — and in Firefox wherever the family uses it: does it load, work offline, start with no network, and survive being closed and reopened? Leave one untouched for eight days and say whether its data is still there.
-- **S2 — Phone.** `@powersync/react-native` with OP-SQLite on Expo 54 and the New Architecture passed on both simulators on 22 December 2026. **(you)** Install and check the [phone development build](#phase-2--one-slice-end-to-end) on physical hardware when it is ready.
+- **S2 — Phone.** `@powersync/react-native` with OP-SQLite on Expo 54 and the New Architecture passed on both simulators on 22 December 2026. Physical device checks belong to the [phone development build](#phase-2--one-slice-end-to-end).
 - **S3 — Service.** The self-hosted service with Postgres storage on the same server; `edition: 3` and the timestamp text a device actually receives; a token signed with an inline public key; a stream filtered by `auth.parameter('type')`; messaging membership through a join; a join table with a composite key and a built `id`.
 - **S4 — Latency.** Time from a write on one device to its appearance on another, and replay of writes queued offline. PowerSync publishes no figure, so this is measured.
 - **S5 — The query layer.** The chore-day read and the complete-a-chore write, written three ways: Kysely, Drizzle, and plain SQL strings. For the read, both a single joined statement and flat queries assembled in memory. It ran on generated data in a browser and on Node; the real data and a phone are left to the slice.
@@ -954,7 +962,7 @@ One feature on PowerSync, on a staging deployment, on a copy of the family's rea
 - The upload route [as specified](#writes-the-upload-endpoint) — the list of what may be written, the row lock, the record of uploads, the stored outcome — and the write rules for those tables. *Done.*
 - The data layer's PowerSync implementation for settings, units, the roster and the chore day, beside the Instant one; and the chore day's types and mutations, designed with both in view. *Done, with the history tables a completion needs; the chore day over Instant waits for Phase 1 to resume.*
 - The web provider: worker files, storage chosen per browser, the connection, the configuration route that says which backend to use, the sync badge and the list of refusals. *Done at `/sync`, and run in three browsers; not yet seen by David.*
-- The same on the phone, in a development build. **(you)** Install it.
+- The same on the phone, in a development build. [Built on 22 December 2026](#implementation-log). **(you)** Check the chore day on the family's devices.
 - **(you)** One staging hostname over HTTPS, with `/powersync/` on it sent to the PowerSync service. A browser allows the storage and the service worker this needs only on a secure address, and staging needs an address of its own so that it shares nothing with the live app.
 
 Everything else in the app is absent from staging until its area arrives in Phase 7. The slice has the real settings screens and a plain chore-day screen of its own.

@@ -72,6 +72,10 @@ export async function setServerUrl(url) {
   }
   const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   const cleaned = normalized.replace(/\/+$/, '');
+  if (cleaned !== getServerUrl()) {
+    _cachedConfig = null;
+    await AsyncStorage.multiRemove([CONFIG_CACHE_KEY]);
+  }
   _cachedUrl = cleaned;
   await AsyncStorage.setItem(STORAGE_KEY, cleaned);
 }
@@ -90,9 +94,9 @@ export async function clearServerUrl() {
 }
 
 /**
- * Fetch config from the server (InstantDB app ID, etc.) and cache it.
- * Uses a locally cached version first, then tries to refresh from network.
- * Returns the config object or null if unavailable.
+ * The activated device endpoint already knows which backend serves this household.
+ * Older servers only have the Instant mobile endpoint. Never fall through to Instant
+ * because a PowerSync server is temporarily unreachable.
  */
 export async function refreshServerConfig() {
   const serverUrl = getServerUrl();
@@ -107,12 +111,20 @@ export async function refreshServerConfig() {
             controller.abort();
           }, CONFIG_FETCH_TIMEOUT_MS)
         : null;
-      const response = await fetch(`${serverUrl}/api/mobile/config`, {
+      const options = {
         headers,
+        cache: 'no-store',
         ...(controller ? { signal: controller.signal } : {}),
-      });
-      if (response.ok) {
-        const config = await response.json();
+      };
+      const response = await fetch(`${serverUrl}/api/client-config`, options);
+      let config = response.ok ? await response.json() : null;
+      if (config?.backend === 'instant' || response.status === 404 || response.status === 401) {
+        const instant = await fetch(`${serverUrl}/api/mobile/config`, options);
+        config = instant.ok ? await instant.json() : null;
+      }
+      if (serverUrl !== getServerUrl()) return null;
+      if (config?.instantAppId || (config?.backend === 'powersync' && config.installationId &&
+          Number.isInteger(config.dataGeneration) && config.powersyncUrl)) {
         _cachedConfig = config;
         await AsyncStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(config));
       }

@@ -1,4 +1,7 @@
 {
-  "compilerOptions": {},
+  "compilerOptions": {
+    "strictNullChecks": true,
+    "paths": { "@/*": ["../*"] }
+  },
   "extends": "expo/tsconfig.base"
 }

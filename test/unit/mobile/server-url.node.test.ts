@@ -63,9 +63,10 @@ describe('mobile server-url cache helpers', () => {
         asyncStorageState.set('familyOrganizer.serverUrl', 'https://fresh.example');
         vi.stubGlobal(
             'fetch',
-            vi.fn(async () => ({
+            vi.fn(async (url: string) => ({
                 ok: true,
                 async json() {
+                    if (url.endsWith('/api/client-config')) return { backend: 'instant' };
                     return {
                         instantAppId: 'fresh-app',
                         instantApiURI: 'https://fresh.example/api',
@@ -85,5 +86,38 @@ describe('mobile server-url cache helpers', () => {
                 instantApiURI: 'https://fresh.example/api',
             }),
         );
+    });
+
+    it('starts offline on the selected PowerSync installation without asking for Instant credentials', async () => {
+        const config = { backend: 'powersync', installationId: 'household', dataGeneration: 1, powersyncUrl: '/powersync' };
+        const request = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => config }).mockRejectedValue(new Error('offline'));
+        vi.stubGlobal('fetch', request);
+        const server = await import('../../../mobile/src/lib/server-url.js');
+        await server.setServerUrl('family.test/');
+        expect(await server.refreshServerConfig()).toEqual(config);
+        expect(request).toHaveBeenCalledExactlyOnceWith('https://family.test/api/client-config', expect.objectContaining({
+            headers: { Authorization: 'Bearer device-token' },
+        }));
+        vi.resetModules();
+        const restored = await import('../../../mobile/src/lib/server-url.js');
+        await restored.preloadServerUrl();
+        expect(await restored.fetchServerConfig()).toEqual(config);
+        await restored.setServerUrl('another.test');
+        expect(await restored.fetchServerConfig()).toBeNull();
+    });
+
+    it('ignores a delayed response from the previous family server', async () => {
+        let reply!: (response: Response) => void;
+        const response = new Promise<Response>(resolve => { reply = resolve; });
+        const request = vi.fn(() => response);
+        vi.stubGlobal('fetch', request);
+        const server = await import('../../../mobile/src/lib/server-url.js');
+        await server.setServerUrl('first.test');
+        const refresh = server.refreshServerConfig();
+        await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+        await server.setServerUrl('second.test');
+        reply(Response.json({ backend: 'powersync', installationId: 'old', dataGeneration: 1, powersyncUrl: '/powersync' }));
+        expect(await refresh).toBeNull();
+        expect(await server.preloadServerConfig()).toBeNull();
     });
 });

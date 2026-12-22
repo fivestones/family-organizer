@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Platform, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { ScreenScaffold } from '../src/components/ScreenScaffold';
@@ -19,21 +19,21 @@ function normalizeUrl(raw) {
 
 export default function ActivateScreen() {
   const { completeActivation, activationRequired, activationIssue, clearActivationIssue, isBootstrapping } = useAppSession();
-  const { rebootstrap } = useBootstrap();
+  const { rebootstrap, bootstrapError } = useBootstrap();
   const { colors } = useAppTheme();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
   const [serverUrl, setServerUrlState] = useState(() => getServerUrl() || '');
+  const [submitting, setSubmitting] = useState(false);
 
   // After rebootstrap remounts the tree, Expo Router stays on /activate.
   // Redirect away as soon as activation is complete. The lock flow handles
   // Instant readiness with loading + retry behavior.
   useEffect(() => {
-    if (!isBootstrapping && !activationRequired) {
+    if (!isBootstrapping && !activationRequired && !bootstrapError && !submitting) {
       router.replace('/lock');
     }
-  }, [isBootstrapping, activationRequired]);
+  }, [isBootstrapping, activationRequired, bootstrapError, submitting]);
   const [accessKey, setAccessKey] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [urlStatus, setUrlStatus] = useState('');
 
@@ -64,8 +64,7 @@ export default function ActivateScreen() {
         appVersion: Constants.expoConfig?.version,
       });
       await completeActivation(result.deviceSessionToken);
-      // Re-bootstrap to fetch server config and initialize InstantDB
-      // before navigating. This remounts AppProviders with real providers.
+      // Reload the server's backend choice before opening any household screens.
       await rebootstrap({ resetDb: true });
     } catch (e) {
       setError(e?.message || 'Activation failed');
@@ -76,10 +75,11 @@ export default function ActivateScreen() {
 
   return (
     <ScreenScaffold
-      title="Activate this iPhone"
-      subtitle="Enter the server address and device key to connect this phone to your family organizer."
+      title={Platform.isPad ? 'Activate this iPad' : 'Activate this iPhone'}
+      subtitle="Enter the server address and device key to connect to your family organizer."
       accent={colors.accentChores}
     >
+      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       <View style={styles.panel}>
         {activationIssue ? (
           <View style={styles.issueCard}>
@@ -147,6 +147,8 @@ export default function ActivateScreen() {
         <TextInput
           testID="activation-key-input"
           accessibilityLabel="Device access key"
+          secureTextEntry
+          textContentType="oneTimeCode"
           autoCapitalize="none"
           autoCorrect={false}
           value={accessKey}
@@ -167,6 +169,7 @@ export default function ActivateScreen() {
           <Text style={styles.buttonText}>{submitting ? 'Activating…' : 'Activate Device'}</Text>
         </Pressable>
       </View>
+      </ScrollView>
     </ScreenScaffold>
   );
 }
