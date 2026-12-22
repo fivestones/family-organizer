@@ -46,6 +46,7 @@ describe('the family roster, over Instant', () => {
             color: '#336699',
             photoUrls: { '64': 'sam-64.png', '320': 'sam-320.png' },
             sortOrder: 0,
+            showOnLogin: true,
             hasPin: true,
             defaultEnvelopeId: null,
             allowanceAmount: null,

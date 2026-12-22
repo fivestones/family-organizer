@@ -22,7 +22,11 @@ const json: ColumnRule = { kind: 'json' };
 const oneOf = (...words: string[]): ColumnRule => ({ kind: 'text', oneOf: words });
 
 const isParent = (principal: Principal) => principal.type === 'parent';
-/** The family member a kid session is signed in as. The shared kid session is nobody, and owns nothing. */
+/**
+ * The family member a kid session is signed in as. The shared kid session is nobody, and owns nothing. What it may do
+ * is check off chores for whoever is picked at the screen, whom it names. The server takes its word for who that was,
+ * as it does for a child who logs in without a PIN.
+ */
 const kidSelf = (principal: Principal) => (principal.type === 'kid' ? principal.familyMemberId : null);
 
 const parentsOnly = (principal: Principal): Verdict => (isParent(principal) ? null : 'not_allowed');
@@ -49,6 +53,9 @@ const OWN_PREFERENCES = [
     'default_envelope_id',
 ] as const;
 
+/** What the history calls checking off a chore or moving its task on, and taking that back. */
+const CHECKING_OFF = ['chore_marked_done', 'chore_marked_undone', 'task_progress_updated', 'task_restored'];
+
 export const POLICY = {
     settings: {
         key: ['name'],
@@ -69,7 +76,7 @@ export const POLICY = {
             id: uuid, name: text, role: oneOf('parent', 'child'), email: text, color: text, photo_urls: json, sort_order: integer,
             last_display_currency: text, view_show_chore_descriptions: boolean, view_show_task_details: boolean,
             message_quiet_hours_enabled: boolean, message_quiet_hours_start: time, message_quiet_hours_end: time,
-            message_digest_mode: oneOf('immediate', 'digest'), message_digest_window_minutes: integer,
+            message_digest_mode: oneOf('immediate', 'digest'), message_digest_window_minutes: integer, show_on_login: boolean,
             // The database holds this to an envelope of the member's own.
             default_envelope_id: uuid,
         },
@@ -132,7 +139,7 @@ export const POLICY = {
     chore_completions: {
         key: ['id'],
         columns: { id: uuid, chore_id: uuid, completed_by: uuid, marked_by: uuid, date_due: day, completed_at: instant, not_done: boolean, allowance_awarded: boolean },
-        // A kid ticks and un-ticks chores for anyone in the family, not only their own: an older child marks off a
+        // A kid checks and unchecks chores for anyone in the family, not only their own: an older child marks off a
         // younger one's chore once it is done, since the younger ones have no device to do it on. The completion
         // stays the person's whose chore it is, and `marked_by` names whoever else made the change, so there is
         // always a record of who did it. David decided this on 18 October 2026.
@@ -141,8 +148,7 @@ export const POLICY = {
             if (next.allowance_awarded === true) return 'column_not_allowed';
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
-            if (self === null) return 'not_allowed';
-            return markedHonestly(self, next) ? null : 'not_yours';
+            return self === null || markedHonestly(self, next) ? null : 'not_yours';
         },
         update(principal, current, next, changed) {
             // Which chore and which day a completion is for never change, and nor does whether it was paid for.
@@ -152,12 +158,11 @@ export const POLICY = {
             if (current.completed_at != null && changed.includes('completed_by')) return 'already_claimed';
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
-            if (self === null) return 'not_allowed';
             if (!only(changed, ['completed_by', 'marked_by', 'completed_at', 'not_done'])) return 'column_not_allowed';
-            // One a parent has marked as not done is not handed to someone else by a kid; ticked and un-ticked, it is
+            // One a parent has marked as not done is not handed to someone else by a kid; checked and unchecked, it is
             // free to be done by another.
             if (changed.includes('completed_by') && current.not_done === true) return 'not_yours';
-            return markedHonestly(self, next) ? null : 'not_yours';
+            return self === null || markedHonestly(self, next) ? null : 'not_yours';
         },
         delete: parentsOnly,
     },
@@ -187,20 +192,18 @@ export const POLICY = {
             skipped_chore_ids: { kind: 'uuids' }, started_at: instant, step_started_at: instant, step_extension_secs: integer,
             step_extension_count: integer, last_interaction_at: instant, stopped_at: instant, stopped_reason: text,
         },
-        // A kid runs their own countdown and nobody else's.
+        // A kid runs their own countdown and nobody else's. The shared session runs that of whoever is picked.
         insert(principal, next) {
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
-            if (self === null) return 'not_allowed';
-            return next.family_member_id === self ? null : 'not_yours';
+            return self === null || next.family_member_id === self ? null : 'not_yours';
         },
         update(principal, current, _next, changed) {
             // Whose run it is, and for which day, never change.
             if (changed.includes('family_member_id') || changed.includes('day')) return 'column_not_allowed';
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
-            if (self === null) return 'not_allowed';
-            return current.family_member_id === self ? null : 'not_yours';
+            return self === null || current.family_member_id === self ? null : 'not_yours';
         },
         delete: parentsOnly,
     },
@@ -460,7 +463,8 @@ export const POLICY = {
         insert(principal, next) {
             if (isParent(principal)) return null;
             const self = kidSelf(principal);
-            if (self === null) return 'not_allowed';
+            // The shared session records checking off, and says who did it. Nothing else happens on it.
+            if (self === null) return next.actor_id != null && CHECKING_OFF.includes(String(next.action_type)) ? null : 'not_allowed';
             return next.actor_id === self ? null : 'not_yours';
         },
         update: nobody,
@@ -470,7 +474,7 @@ export const POLICY = {
     history_event_members: {
         key: ['history_event_id', 'family_member_id'],
         columns: { history_event_id: uuid, family_member_id: uuid },
-        insert: (principal) => (isParent(principal) || kidSelf(principal) !== null ? null : 'not_allowed'),
+        insert: anyone,
         update: nobody,
         delete: nobody,
     },

@@ -41,7 +41,7 @@ export interface HistoryFile {
     waveformPeaks?: number[] | null;
 }
 
-/** Records something the signed-in person did. Answers with the entry's id. */
+/** Records something done on this device, by whoever is logged in or picked to check off chores. Answers with the entry's id. */
 export async function recordHistory(device: Device, writer: Writer, entry: HistoryEntry): Promise<string> {
     const id = await insertRow(device, writer, 'history_events', {
         id: device.createId(),
@@ -50,7 +50,7 @@ export async function recordHistory(device: Device, writer: Writer, entry: Histo
         action_type: entry.actionType,
         summary: entry.summary,
         source: 'manual',
-        actor_id: device.principal.familyMemberId,
+        actor_id: device.actor(),
         chore_id: entry.choreId ?? null,
         task_series_id: entry.taskSeriesId ?? null,
         task_id: entry.taskId ?? null,

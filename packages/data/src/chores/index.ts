@@ -143,6 +143,7 @@ export {
     findCountdownRun,
     isCountdownRunLive,
     isCountdownRunStale,
+    isRunAbandoned,
     isRunnerStepLocked,
     resolveRunnerState,
     runAdvanceChange,
@@ -185,7 +186,7 @@ export {
     type RunnerPanelView,
     type RunnerRingState,
 } from './display';
-export { COUNTDOWN_TABLES, finishCountdownStep, readCountdownDay, saveCountdownRun, toCountdownDay, toCountdownRun, useCountdownDay, type CountdownDay, type FinishCountdownStepInput } from './runs';
+export { COUNTDOWN_TABLES, finishCountdownStep, readCountdownDay, saveCountdownRun, toCountdownDay, toCountdownRun, useCountdownDay, useRunningStep, type CountdownDay, type FinishCountdownStepInput, type RunningStep } from './runs';
 export {
     allowancePeriodDetails,
     allowancePeriodForDate,

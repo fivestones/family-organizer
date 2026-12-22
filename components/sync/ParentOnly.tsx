@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { LoginModal } from './auth/LoginModal';
-import { useIsParent } from './session';
+import { useCheckingOff } from './auth/CheckingOff';
+import { useIsParent, useSession } from './session';
 
 /**
  * The old app's parent gate: a parent sees what it holds; anyone else is told the page is a parent's and offered
@@ -13,10 +13,15 @@ import { useIsParent } from './session';
  */
 export function ParentOnly({ children }: { children: React.ReactNode }) {
     const isParentMode = useIsParent();
-    const [isLoginOpen, setIsLoginOpen] = useState(false);
+    const { marker } = useSession();
+    const { askToLogIn } = useCheckingOff();
+    // A parent who is picked to check off chores is who is asking. A child who is could not see the page anyway.
+    const parent = marker?.role === 'parent' ? marker : null;
+    const logIn = useCallback(() => askToLogIn({ who: parent, why: 'open this page' }), [askToLogIn, parent]);
 
     useEffect(() => {
-        if (!isParentMode) setIsLoginOpen(true);
+        if (!isParentMode) logIn();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page opens, and not again at every pick
     }, [isParentMode]);
 
     if (isParentMode) {
@@ -30,11 +35,9 @@ export function ParentOnly({ children }: { children: React.ReactNode }) {
             <p className="text-muted-foreground max-w-md">
                 This area is restricted to parents only. You cannot view this page unless you are logged in as a parent.
             </p>
-            <Button onClick={() => setIsLoginOpen(true)} variant="outline">
+            <Button onClick={logIn} variant="outline">
                 Open Login
             </Button>
-
-            <LoginModal isOpen={isLoginOpen} onClose={() => setIsLoginOpen(false)} />
         </div>
     );
 }

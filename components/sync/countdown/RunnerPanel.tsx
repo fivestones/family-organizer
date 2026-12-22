@@ -181,7 +181,9 @@ interface RunnerPanelProps {
 }
 
 export default function RunnerPanel({ runner, nowMs, settings, actions, layout }: RunnerPanelProps) {
-    const { member, state, run, canControl } = runner;
+    const { member, state, run } = runner;
+    // With nobody picked the buttons are shown, and ask who it is.
+    const canControl = runner.canControl || runner.asksWho;
     const view = describeRunnerPanel(state, nowMs);
     const { mode, step } = view;
     const isSolo = layout === 'solo';

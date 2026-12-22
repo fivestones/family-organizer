@@ -2,21 +2,28 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import type { SessionManager, SessionSnapshot } from '@family-organizer/data/session/manager';
-import { useFamilyMember, type FamilyMember, type Principal } from '@/lib/data';
+import { useFamilyMember, useFamilyMembers, type FamilyMember, type Principal } from '@/lib/data';
 
 // Who is signed in on this device, for every screen of the app on PowerSync. The frame provides it; a screen
 // reads it. Everything below the frame is mounted afresh when the person changes, so what a screen reads here
 // does not change under it. The frame reads the person's own record once, so a dialog opened later has it from its
 // first render instead of starting a read of its own.
+//
+// With nobody signed in, someone may be picked to check off chores. That can change at any time, and nothing is
+// mounted afresh for it.
 
 export interface Session {
     manager: SessionManager;
     principal: Principal;
-    /** A parent who has stepped in on a device that rests on someone else. */
+    /** Someone who has logged in on a device that rests on someone else. */
     steppedIn: boolean;
     snapshot: SessionSnapshot;
     /** The family member signed in, once the device has read them; `null` for the shared sign-in. */
     member: FamilyMember | null;
+    /** With nobody signed in, who is picked to check off chores. */
+    marker: FamilyMember | null;
+    /** Everyone in the family, in its own order. Whoever can be picked comes from here, so that they are found here. */
+    family: readonly FamilyMember[];
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -24,12 +31,17 @@ const SessionContext = createContext<Session | null>(null);
 export function SessionProvider({ manager, snapshot, children }: { manager: SessionManager; snapshot: SessionSnapshot; children: React.ReactNode }) {
     const principal = snapshot.device!.principal;
     const { data: member, isLoading, error } = useFamilyMember(principal.familyMemberId);
-    const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member }), [manager, member, principal, snapshot]);
+    const { data: family, isLoading: isLoadingFamily } = useFamilyMembers();
+    // Looked up among people already here, so that a pick is on the screen at once.
+    const marker = useMemo(() => family.find((each) => each.id === snapshot.marker) ?? null, [family, snapshot.marker]);
+    const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member, marker, family }), [family, manager, marker, member, principal, snapshot]);
     if (principal.familyMemberId && (isLoading || member?.id !== principal.familyMemberId || (member.role === 'parent') !== (principal.type === 'parent'))) {
         return <div className="grid min-h-64 place-items-center gap-3 p-6" role="status">
             {isLoading ? 'Loading your profile…' : <><p>{error?.message || 'This profile is unavailable.'}</p><button className="underline" onClick={() => void manager.signOut()}>Sign out</button></>}
         </div>;
     }
+    // Someone picked before the page was loaded: what it asks, it asks them, so it waits to know who they are.
+    if (snapshot.marker && !marker && isLoadingFamily) return <div className="grid min-h-64 place-items-center p-6" role="status">Loading…</div>;
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
@@ -45,4 +57,10 @@ export const useIsParent = (): boolean => useSession().principal.type === 'paren
 /** The family member who is signed in, or `null` for the shared sign-in, which is nobody in particular. */
 export function useCurrentMember(): FamilyMember | null {
     return useSession().member;
+}
+
+/** Whoever a chore checked off now is recorded as checked off by: the person signed in, or the one picked. */
+export function useActingMember(): FamilyMember | null {
+    const { member, marker } = useSession();
+    return member ?? marker;
 }

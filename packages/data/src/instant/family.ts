@@ -55,6 +55,7 @@ export function toFamilyMember(row: any): FamilyMember {
         messageQuietHoursEnd: text(row.messageQuietHoursEnd),
         messageDigestMode: text(row.messageDigestMode),
         messageDigestWindowMinutes: numeric(row.messageDigestWindowMinutes),
+        showOnLogin: true,
     };
 }
 

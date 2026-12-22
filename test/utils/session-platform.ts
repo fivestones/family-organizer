@@ -22,6 +22,8 @@ export interface TestPlatform extends DevicePlatform {
     setNow(iso: string): void;
     /** The file names of the databases this device has opened and not yet closed. */
     openFiles(): string[];
+    /** Of those, the ones that are syncing. */
+    syncingFiles(): string[];
     /** Opens a database by file name without going through the session manager, to look inside it. */
     peek(fileName: string): Promise<AbstractPowerSyncDatabase>;
     /** Every request the device made, as `METHOD path`. */
@@ -50,7 +52,8 @@ export function createTestPlatform(options: { syncUrl?: string } = {}): TestPlat
     const syncOptions = { crudUploadThrottleMs: 50, retryDelayMs: 300, ...(method ? { connectionMethod: method } : {}) };
     const stored = new Map<string, string>();
     const open = new Map<string, PowerSyncDatabase>();
-    const pumps = new Set<() => void>();
+    const pumps = new Map<AbstractPowerSyncDatabase, () => void>();
+    const disconnect = new Map<AbstractPowerSyncDatabase, () => Promise<void>>();
     let online = true;
     let now = '2026-03-09T12:00:00.000Z';
     const requests: string[] = [];
@@ -58,6 +61,13 @@ export function createTestPlatform(options: { syncUrl?: string } = {}): TestPlat
     const openDatabase = (fileName: string) => {
         const db = new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: fileName, dbLocation: directory, implementation: { type: 'node:sqlite' } } });
         open.set(fileName, db);
+        disconnect.set(db, db.disconnect.bind(db));
+        db.disconnect = async () => {
+            connected.delete(db);
+            pumps.get(db)?.();
+            pumps.delete(db);
+            return disconnect.get(db)!();
+        };
         const close = db.close.bind(db);
         db.close = async (...args: Parameters<typeof close>) => {
             open.delete(fileName);
@@ -87,7 +97,8 @@ export function createTestPlatform(options: { syncUrl?: string } = {}): TestPlat
                     await new Promise((resolve) => setTimeout(resolve, 20));
                 }
             };
-            pumps.add(() => (stopped = true));
+            pumps.get(db)?.();
+            pumps.set(db, () => (stopped = true));
             void pump();
         },
         storage: {
@@ -112,20 +123,25 @@ export function createTestPlatform(options: { syncUrl?: string } = {}): TestPlat
             for (const [db, connector] of Array.from(connected)) {
                 if (db.closed) connected.delete(db);
                 else if (value) void db.connect(connector, syncOptions);
-                else void db.disconnect();
+                else void disconnect.get(db)!();
             }
         },
         setNow(iso) {
             now = iso;
         },
         openFiles: () => Array.from(open.keys()).sort(),
+        syncingFiles: () =>
+            Array.from(open)
+                .filter(([, db]) => connected.has(db) || pumps.has(db))
+                .map(([fileName]) => fileName)
+                .sort(),
         async peek(fileName) {
             const db = new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: fileName, dbLocation: directory, implementation: { type: 'node:sqlite' } } });
             await db.init();
             return db;
         },
         async dispose() {
-            for (const stop of Array.from(pumps)) stop();
+            for (const stop of Array.from(pumps.values())) stop();
             await Promise.all(Array.from(open.values()).map((db) => db.close().catch(() => undefined)));
             rmSync(directory, { recursive: true, force: true });
         },

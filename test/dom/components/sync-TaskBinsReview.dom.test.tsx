@@ -34,6 +34,7 @@ vi.mock('@/lib/data', async () => {
 
 vi.mock('@/components/sync/session', () => ({
     useCurrentMember: () => ({ id: 'parent-1', name: 'Parent', role: 'parent' }),
+    useActingMember: () => ({ id: 'parent-1', name: 'Parent', role: 'parent' }),
 }));
 
 vi.mock('next/navigation', () => ({

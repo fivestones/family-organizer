@@ -24,12 +24,13 @@ const completions: ChoreCompletion[] = [
     aCompletion('porridge', 'francis', DAY, { completedAt: null, notDone: true }),
     aCompletion('windows', 'francis', '2027-03-21'),
 ];
-const group = () =>
-    groupByPerson(jobs, FAMILY, {
-        assignees: (job) => assigneesOn(job, date),
-        isUpForGrabs: (job) => job.isUpForGrabs,
-        isDone: (job, people) => isDoneBy(job, completions, DAY, people),
-    }).map(({ member, open, done }) => [member?.id ?? null, open.map((job) => job.id), done.map((job) => job.id)]);
+const day = {
+    assignees: (job: (typeof jobs)[number]) => assigneesOn(job, date),
+    isUpForGrabs: (job: (typeof jobs)[number]) => job.isUpForGrabs,
+    isDone: (job: (typeof jobs)[number], people: string[]) => isDoneBy(job, completions, DAY, people),
+};
+const group = (firstId?: string | null) =>
+    groupByPerson(jobs, FAMILY, day, firstId).map(({ member, open, done }) => [member?.id ?? null, open.map((job) => job.id), done.map((job) => job.id)]);
 
 describe('the Family view by person', () => {
     it('puts each person’s open jobs under them, a shared one under both, and what is up for grabs last', () => {
@@ -38,6 +39,13 @@ describe('the Family view by person', () => {
             ['francis', ['porridge', 'table'], ['hens']],
             [null, ['windows'], ['car']],
         ]);
+    });
+
+    it('puts whoever is picked to check off chores first, and leaves everyone else where they were', () => {
+        expect(group('francis').map(([id]) => id)).toEqual(['francis', 'grace', null]);
+        // Someone with no chore that day has no group to move.
+        expect(group('baby').map(([id]) => id)).toEqual(['grace', 'francis', null]);
+        expect(group(null)).toEqual(group());
     });
 });
 

@@ -58,6 +58,7 @@ import {
 } from '@/lib/data';
 import { formatReward } from '@/lib/money';
 import { useNow } from '../useNow';
+import { useCheckingOff, type AskAbout } from '@/components/sync/auth/CheckingOff';
 import { groupByPerson } from './by-person';
 import { mostUrgent } from './countdown-pill';
 import CountdownPill from './CountdownPill';
@@ -94,6 +95,10 @@ interface ChoreListProps {
     onEditTaskSeries?: (seriesId: string) => void;
     /** Who is signed in. */
     currentUser: FamilyMember | null;
+    /** With nobody logged in, who is picked to check off chores on the day in view. */
+    marker?: FamilyMember | null;
+    /** Who is checking something off: whoever is logged in or picked, or whoever says so now. `null` if nobody does. */
+    whoChecksOff: (about: AskAbout) => Promise<FamilyMember | null>;
     canEditChores: boolean;
     showChoreDescriptions: boolean;
     showTaskDetails: boolean;
@@ -174,6 +179,8 @@ function ChoreList({
     onEditTaskSeries,
     // +++ NEW PROPS +++
     currentUser,
+    marker = null,
+    whoChecksOff,
     canEditChores,
     showChoreDescriptions, // View Setting
     showTaskDetails, // View Setting
@@ -236,6 +243,8 @@ function ChoreList({
 
     // +++ NEW HOOK +++
     const { toast } = useToast();
+    const { askToLogIn } = useCheckingOff();
+    const actor = currentUser ?? marker;
     const familyMemberNamesById = React.useMemo(
         () =>
             (familyMembers || []).reduce((accumulator: Record<string, string>, member) => {
@@ -410,11 +419,16 @@ function ChoreList({
     );
     const isGrouped = groupPeople && pageMode === 'chores' && selectedMember === 'All';
     const peopleGroups = isGrouped
-        ? groupByPerson(timedFilteredChores, familyMembers, {
-              assignees: ({ chore }) => assigneesOn(chore, safeSelectedDate),
-              isUpForGrabs: ({ chore }) => chore.isUpForGrabs,
-              isDone: ({ chore }, people) => isDoneFor(chore, people),
-          })
+        ? groupByPerson(
+              timedFilteredChores,
+              familyMembers,
+              {
+                  assignees: ({ chore }) => assigneesOn(chore, safeSelectedDate),
+                  isUpForGrabs: ({ chore }) => chore.isUpForGrabs,
+                  isDone: ({ chore }, people) => isDoneFor(chore, people),
+              },
+              marker?.id
+          )
         : [];
 
     const buildTasksHref = (choreId: string) => {
@@ -510,13 +524,10 @@ function ChoreList({
     // --- Task Series Logic Helpers ---
 
     const handleTaskToggle = async (taskId: string, currentStatus: boolean, allTasks: Task[], chore: Chore, series?: SeriesRef) => {
-        if (!currentUser?.id) {
-            toast({ title: 'Login Required', description: 'Choose a family member before updating task status.', variant: 'destructive' });
-            return;
-        }
-
         const targetTask = allTasks.find((task) => task.id === taskId);
         if (!targetTask) return;
+        const who = await whoChecksOff({ title: targetTask.title, kind: 'task', ownerId: series?.ownerId });
+        if (!who) return;
 
         const nextState: TaskWorkflowState = currentStatus ? targetTask.lastActiveState : 'done';
         try {
@@ -524,7 +535,7 @@ function ChoreList({
                 taskId,
                 nextState,
                 day: formattedSelectedDate,
-                affectedMemberId: series?.ownerId || currentUser.id,
+                affectedMemberId: series?.ownerId || who.id,
                 seriesId: series?.id || null,
                 choreId: chore.id,
                 schedule: chore,
@@ -554,10 +565,8 @@ function ChoreList({
         chore: Chore,
         series?: SeriesRef
     ) => {
-        if (!currentUser?.id) {
-            toast({ title: 'Login Required', description: 'Choose a family member before updating task status.', variant: 'destructive' });
-            return;
-        }
+        const who = await whoChecksOff({ title: allTasks.find((task) => task.id === taskId)?.title ?? 'This task', kind: 'task', ownerId: series?.ownerId });
+        if (!who) return;
 
         try {
             const uploadedAttachments = input.files?.length ? await uploadProgressFiles(input.files) : [];
@@ -566,7 +575,7 @@ function ChoreList({
                 nextState: input.nextState,
                 day: formattedSelectedDate,
                 note: input.note,
-                affectedMemberId: series?.ownerId || currentUser.id,
+                affectedMemberId: series?.ownerId || who.id,
                 restoreTiming: input.restoreTiming || null,
                 seriesId: series?.id || null,
                 choreId: chore.id,
@@ -598,12 +607,8 @@ function ChoreList({
         );
     };
 
-    const handleAvatarClick = (chore: Chore, memberId: string, visibleTasks: Task[], allTasks: Task[]) => {
-        // +++ CHECK AUTH +++
-        if (!currentUser) {
-            toast({ title: 'Login Required', description: 'Please log in to mark chores as complete.', variant: 'destructive' });
-            return;
-        }
+    const handleAvatarClick = async (chore: ChoreOnDay, memberId: string, visibleTasks: Task[], allTasks: Task[]) => {
+        if (!(await whoChecksOff({ title: chore.title, ownerId: chore.isUpForGrabs ? null : memberId }))) return;
 
         // 1. Check if already done?
         const isDone_ = completionsOf(chore).some((c) => c.completedBy === memberId && c.dateDue === formattedSelectedDate && isDone(c) && !beaten.has(c.id));
@@ -662,7 +667,8 @@ function ChoreList({
 
         const { choreId, memberId, incompleteTaskIds } = pendingCompletion;
         const chore = chores.find((candidate) => candidate.id === choreId);
-        if (!chore || !currentUser?.id) {
+        const who = chore && (await whoChecksOff({ title: chore.title, ownerId: chore.isUpForGrabs ? null : memberId }));
+        if (!chore || !who) {
             setPendingCompletion(null);
             return;
         }
@@ -682,7 +688,7 @@ function ChoreList({
             await updateTasksProgress(completableTaskIds, {
                 nextState: 'done',
                 day: formattedSelectedDate,
-                affectedMemberId: memberId || currentUser.id,
+                affectedMemberId: memberId || who.id,
                 seriesId: targetSeries?.series.id || null,
                 choreId,
                 schedule: chore,
@@ -829,12 +835,12 @@ function ChoreList({
                                     // Only allow toggle if not disabled
                                     if (!isDisabled) {
                                         // Use new handler to check for incomplete tasks, passing allTasks for header detection
-                                        handleAvatarClick(chore, assignee.id, visibleTasks, allTasks);
+                                        void handleAvatarClick(chore, assignee.id, visibleTasks, allTasks);
                                     }
                                 }}
                                 onMarkNotDone={() => {
                                     if (!currentUser) {
-                                        toast({ title: 'Login Required', description: 'Please log in first.', variant: 'destructive' });
+                                        askToLogIn({ why: 'mark a chore not done' });
                                         return;
                                     }
                                     toggleChoreNotDone(chore.id, assignee.id);
@@ -1113,20 +1119,15 @@ function ChoreList({
                                     allTasks={allTasks}
                                     onToggle={(taskId, status) => handleTaskToggle(taskId, status, allTasks, chore, { id: series.id, ownerId: ownerId ?? null })}
                                     onTaskUpdate={(taskId, input) => handleTaskUpdate(taskId, input, allTasks, chore, { id: series.id, ownerId: ownerId ?? null })}
-                                    canWriteTaskProgress={!!currentUser}
-                                    onRequireTaskAuth={() =>
-                                        toast({
-                                            title: 'Login Required',
-                                            description: 'Please log in before starting or updating task progress.',
-                                            variant: 'destructive',
-                                        })
-                                    }
+                                    canWriteTaskProgress={!!actor}
+                                    onRequireTaskAuth={async (task) => (await whoChecksOff({ title: task.title, kind: 'task', ownerId })) !== null}
+                                    asksWho={selectedDateIsToday}
                                     familyMemberNamesById={familyMemberNamesById}
                                     isReadOnly={isTaskProgressReadOnly}
                                     isBackfillMode={canBackfillTaskProgress}
                                     selectedMember={inView}
-                                    currentMemberId={currentUser?.id || null}
-                                    currentMemberName={currentUser?.id ? familyMemberNamesById[currentUser.id] : undefined}
+                                    currentMemberId={actor?.id || null}
+                                    currentMemberName={actor ? familyMemberNamesById[actor.id] : undefined}
                                     showDetails={showDetails}
                                     selectedDateKey={formattedSelectedDate}
                                     detailContext={{

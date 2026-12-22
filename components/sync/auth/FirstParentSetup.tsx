@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useSession } from '../session';
-import { setRememberedOnThisBrowser } from './sign-in-timing';
 
 const endpoint = '/api/sync/first-parent';
 type Status = 'checking' | 'open' | 'initialized' | 'recovery' | 'frozen' | 'offline' | 'unavailable';
@@ -74,7 +73,6 @@ export function FirstParentSetup({ hasParent, children }: { hasParent: boolean; 
             }
             created = true;
             await manager.signIn({ familyMemberId: result.familyMemberId, pin });
-            setRememberedOnThisBrowser(false);
             // Stay in the page. Unloading it while the new parent's database is still being written left that
             // database unable to open again in WebKit, after a later reload and sign-out.
             router.replace('/settings');

@@ -18,7 +18,7 @@ const family_members = new Table({
     name: text, role: text, email: text, color: text, photo_urls: text, sort_order: integer, has_pin: integer,
     last_display_currency: text, view_show_chore_descriptions: integer, view_show_task_details: integer,
     message_quiet_hours_enabled: integer, message_quiet_hours_start: text, message_quiet_hours_end: text,
-    message_digest_mode: text, message_digest_window_minutes: integer, default_envelope_id: text,
+    message_digest_mode: text, message_digest_window_minutes: integer, default_envelope_id: text, show_on_login: integer,
 });
 
 const chores = new Table({

@@ -29,6 +29,7 @@ import {
 } from '@/lib/data';
 import { TaskFeedbackReplies, TaskResponseFieldValuesList } from './TaskUpdateThread';
 import { useTaskLookup } from './lookup';
+import { useActingMember } from '@/components/sync/session';
 import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Send, Star, X } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -70,9 +71,9 @@ interface Props {
     children?: React.ReactNode;
     /**
      * Called when the user requires authentication to proceed.
-     * Used by the inline variant to show auth prompts on button clicks.
+     * Used by the inline variant to ask who is doing this on button clicks. Answers whether someone is now.
      */
-    onRequireAuth?: () => void;
+    onRequireAuth?: () => Promise<boolean>;
 }
 
 const STATE_COLORS: Record<TaskWorkflowState, string> = {
@@ -97,7 +98,8 @@ const STATE_SOLID_COLORS: Record<TaskWorkflowState, string> = {
 // Draft persistence helpers (localStorage)
 // ---------------------------------------------------------------------------
 
-const DRAFT_KEY_PREFIX = 'task-update-draft:';
+/** A draft is its writer's. On a shared device it waits for them, and the next child does not see it. */
+const draftKeyOf = (taskId: string, writerId: string | null) => `task-update-draft:${writerId ?? 'nobody'}:${taskId}`;
 
 interface DraftState {
     selectedState: TaskWorkflowState;
@@ -112,13 +114,13 @@ interface DraftState {
 /** Max age for a draft: 7 days. */
 const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-function loadDraft(taskId: string): DraftState | null {
+function loadDraft(draftKey: string): DraftState | null {
     try {
-        const raw = localStorage.getItem(`${DRAFT_KEY_PREFIX}${taskId}`);
+        const raw = localStorage.getItem(draftKey);
         if (!raw) return null;
         const parsed = JSON.parse(raw) as DraftState;
         if (Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
-            localStorage.removeItem(`${DRAFT_KEY_PREFIX}${taskId}`);
+            localStorage.removeItem(draftKey);
             return null;
         }
         return parsed;
@@ -127,17 +129,17 @@ function loadDraft(taskId: string): DraftState | null {
     }
 }
 
-function saveDraft(taskId: string, draft: DraftState) {
+function saveDraft(draftKey: string, draft: DraftState) {
     try {
-        localStorage.setItem(`${DRAFT_KEY_PREFIX}${taskId}`, JSON.stringify(draft));
+        localStorage.setItem(draftKey, JSON.stringify(draft));
     } catch {
         // localStorage quota exceeded, silently ignore
     }
 }
 
-function clearDraft(taskId: string) {
+function clearDraft(draftKey: string) {
     try {
-        localStorage.removeItem(`${DRAFT_KEY_PREFIX}${taskId}`);
+        localStorage.removeItem(draftKey);
     } catch {
         // ignore
     }
@@ -229,7 +231,8 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     }, [selectedSubmissionIndex, submissions.length]);
 
     // ---- Load draft or compute defaults ----
-    const initialDraft = useRef(variant === 'full' ? loadDraft(task.id) : null);
+    const draftKey = draftKeyOf(task.id, useActingMember()?.id ?? null);
+    const initialDraft = useRef(variant === 'full' ? loadDraft(draftKey) : null);
 
     // ---- Field values state ----
     const [fieldValues, setFieldValues] = useState<Record<string, TaskResponseValueInput>>({});
@@ -303,13 +306,13 @@ export const TaskUpdatePanel: React.FC<Props> = ({
 
         if (!hasDraftContent) {
             // Nothing worth drafting — clear any stale draft
-            clearDraft(task.id);
+            clearDraft(draftKey);
             return;
         }
 
         clearTimeout(draftTimerRef.current);
         draftTimerRef.current = setTimeout(() => {
-            saveDraft(task.id, {
+            saveDraft(draftKey, {
                 selectedState,
                 note,
                 showNote,
@@ -321,7 +324,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
         }, 800);
 
         return () => clearTimeout(draftTimerRef.current);
-    }, [variant, task.id, selectedState, note, showNote, showGrade, gradeValue, selectedGradeTypeId, currentState]);
+    }, [variant, draftKey, selectedState, note, showNote, showGrade, gradeValue, selectedGradeTypeId, currentState]);
 
     // ---- Auto-save debounce (DB-side response field values) ----
     const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -447,7 +450,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
             setGradeValue('');
             setShowGrade(false);
             setNoteMode('feedback');
-            clearDraft(task.id);
+            clearDraft(draftKey);
         } finally {
             setIsSubmitting(false);
         }
@@ -463,7 +466,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
         gradeValue,
         note,
         currentState,
-        task.id,
+        draftKey,
         isReviewMode,
         noteMode,
         selectedSubmissionId,
@@ -482,10 +485,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     const handleInlineAction = useCallback(
         async (nextState: TaskWorkflowState) => {
             if (!onSubmit) return;
-            if (!canEdit) {
-                onRequireAuth?.();
-                return;
-            }
+            if (!canEdit && !(await onRequireAuth?.())) return;
 
             // Validate required fields for needs_review / done transitions
             if (nextState === 'needs_review' || nextState === 'done') {

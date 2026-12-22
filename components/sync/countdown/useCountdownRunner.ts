@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useCurrentMember, useIsParent } from '@/components/sync/session';
+import { useCheckingOff } from '@/components/sync/auth/CheckingOff';
+import { useActingMember, useCurrentMember, useIsParent } from '@/components/sync/session';
 import { useToast } from '@/components/ui/use-toast';
 import { useFamilyDay } from '../useFamilyDay';
 import { dayToDate } from '@/lib/data';
@@ -69,8 +70,10 @@ export interface MemberRunner {
     activeRoutine: { id: string; name: string } | null;
     /** Routines with steps on this person's plate today. */
     routines: MemberRoutine[];
-    /** Whether this session may start, advance or stop this member's run. */
+    /** Whether whoever is here may start, advance or stop this member's run: a parent any, anyone else their own. */
     canControl: boolean;
+    /** Nobody is logged in or picked. The buttons are there, and ask who it is first. */
+    asksWho: boolean;
     /** The description of the step on screen — the live one, or the one Start would begin. */
     stepDescription: string | null;
 }
@@ -110,7 +113,9 @@ function useNowMs(intervalMs: number): number {
 }
 
 export function useCountdownRunner(): CountdownRunner {
-    const currentUser = useCurrentMember();
+    const currentUser = useActingMember();
+    const asksWho = useCurrentMember() === null && currentUser === null;
+    const { askWho } = useCheckingOff();
     const isParentMode = useIsParent();
     const { toast } = useToast();
     const nowMs = useNowMs(1000);
@@ -210,11 +215,12 @@ export function useCountdownRunner(): CountdownRunner {
                             nextStep: selectNextRunnerStep(routine.queue, nowMs),
                         })),
                         canControl: isParentMode || member.id === currentMemberId,
+                        asksWho,
                         stepDescription: stepOnScreen ? choreDescriptions.get(stepOnScreen.choreId) ?? null : null,
                     },
                 ];
             }),
-        [familyMembers, queues, allRuns, todayKey, settings, nowMs, isParentMode, currentMemberId, choreDescriptions]
+        [familyMembers, queues, allRuns, todayKey, settings, nowMs, isParentMode, currentMemberId, asksWho, choreDescriptions]
     );
 
     // Handlers and effects read the latest snapshot without being rebuilt every tick.
@@ -249,20 +255,36 @@ export function useCountdownRunner(): CountdownRunner {
         [reportFailure]
     );
 
-    const findRunner = useCallback((memberId: string) => {
-        const runner = latest.current.runners.find((entry) => entry.member.id === memberId);
-        return runner?.canControl ? runner : null;
-    }, []);
+    const findRunner = useCallback((memberId: string) => latest.current.runners.find((entry) => entry.member.id === memberId) ?? null, []);
+
+    /**
+     * Who is working someone's countdown: a parent anyone's, and whoever else is logged in or picked their own. With
+     * nobody known to be here it asks, and the answer is used as it is given, since the screen is still the old one.
+     */
+    const whoRuns = useCallback(
+        async (memberId: string, title?: string): Promise<string | null> => {
+            const runner = findRunner(memberId);
+            if (!runner) return null;
+            const who = await askWho(title ? { title, ownerId: memberId } : { title: 'This', kind: 'countdown', ownerId: memberId });
+            if (!who) return null;
+            if (isParentMode || who.id === memberId) return who.id;
+            const { name } = runner.member;
+            toast({ title: `This is ${name}’s countdown`, description: `${who.name} is checking off chores now. Only ${name} or a parent can run it.` });
+            return null;
+        },
+        [askWho, findRunner, isParentMode, toast]
+    );
 
     const start = useCallback(
-        (memberId: string, routineId?: string) => {
+        async (memberId: string, routineId?: string) => {
+            if (!(await whoRuns(memberId))) return;
             const runner = findRunner(memberId);
             if (!runner || runner.state.phase === 'running') return;
             const step = routineId ? runner.routines.find((routine) => routine.id === routineId)?.nextStep : runner.state.nextStep;
             if (!step) return;
             void writeRun(memberId, latest.current.todayKey, runStartChange(step, Date.now(), routineId ?? null));
         },
-        [findRunner, writeRun]
+        [findRunner, whoRuns, writeRun]
     );
 
     const stopRun = useCallback(
@@ -274,16 +296,17 @@ export function useCountdownRunner(): CountdownRunner {
         [findRunner, writeRun]
     );
 
-    const stop = useCallback((memberId: string) => stopRun(memberId, 'user'), [stopRun]);
+    const stop = useCallback(async (memberId: string) => void ((await whoRuns(memberId)) && stopRun(memberId, 'user')), [whoRuns, stopRun]);
 
     const extend = useCallback(
-        (memberId: string) => {
+        async (memberId: string) => {
+            if (!(await whoRuns(memberId))) return;
             const runner = findRunner(memberId);
             const step = runner?.state.liveStep;
             if (!runner?.run || !step || step.durationSecs == null) return;
             void writeRun(memberId, runner.run.day, runExtendChange(runner.run, step, latest.current.settings, Date.now()));
         },
-        [findRunner, writeRun]
+        [findRunner, whoRuns, writeRun]
     );
 
     const advance = useCallback(
@@ -296,19 +319,18 @@ export function useCountdownRunner(): CountdownRunner {
     );
 
     const markDone = useCallback(
-        (memberId: string) => {
+        async (memberId: string) => {
+            const title = findRunner(memberId)?.state.liveStep?.title;
+            const executorId = title ? await whoRuns(memberId, title) : null;
+            if (!executorId) return;
             const runner = findRunner(memberId);
             const step = runner?.state.liveStep;
             const run = runner?.run;
             if (!runner || !run || !step) return;
 
-            const { chores: currentChores, settings: currentSettings, todayKey: dateKey, currentMemberId: executorId } = latest.current;
+            const { chores: currentChores, settings: currentSettings, todayKey: dateKey } = latest.current;
             const chore = currentChores.find((entry) => entry.id === step.choreId);
             if (!chore) return;
-            if (!executorId) {
-                toast({ title: 'Login Required', description: 'Please log in to mark chores as complete.', variant: 'destructive' });
-                return;
-            }
 
             const nowMs = Date.now();
             lastWriteMs.current.set(`${memberId}:${run.day}`, nowMs);
@@ -333,7 +355,7 @@ export function useCountdownRunner(): CountdownRunner {
                 });
             }, reportFailure);
         },
-        [findRunner, toast, reportFailure]
+        [findRunner, whoRuns, toast, reportFailure]
     );
 
     // --- Transitions nobody taps for ---

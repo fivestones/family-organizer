@@ -74,6 +74,22 @@ describe('changing someone', () => {
         ]);
     });
 
+    it('takes someone off the login screen, but never the last parent on it', async () => {
+        const device = await home.deviceFor(parent);
+        await updateFamilyMember(ELI, { showOnLogin: false });
+        await expect(updateFamilyMember(DANA, { name: 'Dana', showOnLogin: false })).rejects.toThrow('Keep one parent on the login screen');
+        const other = await addFamilyMember({ name: 'Sam', role: 'parent' });
+        await updateFamilyMember(DANA, { showOnLogin: false });
+        await expect(updateFamilyMember(other, { showOnLogin: false })).rejects.toThrow('Keep one parent on the login screen');
+        await home.sync(device);
+        expect(await onServer(`SELECT name, show_on_login FROM family_members ORDER BY sort_order`)).toEqual([
+            { name: 'Dana', show_on_login: false },
+            { name: 'Eli', show_on_login: false },
+            { name: 'Fay', show_on_login: true },
+            { name: 'Sam', show_on_login: true },
+        ]);
+    });
+
     it('puts the family in a new order', async () => {
         const device = await home.deviceFor(parent);
         await reorderFamilyMembers([FAY, DANA, FAY, 'nobody']);

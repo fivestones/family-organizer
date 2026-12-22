@@ -287,6 +287,14 @@ export function runnerOverrunStatus(
     };
 }
 
+/**
+ * Whether a live run has been left. It would have stopped by now, had the countdown been on a screen to stop it: its
+ * step ran out, it asked whether anyone was there, and nobody answered.
+ */
+export function isRunAbandoned({ run, durationSecs }: { run: CountdownRun; durationSecs: number | null }, settings: CountdownSettings, nowMs: number): boolean {
+    return runnerOverrunStatus(run, { choreId: run.currentChoreId, durationSecs } as RunnerStep, settings, nowMs).timedOut;
+}
+
 // ---------------------------------------------------------------------------
 // Ahead or behind, and the deadline forecast
 // ---------------------------------------------------------------------------

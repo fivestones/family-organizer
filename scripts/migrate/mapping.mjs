@@ -21,7 +21,8 @@ export const TABLES = [
     'calendar_sync_accounts', 'calendar_sync_calendars', 'calendar_item_sync_state', 'calendar_sync_runs', 'shortcut_tokens', 'push_devices',
 ];
 
-/** The columns written to each table. One the database fills in for itself, such as family_members.has_pin, is not among them. */
+/** The columns written to each table. One the database fills in for itself, such as
+ * family_members.has_pin, or that is new with this app and starts at its default, such as show_on_login, is not among them. */
 export const COLUMNS = {
     settings: ['name', 'value'],
     unit_definitions: ['id', 'code', 'name', 'symbol', 'is_monetary', 'symbol_placement', 'symbol_spacing', 'decimal_places'],

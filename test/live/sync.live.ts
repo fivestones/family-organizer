@@ -655,9 +655,9 @@ describe('the calendar import asked to run twice at the same moment', () => {
 describe('a parent on a shared device', () => {
     it('is sent what a kid is not, in a database of their own, and their offline change goes up as theirs after they are signed out', async () => {
         const shared = await device();
-        await shared.manager.signIn({ familyMemberId: ELI });
+        await shared.manager.signIn({ familyMemberId: ELI, remember: true });
         await synced(shared.db());
-        await shared.manager.signIn({ familyMemberId: DANA, pin: PINS[DANA], sharedDevice: true });
+        await shared.manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
         await synced(shared.db());
         shared.platform.setOnline(false);
 

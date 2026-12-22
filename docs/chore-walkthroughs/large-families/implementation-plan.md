@@ -577,3 +577,28 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *Found on the way.* Checking off a chore just after changing the day could say that an unpaid day was already paid. The page was still holding the last day's answer. It came with section 4, and WebKit's browser test showed it about one time in four. The page now asks when the chore is recorded.
 
 *Checks.* All 2,878 unit, component and integration tests pass, and the type check is clean. In 120 made-up histories of skips, no turn already past changed hands. The import rehearsal passes with the new table. Ten browser specs ran in Chromium, Firefox and WebKit, with one failure in Firefox and one in WebKit. WebKit's was the notice above, now fixed. Firefox's was a calendar dialog that had not closed in time while the computer was busy, and it passed four times out of four when repeated. The new browser test, which skips two chores with no network, passed eight times in each browser.
+
+**Section 9 · Checking off chores with nobody logged in** (December 22, 2026).
+
+*Whose device it is.* [login-rule.ts](../../../packages/data/src/session/login-rule.ts) is the one function that reads "Remember me". It says whom the device rests on next and how long the login lasts, and the two times are constants beside it. The login itself keeps when it began and how long it lasts, so a parent who steps in on a child's remembered iPad no longer changes anything for the child. A staging device whose old "Remember me" was on keeps its person.
+
+*The person picked* is kept by the session manager, on the device alone. Picking is instant because it opens no database and asks nothing of the server. Every tab of the browser follows it.
+
+*Asking at the chore.* A chore, a routine step, a task, a countdown's Start and its Done all ask the same question in the same place in the code ([CheckingOff.tsx](../../../components/sync/auth/CheckingOff.tsx)), and carry on once they have an answer. Tapping the chore again puts the names away.
+
+*What the write rules let the shared session do* is what step 8 lists, and only for the four kinds of history entry a checkoff makes. An entry that names nobody is refused.
+
+*Added while building:*
+
+- **Another day's chores ask for a login.** The plan said a name is for today's chores. Tapping one on another day opens the login dialog.
+- **Up-for-grabs chores outline nobody** in the names, because they are not anyone's yet.
+- **Messages asks for a login** when nobody is logged in. It used to show an empty inbox.
+- **The strip keeps "Family" and "My chores"** for whoever is logged in. The mockup had left that button out.
+- **The heading says whose day it is,** "Eli's chores for Monday, November 2", since the strip no longer says "Viewing Eli". This is steps 2 and 3 of section 10.
+- **A task's own fields start again for the next child,** as its saved drafts do. Someone who types first and picks their name after keeps what they typed.
+
+*Found on the way.* Logging out with no network failed in WebKit. Going back to the shared view opened its database again, and that loads PowerSync's worker from the server. The database now stays open, without syncing, while someone is logged in over it. Logging out then needs nothing from the network in any browser. A parent stepping out of a child's device goes back the same way.
+
+*What is left.* A countdown step with no set time never runs over, so it keeps its child logged in until they stop it or the day ends. The phone app's new session screen still passes the old "shared device" choice, and needs "Remember me" in its place.
+
+*Checks.* Type check clean. 1,351 unit and contract tests, 505 screen tests, 176 data tests and 910 server tests passed, and the rehearsal of the import with migration 0025 passed every check. All 77 browser tests ran in each browser: Chromium passed 77, Firefox 75, and WebKit 74 with its two expected offline skips. The three failures were two mistakes in the tests: the phone width check counted the names' sideways line as off the screen, and the login helper clicked behind a menu that was already open. Both are fixed, and those tests passed twice in each browser. Not measured: how a sleeping iPad wakes, and logging out with no network in Safari itself.

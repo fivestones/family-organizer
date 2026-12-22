@@ -204,8 +204,9 @@ function arrivingThread(threadId: string, threadType: MessageThread['threadType'
     };
 }
 
-function DraftKey(threadId: string | null) {
-    return threadId ? `family-organizer.message-draft:${threadId}` : '';
+/** A half-written message is its writer's. On a shared device it waits for them, and the next child does not see it. */
+function draftKeyOf(threadId: string | null, writerId: string | undefined) {
+    return threadId && writerId ? `family-organizer.message-draft:${writerId}:${threadId}` : '';
 }
 
 export default function FamilyMessagesPage() {
@@ -409,7 +410,7 @@ export default function FamilyMessagesPage() {
     }, [router, searchParamString, selectedThreadId]);
 
     useEffect(() => {
-        const draftKey = DraftKey(selectedThreadId);
+        const draftKey = draftKeyOf(selectedThreadId, currentUser?.id);
         if (!draftKey) {
             setComposerBody('');
             return;
@@ -421,17 +422,17 @@ export default function FamilyMessagesPage() {
         setEditingMessageId(null);
         setEditingBody('');
         setComposerImportance('normal');
-    }, [selectedThreadId]);
+    }, [currentUser?.id, selectedThreadId]);
 
     useEffect(() => {
-        const draftKey = DraftKey(selectedThreadId);
+        const draftKey = draftKeyOf(selectedThreadId, currentUser?.id);
         if (!draftKey) return;
         if (!composerBody.trim()) {
             window.localStorage.removeItem(draftKey);
             return;
         }
         window.localStorage.setItem(draftKey, composerBody);
-    }, [composerBody, selectedThreadId]);
+    }, [composerBody, currentUser?.id, selectedThreadId]);
 
     const latestRealMessageId = useMemo(() => {
         const realMessages = messagesQuery.data;
@@ -497,7 +498,7 @@ export default function FamilyMessagesPage() {
         setReplyToMessageId(null);
         setComposerImportance('normal');
         threadPresence.setComposing(false);
-        window.localStorage.removeItem(DraftKey(selectedThreadId));
+        window.localStorage.removeItem(draftKeyOf(selectedThreadId, currentUser?.id));
 
         setIsSending(true);
         try {

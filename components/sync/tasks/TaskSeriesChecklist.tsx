@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
 import { AttachmentThumbnailRow } from '@/components/attachments/AttachmentThumbnail';
+import { useCheckingOff, WHO_IS_CHECKING_OFF } from '@/components/sync/auth/CheckingOff';
+import { Names } from '@/components/sync/auth/Names';
+import { useSession } from '@/components/sync/session';
 import { TaskUpdatePanel } from './TaskUpdatePanel';
 import { UpdateHistory } from './UpdateHistory';
 import { TaskResponseFeedbackThread } from './TaskUpdateThread';
@@ -53,7 +56,10 @@ interface Props {
     onToggle: (taskId: string, currentStatus: boolean) => void;
     onTaskUpdate?: (taskId: string, input: TaskChecklistUpdateInput) => Promise<void> | void;
     canWriteTaskProgress?: boolean;
-    onRequireTaskAuth?: () => void;
+    /** Asks who is doing a task when nobody is known to be. Answers whether someone is now. */
+    onRequireTaskAuth?: (task: Task) => Promise<boolean>;
+    /** Whether a name is enough to update a task, so the names are offered. Otherwise someone has to log in. */
+    asksWho?: boolean;
     familyMemberNamesById?: Record<string, string>;
     isReadOnly?: boolean;
     isBackfillMode?: boolean;
@@ -164,6 +170,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
     onTaskUpdate,
     canWriteTaskProgress = true,
     onRequireTaskAuth,
+    asksWho = false,
     familyMemberNamesById,
     isReadOnly,
     isBackfillMode,
@@ -176,10 +183,19 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
     gradeTypes = NO_GRADE_TYPES,
     detailContext,
 }) => {
+    const checkingOff = useCheckingOff();
+    const { manager } = useSession();
     const nameOf = (id: string | null | undefined) => (id ? familyMemberNamesById?.[id] ?? null : null);
     const fieldLabelOf = (task: Task, fieldId: string) => task.responseFields.find((field) => field.id === fieldId)?.label || '';
     // Use the logged-in member for response authoring; fall back to sidebar selection for backwards compat
     const effectiveMemberId = currentMemberId || (selectedMember !== 'All' ? selectedMember : null);
+    // What is typed in a task's own fields is its writer's: with someone else here, the fields start again. Someone who
+    // types first and says who they are after has not become someone else.
+    const writer = useRef({ id: currentMemberId, turn: 0 });
+    if (writer.current.id !== currentMemberId) {
+        writer.current = { id: currentMemberId, turn: writer.current.turn + (writer.current.id ? 1 : 0) };
+    }
+    const writerKey = `writer-${writer.current.turn}`;
 
     // File upload handler for response field file inputs
     const handleResponseFileUpload = useCallback(
@@ -307,7 +323,9 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
     }, []);
 
     const toggleTaskCompletion = useCallback(
-        (task: Task) => {
+        async (task: Task) => {
+            // Asked first: it is not done until someone says who is doing it.
+            if (!canWriteTaskProgress && !(await onRequireTaskAuth?.(task))) return;
             const currentlyDone = isTaskDone(task) || optimisticCompletedIds.has(task.id);
             setOptimisticCompletion(task.id, !currentlyDone);
             try {
@@ -317,7 +335,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                 throw error;
             }
         },
-        [onToggle, optimisticCompletedIds, setOptimisticCompletion]
+        [canWriteTaskProgress, onRequireTaskAuth, onToggle, optimisticCompletedIds, setOptimisticCompletion]
     );
 
     const actionableCount = useMemo(() => allTasks.filter((task) => isActionableTask(task, allTasks)).length, [allTasks]);
@@ -738,11 +756,12 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                     {task.responseFields && task.responseFields.length > 0 && effectiveMemberId ? (
                         <div className="mt-3">
                             <TaskUpdatePanel
+                                key={writerKey}
                                 task={task}
                                 variant="inline"
                                 canEdit={canWriteTaskProgress}
                                 disabled={!canMutate}
-                                onRequireAuth={onRequireTaskAuth}
+                                onRequireAuth={onRequireTaskAuth && (() => onRequireTaskAuth(task))}
                                 onFileUpload={handleResponseFileUpload}
                                 onSubmit={
                                     canMutate
@@ -769,12 +788,9 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => {
-                                        if (!canWriteTaskProgress) {
-                                            onRequireTaskAuth?.();
-                                            return;
-                                        }
-                                        onTaskUpdate?.(task.id, { nextState: 'in_progress' });
+                                    onClick={async () => {
+                                        if (!canWriteTaskProgress && !(await onRequireTaskAuth?.(task))) return;
+                                        void onTaskUpdate?.(task.id, { nextState: 'in_progress' });
                                     }}
                                 >
                                     Start
@@ -900,12 +916,13 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                 // Some fields unanswered — inline editor pre-populated from latest update
                                 <div className="mt-2">
                                     <TaskUpdatePanel
+                                        key={writerKey}
                                         task={task}
                                         variant="inline"
                                         canEdit={canWriteTaskProgress}
                                         disabled={isReadOnly}
                                         onFileUpload={handleResponseFileUpload}
-                                        onRequireAuth={onRequireTaskAuth}
+                                        onRequireAuth={onRequireTaskAuth && (() => onRequireTaskAuth(task))}
                                         onSubmit={
                                             !isReadOnly
                                                 ? async (submission) => {
@@ -989,7 +1006,9 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
         : isReadOnly
           ? 'This date is read-only, so progress updates are disabled here.'
           : !canWriteTaskProgress
-            ? 'Sign in as a family member to save updates, notes, or evidence.'
+            ? asksWho
+                ? 'Say who is doing this to save updates, notes, or evidence.'
+                : 'Log in to save updates, notes, or evidence.'
             : !onTaskUpdate
               ? 'Task updates are unavailable in this view.'
               : null;
@@ -1277,14 +1296,22 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                                 <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-sm text-slate-600">
                                                     <p>{composerUpdateUnavailableReason}</p>
                                                     {!canWriteTaskProgress && !isReadOnly && composerTaskIsActionable ? (
-                                                        <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => onRequireTaskAuth?.()}>
-                                                            Log in to update
-                                                        </Button>
+                                                        asksWho ? (
+                                                            // In place, not in a popover: a tap outside this dialog closes it.
+                                                            <div className="mt-3">
+                                                                <Names label={WHO_IS_CHECKING_OFF} members={checkingOff.members} names={checkingOff.names} picked={null} onPick={(member) => manager.pick(member.id)} />
+                                                            </div>
+                                                        ) : (
+                                                            <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void onRequireTaskAuth?.(composerTask)}>
+                                                                Log in to update
+                                                            </Button>
+                                                        )
                                                     ) : null}
                                                 </div>
                                             ) : (
                                                 <div className="mt-4">
                                                     <TaskUpdatePanel
+                                                        key={currentMemberId}
                                                         task={composerTask}
                                                         variant="full"
                                                         canEdit={canWriteTaskProgress}

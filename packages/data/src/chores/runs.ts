@@ -9,7 +9,7 @@ import type { ClientDatabase } from '../powersync/schema';
 import { all, first, fromJson, sqlFor, type Reader, type Writer } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
 import { readChoreBoard, toChoreBoard, type ChoreBoard } from './board';
-import { countdownRunId, type CountdownRunChange } from './runner';
+import { countdownRunId, isCountdownRunLive, type CountdownRunChange } from './runner';
 import type { ChoreCompletionResult, CountdownRun, CountdownRunStoppedReason, Day } from './types';
 
 // The countdown's runs: one per person per family day, read beside the chore board they run through, and changed
@@ -75,6 +75,38 @@ export const COUNTDOWN_TABLES = [...CHORE_TABLES, 'chore_completions', 'routines
 /** Live. A day's chore board and its countdown runs, at one moment. */
 export function useCountdownDay(day: Day, options?: ReadOptions): QueryResult<CountdownDay> {
     return useLiveRead(currentDevice().db, COUNTDOWN_TABLES, (reader) => readCountdownDay(reader, day), (raw) => toCountdownDay(day, raw), emptyDay(day), [day], options);
+}
+
+/** The step someone's countdown is on, and how long it is meant to take. */
+export interface RunningStep {
+    run: CountdownRun;
+    durationSecs: number | null;
+}
+
+/** Live. The step someone is on in their countdown for a day, or `null` when none is running. */
+export function useRunningStep(memberId: string | null, day: Day): QueryResult<RunningStep | null> {
+    return useLiveRead(
+        currentDevice().db,
+        ['countdown_runs', 'chores'],
+        (reader) =>
+            first(
+                reader,
+                sqlFor
+                    .selectFrom('countdown_runs')
+                    .leftJoin('chores', 'chores.id', 'countdown_runs.current_chore_id')
+                    .selectAll('countdown_runs')
+                    .select('chores.estimated_duration_secs as duration_secs')
+                    .where('countdown_runs.family_member_id', '=', memberId ?? '')
+                    .where('countdown_runs.day', '=', day)
+            ),
+        (row) => {
+            const run = row ? toCountdownRun(row) : null;
+            return isCountdownRunLive(run) ? { run, durationSecs: row?.duration_secs || null } : null;
+        },
+        null,
+        [memberId, day],
+        { enabled: memberId !== null }
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -22,6 +22,8 @@ export function toFamilyMember(row: MemberRow): FamilyMember {
         // Every device is sent whether a PIN is set, and none is sent the PIN's hash.
         hasPin: flag(row.has_pin),
         defaultEnvelopeId: row.default_envelope_id,
+        // Shown unless a parent has said not to, on a device that has yet to hear either way too.
+        showOnLogin: row.show_on_login !== 0,
         lastDisplayCurrency: row.last_display_currency,
         viewShowChoreDescriptions: optionalFlag(row.view_show_chore_descriptions),
         viewShowTaskDetails: optionalFlag(row.view_show_task_details),

@@ -22,6 +22,8 @@ const ANYONE: Cells = ['ok', 'ok', 'ok', 'ok'];
 const NOBODY: Cells = ['not_allowed', 'not_allowed', 'not_allowed', 'not_allowed'];
 /** A parent for anyone, a kid for themselves. */
 const OWN: Cells = ['ok', 'ok', 'not_yours', 'not_allowed'];
+/** The same, and the shared session for whoever is picked at the screen: checking off chores is all it does. */
+const CHECKING_OFF: Cells = ['ok', 'ok', 'not_yours', 'ok'];
 
 const PEOPLE: ReadonlyArray<[string, Principal]> = [
     ['a parent', { type: 'parent', familyMemberId: DANA }],
@@ -93,7 +95,7 @@ const SPECS: Spec[] = [
         needs: `INSERT INTO chores (id, title) ${many(20, `${uSql(5)}, 'Chore'`)}`,
         row: (n) => ({ id: u(6, n), data: { chore_id: u(5, n), completed_by: ELI, date_due: DAY, completed_at: NOON, not_done: 0, allowance_awarded: 0 } }),
         change: (i) => ({ completed_at: `2026-03-09T1${i}:30:00.000Z` }),
-        insert: OWN, update: OWN, delete: PARENTS,
+        insert: CHECKING_OFF, update: CHECKING_OFF, delete: PARENTS,
     },
     { table: 'routines', row: (n) => ({ id: u(7, n), data: { name: `Routine ${n}`, sort_order: n } }), change: (i) => ({ name: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     {
@@ -109,7 +111,7 @@ const SPECS: Spec[] = [
         table: 'countdown_runs',
         row: (n) => ({ id: u(10, n), data: { family_member_id: ELI, day: `2026-04-${String(n + 1).padStart(2, '0')}`, status: 'running', skipped_chore_ids: '[]', started_at: NOON, step_extension_secs: 0, step_extension_count: 0 } }),
         change: (i) => ({ stopped_reason: `reason ${i}` }),
-        insert: OWN, update: OWN, delete: PARENTS,
+        insert: CHECKING_OFF, update: CHECKING_OFF, delete: PARENTS,
     },
     { table: 'grade_types', row: (n) => ({ id: u(11, n), data: { name: `Scale ${n}`, kind: 'number', low_value: 0, high_value: 10 } }), change: (i) => ({ name: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     { table: 'task_series', row: (n) => ({ id: u(12, n), data: { name: `Series ${n}` } }), change: (i) => ({ pull_forward_count: i + 1 }), insert: PARENTS, update: PARENTS, delete: PARENTS },
@@ -244,13 +246,13 @@ const SPECS: Spec[] = [
         table: 'history_events',
         row: (n) => ({ id: u(55, n), data: { occurred_at: NOON, domain: 'chores', action_type: 'chore_marked_done', summary: 'Done', actor_id: ELI, metadata: '{}' } }),
         change: (i) => ({ summary: `Rewritten ${i}` }),
-        insert: OWN, update: NOBODY, delete: NOBODY,
+        insert: CHECKING_OFF, update: NOBODY, delete: NOBODY,
     },
     {
         table: 'history_event_members',
         needs: `INSERT INTO history_events (id, occurred_at, domain, action_type, summary) ${many(20, `${uSql(56)}, '${NOON}'::timestamptz, 'chores', 'chore_marked_done', 'Done'`)}`,
         row: (n) => ({ id: `${u(56, n)}.${ELI}`, data: {} }),
-        insert: ['ok', 'ok', 'ok', 'not_allowed'], update: NOBODY, delete: NOBODY,
+        insert: ANYONE, update: NOBODY, delete: NOBODY,
     },
     {
         // A refusal is only ever dismissed, by the person it was for or by a parent.
@@ -327,6 +329,7 @@ describe('a row someone may change, but not every part of it', () => {
     let database: TestDatabase;
     let parent: Session;
     let eli: Session;
+    let shared: Session;
     let upload = 0;
     const send = (session: Session, operation: DeviceOperation) => applyUpload(database.db, session, { uploadId: `part-${(upload += 1)}`, dataGeneration: 1, mutation: 'matrix', operations: [operation] });
     const reason = async (session: Session, operation: DeviceOperation) => {
@@ -340,6 +343,7 @@ describe('a row someone may change, but not every part of it', () => {
         await seedFamily(database);
         parent = (await createSession(database.db, { type: 'parent', familyMemberId: DANA })).session;
         eli = (await createSession(database.db, { type: 'kid', familyMemberId: ELI })).session;
+        shared = (await createSession(database.db, { type: 'kid', familyMemberId: null })).session;
         await database.sql.exec(`
             INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ('${COMPLETION}', '${DISHES}', '${ELI}', '${DAY}', '${NOON}');
             INSERT INTO countdown_runs (id, family_member_id, day, status, started_at) VALUES ('${RUN}', '${ELI}', '${DAY}', 'running', '${NOON}');
@@ -372,13 +376,31 @@ describe('a row someone may change, but not every part of it', () => {
         expect(await reason(parent, operation)).toBe(expected);
     });
 
+    it.each([
+        ['that a completion has been paid for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { allowance_awarded: 1 } }, 'column_not_allowed'],
+        ['which day a completion was for', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { date_due: '2026-03-10' } }, 'column_not_allowed'],
+        ['who did a chore, while the completion stands', { op: 'PATCH', table: 'chore_completions', id: COMPLETION, data: { completed_by: FAY } }, 'already_claimed'],
+        ['whose a countdown run is', { op: 'PATCH', table: 'countdown_runs', id: RUN, data: { family_member_id: FAY } }, 'column_not_allowed'],
+        ['who is shown on the login screen', { op: 'PATCH', table: 'family_members', id: ELI, data: { show_on_login: 0 } }, 'not_allowed'],
+    ] as Array<[string, DeviceOperation, string]>)('nor does the shared session change %s', async (_what, operation, expected) => {
+        expect(await reason(shared, operation)).toBe(expected);
+    });
+
+    it.each([
+        ['nobody', { action_type: 'chore_marked_done', actor_id: null }],
+        ['a chore being created', { action_type: 'chore_created', actor_id: ELI }],
+        ['money', { domain: 'finance', action_type: 'envelope_deposit', actor_id: ELI }],
+    ] as Array<[string, Record<string, unknown>]>)('nor does the shared session write history about %s', async (_what, data) => {
+        expect(await reason(shared, { op: 'PUT', table: 'history_events', id: u(65), data: { occurred_at: NOON, domain: 'chores', summary: 'Done', metadata: '{}', ...data } })).toBe('not_allowed');
+    });
+
     it('and none of it happened', async () => {
         expect((await database.sql.query(`SELECT role FROM family_members WHERE id = $1`, [ELI])).rows).toEqual([{ role: 'child' }]);
         expect((await database.sql.query(`SELECT completed_by, date_due::text AS day, allowance_awarded FROM chore_completions WHERE id = $1`, [COMPLETION])).rows).toEqual([{ completed_by: ELI, day: DAY, allowance_awarded: false }]);
         expect((await database.sql.query(`SELECT family_member_id, day::text AS day FROM countdown_runs WHERE id = $1`, [RUN])).rows).toEqual([{ family_member_id: ELI, day: DAY }]);
         expect((await database.sql.query(`SELECT task_series_id FROM tasks WHERE id = $1`, [TASK])).rows).toEqual([{ task_series_id: SERIES }]);
         // Each refusal was recorded for the person who was refused.
-        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(11);
+        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(19);
     });
 });
 

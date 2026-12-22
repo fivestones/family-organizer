@@ -123,7 +123,9 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     // Whoever makes the change is on the row when it is not the person's own: a parent, or a brother or sister.
     const markedBy = input.markedBy && input.markedBy !== input.memberId ? input.markedBy : null;
 
-    if (input.markedBy && device.principal.familyMemberId !== input.markedBy) throw new Error('The signed-in person changed.');
+    const actor = device.actor();
+    if (!actor) throw new Error('Pick who is checking off chores first.');
+    if (input.markedBy && actor !== input.markedBy) throw new Error('Someone else is checking off chores now. Try again.');
     if (!done) {
         if (input.undo && (mine?.id !== input.undo.id || !mine.completed_at || mine.marked_by !== markedBy || Date.parse(mine.completed_at) !== Date.parse(input.undo.at))) {
             throw new Error('This checkoff has changed. Check the latest entry before undoing.');

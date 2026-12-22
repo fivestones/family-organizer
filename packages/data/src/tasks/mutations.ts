@@ -172,7 +172,7 @@ async function writeProgress(device: Device, writer: Writer, tasks: Map<string, 
     await insertRow(device, writer, 'task_updates', {
         id: updateId,
         task_id: task.id,
-        actor_id: device.principal.familyMemberId,
+        actor_id: device.actor(),
         affected_person_id: input.affectedMemberId ?? null,
         reply_to_id: input.replyToId ?? null,
         from_state: fromState,

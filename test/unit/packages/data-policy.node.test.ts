@@ -163,7 +163,7 @@ describe('chore completions', () => {
     const put = (by: string, overrides: Record<string, unknown> = {}): DeviceOperation => ({ op: 'PUT', table: 'chore_completions', id: id(40), data: { chore_id: DISHES, completed_by: by, date_due: '2026-03-09', completed_at: '2026-03-09T18:00:00.000Z', not_done: 0, allowance_awarded: 0, ...overrides } });
 
     it('are recorded by a kid for anyone, naming the kid whenever it is someone else\'s, and unpaid', () => {
-        expect(forEveryone(put(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'not_allowed' });
+        expect(forEveryone(put(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'insert' });
         expect(decide(eli, put(ELI, { marked_by: ELI }))).toBe('insert');
         // Fay ticks her brother's chore for him: it is his, and she is on it.
         expect(decide(fay, put(ELI, { marked_by: FAY }))).toBe('insert');
@@ -180,13 +180,25 @@ describe('chore completions', () => {
 
     it('are un-ticked and re-ticked by any kid, who is named on someone else\'s', () => {
         const untick: DeviceOperation = { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } };
-        expect(forEveryone(untick, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'not_allowed' });
+        expect(forEveryone(untick, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
         expect(decide(fay, { ...untick, data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
         // Eli re-ticks his own after his sister had marked it: the row stops naming her only if he says so.
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('not_yours');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z', marked_by: null } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('update');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { marked_by: FAY } }, completion(ELI))).toBe('not_yours');
+    });
+
+    it('are recorded on the shared session for whoever is picked there, with every other limit a kid has', () => {
+        // It is nobody, so it names whoever is picked, or nobody when the chore is their own.
+        expect(decide(sharedKid, put(ELI, { marked_by: FAY }))).toBe('insert');
+        expect(decide(sharedKid, put(ELI, { marked_by: DANA }))).toBe('insert');
+        expect(decide(sharedKid, put(ELI, { allowance_awarded: 1 }))).toBe('column_not_allowed');
+        expect(decide(sharedKid, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
+        expect(decide(sharedKid, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
+        expect(decide(sharedKid, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { date_due: '2026-03-10' } }, completion(ELI))).toBe('column_not_allowed');
+        expect(decide(sharedKid, put(FAY), completion(ELI))).toBe('already_claimed');
+        expect(decide(sharedKid, put(FAY), completion(ELI, { completed_at: null, not_done: true }))).toBe('not_yours');
     });
 
     it('are deleted by parents only', () => {
@@ -226,13 +238,14 @@ describe('countdown runs', () => {
     const run = (member: string) => ({ id: id(90), family_member_id: member, day: '2026-03-09', status: 'running', started_at: '2026-03-09T15:00:00.000Z' });
     const start = (member: string): DeviceOperation => ({ op: 'PUT', table: 'countdown_runs', id: id(90), data: { family_member_id: member, day: '2026-03-09', status: 'running', started_at: '2026-03-09T15:00:00.000Z', skipped_chore_ids: '[]' } });
 
-    it('are started by a kid for themselves only', () => {
-        expect(forEveryone(start(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'not_allowed' });
+    it('are started by a kid for themselves only, and on the shared session for whoever is picked there', () => {
+        expect(forEveryone(start(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'insert' });
     });
 
     it('are driven by the kid whose run it is, in every part but whose it is and which day', () => {
         const step: DeviceOperation = { op: 'PATCH', table: 'countdown_runs', id: id(90), data: { status: 'stopped', stopped_reason: 'finished', skipped_chore_ids: JSON.stringify([id(10)]), step_extension_secs: 30 } };
-        expect(forEveryone(step, run(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'not_allowed' });
+        expect(forEveryone(step, run(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
+        expect(decide(sharedKid, { op: 'PATCH', table: 'countdown_runs', id: id(90), data: { family_member_id: FAY } }, run(ELI))).toBe('column_not_allowed');
         expect(decide(eli, { op: 'PATCH', table: 'countdown_runs', id: id(90), data: { family_member_id: FAY } }, run(ELI))).toBe('column_not_allowed');
         expect(decide(parent, { op: 'PATCH', table: 'countdown_runs', id: id(90), data: { day: '2026-03-10' } }, run(ELI))).toBe('column_not_allowed');
     });
@@ -403,8 +416,18 @@ describe('history', () => {
     const event = (actor: string | null): DeviceOperation => ({ op: 'PUT', table: 'history_events', id: id(60), data: { occurred_at: '2026-03-09T18:00:00.000Z', domain: 'chores', action_type: 'chore_marked_done', summary: 'Completed "Dishes"', actor_id: actor, metadata: '{}' } });
 
     it('is written by a kid only in their own name', () => {
-        expect(forEveryone(event(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'not_allowed' });
+        expect(forEveryone(event(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'insert' });
         expect(decide(eli, event(null))).toBe('not_yours');
+    });
+
+    it('is written on the shared session about checking off alone, and says who it was', () => {
+        const about = (action_type: string, domain = 'chores') => decide(sharedKid, { ...event(ELI), data: { ...event(ELI).data, domain, action_type } } as DeviceOperation);
+        expect(about('chore_marked_undone')).toBe('insert');
+        expect(about('task_progress_updated', 'tasks')).toBe('insert');
+        expect(about('task_restored', 'tasks')).toBe('insert');
+        expect(about('chore_created')).toBe('not_allowed');
+        expect(about('envelope_deposit', 'finance')).toBe('not_allowed');
+        expect(decide(sharedKid, event(null))).toBe('not_allowed');
     });
 
     it('is never changed or removed, by anyone', () => {
@@ -414,8 +437,8 @@ describe('history', () => {
         expect(forEveryone({ op: 'DELETE', table: 'history_event_members', id: `${id(60)}.${ELI}` }, { history_event_id: id(60), family_member_id: ELI })).toEqual({ parent: 'not_allowed', eli: 'not_allowed', fay: 'not_allowed', sharedKid: 'not_allowed' });
     });
 
-    it('says whom an event affected, for anyone signed in as themselves', () => {
-        expect(forEveryone({ op: 'PUT', table: 'history_event_members', id: `${id(60)}.${ELI}`, data: {} })).toEqual({ parent: 'insert', eli: 'insert', fay: 'insert', sharedKid: 'not_allowed' });
+    it('says whom an event affected, for anyone', () => {
+        expect(forEveryone({ op: 'PUT', table: 'history_event_members', id: `${id(60)}.${ELI}`, data: {} })).toEqual({ parent: 'insert', eli: 'insert', fay: 'insert', sharedKid: 'insert' });
     });
 });
 

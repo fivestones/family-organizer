@@ -2,6 +2,7 @@ import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { createConnector, type UploadBody } from '../powersync/connector';
 import type { Device } from '../powersync/device';
 import type { DevicePlatform, InstallationConfig } from './platform';
+import { LOGIN_IDLE_MS, loginRule, MARKER_IDLE_MS, SHARED } from './login-rule';
 import { principalKey, type Principal } from './principal';
 
 // Who is signed in on this device, and whose local database is whose
@@ -10,8 +11,11 @@ import { principalKey, type Principal } from './principal';
 // A database belongs to one principal. The interface is given one at a time: the signed-in person's. When someone
 // else takes over, the database left behind is closed to the interface; if it still holds changes that have not
 // been sent, it goes on sending them in the background, as the person who made them, and is emptied when it has.
-// One database is kept between visits: that of the person the device rests on, the one it returns to when a
-// parent who stepped in is signed out.
+// One database is kept between visits: that of whoever the device rests on, whom it returns to when someone who
+// logged in over them is logged out. Whom a device rests on, and how long a login lasts, is `loginRule`'s to say.
+//
+// With nobody logged in, a device rests on the shared session, and someone may be picked to check off chores. That
+// is not a login: it is kept on this device alone, asks nothing of the server, and only says who made a change.
 
 /** Why a sign-in did not happen, as the server put it. */
 export class SignInError extends Error {
@@ -43,10 +47,21 @@ interface StoredState {
     /** Whose database is kept when someone else is signed in over them. */
     resting: string | null;
     sessions: Record<string, HeldSession>;
+    /** When the login began and how long it lasts with the screen left alone. `null` if it lasts until they log out. */
+    login: Ending | null;
+    /** Who is picked to check off chores, and since when. Only while the device shows the shared session. */
+    marker: { memberId: string; since: number } | null;
     /** Sessions to end on the server when it can next be reached. */
     toEnd: string[];
     /** Databases made under data that has since been replaced, which still hold changes that were never sent. */
     stranded: StrandedDatabase[];
+}
+
+/** What ends by itself: this long after it began, or after the screen was last touched if that was later. */
+export interface Ending {
+    idleMs: number;
+    /** Milliseconds since the epoch. */
+    since: number;
 }
 
 interface StrandedDatabase {
@@ -66,6 +81,12 @@ export interface SessionSnapshot {
     device: Device | null;
     /** True when the signed-in person stepped in over someone else, whom the device goes back to when they sign out. */
     steppedIn: boolean;
+    /** Whom the device goes back to when the login ends. `null` when that is nobody yet. */
+    restsOn: Principal | null;
+    /** Who is picked to check off chores. Only ever someone while nobody is logged in. */
+    marker: string | null;
+    /** When the login, or the pick, ends by itself. `null` when it does not. */
+    ends: Ending | null;
     /** Changes that will be sent when the person who made them signs in on this device again. */
     waiting: readonly WaitingChanges[];
     /**
@@ -83,6 +104,8 @@ const emptyState = (config: InstallationConfig): StoredState => ({
     current: null,
     resting: null,
     sessions: {},
+    login: null,
+    marker: null,
     toEnd: [],
     stranded: [],
 });
@@ -98,17 +121,22 @@ async function pendingChanges(db: AbstractPowerSyncDatabase): Promise<number> {
 export class SessionManager {
     private state: StoredState;
     private readonly open = new Map<string, AbstractPowerSyncDatabase>();
-    private readonly draining = new Map<string, () => void>();
+    /** Databases that are not shown and are still sending what they hold, with what stops each. */
+    private readonly sending = new Map<string, () => void>();
     private readonly listeners = new Set<() => void>();
-    private snapshot: SessionSnapshot = { device: null, steppedIn: false, waiting: [], stranded: [] };
+    private snapshot: SessionSnapshot = { device: null, steppedIn: false, restsOn: null, marker: null, ends: null, waiting: [], stranded: [] };
     private queue: Promise<unknown> = Promise.resolve();
 
     private constructor(private readonly platform: DevicePlatform, private readonly config: InstallationConfig, state: StoredState) {
         this.state = state;
     }
 
-    /** Picks up where the device left off: the person who was signed in, and anything still being sent for others. */
-    static async start(platform: DevicePlatform, config: InstallationConfig): Promise<SessionManager> {
+    /**
+     * Picks up where the device left off: the person who was signed in, and anything still being sent for others.
+     * `remembered` is for a device that last ran the app before the manager kept that itself: whether the person on it
+     * had asked to be.
+     */
+    static async start(platform: DevicePlatform, config: InstallationConfig, { remembered = false }: { remembered?: boolean } = {}): Promise<SessionManager> {
         const stored = await platform.storage.get(STORAGE_KEY);
         let state: StoredState | null = null;
         try {
@@ -123,10 +151,19 @@ export class SessionManager {
             await manager.save();
             state = null;
         }
-        if (state) manager.state = { ...emptyState(config), ...state };
+        if (state) {
+            manager.state = { ...emptyState(config), ...state };
+            const someone = state.current && state.sessions[state.current]?.principal.familyMemberId;
+            if (state.login === undefined && someone && !(remembered && state.current === state.resting)) {
+                manager.state.login = { idleMs: LOGIN_IDLE_MS, since: platform.now().getTime() };
+                if (state.current === state.resting) manager.state.resting = null;
+            }
+        }
         await manager.enqueue(async () => {
-            for (const [key, held] of Object.entries(manager.state.sessions)) if (held.state === 'draining') manager.drainInBackground(key);
+            for (const [key, held] of Object.entries(manager.state.sessions)) if (held.state === 'draining') manager.sendInBackground(key);
             await manager.endSessionsOwed();
+            await manager.findSharedView();
+            await manager.sendWhileResting();
             await manager.refresh();
         });
         return manager;
@@ -140,58 +177,59 @@ export class SessionManager {
     };
 
     /**
-     * Signs someone in. With no family member it is the shared kid session. A kid, or the shared session, becomes
-     * the person the device rests on. A parent does too on their own device; on a shared one they are stepping in
-     * over whoever is there, and the device goes back to that person when the parent signs out.
+     * Signs someone in, or with no family member takes the shared session. `remember` makes the device theirs.
+     * Otherwise they are only using it, and it goes back to whoever it rests on when they are done.
      */
-    signIn(input: { familyMemberId?: string | null; pin?: string | null; sharedDevice?: boolean } = {}): Promise<void> {
+    signIn(input: { familyMemberId?: string | null; pin?: string | null; remember?: boolean } = {}): Promise<void> {
         return this.enqueue(async () => {
-            const response = await this.platform.request('/api/auth/sessions', { method: 'POST', body: { familyMemberId: input.familyMemberId ?? undefined, pin: input.pin ?? undefined } });
-            const body = await response.json();
-            if (response.status !== 200) throw new SignInError(String(body?.code ?? 'sign_in_failed'), String(body?.error ?? 'Could not sign in'), body?.retryAfterSeconds ?? null);
-            const principal: Principal = body.session.principalType === 'parent' ? { type: 'parent', familyMemberId: body.session.familyMemberId } : { type: 'kid', familyMemberId: body.session.familyMemberId ?? null };
-            const key = principalKey(principal);
+            const { principal, token } = await this.openSession(input);
+            const before = [this.state.current, this.state.resting];
+            const rule = loginRule({ who: principal, remember: input.remember === true, restsOn: this.principalOf(this.state.resting) });
+            const key = await this.hold(principal, token);
+            const restsKey = principalKey(rule.restsOn);
+            const resting = restsKey === key || this.state.sessions[restsKey]?.state === 'active' ? restsKey : await this.takeSharedSession();
 
-            // A session of theirs may still be here: resting, draining, or waiting with changes that could not be
-            // sent. The new one takes its place, and whatever their database holds is now sent under it.
-            const earlier = this.state.sessions[key];
-            if (earlier && earlier.token !== body.token) this.state.toEnd.push(earlier.token);
-            this.stopDraining(key);
-            // Closed, so that it is opened again connected under the new session.
-            if (earlier) await this.closeDatabase(key);
-            this.state.sessions[key] = { principal, token: body.token, state: 'active' };
-
-            const previous = this.state.current;
-            const steppingIn = principal.type === 'parent' && input.sharedDevice === true && this.state.resting !== null;
-            const previousResting = this.state.resting;
             this.state.current = key;
-            if (!steppingIn) this.state.resting = key;
+            this.state.resting = resting;
+            this.state.login = rule.idleMs === null ? null : { idleMs: rule.idleMs, since: this.platform.now().getTime() };
+            this.state.marker = null;
+            this.stopSending(key);
             await this.save();
-
-            for (const left of Array.from(new Set([previous, previousResting]))) {
-                if (left && left !== key && left !== this.state.resting) await this.leave(left);
-                else if (left && left !== key) await this.closeDatabase(left);
-            }
-            await this.endSessionsOwed();
+            // The interface is given the new person before the last one's database is closed under it.
             await this.refresh();
+            for (const left of Array.from(new Set(before))) if (left && left !== key && left !== resting) await this.leave(left);
+            await this.sendWhileResting();
+            await this.endSessionsOwed();
         });
     }
 
     /**
-     * Signs the current person out. If they had stepped in over someone, the device goes back to that person, whose
-     * database is still here, so this works with no network. Otherwise nobody is signed in.
+     * Signs the current person out. The device goes back to whoever it rests on, whose database is still here, so
+     * this works with no network. If it rests on nobody else, nobody is signed in.
      */
     signOut(): Promise<void> {
+        return this.enqueue(() => this.endLogin(null));
+    }
+
+    /**
+     * Signs the current person out to the shared view and picks who is checking off chores there, as one step, so that
+     * nothing the next person does is taken for the last one's. Only where the device rests on the shared view.
+     */
+    handOver(memberId: string): Promise<void> {
         return this.enqueue(async () => {
-            const leaving = this.state.current;
-            if (!leaving) return;
-            const back = this.state.resting !== leaving ? this.state.resting : null;
-            this.state.current = back;
-            if (!back) this.state.resting = null;
-            await this.save();
-            await this.leave(leaving);
-            await this.refresh();
+            if (this.state.resting === principalKey(SHARED)) await this.endLogin(memberId);
         });
+    }
+
+    /**
+     * Picks who is checking off chores, or with `null` nobody. Only the shared session has one: anyone else is
+     * themselves. It is shown at once and kept afterward, so nothing the manager is in the middle of holds it up.
+     */
+    pick(memberId: string | null): void {
+        if (this.state.current !== principalKey(SHARED)) return;
+        this.state.marker = memberId ? { memberId, since: this.platform.now().getTime() } : null;
+        this.show({});
+        void this.enqueue(() => this.save());
     }
 
     /**
@@ -213,21 +251,28 @@ export class SessionManager {
             this.state = next;
             for (const key of Array.from(this.open.keys())) {
                 const held = next.sessions[key];
-                // Closed when it is no longer this tab's to show or to drain, or when its session has been replaced.
-                const stillNeeded = held && (key === next.current || held.state === 'draining') && held.token === previous.sessions[key]?.token;
+                // Closed when it is no longer this tab's to show, to send from or to go back to, or when its session has
+                // been replaced.
+                const stillNeeded = held && (key === next.current || key === next.resting || held.state === 'draining') && held.token === previous.sessions[key]?.token;
                 if (!stillNeeded) {
-                    this.stopDraining(key);
+                    this.stopSending(key);
                     await this.closeDatabase(key);
+                } else if (key !== next.current && held.state === 'active' && !this.sending.has(key)) {
+                    await this.rest(key);
                 }
             }
-            for (const [key, held] of Object.entries(next.sessions)) if (held.state === 'draining') this.drainInBackground(key);
+            if (next.current) this.stopSending(next.current);
+            for (const [key, held] of Object.entries(next.sessions)) if (held.state === 'draining') this.sendInBackground(key);
             await this.refresh();
         });
     }
 
     /** The server can be reached again: tell it about the sessions this device finished with while it could not. */
     reconnected(): Promise<void> {
-        return this.enqueue(() => this.endSessionsOwed());
+        return this.enqueue(async () => {
+            await this.endSessionsOwed();
+            if (await this.findSharedView()) this.show({});
+        });
     }
 
     /** Throws away changes that were waiting for someone to sign in. A parent's decision, made after seeing them. */
@@ -260,8 +305,8 @@ export class SessionManager {
     /** Stops everything. The databases and the stored sessions stay as they are for the next start. */
     async stop(): Promise<void> {
         await this.enqueue(async () => {
-            for (const stop of Array.from(this.draining.values())) stop();
-            this.draining.clear();
+            for (const stop of Array.from(this.sending.values())) stop();
+            this.sending.clear();
             for (const key of Array.from(this.open.keys())) await this.closeDatabase(key);
         });
     }
@@ -276,6 +321,69 @@ export class SessionManager {
 
     private save(): Promise<void> {
         return this.platform.storage.set(STORAGE_KEY, JSON.stringify(this.state));
+    }
+
+    private principalOf(key: string | null): Principal | null {
+        return (key && this.state.sessions[key]?.principal) || null;
+    }
+
+    /** Asks the server for a session: a family member's, or with none named the shared one. */
+    private async openSession(input: { familyMemberId?: string | null; pin?: string | null }): Promise<{ principal: Principal; token: string }> {
+        const response = await this.platform.request('/api/auth/sessions', { method: 'POST', body: { familyMemberId: input.familyMemberId ?? undefined, pin: input.pin ?? undefined } });
+        const body = await response.json();
+        if (response.status !== 200) throw new SignInError(String(body?.code ?? 'sign_in_failed'), String(body?.error ?? 'Could not sign in'), body?.retryAfterSeconds ?? null);
+        const { principalType, familyMemberId } = body.session;
+        return { principal: principalType === 'parent' ? { type: 'parent', familyMemberId } : { type: 'kid', familyMemberId: familyMemberId ?? null }, token: body.token };
+    }
+
+    /**
+     * Holds a session the server has opened. An earlier one of the same person's may still be here: resting, draining,
+     * or waiting with changes that could not be sent. The new one takes its place, and whatever their database holds
+     * is now sent under it.
+     */
+    private async hold(principal: Principal, token: string): Promise<string> {
+        const key = principalKey(principal);
+        const earlier = this.state.sessions[key];
+        if (earlier && earlier.token !== token) this.state.toEnd.push(earlier.token);
+        this.stopSending(key);
+        // Closed, so that it is opened again connected under the new session.
+        if (earlier) await this.closeDatabase(key);
+        this.state.sessions[key] = { principal, token, state: 'active' };
+        return key;
+    }
+
+    /** A shared session for the device to rest on, or `null` if the server cannot be asked for one now. */
+    private async takeSharedSession(): Promise<string | null> {
+        try {
+            const { principal, token } = await this.openSession({});
+            return await this.hold(principal, token);
+        } catch {
+            return null;
+        }
+    }
+
+    /** A login that ends by itself needs somewhere to go back to. Answers whether one was found that was missing. */
+    private async findSharedView(): Promise<boolean> {
+        if (!this.state.current || this.state.resting) return false;
+        this.state.resting = await this.takeSharedSession();
+        if (!this.state.resting) return false;
+        await this.save();
+        return true;
+    }
+
+    /** Ends the login and goes back to whoever the device rests on, with someone picked if that is the shared view. */
+    private async endLogin(next: string | null): Promise<void> {
+        const leaving = this.state.current;
+        if (!leaving) return;
+        const back = this.state.resting !== leaving ? this.state.resting : null;
+        this.state.current = back;
+        if (!back) this.state.resting = null;
+        this.state.login = null;
+        this.state.marker = next && back === principalKey(SHARED) ? { memberId: next, since: this.platform.now().getTime() } : null;
+        if (back) this.stopSending(back);
+        await this.save();
+        await this.refresh();
+        await this.leave(leaving);
     }
 
     private async database(key: string): Promise<AbstractPowerSyncDatabase> {
@@ -350,15 +458,37 @@ export class SessionManager {
         await this.save();
         // Best effort: an active session can upload too, so nothing is lost if the server cannot be told yet.
         await this.platform.request('/api/auth/sessions/current?drain=1', { method: 'DELETE', sessionToken: held.token }).catch(() => undefined);
-        this.drainInBackground(key);
+        this.sendInBackground(key);
     }
 
-    /** Keeps a left-behind database sending until it has nothing left, then empties it and ends its session. */
-    private drainInBackground(key: string): void {
-        if (this.draining.has(key)) return;
+    /**
+     * What whoever the device rests on has not sent goes on being sent while someone is logged in over them, so that
+     * the one who logs in sees it. Once there is nothing left to send, their database only waits.
+     */
+    private async sendWhileResting(): Promise<void> {
+        const { current, resting } = this.state;
+        if (!resting || resting === current) return;
+        if ((await this.pendingCount(resting)) === 0) await this.rest(resting);
+        else this.sendInBackground(resting);
+    }
+
+    /**
+     * Stops a database syncing and keeps it open. Opening one loads its worker, which a browser may not manage with no
+     * network, and a login has to end all the same.
+     */
+    private async rest(key: string): Promise<void> {
+        await (await this.database(key)).disconnect();
+    }
+
+    /**
+     * Keeps a database that is not shown sending until it has nothing left. One its person has left is then emptied and
+     * its session ended. The one the device rests on only stops syncing.
+     */
+    private sendInBackground(key: string): void {
+        if (this.sending.has(key)) return;
         let stopped = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
-        this.draining.set(key, () => {
+        this.sending.set(key, () => {
             stopped = true;
             if (timer) clearTimeout(timer);
         });
@@ -366,9 +496,13 @@ export class SessionManager {
             if (stopped) return;
             await this.enqueue(async () => {
                 const held = this.state.sessions[key];
-                if (stopped || !held || held.state !== 'draining') return;
+                if (stopped || !held || held.state === 'waiting') return;
                 if ((await this.pendingCount(key)) > 0) return;
-                this.stopDraining(key);
+                this.stopSending(key);
+                if (held.state === 'active') {
+                    await this.rest(key);
+                    return;
+                }
                 await this.empty(key);
                 this.state.toEnd.push(held.token);
                 delete this.state.sessions[key];
@@ -376,14 +510,16 @@ export class SessionManager {
                 await this.endSessionsOwed();
                 await this.refresh();
             });
-            if (!stopped && this.draining.has(key)) timer = setTimeout(() => void check(), 500);
+            if (!stopped && this.sending.has(key)) timer = setTimeout(() => void check(), 500);
         };
-        void this.enqueue(() => this.connect(key)).then(check, check);
+        void this.enqueue(async () => {
+            if (!stopped) await this.connect(key);
+        }).then(check, check);
     }
 
-    private stopDraining(key: string): void {
-        this.draining.get(key)?.();
-        this.draining.delete(key);
+    private stopSending(key: string): void {
+        this.sending.get(key)?.();
+        this.sending.delete(key);
     }
 
     /** Takes everything out of a database and closes it. */
@@ -398,7 +534,7 @@ export class SessionManager {
         return this.enqueue(async () => {
             const held = this.state.sessions[key];
             if (!held || held.token !== token || held.state === 'waiting') return;
-            this.stopDraining(key);
+            this.stopSending(key);
             const db = await this.database(key);
             await db.disconnect();
             if ((await this.pendingCount(key)) > 0) {
@@ -407,7 +543,7 @@ export class SessionManager {
                 await this.empty(key);
                 delete this.state.sessions[key];
             }
-            if (this.state.current === key) this.state.current = null;
+            if (this.state.current === key) Object.assign(this.state, { current: null, login: null, marker: null });
             if (this.state.resting === key) this.state.resting = null;
             await this.closeDatabase(key);
             await this.save();
@@ -454,7 +590,15 @@ export class SessionManager {
         if (key && held && held.state === 'active') {
             const db = await this.database(key);
             if (this.snapshot.device?.db !== db) await this.connect(key);
-            device = this.snapshot.device?.db === db ? this.snapshot.device : { db, principal: held.principal, createId: this.platform.createId, now: this.platform.now, sessionToken: held.token, request: (path, init) => this.platform.request(path, { ...init, sessionToken: held.token }) };
+            device = this.snapshot.device?.db === db ? this.snapshot.device : {
+                db,
+                principal: held.principal,
+                actor: () => held.principal.familyMemberId ?? this.state.marker?.memberId ?? null,
+                createId: this.platform.createId,
+                now: this.platform.now,
+                sessionToken: held.token,
+                request: (path, init) => this.platform.request(path, { ...init, sessionToken: held.token }),
+            };
         }
         const waiting: WaitingChanges[] = [];
         for (const [waitingKey, session] of Object.entries(this.state.sessions)) {
@@ -462,8 +606,21 @@ export class SessionManager {
             waiting.push({ principal: session.principal, count: await this.pendingCount(waitingKey) });
             await this.closeDatabase(waitingKey);
         }
-        const steppedIn = device !== null && this.state.resting !== null && this.state.resting !== this.state.current;
-        this.snapshot = { device, steppedIn, waiting, stranded: this.state.stranded.map(({ principal, count }) => ({ principal, count })) };
+        this.show({ device, waiting, stranded: this.state.stranded.map(({ principal, count }) => ({ principal, count })) });
+    }
+
+    /** Tells the interface what is so now. What it takes a database to find out is given; the rest is in the state. */
+    private show(found: Partial<Pick<SessionSnapshot, 'device' | 'waiting' | 'stranded'>>): void {
+        const { current, resting, login, marker } = this.state;
+        const next = { ...this.snapshot, ...found };
+        const shared = next.device !== null && next.device.principal.familyMemberId === null;
+        this.snapshot = {
+            ...next,
+            steppedIn: next.device !== null && resting !== null && resting !== current,
+            restsOn: this.principalOf(resting),
+            marker: shared ? marker?.memberId ?? null : null,
+            ends: !shared ? login : marker && { idleMs: MARKER_IDLE_MS, since: marker.since },
+        };
         for (const listener of Array.from(this.listeners)) listener();
     }
 }

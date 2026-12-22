@@ -10,6 +10,7 @@ import {
     runAdvanceChange,
     runExtendChange,
     runnerClock,
+    isRunAbandoned,
     runnerOverrunStatus,
     runnerStanding,
     runStartChange,
@@ -435,6 +436,14 @@ describe('the countdown runner', () => {
         it('stops the run when the prompt goes unanswered for the grace period', () => {
             expect(status('10:16:59').timedOut).toBe(false);
             expect(status('10:17').timedOut).toBe(true);
+        });
+
+        it('knows a run nobody is at from its step alone, and never gives up one that is timed for longer or not at all', () => {
+            const abandoned = (time: string, durationSecs: number | null = 120) => isRunAbandoned({ run, durationSecs }, SETTINGS, at(time));
+            expect(abandoned('10:16:59')).toBe(false);
+            expect(abandoned('10:17')).toBe(true);
+            expect(abandoned('10:29', 1800)).toBe(false);
+            expect(abandoned('20:00', null)).toBe(false);
         });
 
         it('offers to stop the run after repeated extensions on one step', () => {

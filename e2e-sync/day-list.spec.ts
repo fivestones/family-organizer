@@ -45,15 +45,15 @@ async function openChores(page: Page) {
     await page.goto('/chores');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, 'Dana', '2468');
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Family');
+    await expect(page.getByRole('heading', { name: /^Everybody’s chores for / })).toBeVisible();
 }
 
-/** What reaches past the right edge of the screen, leaving out what is only there for screen readers. */
+/** What reaches past the right edge of the screen, leaving out what is only there for screen readers and the names, whose line scrolls sideways. */
 const pastTheEdge = (page: Page) =>
     page.evaluate(() => {
         const width = document.documentElement.clientWidth;
         const wide = Array.from(document.querySelectorAll<HTMLElement>('main *, [data-testid="powersync-app"] *'))
-            .filter((element) => !element.closest('[aria-hidden="true"], .sr-only') && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().right > width + 1)
+            .filter((element) => !element.closest('[aria-hidden="true"], .sr-only, [data-testid="names"] *') && element.getBoundingClientRect().width > 1 && element.getBoundingClientRect().right > width + 1)
             .map((element) => `${element.tagName} ${element.textContent?.trim().slice(0, 40)}`);
         return { page: document.documentElement.scrollWidth - width, wide: wide.slice(0, 5) };
     });
@@ -73,6 +73,7 @@ test.describe('on a phone', () => {
         await bigFamily();
         await openChores(page);
         await expect(page.getByTestId('shown-day')).toHaveText('Fri, Nov 6');
+        await expect(page.getByTestId('names').getByRole('button')).toHaveCount(NAMES.length + 3);
         expect(await pastTheEdge(page)).toEqual({ page: 0, wide: [] });
         expect(await unnamedButtons(page)).toEqual([]);
 

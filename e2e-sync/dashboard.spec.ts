@@ -76,6 +76,6 @@ test('a signed-in child starts on their own dashboard and opens their chore on i
     await openAs(page, 'Eli');
     await expect(page.getByRole('heading', {name:"Eli's Day", level:1})).toBeVisible();
     await page.getByRole('link',{name:/Dishes/}).first().click();
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Eli');
+    await expect(page.getByRole('heading', { name: /^Eli’s chores for / })).toBeVisible();
     await expect(page.getByRole('button',{name:/Eli, Dishes, pending/})).toBeVisible();
 });

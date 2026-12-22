@@ -5,6 +5,8 @@ import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
 import { askServer, waitUntilSent } from '../powersync/server';
 import { all, asRecord, fromJson, sqlFor } from '../powersync/sql';
+import { toFamilyMember } from '../powersync/family';
+import { isLastParentOnLogin } from './on-login';
 import type { FamilyRole, MemberPhotoUrls } from './types';
 
 // Changes to who is in the family. Each is one local transaction: it shows on this device at once and is sent when
@@ -37,6 +39,7 @@ export interface FamilyMemberChanges {
     messageDigestWindowMinutes?: number | null;
     /** The envelope money goes into when nobody says. One of the member's own that is in use. */
     defaultEnvelopeId?: string | null;
+    showOnLogin?: boolean;
 }
 
 const COLUMN_OF: Record<keyof FamilyMemberChanges, string> = {
@@ -54,6 +57,7 @@ const COLUMN_OF: Record<keyof FamilyMemberChanges, string> = {
     messageDigestMode: 'message_digest_mode',
     messageDigestWindowMinutes: 'message_digest_window_minutes',
     defaultEnvelopeId: 'default_envelope_id',
+    showOnLogin: 'show_on_login',
 };
 
 function nameOf(value: unknown): string {
@@ -101,6 +105,8 @@ export async function updateFamilyMember(memberId: string, changes: FamilyMember
     const device = currentDevice();
     const columns = toColumns(changes);
     return mutate(device, 'updateFamilyMember', async (writer) => {
+        if (changes.showOnLogin === false && isLastParentOnLogin(memberId, (await all(writer, sqlFor.selectFrom('family_members').selectAll())).map(toFamilyMember)))
+            throw new Error('Keep one parent on the login screen, so that someone can log in to change this.');
         if ((await updateRow(device, writer, 'family_members', memberId, columns)) === null) throw new Error('That family member no longer exists.');
     });
 }

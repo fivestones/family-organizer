@@ -18,7 +18,7 @@ streams:
         SELECT id, name, role, email, color, photo_urls, sort_order, has_pin,
         last_display_currency, view_show_chore_descriptions, view_show_task_details,
         message_quiet_hours_enabled, message_quiet_hours_start, message_quiet_hours_end, message_digest_mode, message_digest_window_minutes,
-        default_envelope_id
+        default_envelope_id, show_on_login
         FROM family_members
       - >-
         SELECT id, title, description, exdates, pause_state, hide_from_day_list, sort_order, estimated_duration_secs,

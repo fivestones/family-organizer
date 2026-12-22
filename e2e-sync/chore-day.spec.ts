@@ -52,7 +52,7 @@ async function openChores(page: Page) {
     await expect(chore(page, DISHES)).toBeVisible();
 }
 
-test('a device with nobody signed in is sent the family and its chores, and cannot tick one', async ({ page }) => {
+test('a device with nobody signed in is sent the family and its chores, and asks who before one is checked off', async ({ page }) => {
     await open(page);
     await openChores(page);
 
@@ -60,13 +60,19 @@ test('a device with nobody signed in is sent the family and its chores, and cann
     await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', '');
     await expect(chore(page, DISHES)).toContainText('Dishes');
     await expect(chore(page, LAUNDRY)).toContainText('Up for Grabs');
-    // The shared sign-in is nobody: it can look, and is asked to sign in when it tries to tick.
+    await expect(page.getByRole('heading', { name: /^Everybody’s chores for / })).toHaveCount(1);
     await person(page, DISHES, ELI).click();
-    await expect(page.getByText('Please log in to mark chores as complete.').first()).toBeVisible();
+    await expect(page.getByTestId('ask-who')).toContainText('Dishes is Eli’s chore.');
+    await page.keyboard.press('Escape');
+    await expect(person(page, DISHES, ELI)).toHaveAttribute('aria-pressed', 'false');
+    // Another day's chores are not a name's to check off.
+    await page.getByRole('button', { name: 'Next day' }).click();
+    await person(page, DISHES, ELI).click();
+    await expect(page.getByRole('dialog', { name: 'Who are you?' })).toBeVisible();
     expect(await completions()).toEqual([]);
 });
 
-test('a kid ticks their chore: it shows at once, reaches the server, and is there in a second tab', async ({ page, context }) => {
+test('a kid checks off their chore: it shows at once, reaches the server, and is there in a second tab', async ({ page, context }) => {
     await open(page);
     await signInAs(page, 'Eli');
     await openChores(page);
@@ -88,12 +94,12 @@ test('a kid ticks their chore: it shows at once, reaches the server, and is ther
     await expect.poll(completions).toEqual([]);
 });
 
-test('a kid ticks a sister\'s chore for her: it is hers, with his name on it', async ({ page }) => {
+test('a kid checks off a sister\'s chore for her: it is hers, with his name on it', async ({ page }) => {
     await open(page);
     await signInAs(page, 'Eli');
     await openChores(page);
 
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Eli');
+    await expect(page.getByRole('heading', { name: /^Eli’s chores for / })).toBeVisible();
     await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
     await page.getByRole('button', {name:'Family', exact:true}).click();
     await person(page, DISHES, FAY).click();
@@ -164,7 +170,7 @@ test('the app starts with no network from what it kept, and a chore checked off 
 
 test('a parent steps in with a PIN, sees the settings, and is signed out back to the kid', async ({ page }) => {
     await open(page);
-    await signInAs(page, 'Eli');
+    await signInAs(page, 'Eli', undefined, { remember: true });
     // Through the navigation, as a person would: the address is the old page's, and the page is the new one.
     await openSettingsFromNav(page);
     await expect(page).toHaveURL(/\/settings$/);
@@ -173,10 +179,10 @@ test('a parent steps in with a PIN, sees the settings, and is signed out back to
 
     await signInAs(page, 'Dana', '2468');
     await expect(page.getByTestId('settings')).toBeVisible();
-    // A parent may tick for a kid, and the server records who pressed.
+    // A parent may check off for a kid, and the server records who pressed.
     await page.getByTestId('main-nav-link-chores').click();
     await expect(page).toHaveURL(/\/chores$/);
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Family');
+    await expect(page.getByRole('heading', { name: /^Everybody’s chores for / })).toBeVisible();
     await person(page, DISHES, FAY).click();
     await expect.poll(async () => query(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: FAY, marked_by: (await query(`SELECT id FROM family_members WHERE name = 'Dana'`))[0].id }]);
 
@@ -281,7 +287,7 @@ test.describe('in Chicago, where the clocks go back on Nov 1', () => {
         await signInAs(page, 'Eli');
         await openChores(page);
 
-        await expect(page.getByRole('heading', { name: 'Chores for Mon, Nov 2' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Eli’s chores for Monday, November 2' })).toBeVisible();
         const days = await stripDays(page);
         expect(days).toContain('2026-11-01');
         expect(new Set(days).size).toBe(days.length);
@@ -293,10 +299,10 @@ test.describe('in Chicago, where the clocks go back on Nov 1', () => {
 
         // Saturday is five days on, one civil day at a time.
         for (let step = 0; step < 5; step += 1) await page.getByRole('button', { name: 'Next day' }).click();
-        await expect(page.getByRole('heading', { name: 'Chores for Sat, Nov 7' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Eli’s chores for Saturday, November 7' })).toBeVisible();
         await expect(chore(page, LAUNDRY)).toBeVisible();
         await page.getByRole('button', { name: 'Next day' }).click();
-        await expect(page.getByRole('heading', { name: 'Chores for Sun, Nov 8' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Eli’s chores for Sunday, November 8' })).toBeVisible();
         await expect(chore(page, LAUNDRY)).toHaveCount(0);
     });
 });
@@ -312,7 +318,7 @@ test.describe('on a device in Kathmandu, in a family that keeps Chicago time', (
         await signInAs(page, 'Eli');
         await openChores(page);
 
-        await expect(page.getByRole('heading', { name: 'Chores for Sat, Nov 7' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Eli’s chores for Saturday, November 7' })).toBeVisible();
         await person(page, DISHES, ELI).click();
         await expect.poll(dueDays).toEqual([{ date_due: '2026-11-07' }]);
     });
@@ -366,7 +372,7 @@ test('shared chore controls distinguish names and fit phones and a portrait tabl
     await signInAs(page,'Eli');
     await openChores(page);
     await signInAs(page,'Fay','1357');
-    await expect(page.getByTestId('viewing')).toHaveText('Viewing Fay');
+    await expect(page.getByRole('heading', { name: /^Fay’s chores for / })).toBeVisible();
     await page.getByRole('button',{name:'Family',exact:true}).click();
     await query("UPDATE family_members SET name=CASE WHEN id=$1 THEN 'Sam Lake' ELSE 'Sam Hill' END WHERE id IN ($1,$2)",[ELI,FAY]);
     for(const width of [375,390,820]){
@@ -385,7 +391,7 @@ test('future credit requires confirmation, queues offline for Monday and can be 
     await signInAs(page,'Eli');
     await openChores(page);
     await page.getByRole('button',{name:'Next day'}).click();
-    await expect(page.getByRole('heading',{name:'Chores for Mon, Nov 16'})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'Eli’s chores for Monday, November 16'})).toBeVisible();
     const tick = person(page,DISHES,ELI);
     await tick.click();
     const dialog=page.getByRole('dialog',{name:'Mark ahead of schedule?'});

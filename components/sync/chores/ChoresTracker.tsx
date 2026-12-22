@@ -36,7 +36,9 @@ import RoutineDayRows from './RoutineDayRows';
 import NobodyToday from './NobodyToday';
 import NotToday from './NotToday';
 import SkippedToday from './SkippedToday';
-import { useCurrentMember, useIsParent } from '@/components/sync/session';
+import { useCurrentMember, useIsParent, useSession } from '@/components/sync/session';
+import { useCheckingOff, type AskAbout } from '@/components/sync/auth/CheckingOff';
+import { CheckingOffStrip } from '@/components/sync/auth/CheckingOffStrip';
 import { RestrictedButton } from '@/components/ui/RestrictedButton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -71,6 +73,7 @@ import {
     toggleChoreNotDone as saveNotDone,
     updateChore as saveChore,
     updateFamilyMember,
+    membersOnLogin,
     useCurrencies,
     useChoreBoard, usePaydayVersions, settledOn, memberPeriods,
     useEnvelopes,
@@ -81,6 +84,7 @@ import {
     useUnitDefinitions,
     type Chore,
     type ChoreDetails,
+    type FamilyMember,
     type CountdownPlan,
     type NewChore,
     type PersonCountdownTimeline,
@@ -104,8 +108,10 @@ function ChoresTracker({
 }: ChoresTrackerProps) {
     const currentUser = useCurrentMember();
     const isParentMode = useIsParent();
+    const { marker } = useSession();
+    const { askWho, askToLogIn, names } = useCheckingOff();
     const defaultMember = pageMode === 'chores' && !isParentMode ? currentUser?.id : null;
-    const [undo,setUndo] = useState<{id:string;at:string;choreId:string;memberId:string;day:string} | null>(null);
+    const [undo,setUndo] = useState<{id:string;at:string;choreId:string;memberId:string;day:string;by:string} | null>(null);
     React.useEffect(()=>{
         if (!undo) return;
         const timer = window.setTimeout(()=>setUndo(null),12000);
@@ -345,6 +351,16 @@ function ChoresTracker({
         }
     };
 
+    /**
+     * Who is checking something off on the day in view. Today's chores need only a name. Any other day's need whoever it
+     * is to log in.
+     */
+    const whoChecksOff = async (about: AskAbout): Promise<FamilyMember | null> => {
+        if (currentUser || selectedDateKey === todayDateKey) return askWho(about);
+        askToLogIn({ why: `check off ${about.kind === 'task' ? 'tasks' : 'chores'} for another day` });
+        return null;
+    };
+
     const isDoneBy = (choreId: string, familyMemberId: string, dateKey: string) =>
         completions.some((completion) => completion.choreId === choreId && completion.completedBy === familyMemberId && completion.dateDue === dateKey && isDone(completion));
 
@@ -383,7 +399,9 @@ function ChoresTracker({
 
         try {
             const done = isDoneBy(choreId,familyMemberId,formattedDate);
-            if (!currentUser || !familyMembers.some(m=>m.id===familyMemberId)) throw new Error('Check who is signed in and try again.');
+            if (!familyMembers.some(m=>m.id===familyMemberId)) throw new Error('Check who is signed in and try again.');
+            const who = await whoChecksOff({ title: chore.title, ownerId: chore.isUpForGrabs ? null : familyMemberId });
+            if (!who) return;
             if (confirmedDay && (formattedDate !== confirmedDay || done || formattedDate <= todayDateKey || !assigneesOn(chore, selectedDate).includes(familyMemberId))) {
                 throw new Error('The assignment or day changed. Check the latest entry.');
             }
@@ -393,7 +411,7 @@ function ChoresTracker({
             }
             if (chore.isUpForGrabs && !done && completions.some(c=>c.choreId===choreId && c.dateDue===formattedDate && isDone(c))) throw new Error('Someone has already claimed this job.');
             if (!done && before) await before();
-            const input = { choreId, memberId: familyMemberId, day: formattedDate, markedBy: currentUser.id, earlyFor:confirmedDay };
+            const input = { choreId, memberId: familyMemberId, day: formattedDate, markedBy: who.id, earlyFor:confirmedDay };
             const change = done ? await reopenChore(input) : await completeChore(input);
 
             if (change.status === 'claimed') {
@@ -407,8 +425,8 @@ function ChoresTracker({
             if (change.status === 'unchanged') return;
             setUndo(null);
             void noticePaidDay(chore, [familyMemberId]);
-            if (change.status === 'completed' && change.recordedAt && currentUser?.id !== familyMemberId) {
-                setUndo({id:change.completionId, at:change.recordedAt, choreId, memberId:familyMemberId, day:formattedDate});
+            if (change.status === 'completed' && change.recordedAt && who.id !== familyMemberId) {
+                setUndo({id:change.completionId, at:change.recordedAt, choreId, memberId:familyMemberId, day:formattedDate, by:who.id});
                 return;
             }
 
@@ -570,28 +588,35 @@ function ChoresTracker({
         [chores, completions, routines, familyMembers, pageMode, selectedDate, selectedMember]
     );
 
+    // Someone left off the login screen, such as a baby, is listed only on a day they have a chore.
+    const listedMembers = useMemo(() => {
+        const listed = new Set(membersOnLogin(familyMembers).map((member) => member.id));
+        for (const chore of chores) for (const id of assigneesOn(chore, selectedDate)) listed.add(id);
+        return listed.add(selectedMember);
+    }, [chores, familyMembers, selectedDate, selectedMember]);
+
     // +++ Logic for Add Button +++
     const isParent = isParentMode;
     const canAddChore = isParent;
     const pageTitle = pageMode === 'tasks' ? 'Tasks' : 'Chores';
     const selectedMemberName = familyMembers.find((m) => m.id === selectedMember)?.name;
     const selectedDateLabel = formatDay(selectedDateKey, { weekday: 'short', month: 'short', day: 'numeric' });
+    const whose = selectedMember === 'All' ? 'Everybody’s' : `${names.get(selectedMember) ?? 'Selected member'}’s`;
     const pageHeading =
-        viewScope === 'all' && pageMode === 'chores'
-            ? 'All Chores'
-            : pageMode === 'chores'
-              ? `Chores for ${selectedDateLabel}`
-              : selectedMember === 'All'
-                ? `All ${pageTitle}`
-                : `${selectedMemberName || 'Selected Member'}'s ${pageTitle}`;
-    const pageSubheading =
-        viewScope === 'all' && pageMode === 'chores'
-            ? `All family members as of ${selectedDateLabel}`
-            : pageMode === 'chores'
-              ? selectedMember === 'All'
-                  ? 'All family members'
-                  : selectedMemberName || 'Selected member'
-              : null;
+        viewScope === 'all' && pageMode === 'chores' ? (
+            'All Chores'
+        ) : pageMode === 'chores' ? (
+            // Whose day and which, with the date spelled out where there is room. Only one of the two is ever read out.
+            <>
+                {whose} chores for <span className="md:hidden">{dayName(selectedDateKey, 'short', { today: todayDateKey })}</span>
+                <span className="hidden md:inline">{dayName(selectedDateKey, 'full', { today: todayDateKey })}</span>
+            </>
+        ) : selectedMember === 'All' ? (
+            `All ${pageTitle}`
+        ) : (
+            `${selectedMemberName || 'Selected Member'}'s ${pageTitle}`
+        );
+    const pageSubheading = viewScope === 'all' && pageMode === 'chores' ? `All family members as of ${selectedDateLabel}` : null;
     const tasksHistoryHref = (() => {
         const params = new URLSearchParams();
         params.set('domain', 'tasks');
@@ -656,6 +681,7 @@ function ChoresTracker({
                             membersBalances={membersBalances}
                             unitDefinitions={unitDefinitions}
                             day={selectedDateKey}
+                            only={listedMembers}
                         />
                     </div>
                 </div>
@@ -744,6 +770,7 @@ function ChoresTracker({
                                     membersBalances={membersBalances}
                                     unitDefinitions={unitDefinitions}
                                     day={selectedDateKey}
+                                    only={listedMembers}
                                 />
                             </div>
                         </div>
@@ -753,11 +780,9 @@ function ChoresTracker({
 
             {/* Right content area */}
             <div className="w-full min-w-0 md:flex-1 px-1 py-3 lg:p-4 flex flex-col h-full min-h-0 space-y-4">
-                {viewScope==='daily' && pageMode==='chores' && <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm">
-                    <span>{currentUser ? 'Signed in as '+currentUser.name : 'Shared device'}</span>
-                    <span className="font-semibold" data-testid="viewing">Viewing {selectedMember==='All' ? 'Family' : selectedMemberName || 'Loading…'}</span>
-                    {currentUser && <Button className="ml-auto" variant="outline" size="sm" onClick={()=>setSelectedMember(selectedMember==='All'?currentUser.id:'All')}>{selectedMember==='All' ? 'My chores' : 'Family'}</Button>}
-                </div>}
+                {viewScope==='daily' && pageMode==='chores' && <CheckingOffStrip>
+                    {currentUser && <Button variant="outline" size="sm" onClick={()=>setSelectedMember(selectedMember==='All'?currentUser.id:'All')}>{selectedMember==='All' ? 'My chores' : 'Family'}</Button>}
+                </CheckingOffStrip>}
                 {isParent && pageMode === 'chores' && viewScope === 'daily' && <NobodyToday chores={chores} day={selectedDateKey} today={todayDateKey} />}
                 {pageMode === 'chores' && viewScope === 'daily' && (
                     <SkippedToday key={`skipped:${selectedDateKey}`} chores={chores} completions={completions} family={familyMembers} day={selectedDateKey} today={todayDateKey} memberId={selectedMember} />
@@ -767,8 +792,15 @@ function ChoresTracker({
                 {undo && <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
                     Recorded for {familyMembers.find(m=>m.id===undo.memberId)?.name} · {chores.find(c=>c.id===undo.choreId)?.title}
                     <Button size="sm" variant="outline" onClick={async()=>{
-                        setUndo(null);
-                        try { await reopenChore({...undo, undo:{id:undo.id,at:undo.at}, markedBy:currentUser?.id}); }
+                        const { id, at, by, ...entry } = undo;
+                        try {
+                            const chore = chores.find(c=>c.id===entry.choreId);
+                            const who = await whoChecksOff({ title: chore?.title ?? 'This chore', ownerId: chore?.isUpForGrabs ? null : entry.memberId });
+                            if (!who) return;
+                            setUndo(null);
+                            // Someone else picked since then takes it back as they would any other checkoff.
+                            await reopenChore({...entry, markedBy:who.id, ...(who.id===by && {undo:{id,at}})});
+                        }
                         catch(err) { toast({title:'Could not undo', description: err instanceof Error ? err.message : 'Check the latest entry.', variant:'destructive'}); }
                     }}>Undo</Button>
                 </div>}
@@ -1068,9 +1100,9 @@ function ChoresTracker({
                             routines={routineRows}
                             canRun={selectedDateKey === todayDateKey}
                             showMembers={selectedMember === 'All'}
-                            // Today is anyone's to tick; another day's steps are a parent's to backfill.
+                            // Today is anyone's to check off; another day's steps are a parent's to backfill.
                             onToggleStep={
-                                currentUser && (isParent || selectedDateKey >= todayDateKey)
+                                isParent || selectedDateKey >= todayDateKey
                                     ? (choreId, memberId) => void toggleChoreDone(choreId, memberId)
                                     : undefined
                             }
@@ -1097,6 +1129,8 @@ function ChoresTracker({
                                 onEditTaskSeries={(seriesId: string) => setEditingTaskSeriesId(seriesId)}
                                 // +++ NEW PROPS +++
                                 currentUser={currentUser}
+                                marker={selectedDateKey === todayDateKey ? marker : null}
+                                whoChecksOff={whoChecksOff}
                                 canEditChores={isParent} // Only parents can edit/delete
                                 showChoreDescriptions={showChoreDescriptions}
                                 showTaskDetails={showTaskDetails}

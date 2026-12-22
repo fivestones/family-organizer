@@ -40,6 +40,9 @@ export interface FamilyMember {
      */
     defaultEnvelopeId: string | null;
 
+    /** Whether they are among the people who log in and check off chores. Off for a baby. Ask `membersOnLogin`. */
+    showOnLogin: boolean;
+
     // The member's own preferences
     lastDisplayCurrency: string | null;
     viewShowChoreDescriptions: boolean | null;

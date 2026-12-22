@@ -9,6 +9,11 @@ import type { Principal } from '../session/principal';
 export interface Device {
     db: AbstractPowerSyncDatabase;
     principal: Principal;
+    /**
+     * Who a change made now is recorded as made by: the person logged in, or on the shared session whoever is picked
+     * to check off chores. `null` when that is nobody.
+     */
+    actor(): string | null;
     /** Calls the app's own server as this person. Rejects when the server cannot be reached. */
     request(path: string, init?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown }): Promise<ServerResponse>;
     /** This person's session token, for the few things that are handed one, such as a server action. */

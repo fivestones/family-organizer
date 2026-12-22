@@ -19,6 +19,8 @@ export interface TestDevice {
     takeUploads(): Promise<UploadBody[]>;
     rows<Row = Record<string, any>>(sql: string, parameters?: unknown[]): Promise<Row[]>;
     setNow(iso: string): void;
+    /** Picks who is checking off chores, on a device with the shared session. */
+    pick(memberId: string | null): void;
     close(): Promise<void>;
 }
 
@@ -30,9 +32,11 @@ export async function openTestDevice(principal: Principal, options: { now?: stri
     const db = new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: 'device.db', dbLocation: directory, implementation: { type: 'node:sqlite' } } });
     await db.init();
     let now = options.now ?? '2026-03-09T12:00:00.000Z';
+    let marker: string | null = null;
     const device: Device = {
         db,
         principal,
+        actor: () => principal.familyMemberId ?? marker,
         createId: () => randomUUID(),
         now: () => new Date(now),
         sessionToken: 'a-test-session',
@@ -64,6 +68,9 @@ export async function openTestDevice(principal: Principal, options: { now?: stri
         rows: (sql, parameters = []) => db.getAll(sql, parameters as any[]),
         setNow(iso) {
             now = iso;
+        },
+        pick(memberId) {
+            marker = memberId;
         },
         async close() {
             await db.close();

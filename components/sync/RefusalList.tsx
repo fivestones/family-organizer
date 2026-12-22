@@ -6,7 +6,7 @@ import { dismissRefusal, useFamilyMembers, useRefusals, type Refusal } from '@/l
 
 const WHAT: Record<string, string> = {
     completeChore: 'Marking a chore done',
-    reopenChore: 'Un-ticking a chore',
+    reopenChore: 'Unchecking a chore',
     saveSetting: 'Saving a setting',
     clearSetting: 'Clearing a setting',
     defineUnit: 'Adding a unit',

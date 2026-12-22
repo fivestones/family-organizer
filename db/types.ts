@@ -50,6 +50,7 @@ export interface FamilyMembersTable {
     message_digest_mode: 'immediate' | 'digest' | null;
     message_digest_window_minutes: number | null;
     default_envelope_id: string | null;
+    show_on_login: Generated<boolean>;
 }
 
 export type ChoreTimingMode =
@@ -990,7 +991,7 @@ export const DATABASE_COLUMNS = {
         id: true, name: true, role: true, email: true, color: true, photo_urls: true, sort_order: true, pin_hash: true, has_pin: true,
         last_display_currency: true, view_show_chore_descriptions: true, view_show_task_details: true,
         message_quiet_hours_enabled: true, message_quiet_hours_start: true, message_quiet_hours_end: true, message_digest_mode: true,
-        message_digest_window_minutes: true, default_envelope_id: true,
+        message_digest_window_minutes: true, default_envelope_id: true, show_on_login: true,
     },
     chores: {
         id: true, title: true, description: true, exdates: true, pause_state: true, hide_from_day_list: true, sort_order: true,

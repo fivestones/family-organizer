@@ -2,6 +2,9 @@
 
 // The old app's sign-in dialog. Who is in the family comes from the device, which every session is sent; signing
 // in is the session manager's, which asks the server.
+//
+// It starts from everyone's faces, or from one person when it is known who is asking: whoever is picked to check off
+// chores, and what they tapped that needs more than that.
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -13,15 +16,21 @@ import { Label } from '@/components/ui/label';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import { useSession } from '@/components/sync/session';
 import { useToast } from '@/components/ui/use-toast';
-import { useFamilyMembers, useTimeOff } from '@/lib/data';
+import { membersOnLogin, useFamilyMembers, useTimeOff, type FamilyMember } from '@/lib/data';
+import { shortNames } from '../family/short-names';
 import { awayText } from '@/components/sync/chores/time-off-text';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { getPhotoUrl } from '@/lib/photo-urls';
-import { setRememberedOnThisBrowser } from './sign-in-timing';
 
 interface LoginModalProps {
     isOpen: boolean;
     onClose: () => void;
+    /** Whom to ask. Left out, everyone is shown. */
+    who?: FamilyMember | null;
+    /** What they are asked for, after "log in to". */
+    why?: string;
+    /** What to go on with once they are in. */
+    onLoggedIn?: () => void | Promise<void>;
 }
 
 /** What the server's refusals mean, in words; anything else is shown as the server said it. */
@@ -32,42 +41,45 @@ const SIGN_IN_FAILURES: Record<string, string> = {
     member_not_found: 'That person is no longer in the family.',
 };
 
-export function LoginModal({ isOpen, onClose }: LoginModalProps) {
+export function LoginModal({ isOpen, onClose, who = null, why, onLoggedIn }: LoginModalProps) {
     const { toast } = useToast();
-    const { manager } = useSession();
-    // Parent sign-in starts out as a shared device's, as the old dialog's did.
-    const isParentSessionSharedDevice = true;
+    const { manager, snapshot } = useSession();
     const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
     const [pin, setPin] = useState('');
     const [isVerifying, setIsVerifying] = useState(false);
     const [rememberMe, setRememberMe] = useState(false);
-    const [parentSharedDevice, setParentSharedDevice] = useState(true);
     const { data: familyMembers, isLoading: isLoadingMembers, error: membersReadError } = useFamilyMembers();
     const membersError = membersReadError?.message ?? '';
     const { today } = useFamilyDay();
     const { data: timeOff } = useTimeOff({ enabled: isOpen });
+    const listed = useMemo(() => membersOnLogin(familyMembers), [familyMembers]);
+    const names = useMemo(() => shortNames(familyMembers), [familyMembers]);
+    // Whose device this is already. They are still remembered on it unless they say otherwise.
+    const rememberedId = snapshot.restsOn?.familyMemberId ?? null;
+    const askedId = who?.id ?? null;
 
     useEffect(() => {
         if (!isOpen) return;
-        setSelectedMemberId(null);
+        setSelectedMemberId(askedId);
         setPin('');
         setIsVerifying(false);
-        setRememberMe(false);
-        setParentSharedDevice(isParentSessionSharedDevice);
-    }, [isOpen, isParentSessionSharedDevice]);
+        setRememberMe(askedId !== null && askedId === rememberedId);
+    }, [isOpen, askedId, rememberedId]);
 
     const selectedMemberData = useMemo(
         () => familyMembers.find((member) => member.id === selectedMemberId) || null,
         [familyMembers, selectedMemberId]
     );
-    const isParentSelection = selectedMemberData?.role === 'parent';
-    const loginButtonDisabled = isVerifying || (Boolean(selectedMemberData?.hasPin || isParentSelection) && !pin);
+    const needsPin = Boolean(selectedMemberData?.hasPin || selectedMemberData?.role === 'parent');
+    const loginButtonDisabled = isVerifying || (needsPin && !pin);
+    const selectedName = (selectedMemberId && names.get(selectedMemberId)) || '';
+    // Whoever was asked for by name can say it is someone else. After that it is the list's.
+    const isAsked = selectedMemberId !== null && selectedMemberId === askedId;
 
     const handleMemberSelect = (id: string) => {
         setSelectedMemberId(id);
         setPin('');
-        setRememberMe(false);
-        setParentSharedDevice(isParentSessionSharedDevice);
+        setRememberMe(id === rememberedId);
     };
 
     const handlePinSubmit = async (event?: React.FormEvent) => {
@@ -89,14 +101,10 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
             }
 
             onClose();
-            await manager.signIn({
-                familyMemberId: member.id,
-                pin: pin || null,
-                sharedDevice: member.role === 'parent' ? parentSharedDevice : undefined,
-            });
+            await manager.signIn({ familyMemberId: member.id, pin: pin || null, remember: rememberMe });
 
-            setRememberedOnThisBrowser(rememberMe);
             toast({ title: `Welcome back, ${member.name}!` });
+            await onLoggedIn?.();
         } catch (error) {
             console.error('Login error', error);
             const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : '';
@@ -115,11 +123,11 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>{selectedMemberId ? `Welcome, ${selectedMemberData?.name}` : 'Who are you?'}</DialogTitle>
+                    <DialogTitle>
+                        {!selectedMemberId ? 'Who are you?' : !isAsked ? `Welcome, ${selectedName}` : why ? `${selectedName}, log in to ${why}` : `Log in as ${selectedName}`}
+                    </DialogTitle>
                     <DialogDescription>
-                        {selectedMemberId
-                            ? 'Enter your PIN to continue.'
-                            : 'Select your profile to log in.'}
+                        {!selectedMemberId ? 'Select your profile to log in.' : needsPin ? 'Enter your PIN to continue.' : 'No PIN needed.'}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -136,7 +144,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                     <div className="py-4">
                         {!selectedMemberId ? (
                             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                                {familyMembers.map((member) => {
+                                {listed.map((member) => {
                                     const away = awayText(timeOff, member.id, today, today);
                                     return (
                                         <button
@@ -169,53 +177,51 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                                 </div>
 
                                 <form onSubmit={handlePinSubmit} className="space-y-4">
-                                    <div className="flex justify-center">
-                                        <Input
-                                            data-testid="pin-input"
-                                            type="password"
-                                            inputMode="numeric"
-                                            autoFocus
-                                            placeholder="Enter PIN"
-                                            value={pin}
-                                            onChange={(event) => setPin(event.target.value)}
-                                            disabled={isVerifying}
-                                            className="max-w-[220px] text-center text-lg tracking-[0.4em]"
-                                        />
-                                    </div>
-
-                                    {isParentSelection ? (
-                                        <div className="flex items-start justify-center gap-3 rounded-xl border bg-slate-50 px-4 py-3">
-                                            <Checkbox
-                                                id="shared-device"
-                                                checked={parentSharedDevice}
-                                                onCheckedChange={(checked) => setParentSharedDevice(Boolean(checked))}
+                                    {needsPin ? (
+                                        <div className="flex justify-center">
+                                            <Input
+                                                data-testid="pin-input"
+                                                type="password"
+                                                inputMode="numeric"
+                                                autoFocus
+                                                aria-label="PIN"
+                                                placeholder="Enter PIN"
+                                                value={pin}
+                                                onChange={(event) => setPin(event.target.value)}
+                                                disabled={isVerifying}
+                                                className="max-w-[220px] text-center text-lg tracking-[0.4em]"
                                             />
-                                            <div className="space-y-1">
-                                                <Label htmlFor="shared-device" className="font-semibold">
-                                                    Shared device mode
-                                                </Label>
-                                                <p className="text-xs text-muted-foreground">
-                                                    Parent access auto-locks after inactivity when enabled.
-                                                </p>
-                                            </div>
                                         </div>
                                     ) : null}
 
-                                    <div className="flex items-center justify-between gap-3">
-                                        <div className="flex items-center gap-2">
-                                            <Checkbox
-                                                id="remember-me"
-                                                checked={rememberMe}
-                                                onCheckedChange={(checked) => setRememberMe(Boolean(checked))}
-                                            />
-                                            <Label htmlFor="remember-me">Remember me on this browser</Label>
+                                    <div className="flex items-start gap-3 rounded-xl border bg-slate-50 px-4 py-3">
+                                        <Checkbox
+                                            id="remember-me"
+                                            className="mt-0.5"
+                                            checked={rememberMe}
+                                            aria-describedby="remember-me-help"
+                                            onCheckedChange={(checked) => setRememberMe(Boolean(checked))}
+                                        />
+                                        <div className="space-y-1">
+                                            <Label htmlFor="remember-me" className="font-semibold">
+                                                Remember me on this device
+                                            </Label>
+                                            <p id="remember-me-help" className="text-xs text-muted-foreground">
+                                                Leave this off on a device you share.
+                                            </p>
                                         </div>
                                     </div>
 
-                                    <div className="flex justify-between gap-3">
+                                    <div className="flex flex-wrap justify-between gap-3">
                                         <Button type="button" variant="ghost" onClick={() => setSelectedMemberId(null)} disabled={isVerifying}>
-                                            <ArrowLeft className="mr-2 h-4 w-4" />
-                                            Back
+                                            {isAsked ? (
+                                                `Not ${selectedName}?`
+                                            ) : (
+                                                <>
+                                                    <ArrowLeft className="mr-2 h-4 w-4" />
+                                                    Back
+                                                </>
+                                            )}
                                         </Button>
                                         <Button type="submit" data-testid="pin-submit" disabled={loginButtonDisabled}>
                                             {isVerifying ? (
@@ -224,7 +230,7 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                                                     Signing in...
                                                 </>
                                             ) : (
-                                                'Continue'
+                                                `Continue as ${selectedName}`
                                             )}
                                         </Button>
                                     </div>

@@ -133,9 +133,16 @@ describe('completing a chore', () => {
         expect(await device.takeUploads()).toEqual([]);
     });
 
-    it('is refused for the shared kid session, which is nobody', async () => {
+    it('waits, on the shared kid session, for someone to be picked, and says who it was', async () => {
         const device = await deviceFor({ type: 'kid', familyMemberId: null });
-        await expect(chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY })).rejects.toBeInstanceOf(WriteRefusedError);
+        await expect(chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY })).rejects.toThrow('Pick who is checking off chores first.');
+        device.pick(FAY);
+        // Fay was picked when the screen was drawn, and Eli has been since.
+        await expect(chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: ELI })).rejects.toThrow('Someone else is checking off chores now. Try again.');
+        await chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: FAY });
+        expect(await upload(device)).toEqual([{ ok: true }]);
+        expect(await onServer(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: ELI, marked_by: FAY }]);
+        expect(await onServer(`SELECT actor_id FROM history_events`)).toEqual([{ actor_id: FAY }]);
     });
 });
 

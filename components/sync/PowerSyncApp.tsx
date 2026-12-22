@@ -13,7 +13,7 @@ import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegis
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
 import { Toaster } from './Toaster';
-import { dayName, principalKey, useFamilyMembers, type Principal } from '@/lib/data';
+import { dayName, isRunAbandoned, principalKey, useFamilyMembers, useRunningStep, useSetting, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
@@ -21,9 +21,10 @@ import DashboardRouteViewPill from '@/components/dashboard/DashboardRouteViewPil
 import CalendarHeaderControls from './calendar/CalendarHeaderControls';
 import DashboardEditButton from './freeform-dashboard/DashboardEditButton';
 import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
+import { CheckingOffProvider } from './auth/CheckingOff';
 import { FirstParentSetup } from './auth/FirstParentSetup';
+import { useIdle } from './auth/useIdle';
 import { UserMenu } from './auth/UserMenu';
-import { IDLE_SIGN_OUT_MS, isRememberedOnThisBrowser, SHARED_DEVICE_IDLE_MS } from './auth/sign-in-timing';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
@@ -61,6 +62,24 @@ async function loadConfig(): Promise<(InstallationConfig & { backend: string }) 
     }
 }
 
+// Whether someone had asked to be remembered on this browser, from before the session manager kept that itself. Read
+// once, as it takes over, and then gone.
+const REMEMBERED_BEFORE_KEY = 'family_organizer_remember_me';
+function rememberedBefore(): boolean {
+    try {
+        return window.localStorage.getItem(REMEMBERED_BEFORE_KEY) === 'true';
+    } catch {
+        return false;
+    }
+}
+function forgetRememberedBefore(): void {
+    try {
+        window.localStorage.removeItem(REMEMBERED_BEFORE_KEY);
+    } catch {
+        // A browser that keeps nothing has nothing to forget.
+    }
+}
+
 // Started once for the page, not once per render: React runs an effect twice in development, and a database must
 // not be opened twice.
 let starting: Promise<Started> | null = null;
@@ -73,7 +92,8 @@ function start(): Promise<Started> {
             if (!config) return { phase: 'failed', message: 'This device is offline and has not been set up yet. Connect it once to get started.' };
             if (config.backend !== 'powersync' || !('installationId' in config)) return { phase: 'elsewhere' };
             const web = await createWebPlatform();
-            const manager = await SessionManager.start(web.platform, config);
+            const manager = await SessionManager.start(web.platform, config, { remembered: rememberedBefore() });
+            forgetRememberedBefore();
             web.onOtherTabChanged(() => void manager.reload());
             window.addEventListener('online', () => void manager.reconnected());
             return { phase: 'ready', manager, storageMode: web.storageMode };
@@ -105,28 +125,20 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
     const { data: members } = useFamilyMembers();
     const names = useMemo(() => new Map(members.map((member) => [member.id, member.name])), [members]);
 
-    // Someone left signed in is signed out after a while without the device being touched: a parent who stepped in on
-    // a shared device after a quarter of an hour, anyone else after an hour unless they asked to be remembered on this
-    // browser, as the old app had it.
-    useEffect(() => {
-        if (!principal.familyMemberId) return undefined;
-        const idleMs = snapshot.steppedIn ? SHARED_DEVICE_IDLE_MS : IDLE_SIGN_OUT_MS;
-        const expire = () => {
-            if (!snapshot.steppedIn && isRememberedOnThisBrowser()) return;
-            void manager.signOut();
-        };
-        let timer = window.setTimeout(expire, idleMs);
-        const touched = () => {
-            window.clearTimeout(timer);
-            timer = window.setTimeout(expire, idleMs);
-        };
-        const events = ['pointerdown', 'keydown', 'mousemove', 'touchstart'] as const;
-        for (const name of events) window.addEventListener(name, touched);
-        return () => {
-            window.clearTimeout(timer);
-            for (const name of events) window.removeEventListener(name, touched);
-        };
-    }, [manager, principal.familyMemberId, snapshot.steppedIn]);
+    // A login ends by itself on a device that isn't the person's own, and so does a pick of who is checking off chores.
+    // Someone in the middle of their countdown keeps either, however long a step takes. A parent's login doesn't wait.
+    const { data: countdown } = useSetting('countdown');
+    const inCountdown = principal.type === 'parent' ? null : principal.familyMemberId ?? snapshot.marker;
+    const running = useRunningStep(inCountdown, today);
+    useIdle(snapshot.ends, {
+        held: () => {
+            if (inCountdown === null) return false;
+            if (running.isLoading || (running.data && running.data.run.familyMemberId !== inCountdown)) return true;
+            return running.data !== null && !isRunAbandoned(running.data, countdown, Date.now());
+        },
+        blocksTouch: principal.familyMemberId !== null,
+        end: () => (principal.familyMemberId ? void manager.signOut() : manager.pick(null)),
+    });
 
     const notices = (
         <>
@@ -199,9 +211,11 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
 
     return (
         <SessionProvider manager={manager} snapshot={snapshot}>
-            {principal.familyMemberId ? app : (
-                <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
-            )}
+            <CheckingOffProvider>
+                {principal.familyMemberId ? app : (
+                    <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
+                )}
+            </CheckingOffProvider>
         </SessionProvider>
     );
 }

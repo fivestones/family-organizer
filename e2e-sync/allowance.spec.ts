@@ -62,7 +62,8 @@ for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
             // Saturday evening, local time: still running, ready on Sunday.
             await page.clock.setFixedTime(zone === 'Asia/Kathmandu' ? new Date('2026-11-07T14:15:00Z') : new Date('2026-11-08T02:00:00Z'));
             await open(page);
-            await signInAs(page, 'Dana', '2468');
+            // Still logged in a day later, so on a device of her own.
+            await signInAs(page, 'Dana', '2468', { remember: true });
             await page.goto('/allowance-distribution');
             await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
             await expect(page.getByText('(In Progress)')).toBeVisible();
@@ -181,7 +182,7 @@ test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after 
     );
     await page.clock.setFixedTime(new Date('2026-11-08T12:00:00Z'));
     await open(page);
-    await signInAs(page, 'Dana', '2468');
+    await signInAs(page, 'Dana', '2468', { remember: true });
     const distribution = async () => {
         await page.getByTestId('main-nav-group-trigger-money').click();
         await page.getByTestId('main-nav-group-item-allowance-distribution').click();

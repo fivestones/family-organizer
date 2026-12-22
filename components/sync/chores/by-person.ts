@@ -17,14 +17,18 @@ interface Day<T> {
     isDone: (job: T, people: readonly string[]) => boolean;
 }
 
-/** Everyone with a job, in the family's order, then what is up for grabs. A shared job is under each of its people. */
-export function groupByPerson<T>(jobs: readonly T[], family: readonly FamilyMember[], day: Day<T>): PersonGroup<T>[] {
+/**
+ * Everyone with a job, in the family's order, then what is up for grabs. A shared job is under each of its people.
+ * Whoever is picked to check off chores has theirs first.
+ */
+export function groupByPerson<T>(jobs: readonly T[], family: readonly FamilyMember[], day: Day<T>, firstId?: string | null): PersonGroup<T>[] {
     const own = jobs.filter((job) => !day.isUpForGrabs(job));
     const split = (member: FamilyMember | null, theirs: readonly T[]): PersonGroup<T> => {
         const finished = (job: T) => day.isDone(job, member ? [member.id] : day.assignees(job));
         return { member, open: theirs.filter((job) => !finished(job)), done: theirs.filter(finished) };
     };
-    return [...family.map((member) => split(member, own.filter((job) => day.assignees(job).includes(member.id)))), split(null, jobs.filter(day.isUpForGrabs))].filter(
+    const inOrder = [...family.filter((member) => member.id === firstId), ...family.filter((member) => member.id !== firstId)];
+    return [...inOrder.map((member) => split(member, own.filter((job) => day.assignees(job).includes(member.id)))), split(null, jobs.filter(day.isUpForGrabs))].filter(
         (group) => group.open.length + group.done.length > 0
     );
 }

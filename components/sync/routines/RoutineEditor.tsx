@@ -40,7 +40,7 @@ const OVERRUN_CHOICES = [
         value: 'wait' as const,
         icon: Hand,
         title: 'Wait for Done',
-        detail: 'The step counts up past zero and stays put until it is ticked off.',
+        detail: 'The step counts up past zero and stays put until it is checked off.',
     },
     {
         value: 'advance' as const,

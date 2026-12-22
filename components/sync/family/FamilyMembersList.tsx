@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useToast } from '@/components/ui/use-toast';
 import Cropper from 'react-easy-crop';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import Link from 'next/link';
 import { deleteS3Objects, getAvatarVariantUploadUrls } from '@/app/actions';
 import {
@@ -27,6 +28,7 @@ import {
     addFamilyMember,
     clearSetting,
     ensureFirstEnvelope,
+    isLastParentOnLogin,
     removeFamilyMember,
     reorderFamilyMembers,
     saveSetting,
@@ -84,6 +86,8 @@ interface FamilyMembersListProps {
     alwaysEditMode?: boolean;
     /** The day the page shows, which each person who is away on it is marked for. */
     day?: Day;
+    /** Whom to list, where that isn't everyone. */
+    only?: ReadonlySet<string>;
 }
 
 const noopSetSelectedMember = () => {};
@@ -306,6 +310,7 @@ function FamilyMembersList({
     membersXP: propXP,
     alwaysEditMode = false,
     day,
+    only,
 }: FamilyMembersListProps) {
     const currentUser = useCurrentMember();
     const { data: familyMembers } = useFamilyMembers();
@@ -347,6 +352,7 @@ function FamilyMembersList({
     // +++ NEW State for Edit Member +++
     const [editMemberRole, setEditMemberRole] = useState('child');
     const [editMemberPin, setEditMemberPin] = useState('');
+    const [editMemberOnLogin, setEditMemberOnLogin] = useState(true);
     const [editMemberColor, setEditMemberColor] = useState<string>(MEMBER_COLOR_SWATCHES[0].value);
 
     const [editImageSrc, setEditImageSrc] = useState<string | null>(null); // Type annotation
@@ -750,6 +756,7 @@ function FamilyMembersList({
         setEditMemberEmail(member.email || '');
         // +++ Populate Role +++
         setEditMemberRole(member.role || 'child');
+        setEditMemberOnLogin(member.showOnLogin);
         setEditMemberPin(''); // Always clear PIN input on open
         setEditMemberColor(memberColorsById[member.id] || MEMBER_COLOR_SWATCHES[0].value);
 
@@ -820,11 +827,13 @@ function FamilyMembersList({
         try {
             // Check editingMember is not null
             const role = editMemberRole === 'parent' ? 'parent' : 'child';
+            const showOnLogin = editMemberOnLogin || isLastOnLogin;
             const updates: FamilyMemberChanges = {
                 name: editMemberName,
                 color: editMemberColor,
                 email: editMemberEmail || '',
                 role,
+                showOnLogin,
             };
             const previousPhotoKeys = getPhotoKeys(editingMember.photoUrls);
             let shouldDeletePreviousPhoto = false;
@@ -872,6 +881,7 @@ function FamilyMembersList({
                     color: editMemberColor,
                     email: editMemberEmail || '',
                     role,
+                    showOnLogin,
                     photoUrls: updatedPhotoUrls,
                 };
                 setOrderedMembers((prevMembers) => prevMembers.map((member) => (member.id === editingMember.id ? updatedMember : member)));
@@ -952,6 +962,7 @@ function FamilyMembersList({
 
     // +++ Helper to detect if the logged-in child is editing themselves +++
     const isChildSelfEdit = currentUser?.role === 'child' && currentUser?.id === editingMember?.id;
+    const isLastOnLogin = editingMember !== null && isLastParentOnLogin(editingMember.id, orderedMembers);
     const canDeleteFromDetail = currentUser?.role === 'parent' && !!editingMember;
 
     const activeMemberId = alwaysEditMode ? (isCreatingMember ? null : isEditingAll ? 'All' : editingMember?.id ?? null) : selectedMember;
@@ -1064,6 +1075,7 @@ function FamilyMembersList({
                             </Button>
                         </div>
                         {orderedMembers.map((member, index) => {
+                            if (only && !only.has(member.id)) return null;
                             return (
                                 <SortableFamilyMemberItem
                                     key={member.id}
@@ -1303,6 +1315,28 @@ function FamilyMembersList({
                                         placeholder={isChildSelfEdit ? 'Enter new PIN to change' : 'Leave blank to keep existing'}
                                     />
                                 </div>
+
+                                {!isChildSelfEdit && (
+                                    <div className="grid grid-cols-4 items-start gap-4">
+                                        <Label htmlFor="edit-on-login" className="pt-0.5 text-right">
+                                            Show on the login screen
+                                        </Label>
+                                        <div className="col-span-3 space-y-1">
+                                            <Switch
+                                                id="edit-on-login"
+                                                checked={editMemberOnLogin || isLastOnLogin}
+                                                disabled={isLastOnLogin}
+                                                aria-describedby="edit-on-login-help"
+                                                onCheckedChange={setEditMemberOnLogin}
+                                            />
+                                            <p id="edit-on-login-help" className="text-xs text-muted-foreground">
+                                                {isLastOnLogin
+                                                    ? 'One parent always stays, so that someone can log in to change this.'
+                                                    : 'Turn this off for someone with no chores and no money, such as a baby. They also leave the names for checking off chores.'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
 
                                 <MemberColorField
                                     inputId="edit-member-color"
