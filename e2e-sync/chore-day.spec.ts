@@ -342,11 +342,14 @@ test.describe('the chore form in Chicago', () => {
         await expect(firstDue).toContainText('then Sat, Nov 14');
         await expect(firstDue).not.toContainText('Check the days');
 
-        // A repeat written out by hand that misses the start date is shown with its real first day.
+        // A repeat written out by hand that misses the start date is shown with its real first day, and questioned
+        // when that is a week or more away.
         await dialog.locator('#chore-repeat-mode').selectOption('rrule');
         await dialog.locator('#chore-advanced-rrule').fill('FREQ=WEEKLY;BYDAY=MO');
         await expect(firstDue).toContainText('First due Mon, Nov 9');
-        await expect(firstDue).toContainText('It starts Sat, Nov 7, but this repeat first falls on Mon, Nov 9');
+        await expect(firstDue).not.toContainText('Check the days');
+        await dialog.locator('#chore-advanced-rrule').fill('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO');
+        await expect(firstDue).toContainText('It starts Sat, Nov 7, but this repeat first falls on Mon, Nov 16. Check the days');
 
         await dialog.locator('#chore-repeat-mode').selectOption('weekly');
         await dialog.getByRole('button', { name: /save chore/i }).click();

@@ -25,13 +25,13 @@ const ROUTINE = aRoutine({ id: 'morning', name: 'Morning', onStepOverrun: 'advan
 
 describe('routine editor draft', () => {
     describe('opening', () => {
-        it('starts a blank routine for the default person, every day, waiting at zero', () => {
-            const state = createRoutineEditorState(null, CHORES, ['kid-a']);
-            expect(state).toMatchObject({ id: null, name: '', onStepOverrun: 'wait', steps: [], assigneeIds: ['kid-a'], days: EVERY_DAY });
+        it('starts a blank routine for nobody yet, every day, waiting at zero', () => {
+            const state = createRoutineEditorState(null, CHORES);
+            expect(state).toMatchObject({ id: null, name: '', onStepOverrun: 'wait', steps: [], assigneeIds: [], days: EVERY_DAY });
         });
 
         it('loads an existing routine’s steps in order with each chore’s visibility', () => {
-            const state = createRoutineEditorState(ROUTINE, CHORES, ['kid-z']);
+            const state = createRoutineEditorState(ROUTINE, CHORES);
 
             expect(state).toMatchObject({ id: 'morning', name: 'Morning', onStepOverrun: 'advance' });
             // A step whose chore has been deleted is dropped rather than shown blank.

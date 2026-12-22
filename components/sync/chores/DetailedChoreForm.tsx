@@ -8,12 +8,11 @@ import { ChevronUp, ChevronDown } from 'lucide-react';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import CurrencySelector from '@/components/sync/money/CurrencySelector';
 import ChoreRecurrenceFields from '@/components/ChoreRecurrenceFields';
-import ChoreScheduleActions from '@/components/ChoreScheduleActions';
+import { useFamilyDay } from '../useFamilyDay';
+import ChoreScheduleActions from './ChoreScheduleActions';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
-import { firstOccurrences, followStartDate, formatOccurrence } from './recurrence-start';
-import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
-import { getChorePauseStatus } from '@/lib/chore-schedule';
-import { getDefaultRecurrenceUiState, normalizeRrule, parseRecurrenceUiStateFromRrule, serializeRecurrenceToRrule, type RecurrenceUiState } from '@/lib/recurrence';
+import { firstOccurrences, followStartDate, formatOccurrence, savedRepeat } from './recurrence-start';
+import { getDefaultRecurrenceUiState, normalizeRrule, serializeRecurrenceToRrule, type RecurrenceUiState } from '@/lib/recurrence';
 import {
     getRoutineMarkerOptions,
     getTimeBucketOptions,
@@ -25,6 +24,7 @@ import {
 import {
     assigneesOn,
     isDone,
+    pauseStatus,
     planCountdowns,
     toUtcDay as toUTCDate,
     useCurrencies,
@@ -33,6 +33,7 @@ import {
     type Chore,
     type ChoreCompletion,
     type ChoreDetails,
+    type ChoreSchedule,
     type ChoreTiming,
     type CountdownChore,
     type FamilyMember,
@@ -52,8 +53,11 @@ type TimingMode = ChoreTiming['mode'];
 interface DetailedChoreFormProps {
     familyMembers: readonly FamilyMember[];
     onSave: (data: ChoreSaveData) => void;
-    onScheduleAction?: (patch: ChoreSchedulePatch) => Promise<void> | void;
+    onScheduleAction?: (patch: ChoreSchedule) => Promise<void> | void;
+    /** The chore being changed; without one, the form adds a new chore. */
     initialChore?: Chore | null;
+    /** What a new chore starts out as: a copy of another, from `startingPoint`. */
+    template?: Chore | null;
     initialDate: Date;
     unitDefinitions: readonly UnitDefinition[];
     availableChoreAnchors?: readonly Chore[];
@@ -103,6 +107,7 @@ function DetailedChoreForm({
     onSave,
     onScheduleAction,
     initialChore = null,
+    template = null,
     initialDate,
     unitDefinitions,
     availableChoreAnchors = [],
@@ -129,6 +134,7 @@ function DetailedChoreForm({
     // The family's main currency, until this chore's reward says or someone picks another.
     const [chosenRewardCurrency, setRewardCurrency] = useState<string | null>(null);
     const { data: currencies } = useCurrencies();
+    const { today: familyToday } = useFamilyDay();
     const rewardCurrency = chosenRewardCurrency ?? currencies.main;
     const [timeBucket, setTimeBucket] = useState<string>('');
     const [timingMode, setTimingMode] = useState<TimingMode>('anytime');
@@ -156,14 +162,15 @@ function DetailedChoreForm({
         .sort((left, right) => String(left?.title || '').localeCompare(String(right?.title || ''), undefined, { sensitivity: 'base' }));
 
     useEffect(() => {
-        if (initialChore) {
-            const timing = initialChore.timing;
-            setTitle(initialChore.title);
-            setDescription(initialChore.description || '');
-            setStartDate(toUTCDate(new Date(initialChore.startDate)));
-            setWeight(initialChore.weight !== null && initialChore.weight !== undefined ? String(initialChore.weight) : '');
-            if (initialChore.estimatedDurationSecs != null && initialChore.estimatedDurationSecs > 0) {
-                const totalSecs = initialChore.estimatedDurationSecs;
+        const filledFrom = initialChore ?? template;
+        if (filledFrom) {
+            const timing = filledFrom.timing;
+            setTitle(filledFrom.title);
+            setDescription(filledFrom.description || '');
+            setStartDate(toUTCDate(new Date(filledFrom.startDate)));
+            setWeight(filledFrom.weight !== null && filledFrom.weight !== undefined ? String(filledFrom.weight) : '');
+            if (filledFrom.estimatedDurationSecs != null && filledFrom.estimatedDurationSecs > 0) {
+                const totalSecs = filledFrom.estimatedDurationSecs;
                 const h = Math.floor(totalSecs / 3600);
                 const m = Math.floor((totalSecs % 3600) / 60);
                 const s = totalSecs % 60;
@@ -175,11 +182,11 @@ function DetailedChoreForm({
                 setDurationMinutes('');
                 setDurationSeconds('');
             }
-            setIsUpForGrabs(initialChore.isUpForGrabs ?? false);
-            setIsJoint(initialChore.isJoint ?? false);
-            setRewardType(initialChore.rewardType === 'fixed' ? 'fixed' : 'weight');
-            setRewardAmount(initialChore.rewardAmount !== null && initialChore.rewardAmount !== undefined ? String(initialChore.rewardAmount) : '');
-            setRewardCurrency(initialChore.rewardCurrency || null);
+            setIsUpForGrabs(filledFrom.isUpForGrabs ?? false);
+            setIsJoint(filledFrom.isJoint ?? false);
+            setRewardType(filledFrom.rewardType === 'fixed' ? 'fixed' : 'weight');
+            setRewardAmount(filledFrom.rewardAmount !== null && filledFrom.rewardAmount !== undefined ? String(filledFrom.rewardAmount) : '');
+            setRewardCurrency(filledFrom.rewardCurrency || null);
             setTimeBucket((timing.mode === 'named_window' ? timing.windowKey : null) || timeBucketOptions[0]?.value || '');
             setTimingMode(timing.mode);
             setTriggerTime(timing.mode === 'before_time' || timing.mode === 'after_time' ? timing.time || '' : '');
@@ -191,19 +198,15 @@ function DetailedChoreForm({
                 (timing.mode === 'before_marker' || timing.mode === 'after_marker' || timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.fallbackTime : null) || ''
             );
             setAnchorEvent(timing.mode === 'before_marker' || timing.mode === 'after_marker' || timing.mode === 'before_chore' || timing.mode === 'after_chore' ? timing.event : 'completed');
-            const startDateValue = toUTCDate(new Date(initialChore.startDate)).toISOString().slice(0, 10);
-            setRecurrenceUi(
-                initialChore.rrule
-                    ? parseRecurrenceUiStateFromRrule(initialChore.rrule, startDateValue)
-                    : { ...getDefaultRecurrenceUiState(startDateValue), mode: 'never' }
-            );
+            const startDateValue = toUTCDate(new Date(filledFrom.startDate)).toISOString().slice(0, 10);
+            setRecurrenceUi(savedRepeat(filledFrom.rrule, startDateValue));
 
-            const isRotatingChore = initialChore.rotationType !== 'none';
+            const isRotatingChore = filledFrom.rotationType !== 'none';
             setUseRotation(isRotatingChore);
-            setRotationType(initialChore.rotationType);
+            setRotationType(filledFrom.rotationType);
             // Its assignees, in the order of its rotation where it rotates.
-            setAssignees([...initialChore.assigneeIds]);
-            setRotationOrder(isRotatingChore ? [...initialChore.assigneeIds] : []);
+            setAssignees([...filledFrom.assigneeIds]);
+            setRotationOrder(isRotatingChore ? [...filledFrom.assigneeIds] : []);
         } else {
             setTitle('');
             setDescription('');
@@ -235,7 +238,7 @@ function DetailedChoreForm({
             setRotationType('none');
             setRotationOrder([]);
         }
-    }, [initialChore, initialDate, timeBucketOptions]);
+    }, [initialChore, template, initialDate, timeBucketOptions]);
 
     useEffect(() => {
         // +++ Condition added: Only apply rotation logic if NOT Up for Grabs +++
@@ -592,7 +595,7 @@ function DetailedChoreForm({
     // The first two days the chore falls due as the form stands, so a repeat that begins later than its start date
     // is seen before it is saved.
     const firstDue = choreForPreview.rrule && startDateValue ? firstOccurrences(choreForPreview) : null;
-    const activePauseStatus = initialChore ? getChorePauseStatus(initialChore) : { kind: 'none' as const, pauseState: null };
+    const activePauseStatus = initialChore ? pauseStatus(initialChore, familyToday) : { kind: 'none' as const, pauseState: null };
     const recurrenceEditingDisabled = activePauseStatus.kind === 'scheduled' || activePauseStatus.kind === 'paused' || activePauseStatus.kind === 'ended';
     const familyDayStartsAt = scheduleSettings?.dayBoundaryTime || '03:00';
     const routineAnchorHelpLines = timingMode === 'before_marker'
@@ -834,18 +837,18 @@ function DetailedChoreForm({
                 <div
                     data-testid="chore-first-occurrences"
                     className={
-                        firstDue.firstIsLater
+                        firstDue.startsLate
                             ? 'flex gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900'
                             : 'flex gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700'
                     }
                 >
-                    {firstDue.firstIsLater ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> : null}
+                    {firstDue.startsLate ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden /> : null}
                     <div className="space-y-0.5">
                         <p>
                             <span className="font-medium">First due</span> {formatOccurrence(firstDue.days[0])}
                             {firstDue.days[1] ? <span className="text-muted-foreground"> · then {formatOccurrence(firstDue.days[1])}</span> : null}
                         </p>
-                        {firstDue.firstIsLater ? (
+                        {firstDue.startsLate ? (
                             <p className="text-xs">
                                 It starts {formatOccurrence(startDateValue)}, but this repeat first falls on {formatOccurrence(firstDue.days[0])}. Check
                                 the days before saving.

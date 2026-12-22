@@ -20,17 +20,17 @@ test('a parent makes a routine of typed steps, and its chores are made for the p
     await open(page);
     await signInAs(page, 'Dana', '2468');
     await page.goto('/routines');
-    // Opened once the family has loaded, the editor starts with its first person chosen for new steps.
     await expect(page.getByText('No routines yet')).toBeVisible();
 
     await page.getByRole('button', { name: 'New routine' }).first().click();
     await page.getByLabel('Name', { exact: true }).fill('Morning');
+    // It asks who first, with nobody chosen, so no parent has to be taken off.
+    const who = page.getByRole('group', { name: 'Who the new steps are for' });
+    await expect(who.getByRole('button', { pressed: true })).toHaveCount(0);
+    await who.getByRole('button', { name: 'Eli' }).click();
     await page.getByLabel('New step name').fill('Brush teeth');
     await page.getByLabel('New step minutes').fill('2');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    const who = page.getByRole('group', { name: 'Who the new steps are for' });
-    await who.getByRole('button', { name: 'Dana' }).click();
-    await who.getByRole('button', { name: 'Eli' }).click();
     await page.getByRole('button', { name: 'Create routine' }).click();
 
     const card = page.getByTestId('routine-card');

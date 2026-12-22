@@ -2,8 +2,10 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { Search, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { useToast } from '@/components/ui/use-toast';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
 import ChoreDetailDialog from './ChoreDetailDialog';
@@ -15,18 +17,20 @@ import {
     getChoreRecurrenceSummary,
     type ChoreCatalogFilter,
     type ChoreCatalogSort,
-} from '@/lib/chore-catalog';
-import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
+} from './chore-catalog';
+import { sameTitleLines } from './same-title';
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { extractClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
 import { reorderWithEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/reorder-with-edge';
 import type { SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
+    dayKey,
     reorderChores,
     resolveTiming,
     timingSummary,
     type Chore,
     type ChoreCompletion,
+    type ChoreSchedule,
     type FamilyMember,
     type ResolvedTiming,
     type SeriesWithTasks,
@@ -41,6 +45,8 @@ type InventoryEntry = {
     recurrenceText: string;
     timingText: string;
     assigneeText: string;
+    /** What tells it apart from another chore with the same title. */
+    alike: string | null;
     hasTasks: boolean;
 };
 
@@ -52,7 +58,9 @@ interface AllChoresInventoryProps {
     familyMembers: readonly FamilyMember[];
     referenceDate: Date;
     updateChore: (choreId: string, updatedChore: ChoreSaveData) => Promise<void> | void;
-    updateChoreSchedule: (choreId: string, patch: ChoreSchedulePatch) => Promise<void>;
+    updateChoreSchedule: (choreId: string, patch: ChoreSchedule) => Promise<void>;
+    /** Starts a new chore from this one. */
+    duplicateChore?: (chore: Chore) => void;
     unitDefinitions: readonly UnitDefinition[];
     canEditChores: boolean;
     allChores?: readonly Chore[];
@@ -88,7 +96,6 @@ function badgeClassForStatus(status: InventoryEntry['state']['statusTone']) {
 }
 
 function badgeClassForAuxiliary(tone: InventoryEntry['state']['auxiliaryTone']) {
-    if (tone === 'emerald') return 'bg-emerald-100 text-emerald-800';
     if (tone === 'amber') return 'bg-amber-100 text-amber-800';
     if (tone === 'sky') return 'bg-sky-100 text-sky-800';
     return 'bg-slate-100 text-slate-700';
@@ -181,6 +188,7 @@ export default function AllChoresInventory({
     referenceDate,
     updateChore,
     updateChoreSchedule,
+    duplicateChore,
     unitDefinitions,
     canEditChores,
     allChores = [],
@@ -195,6 +203,7 @@ export default function AllChoresInventory({
     const [sort, setSort] = useState<ChoreCatalogSort>('smart');
     const [statusFilter, setStatusFilter] = useState<'all' | 'late' | 'now' | 'upcoming'>(initialStatusFilter);
     const [scheduleFilterKey, setScheduleFilterKey] = useState<string>(initialScheduleFilter);
+    const [search, setSearch] = useState('');
     const [arrangeMode, setArrangeMode] = useState(false);
     const [detailChoreId, setDetailChoreId] = useState<string | null>(null);
     const [editingChore, setEditingChore] = useState<Chore | null>(null);
@@ -203,14 +212,17 @@ export default function AllChoresInventory({
     const inventory = useMemo(() => {
         const memberNames = new Map(familyMembers.map((member) => [member.id, member.name]));
         const withTasks = new Set(taskSeries.map(({ series }) => series.choreId));
+        const day = dayKey(referenceDate);
+        const alike = sameTitleLines(chores, memberNames, day, scheduleSettings);
         return chores.map((chore) => ({
             chore,
-            state: getChoreCatalogState(chore, referenceDate),
+            state: getChoreCatalogState(chore, day),
             timing: resolveTiming(chore, { date: referenceDate, chores, completions, schedule: scheduleSettings }),
             title: String(chore.title || 'Untitled chore'),
             recurrenceText: getChoreRecurrenceSummary(chore),
             timingText: timingSummary(chore, scheduleSettings),
             assigneeText: chore.assigneeIds.map((id) => memberNames.get(id) || 'Unknown member').join(', ') || 'No assignees',
+            alike: alike.get(chore.id) ?? null,
             hasTasks: withTasks.has(chore.id),
         }));
     }, [chores, completions, familyMembers, referenceDate, scheduleSettings, taskSeries]);
@@ -286,12 +298,20 @@ export default function AllChoresInventory({
         return counts;
     }, [inventory]);
 
+    // A search looks through every chore, whatever its status, by its title or who it is for. The filters are for
+    // looking without one.
+    const query = search.trim().toLowerCase();
     const filteredEntries = useMemo(() => {
+        if (query) {
+            return inventory
+                .filter((entry) => `${entry.title}\n${entry.assigneeText}`.toLowerCase().includes(query))
+                .sort((left, right) => compareEntries(left, right, sort, 'all'));
+        }
         const rowOne = inventory.filter((entry) => choreMatchesCatalogFilter(entry.state, filter));
         const rowTwo = statusFilter === 'all' ? rowOne : rowOne.filter((entry) => entry.timing.status === statusFilter);
         const rowThree = scheduleFilterKey === 'all' ? rowTwo : rowTwo.filter((entry) => entry.timing.ruleKey === scheduleFilterKey);
         return [...rowThree].sort((left, right) => compareEntries(left, right, sort, filter));
-    }, [filter, inventory, scheduleFilterKey, sort, statusFilter]);
+    }, [filter, inventory, query, scheduleFilterKey, sort, statusFilter]);
 
     const statusCounts = useMemo(() => {
         const counts = new Map<'late' | 'now' | 'upcoming', number>([
@@ -371,13 +391,19 @@ export default function AllChoresInventory({
         handleEditChore(detailChore);
     };
 
+    const handleDuplicateFromDetails = () => {
+        if (!detailChore) return;
+        setDetailChoreId(null);
+        duplicateChore?.(detailChore);
+    };
+
     const handleUpdateChore = async (updatedChore: ChoreSaveData) => {
         if (!editingChore?.id) return;
         await updateChore(editingChore.id, updatedChore);
         setEditingChore(null);
     };
 
-    const handleScheduleUpdate = async (patch: ChoreSchedulePatch) => {
+    const handleScheduleUpdate = async (patch: ChoreSchedule) => {
         if (!editingChore?.id) return;
         await updateChoreSchedule(editingChore.id, patch);
         setEditingChore(null);
@@ -403,6 +429,7 @@ export default function AllChoresInventory({
                         ) : null}
                         {entry.hasTasks ? <Badge className="bg-indigo-100 text-indigo-800">Has tasks</Badge> : null}
                     </div>
+                    {entry.alike ? <p className="text-sm font-medium text-slate-700">{entry.alike}</p> : null}
                     <div className="grid gap-1 text-sm text-slate-600 sm:grid-cols-2">
                         <div>{entry.recurrenceText}</div>
                         <div title={entry.timing.summary}>{entry.timingText}</div>
@@ -433,6 +460,7 @@ export default function AllChoresInventory({
                             <Badge className="bg-slate-100 text-slate-700">Manual order {index + 1}</Badge>
                             {entry.chore.timing.mode === 'named_window' ? <Badge className="bg-sky-100 text-sky-800">{entry.timingText}</Badge> : null}
                         </div>
+                        {entry.alike ? <p className="text-sm font-medium text-slate-700">{entry.alike}</p> : null}
                         <div className="grid gap-1 text-sm text-slate-600 sm:grid-cols-2">
                             <div>{entry.recurrenceText}</div>
                             <div>{entry.timingText}</div>
@@ -448,8 +476,35 @@ export default function AllChoresInventory({
 
     return (
         <div className="space-y-4">
-            <div className="rounded-2xl border border-slate-200 bg-white/85 p-4 shadow-sm">
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white/85 p-4 shadow-sm">
+                {arrangeMode ? null : (
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+                        <Input
+                            aria-label="Search all chores"
+                            value={search}
+                            onChange={(event) => setSearch(event.target.value)}
+                            placeholder="Search every chore, by name or person"
+                            className="bg-white px-9"
+                        />
+                        {search ? (
+                            <button
+                                type="button"
+                                aria-label="Clear search"
+                                onClick={() => setSearch('')}
+                                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                            >
+                                <X className="h-4 w-4" aria-hidden />
+                            </button>
+                        ) : null}
+                    </div>
+                )}
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                    {query && !arrangeMode ? (
+                        <p role="status" className="text-sm text-slate-600">
+                            {filteredEntries.length === 1 ? '1 chore' : `${filteredEntries.length} chores`} found, whatever their status.
+                        </p>
+                    ) : (
                         <div className="space-y-2">
                             <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Filters</div>
                             <div className="flex flex-wrap gap-2">
@@ -511,7 +566,8 @@ export default function AllChoresInventory({
                                 ))}
                             </div>
                         ) : null}
-                    </div>
+                        </div>
+                    )}
 
                     <div className="flex items-center gap-3">
                         <label className="flex items-center gap-3 text-sm text-slate-600">
@@ -553,7 +609,7 @@ export default function AllChoresInventory({
                     </div>
                     {orderedEntries.map((entry, index) => renderSortableEntry(entry, index))}
                 </div>
-            ) : filter === 'one_time' && oneTimeSections ? (
+            ) : filter === 'one_time' && oneTimeSections && !query ? (
                 <div className="space-y-6">
                     {(['past', 'today', 'future'] as const).map((section) => {
                         const entries = oneTimeSections[section];
@@ -572,7 +628,7 @@ export default function AllChoresInventory({
                         filteredEntries.map(renderEntry)
                     ) : (
                         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-8 text-center text-sm text-slate-500">
-                            No chores match this filter right now.
+                            {query ? `No chore is called “${search.trim()}”, and nobody by that name has one.` : 'No chores match this filter right now.'}
                         </div>
                     )}
                 </div>
@@ -588,6 +644,7 @@ export default function AllChoresInventory({
                     if (!open) setDetailChoreId(null);
                 }}
                 onEdit={handleEditFromDetails}
+                onDuplicate={duplicateChore ? handleDuplicateFromDetails : undefined}
                 selectedDate={referenceDate}
                 selectedMember="All"
             />

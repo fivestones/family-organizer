@@ -290,6 +290,15 @@ export function xpForDay(chores: readonly Chore[], completions: readonly ChoreCo
     return tally;
 }
 
+/** The last day a chore ever falls due; `null` when it goes on without end, or never falls due at all. */
+export function lastOccurrence(chore: Schedule): Date | null {
+    const rule = ruleOf(chore);
+    if (!rule) return toUtcDay(chore.startDate);
+    if (!/(^|;)(COUNT|UNTIL)=/i.test(rule)) return null;
+    const days = occurrenceSet(chore)?.all() ?? [];
+    return days.length > 0 ? toUtcDay(days[days.length - 1]!) : null;
+}
+
 /** The first day after `date`, or from it when `inclusive`, that a chore falls due; `null` when it never does again. */
 export function nextOccurrence(chore: Schedule, date: Date, inclusive = false): Date | null {
     const from = toUtcDay(date);

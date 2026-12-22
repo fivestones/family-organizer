@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Loader2, Trash2 } from 'lucide-react';
-import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
@@ -36,6 +35,7 @@ import {
     updateTaskProgress,
     updateTasksProgress,
     type Chore,
+    type ChoreSchedule,
     type ChoreCompletion,
     type ChoreRemovalImpact,
     type CountdownPlan,
@@ -80,7 +80,9 @@ interface ChoreListProps {
     toggleChoreDone: (choreId: string, familyMemberId: string, before?:()=>Promise<void>) => Promise<void> | void;
     toggleChoreNotDone: (choreId: string, familyMemberId: string) => Promise<void> | void;
     updateChore: (choreId: string, data: ChoreSaveData) => Promise<void> | void;
-    updateChoreSchedule: (choreId: string, patch: ChoreSchedulePatch) => Promise<void>;
+    updateChoreSchedule: (choreId: string, patch: ChoreSchedule) => Promise<void>;
+    /** Starts a new chore from this one. */
+    duplicateChore?: (chore: Chore) => void;
     deleteChore: (choreId: string) => Promise<void>;
     unitDefinitions: readonly UnitDefinition[];
     onEditTaskSeries?: (seriesId: string) => void;
@@ -156,6 +158,7 @@ function ChoreList({
     toggleChoreNotDone,
     updateChore,
     updateChoreSchedule,
+    duplicateChore,
     deleteChore,
     unitDefinitions,
     onEditTaskSeries,
@@ -468,7 +471,7 @@ function ChoreList({
         setEditingChore(null);
     };
 
-    const handleScheduleUpdate = async (patch: ChoreSchedulePatch) => {
+    const handleScheduleUpdate = async (patch: ChoreSchedule) => {
         if (!editingChore?.id) return;
         await updateChoreSchedule(editingChore.id, patch);
         setEditingChore(null);
@@ -1371,6 +1374,14 @@ function ChoreList({
                     if (!open) setDetailChoreId(null);
                 }}
                 onEdit={canEditChores ? handleEditFromDetails : undefined}
+                onDuplicate={
+                    canEditChores && duplicateChore && detailChore
+                        ? () => {
+                              setDetailChoreId(null);
+                              duplicateChore(detailChore);
+                          }
+                        : undefined
+                }
                 selectedDate={safeSelectedDate}
                 selectedMember={selectedMember}
             />

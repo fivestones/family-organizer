@@ -6,17 +6,20 @@ import { parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { getChorePauseStatus, getNextChoreOccurrence, type ChorePauseStatus } from '@/lib/chore-schedule';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
 import {
     assigneesOn, upForGrabsClaims, usePaydayVersions, memberPeriods,
     isDone,
     isTaskDone,
+    dayKey,
+    nextOccurrence as nextDueDate,
+    pauseStatus,
     taskSeriesProgress,
     tasksForDate,
     useUnitDefinitions,
     type Chore,
     type ChoreCompletion,
+    type ChorePauseStatus,
     type FamilyMember,
     type SeriesWithTasks,
     type Task,
@@ -35,6 +38,8 @@ interface ChoreDetailDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onEdit?: () => void;
+    /** Starts a new chore from this one. */
+    onDuplicate?: () => void;
     selectedDate: Date;
     selectedMember: string;
 }
@@ -191,7 +196,7 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
 import TimeOff from './TimeOff';
 import { useIsParent } from '../session';
 
-export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, selectedDate, selectedMember }: ChoreDetailDialogProps) {
+export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, onDuplicate, selectedDate, selectedMember }: ChoreDetailDialogProps) {
     const { data: units } = useUnitDefinitions();
     const isParent = useIsParent();
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
@@ -259,8 +264,8 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
             });
 
         const recurrenceDetails = getRecurrenceDetails(chore);
-        const scheduleStatus = getChorePauseStatus(chore, selectedDate);
-        const nextOccurrence = getNextChoreOccurrence(chore, selectedDate, true);
+        const scheduleStatus = pauseStatus(chore, dayKey(selectedDate));
+        const nextOccurrence = nextDueDate(chore, selectedDate, true);
         const exdateCount = Array.isArray(chore.exdates) ? chore.exdates.length : 0;
 
         const taskSeriesDetails = taskSeries
@@ -362,6 +367,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                 </Link>
                             ) : null}
                             <TimeOff day={selectedDateKey} choreId={chore.id}/>
+                            {isParent && onDuplicate && <Button type="button" variant="outline" onClick={onDuplicate}>Duplicate</Button>}
                             {isParent && onEdit && <Button type="button" onClick={onEdit}>Edit Chore</Button>}
                         </div>
                     </div>

@@ -105,9 +105,9 @@ Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanc
 2. **Every N weeks reopens as saved.** In [DetailedChoreForm](../../../components/sync/chores/DetailedChoreForm.tsx), read the interval, unit and weekdays back from a saved rule, so the parent sees what they chose.
 3. **A first-due warning that means something.** Warn only when the first occurrence is a week or more after the start date. Both useful Hayes–Tran warnings were a week late. The nine false ones were weekend jobs a day or two later. This threshold is inferred from those 11 cases.
 4. **Anytime reads "Anytime".** Drop the "3:00 AM–3:00 AM" range from the anytime summary in [timing.ts](../../../packages/data/src/chores/timing.ts):167.
-5. **Search finds every job.** In [AllChoresInventory](../../../components/sync/chores/AllChoresInventory.tsx), a search covers every status. The status filter still narrows the list when the search is empty.
+5. **Search finds every job.** Add a search box to [AllChoresInventory](../../../components/sync/chores/AllChoresInventory.tsx), which had only filters. It searches titles and people across every status. The status filter still narrows the list when the search is empty.
 6. **Jobs with the same title can be told apart.** Wherever a job is named in a list, add a second line when another job has the same title: its people and its first and last dates, for example "Anna, Grace · Mar 22 to Apr 11". That covers All chores, the time-off dialog, the routine step picker and the family review.
-7. **Copy a job.** Add "Duplicate" to the chore detail. It opens the form filled in from the job, with no completions, for a parent to change the people or days.
+7. **Copy a job.** Add "Duplicate" to the chore detail. It opens the form filled in from the job, with no completions, for a parent to change the people or days. The copy starts at the job's next turn, so it owes nobody work or pay for days gone by, and an every-two-weeks job stays in the same weeks. Its pause, skipped days and time off stay with the original.
 8. **The routine editor asks who first.** Show "Who the new steps are for" ([RoutineEditor.tsx](../../../components/sync/routines/RoutineEditor.tsx):370) before the first step. Start with nobody chosen. Adding a step asks for at least one person.
 
 **Pass when:**
@@ -444,3 +444,17 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *Checks.* Unit tests cover weekly, every-two-weeks and monthly periods, a base gained or given up, a change of unit and two changes in one period. Against Postgres, one correction survives a repeated request and a second device, and migration 0020 keeps the base of settlements made before it. The import rehearsal passed with 0020. The money and payday specs, Lucy's raise among them, passed in Chromium, Firefox and WebKit: 48 tests in 4.2 minutes.
 
 *WebKit's speed.* The section 1 run took 19 minutes, and two WebKit tests timed out. WebKit was running its last optimizing compiler over the whole SQLite engine for every page a test opened, using most of the Mac's cores. The specs now switch that compiler off: the payday specs take 3 to 5 seconds each in WebKit instead of 10 to 25. `SYNC_E2E_FULL_WEBKIT=1` leaves it on. Whether an iPhone or iPad pays the same cost at each start hasn't been measured, and the roadmap has a step for it.
+
+**Section 3 · The chore form and the lists of chores** (December 22, 2026).
+
+*Pauses.* [pause.ts](../../../packages/data/src/chores/pause.ts) works in the family's days throughout: starting a pause, ending one early, ending a chore, and saying whether a chore is paused on a day. The old code was out by a day west of UTC in more places than the bounded pause the Kesslers met. An open-ended pause and "End chore" both stopped a day early, and a chore's paused status was read a day behind. All of these are right on the new screens. The old ones are frozen and keep the fault until cutover.
+
+*Search.* The plan assumed All chores had a search box. It had only filters, so this adds one.
+
+*The first-due warning* now needs a gap of a week. The Hayes–Trans' 11 cases give the two useful warnings.
+
+*Same titles.* [same-title.ts](../../../components/sync/chores/same-title.ts) writes the second line in all four lists. When the people and days match too, it adds the time of day.
+
+*Duplicate.* The copy leaves the original's row in the database unchanged, which the browser test checks.
+
+*Checks.* Unit tests cover the four time zones, the 11 cases, the custody job, and both families' same-title jobs. The chore, chore setup and routine specs passed in Chromium, Firefox and WebKit: 67 tests in 4.4 minutes. Two more are skipped in WebKit, as before, because Playwright's WebKit can't load a page offline or keep a secure cookie over plain HTTP.

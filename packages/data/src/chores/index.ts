@@ -55,7 +55,8 @@ export {
     type DayNameLength,
     type DayNameOptions,
 } from './family-day';
-export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
+export { assigneesOn, dayKey, firstCompletion, isDone, isDueOn, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
+export { cancelPause, endChore, nextDayWithoutPause, pauseChore, pauseStatus, resumeChore, type ChorePauseStatus, type ChoreSchedule, type PausableChore, type PauseRequest } from './pause';
 export { fitWindowsToFamilyDay, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
     choresInRoutines,

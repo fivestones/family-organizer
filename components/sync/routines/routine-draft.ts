@@ -51,7 +51,6 @@ export function createEditorKey(): string {
 export function createRoutineEditorState(
     routine: Routine | null,
     chores: readonly Chore[],
-    defaultAssigneeIds: string[] = [],
 ): RoutineEditorState {
     const choresById = new Map(chores.map((chore) => [chore.id, chore]));
     const steps: EditorStep[] = [];
@@ -75,8 +74,8 @@ export function createRoutineEditorState(
         name: routine?.name || '',
         onStepOverrun: routine?.onStepOverrun ?? 'wait',
         steps,
-        // New steps default to whoever the routine already involves.
-        assigneeIds: assigneeIds.size > 0 ? Array.from(assigneeIds) : defaultAssigneeIds,
+        // New steps start with whoever the routine already involves, and a new routine's with nobody: someone has to say.
+        assigneeIds: Array.from(assigneeIds),
         days: EVERY_DAY,
     };
 }

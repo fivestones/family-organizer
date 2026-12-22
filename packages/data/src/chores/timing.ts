@@ -164,7 +164,7 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
 
     switch (timing.mode) {
         case 'anytime':
-            return { mode: 'anytime', ruleKey, label: 'Anytime', summary: `Anytime • ${formatMinuteOfDay(boundary)}-${formatMinuteOfDay(boundary)}`, startOffset: 0, endOffset: 1440, anchorMinute: null };
+            return { mode: 'anytime', ruleKey, label: 'Anytime', summary: 'Anytime', startOffset: 0, endOffset: 1440, anchorMinute: null };
 
         case 'named_window': {
             const window = getTimeBucketDefinition(slug(timing.windowKey), schedule);

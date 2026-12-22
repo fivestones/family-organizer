@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -16,12 +16,14 @@ import {
     type ChoreCompletion,
     type FamilyMember,
 } from '@/lib/data';
+import { sameTitleLines } from './same-title';
 
 type DayProps = { day: string; completions: readonly ChoreCompletion[]; family: readonly FamilyMember[] };
 
 export function FamilyReview({ day, chores, completions, family }: DayProps & { chores: readonly Chore[] }) {
     const groups = reviewDay(chores, completions, day);
     const [filter, setFilter] = useState<keyof typeof groups | null>(null);
+    const alike = useMemo(() => sameTitleLines(chores, new Map(family.map((m) => [m.id, m.name])), day), [chores, family, day]);
     return (
         <section aria-label="Family review" className="rounded-xl border bg-card p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">
@@ -52,7 +54,10 @@ export function FamilyReview({ day, chores, completions, family }: DayProps & { 
                               });
                         return (
                             <li key={id} className="flex flex-wrap justify-between gap-2 py-2">
-                                <span>{job.title}</span>
+                                <span>
+                                    {job.title}
+                                    {alike.get(id) ? <span className="block text-xs text-muted-foreground">{alike.get(id)}</span> : null}
+                                </span>
                                 <strong>{ids.map((who) => family.find((m) => m.id === who)?.name).join(', ')}</strong>
                             </li>
                         );

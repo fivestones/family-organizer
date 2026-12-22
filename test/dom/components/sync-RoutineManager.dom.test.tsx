@@ -21,6 +21,7 @@ vi.mock('@/lib/data', async () => {
         useRoutines: () => result(mocks.routines),
         useChores: () => result(mocks.chores),
         useFamilyMembers: () => result(mocks.members),
+        useSetting: () => result(null),
         saveRoutine: (...args: any[]) => mocks.saveRoutine(...args),
         removeRoutine: (...args: any[]) => mocks.removeRoutine(...args),
     };
@@ -106,11 +107,18 @@ describe('RoutineManager', () => {
         fireEvent.click(screen.getAllByRole('button', { name: 'New routine' })[0]);
 
         fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sunrise Run' } });
+        // It asks who first, and starts with nobody. A step typed before anyone is chosen waits for them.
+        const who = within(screen.getByRole('group', { name: 'Who the new steps are for' }));
+        for (const person of who.getAllByRole('button')) expect(person).toHaveAttribute('aria-pressed', 'false');
         typeStep('Brush teeth', '2');
-        typeStep('Take vitamins');
+        expect(screen.getByRole('alert')).toHaveTextContent('Choose who the new steps are for first');
+        expect(screen.queryByTestId('routine-step')).not.toBeInTheDocument();
 
-        // Typed steps ask who and when; Alex is the default, and Blair is added.
-        fireEvent.click(within(screen.getByRole('group', { name: 'Who the new steps are for' })).getByRole('button', { name: 'Blair' }));
+        fireEvent.click(who.getByRole('button', { name: 'Alex' }));
+        fireEvent.click(who.getByRole('button', { name: 'Blair' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+        typeStep('Take vitamins');
         fireEvent.click(screen.getByRole('button', { name: 'Weekdays' }));
         fireEvent.click(screen.getByRole('button', { name: 'Create routine' }));
 
@@ -142,8 +150,7 @@ describe('RoutineManager', () => {
         fireEvent.change(screen.getByLabelText('Search chores'), { target: { value: '' } });
         fireEvent.click(screen.getByRole('button', { name: /Dishes/ }));
 
-        // Pointing at chores asks nothing about who or when.
-        expect(screen.queryByRole('group', { name: 'Who the new steps are for' })).not.toBeInTheDocument();
+        // Pointing at chores needs nobody chosen: each has its own people.
         fireEvent.click(screen.getByRole('button', { name: 'Create routine' }));
 
         await waitFor(() => expect(mocks.saveRoutine).toHaveBeenCalledTimes(1));

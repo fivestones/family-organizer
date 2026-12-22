@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarMinus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -25,6 +25,7 @@ import {
 } from '@/lib/data';
 import { useFamilyDay } from '../useFamilyDay';
 import { useIsParent } from '../session';
+import { sameTitleLines } from './same-title';
 
 type Props = { memberId?: string; choreId?: string; day?: string };
 
@@ -88,6 +89,7 @@ function Editor({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const mine = chores.filter((c) => c.assigneeIds.includes(member));
+    const alike = useMemo(() => sameTitleLines(chores, new Map(family.map((m) => [m.id, m.name])), today), [chores, family, today]);
     const groups = Array.from(
         new Map(mine.flatMap((c) => (c.timeOff ?? []).filter((t) => t.memberId === member).map((t) => [t.groupId, t] as const))).values()
     );
@@ -211,7 +213,10 @@ function Editor({
                             checked={ids.includes(c.id)}
                             onChange={(e) => setIds(e.target.checked ? [...ids, c.id] : ids.filter((id) => id !== c.id))}
                         />
-                        {c.title}
+                        <span>
+                            {c.title}
+                            {alike.get(c.id) ? <span className="block text-xs text-muted-foreground">{alike.get(c.id)}</span> : null}
+                        </span>
                     </label>
                 ))}
                 {!mine.length && 'No assigned chores.'}

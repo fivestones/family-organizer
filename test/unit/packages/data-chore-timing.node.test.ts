@@ -116,6 +116,7 @@ describe('windows at the start of the family day', () => {
     const night = window('middle_of_night');
 
     it('reads the stock "Middle of the night" as midnight to 3 a.m., so it is due then and not late', () => {
+        expect(timingSummary(timed('a', 'A', { mode: 'anytime' }))).toBe('Anytime');
         expect(timingSummary(timed('n', 'N', night))).toBe('Middle of the night • 12:00-3:00 AM');
         expect(status(night, at(22, 12))).toBe('upcoming');
         expect(status(night, at(23, 0, 30))).toBe('now');

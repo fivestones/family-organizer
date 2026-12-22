@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { validateRoutineDraft, type Chore, type FamilyMember, type Routine, type RoutineDraft } from '@/lib/data';
 import { cn } from '@/lib/utils';
+import { sameTitleLines } from '../chores/same-title';
+import { useFamilyDay } from '../useFamilyDay';
 import {
     EVERY_DAY,
     SCHOOL_DAYS,
@@ -66,23 +68,20 @@ function formatMinutes(secs: number | null | undefined): string | null {
 const SECTION = 'space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4';
 
 export default function RoutineEditor({ routine, chores, familyMembers, onSave, onCancel }: RoutineEditorProps) {
-    const [state, setState] = useState<RoutineEditorState>(() =>
-        createRoutineEditorState(
-            routine,
-            chores,
-            familyMembers.slice(0, 1).map((member) => member.id),
-        ),
-    );
+    // A new routine is for nobody until someone says who.
+    const [state, setState] = useState<RoutineEditorState>(() => createRoutineEditorState(routine, chores));
     const [newTitle, setNewTitle] = useState('');
     const [newMinutes, setNewMinutes] = useState('');
     const [isPickingChore, setIsPickingChore] = useState(false);
     const [choreSearch, setChoreSearch] = useState('');
     const [problem, setProblem] = useState<string | null>(null);
+    const [askWho, setAskWho] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
 
     const choresById = useMemo(() => new Map(chores.map((chore) => [chore.id, chore])), [chores]);
     const memberNames = useMemo(() => new Map(familyMembers.map((member) => [member.id, member.name || 'Unknown'])), [familyMembers]);
-    const hasTypedSteps = state.steps.some((step) => !step.choreId);
+    const { today, schedule } = useFamilyDay();
+    const alike = useMemo(() => sameTitleLines(chores, memberNames, today, schedule), [chores, memberNames, today, schedule]);
 
     const pickableChores = useMemo(() => {
         const taken = new Set(state.steps.map((step) => step.choreId));
@@ -102,6 +101,10 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
     const addTypedStep = () => {
         const title = newTitle.trim();
         if (!title) return;
+        if (state.assigneeIds.length === 0) {
+            setAskWho(true);
+            return;
+        }
         update({ steps: [...state.steps, createTypedStep(title, newMinutes)] });
         setNewTitle('');
         setNewMinutes('');
@@ -149,6 +152,86 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                     autoFocus
                 />
             </div>
+
+            {/* ---- Who and when, for the chores this routine creates ---- */}
+            <section className={SECTION} aria-label="New steps">
+                <div>
+                    <h3 className="text-sm font-semibold">New steps</h3>
+                    <p className="text-xs text-muted-foreground">
+                        Each new step becomes a chore for{' '}
+                        {state.assigneeIds.length > 0
+                            ? state.assigneeIds.map((memberId) => memberNames.get(memberId)).filter(Boolean).join(', ')
+                            : 'nobody yet'}
+                        , {describeDays(state.days)}. You can change either later from the chore itself.
+                    </p>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label>Who</Label>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Who the new steps are for">
+                        {familyMembers.map((member) => {
+                            const chosen = state.assigneeIds.includes(member.id);
+                            return (
+                                <button
+                                    key={member.id}
+                                    type="button"
+                                    aria-pressed={chosen}
+                                    onClick={() => toggleAssignee(member.id)}
+                                    className={cn(
+                                        'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                                        chosen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
+                                    )}
+                                >
+                                    {member.name}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                <div className="space-y-1.5">
+                    <Label>Days</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {DAY_PRESETS.map((preset) => (
+                            <button
+                                key={preset.label}
+                                type="button"
+                                aria-pressed={sameDays(state.days, preset.days)}
+                                onClick={() => update({ days: preset.days })}
+                                className={cn(
+                                    'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+                                    sameDays(state.days, preset.days)
+                                        ? 'border-slate-900 bg-slate-900 text-white'
+                                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
+                                )}
+                            >
+                                {preset.label}
+                            </button>
+                        ))}
+                        <span className="mx-1 h-5 w-px bg-slate-300" aria-hidden />
+                        <div className="flex gap-1" role="group" aria-label="Days the new steps repeat on">
+                            {WEEKDAYS.map((day) => {
+                                const chosen = state.days.includes(day.code);
+                                return (
+                                    <button
+                                        key={day.code}
+                                        type="button"
+                                        aria-pressed={chosen}
+                                        aria-label={day.label}
+                                        onClick={() => toggleDay(day.code)}
+                                        className={cn(
+                                            'h-8 w-8 rounded-full text-xs font-semibold transition-colors',
+                                            chosen ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-300 hover:bg-slate-100',
+                                        )}
+                                    >
+                                        {day.short}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            </section>
 
             {/* ---- Steps ---- */}
             <section className={SECTION} aria-label="Steps">
@@ -302,6 +385,11 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                         <Plus className="mr-1.5 h-4 w-4" /> Add
                     </Button>
                 </form>
+                {askWho && state.assigneeIds.length === 0 ? (
+                    <p role="alert" className="text-sm text-destructive">
+                        Choose who the new steps are for first, under New steps above.
+                    </p>
+                ) : null}
 
                 {/* Add a step by pointing at a chore */}
                 {isPickingChore ? (
@@ -329,10 +417,15 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                                             className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-slate-100"
                                         >
                                             <Plus className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                            <span className="min-w-0 flex-1 truncate">{chore.title}</span>
-                                            <span className="shrink-0 text-xs text-muted-foreground">
-                                                {chore.assigneeIds.map((assigneeId) => memberNames.get(assigneeId)).filter(Boolean).join(', ')}
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block truncate">{chore.title}</span>
+                                                {alike.get(chore.id) ? <span className="block text-xs text-muted-foreground">{alike.get(chore.id)}</span> : null}
                                             </span>
+                                            {alike.has(chore.id) ? null : (
+                                                <span className="shrink-0 text-xs text-muted-foreground">
+                                                    {chore.assigneeIds.map((assigneeId) => memberNames.get(assigneeId)).filter(Boolean).join(', ')}
+                                                </span>
+                                            )}
                                         </button>
                                     </li>
                                 ))
@@ -350,88 +443,6 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                     </Button>
                 )}
             </section>
-
-            {/* ---- Who and when, for the chores this routine creates ---- */}
-            {hasTypedSteps && (
-                <section className={SECTION} aria-label="New steps">
-                    <div>
-                        <h3 className="text-sm font-semibold">New steps</h3>
-                        <p className="text-xs text-muted-foreground">
-                            Each new step becomes a chore for{' '}
-                            {state.assigneeIds.length > 0
-                                ? state.assigneeIds.map((memberId) => memberNames.get(memberId)).filter(Boolean).join(', ')
-                                : 'nobody yet'}
-                            , {describeDays(state.days)}. You can change either later from the chore itself.
-                        </p>
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <Label>Who</Label>
-                        <div className="flex flex-wrap gap-2" role="group" aria-label="Who the new steps are for">
-                            {familyMembers.map((member) => {
-                                const chosen = state.assigneeIds.includes(member.id);
-                                return (
-                                    <button
-                                        key={member.id}
-                                        type="button"
-                                        aria-pressed={chosen}
-                                        onClick={() => toggleAssignee(member.id)}
-                                        className={cn(
-                                            'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
-                                            chosen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
-                                        )}
-                                    >
-                                        {member.name}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <Label>Days</Label>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {DAY_PRESETS.map((preset) => (
-                                <button
-                                    key={preset.label}
-                                    type="button"
-                                    aria-pressed={sameDays(state.days, preset.days)}
-                                    onClick={() => update({ days: preset.days })}
-                                    className={cn(
-                                        'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
-                                        sameDays(state.days, preset.days)
-                                            ? 'border-slate-900 bg-slate-900 text-white'
-                                            : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
-                                    )}
-                                >
-                                    {preset.label}
-                                </button>
-                            ))}
-                            <span className="mx-1 h-5 w-px bg-slate-300" aria-hidden />
-                            <div className="flex gap-1" role="group" aria-label="Days the new steps repeat on">
-                                {WEEKDAYS.map((day) => {
-                                    const chosen = state.days.includes(day.code);
-                                    return (
-                                        <button
-                                            key={day.code}
-                                            type="button"
-                                            aria-pressed={chosen}
-                                            aria-label={day.label}
-                                            onClick={() => toggleDay(day.code)}
-                                            className={cn(
-                                                'h-8 w-8 rounded-full text-xs font-semibold transition-colors',
-                                                chosen ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-300 hover:bg-slate-100',
-                                            )}
-                                        >
-                                            {day.short}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    </div>
-                </section>
-            )}
 
             {/* ---- At zero ---- */}
             <section className={SECTION} aria-label="When a step runs out of time">

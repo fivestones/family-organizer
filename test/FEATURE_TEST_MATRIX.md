@@ -102,6 +102,7 @@ Use fake time for:
 - `CHORE-026` `P1` `New (added)` DOM: `ChoreList` description rendering follows global `showChoreDescriptions` flag.
 - `CHORE-027` `P1` `New (added)` DOM: `ChoreList` non-parent edit/delete clicks show access-denied toasts and block callbacks; parent flow opens edit/delete dialogs and confirms delete.
 - `CHORE-028` `P1` `New (added)` E2E (env-gated): Parent chore-dashboard create flow smoke (open add dialog, create chore, verify it appears in list).
+- `CHORE-029` `P0` `New (added)` Unit/DOM/E2E: PowerSync chore setup: pauses in family days in four time zones, repeats reopened as saved, the first-due warning's 11 walkthrough cases, search across every status, same-title lines, Duplicate, and a routine editor that asks who first (`data-pause`, `sync-recurrence-start`, `sync-chore-lists`, `sync-AllChoresInventory`, `sync-RoutineManager`, `e2e-sync/chore-setup`).
 
 ## D. Task series editor, manager, checklist, attachments
 

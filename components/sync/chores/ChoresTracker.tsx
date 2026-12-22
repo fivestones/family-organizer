@@ -26,8 +26,8 @@ import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
 import DateCarousel from '@/components/sync/DateCarousel';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { useToast } from '@/components/ui/use-toast';
-import type { ChoreSchedulePatch } from '@/lib/chore-schedule';
 import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
+import { startingPoint } from './duplicate';
 import { FamilyReview } from './FamilyReview';
 import RoutineDayRows from './RoutineDayRows';
 import { useCurrentMember, useIsParent } from '@/components/sync/session';
@@ -69,6 +69,7 @@ import {
     useTaskSeriesWithTasks,
     useUnitDefinitions,
     type Chore,
+    type ChoreSchedule,
     type CountdownChore,
     type CountdownPlan,
     type PersonCountdownTimeline,
@@ -338,6 +339,13 @@ function ChoresTracker({
         }
     };
 
+    // The chore a new one is being started from, while the add dialog is open on a copy.
+    const [template, setTemplate] = useState<Chore | null>(null);
+    const duplicateChore = (chore: Chore) => {
+        setTemplate(startingPoint(chore, todayDateKey));
+        setIsDetailedChoreModalOpen(true);
+    };
+
     const addChore = async (choreData: ChoreSaveData) => {
         setIsDetailedChoreModalOpen(false);
         try {
@@ -464,7 +472,7 @@ function ChoresTracker({
         }
     };
 
-    const updateChoreSchedule = async (choreId: string, schedulePatch: ChoreSchedulePatch) => {
+    const updateChoreSchedule = async (choreId: string, schedulePatch: ChoreSchedule) => {
         try {
             await saveChore(choreId, {
                 rrule: schedulePatch.rrule ?? null,
@@ -775,7 +783,13 @@ function ChoresTracker({
                             {pageSubheading ? <p className="text-sm text-muted-foreground">{pageSubheading}</p> : null}
 
                             <div className="flex flex-wrap items-center gap-2">
-                                <Dialog open={isDetailedChoreModalOpen} onOpenChange={setIsDetailedChoreModalOpen}>
+                                <Dialog
+                                    open={isDetailedChoreModalOpen}
+                                    onOpenChange={(open) => {
+                                        setIsDetailedChoreModalOpen(open);
+                                        if (open) setTemplate(null);
+                                    }}
+                                >
                                     {/* +++ Use RestrictedButton Trigger Logic +++ */}
                                     {canAddChore ? (
                                         <DialogTrigger asChild>
@@ -788,12 +802,13 @@ function ChoresTracker({
                                         {' '}
                                         {/* Adjust width as needed */}
                                         <DialogHeader>
-                                            <DialogTitle>Add New Chore</DialogTitle>
+                                            <DialogTitle>{template ? `New chore from ${template.title}` : 'Add New Chore'}</DialogTitle>
                                         </DialogHeader>
                                         
                                         <DetailedChoreForm
                                             familyMembers={familyMembers}
                                             onSave={(data) => void addChore(data)}
+                                            template={template}
                                             initialDate={selectedDate} // Pass the selected date
                                             unitDefinitions={unitDefinitions} // Pass definitions
                                             availableChoreAnchors={chores}
@@ -972,6 +987,7 @@ function ChoresTracker({
                             referenceDate={selectedDate}
                             updateChore={updateChore}
                             updateChoreSchedule={updateChoreSchedule}
+                            duplicateChore={duplicateChore}
                             unitDefinitions={unitDefinitions}
                             canEditChores={isParent}
                             allChores={chores}
@@ -1034,6 +1050,7 @@ function ChoresTracker({
                                 toggleChoreNotDone={toggleChoreNotDone}
                                 updateChore={updateChore}
                                 updateChoreSchedule={updateChoreSchedule}
+                                duplicateChore={duplicateChore}
                                 deleteChore={deleteChore}
                                 // Pass props needed for DetailedChoreForm within ChoreList's Dialog
                                 unitDefinitions={unitDefinitions}

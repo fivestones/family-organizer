@@ -1,7 +1,8 @@
-import { getDefaultRecurrenceUiState, type RecurrenceUiState } from '@/lib/recurrence';
-import { formatDay, nextOccurrence, toUtcDay, type Chore, type Day } from '@/lib/data';
+import { getDefaultRecurrenceUiState, parseRecurrenceUiStateFromRrule, type RecurrenceUiState } from '@/lib/recurrence';
+import { dayKey, dayName, dayToDate, daysBetween, nextOccurrence, type Chore, type Day } from '@/lib/data';
 
-// How a new chore's repeat follows its start date, and what the form says about the days it gives.
+// How a new chore's repeat follows its start date, how a saved one is read back, and what the form says about the days
+// it gives.
 
 const sameList = (left: readonly unknown[], right: readonly unknown[]) => left.length === right.length && left.every((value, index) => value === right[index]);
 
@@ -24,22 +25,38 @@ export function followStartDate(state: RecurrenceUiState, from: Day, to: Day): R
     };
 }
 
+/**
+ * A saved chore's repeat, as the form shows it. "Every week" and "Every 2 weeks" say nothing of the days, so a repeat
+ * on any but the start date's own weekday opens as Custom, which shows them.
+ */
+export function savedRepeat(rrule: string | null, startDate: Day): RecurrenceUiState {
+    const fresh = getDefaultRecurrenceUiState(startDate);
+    if (!rrule) return { ...fresh, mode: 'never' };
+    const state = parseRecurrenceUiStateFromRrule(rrule, startDate);
+    if ((state.mode !== 'weekly' && state.mode !== 'biweekly') || sameList(state.customWeekDays, fresh.customWeekDays)) return state;
+    return { ...state, mode: 'custom', customUnit: 'week', customInterval: state.mode === 'weekly' ? 1 : 2, customExpanded: true };
+}
+
 export interface FirstOccurrences {
     /** The first two days the chore falls due from its start date, fewer when it stops before then. */
     days: Day[];
-    /** Set when the first of them is not the start date: the repeat begins later than the date suggests. */
-    firstIsLater: boolean;
+    /**
+     * Set when the first of them is a week or more after the start date, which is seldom what was meant. A weekend job
+     * that starts on a Friday is first due a day later, and that needs no warning.
+     */
+    startsLate: boolean;
 }
+
+const LATE_START_DAYS = 7;
 
 /** The first two days a chore as the form stands falls due, from its start date. */
 export function firstOccurrences(chore: Pick<Chore, 'rrule' | 'startDate' | 'exdates'>): FirstOccurrences {
-    const first = nextOccurrence(chore, toUtcDay(`${chore.startDate}T00:00:00Z`), true);
-    if (!first) return { days: [], firstIsLater: false };
-    const firstDay = toUtcDay(first).toISOString().slice(0, 10);
+    const first = nextOccurrence(chore, dayToDate(chore.startDate), true);
+    if (!first) return { days: [], startsLate: false };
+    const firstDay = dayKey(first);
     const second = nextOccurrence(chore, first, false);
-    const days = second ? [firstDay, toUtcDay(second).toISOString().slice(0, 10)] : [firstDay];
-    return { days, firstIsLater: firstDay !== chore.startDate };
+    return { days: second ? [firstDay, dayKey(second)] : [firstDay], startsLate: daysBetween(chore.startDate, firstDay) >= LATE_START_DAYS };
 }
 
 /** "Sat, Nov 7", for the form's list of first days. */
-export const formatOccurrence = (day: Day) => formatDay(day, { weekday: 'short', month: 'short', day: 'numeric' });
+export const formatOccurrence = (day: Day) => dayName(day, 'short');
