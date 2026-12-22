@@ -14,12 +14,15 @@ import {
     isTaskDone,
     taskSeriesProgress,
     tasksForDate,
+    useUnitDefinitions,
     type Chore,
     type ChoreCompletion,
     type FamilyMember,
     type SeriesWithTasks,
     type Task,
+    type UnitDefinition,
 } from '@/lib/data';
+import { formatReward } from '@/lib/money';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
 
 interface ChoreDetailDialogProps {
@@ -71,22 +74,6 @@ function formatDateTimeLabel(value?: string | null): string {
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) return value;
     return parsed.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-}
-
-function formatCurrencyAmount(amount: number, currency?: string | null): string {
-    if (!Number.isFinite(amount)) return String(amount);
-    const normalizedCurrency = String(currency || '').trim().toUpperCase();
-    if (!normalizedCurrency) return amount.toLocaleString(undefined, { maximumFractionDigits: 2 });
-
-    try {
-        return new Intl.NumberFormat(undefined, {
-            style: 'currency',
-            currency: normalizedCurrency,
-            maximumFractionDigits: 2,
-        }).format(amount);
-    } catch {
-        return `${amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${normalizedCurrency}`;
-    }
 }
 
 function describeScheduleStatus(scheduleStatus: ChorePauseStatus): string {
@@ -157,9 +144,9 @@ function describeRotation(chore: Chore): string {
     return 'Assigned directly';
 }
 
-function describeReward(chore: Chore): string {
-    if (chore.isUpForGrabs && chore.rewardType === 'fixed' && Number.isFinite(chore.rewardAmount)) {
-        return formatCurrencyAmount(Number(chore.rewardAmount), chore.rewardCurrency);
+function describeReward(chore: Chore, units: readonly UnitDefinition[]): string {
+    if (chore.isUpForGrabs && chore.rewardType === 'fixed' && chore.rewardAmount !== null && chore.rewardCurrency) {
+        return formatReward(chore.rewardAmount, chore.rewardCurrency, units);
     }
 
     if (Number.isFinite(chore.weight)) {
@@ -205,6 +192,7 @@ import TimeOff from './TimeOff';
 import { useIsParent } from '../session';
 
 export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, selectedDate, selectedMember }: ChoreDetailDialogProps) {
+    const { data: units } = useUnitDefinitions();
     const isParent = useIsParent();
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
 
@@ -239,7 +227,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
             statusDescription = `${claimedByName} completed this first-come chore on ${formatDateLabel(selectedDate)}.`;
             if (chore.rewardType === 'fixed' && claimedByMemberId) {
                 const period = memberPeriods(claimedByMemberId, versions, [], selectedDateKey, selectedDateKey)[0];
-                statusDescription += ' ' + describeReward(chore) + (completionsForDate[0]?.allowanceAwarded ? ' · Settled' : period ? ' · Ready ' + formatDateLabel(period.payableOn) : ' · Payday not set');
+                statusDescription += ' ' + describeReward(chore, units) + (completionsForDate[0]?.allowanceAwarded ? ' · Settled' : period ? ' · Ready ' + formatDateLabel(period.payableOn) : ' · Payday not set');
             }
         } else if (completedCount > 0 && completionStatuses.length > 0 && completedCount === completionStatuses.length) {
             statusHeadline = 'Completed for everyone assigned';
@@ -413,7 +401,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                             </div>
                             <div className="rounded-xl border border-white bg-white p-3">
                                 <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reward</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">{describeReward(chore)}</div>
+                                <div className="mt-2 text-sm font-medium text-slate-900">{describeReward(chore, units)}</div>
                             </div>
                         </div>
                     </section>
@@ -573,7 +561,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                             </Section>
 
                             <Section title="Reward">
-                                <MetaRow label="Display" value={describeReward(chore)} />
+                                <MetaRow label="Display" value={describeReward(chore, units)} />
                                 <MetaRow
                                     label="Reward model"
                                     value={chore.isUpForGrabs && chore.rewardType === 'fixed' ? 'Fixed allowance amount' : 'Weight based'}

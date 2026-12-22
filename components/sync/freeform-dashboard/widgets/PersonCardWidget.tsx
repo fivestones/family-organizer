@@ -16,6 +16,7 @@ import {
     useFamilyMembers,
     useSetting,
     useTaskSeriesWithTasks,
+    useCurrencies,
     useUnitDefinitions,
     xpForDay,
 } from '@/lib/data';
@@ -46,6 +47,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
     const { data: envelopes } = useEnvelopes();
     const { data: scheduleSettings } = useSetting('householdSchedule');
     const { data: unitDefs } = useUnitDefinitions();
+    const { main } = useCurrencies().data;
 
     
 
@@ -120,7 +122,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
 
         // Finance
         const memberEnvelopes = envelopes.filter((envelope) => envelope.familyMemberId === member.id);
-        const balanceLabel = buildMemberBalanceLabel({ ...(member as DashboardFamilyMember), allowanceEnvelopes: memberEnvelopes }, unitDefs);
+        const balanceLabel = buildMemberBalanceLabel({ ...(member as DashboardFamilyMember), allowanceEnvelopes: memberEnvelopes }, unitDefs, main);
 
         return {
             choresRemaining,
@@ -133,7 +135,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
             nextCalendarItem: memberCalendar[0] ?? null,
             balanceLabel,
         };
-    }, [member, boardLoading, board, calendar.items, seriesWithTasks, envelopes, todayKey, todayUtc, scheduleSettings, unitDefs]);
+    }, [member, boardLoading, board, calendar.items, seriesWithTasks, envelopes, todayKey, todayUtc, scheduleSettings, unitDefs, main]);
 
     const detailEvent = useMemo(() => {
         if (!detailEventId) return null;

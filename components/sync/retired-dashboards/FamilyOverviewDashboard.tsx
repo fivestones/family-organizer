@@ -18,6 +18,7 @@ import {
     useEnvelopes,
     useFamilyMembers,
     useTaskSeriesWithTasks,
+    useCurrencies,
     useUnitDefinitions,
     xpForDay,
 } from '@/lib/data';
@@ -99,6 +100,7 @@ export default function FamilyOverviewDashboard() {
     const todayUtc = useMemo(() => localDateToUTC(new Date()), []);
     const todayKey = useMemo(() => formatDateKeyUTC(todayUtc), [todayUtc]);
     const { data: unitDefinitions } = useUnitDefinitions();
+    const { main } = useCurrencies().data;
 
     const familyQuery = useFamilyMembers();
     const envelopesQuery = useEnvelopes();
@@ -272,7 +274,7 @@ export default function FamilyOverviewDashboard() {
 
             return {
                 member,
-                financeLabel: buildMemberBalanceLabel(member, unitDefinitions),
+                financeLabel: buildMemberBalanceLabel(member, unitDefinitions, main),
                 xpCurrent: memberXp.current || 0,
                 xpPossible: memberXp.possible || 0,
                 choresDueToday: memberStats.choresDueToday,
@@ -298,7 +300,7 @@ export default function FamilyOverviewDashboard() {
             calendarPreview,
             generatedAt: new Date(),
         };
-    }, [familyQuery.data, envelopesQuery.data, choresQuery.data, completionsQuery.data, seriesQuery.data, calendarQuery.data.items, todayKey, todayUtc, unitDefinitions]);
+    }, [familyQuery.data, envelopesQuery.data, choresQuery.data, completionsQuery.data, seriesQuery.data, calendarQuery.data.items, todayKey, todayUtc, unitDefinitions, main]);
 
     const memberGrid = useMemo(() => {
         const count = snapshot.memberSnapshots.length;

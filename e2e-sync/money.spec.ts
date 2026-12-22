@@ -1,0 +1,169 @@
+import { createHash } from 'node:crypto';
+import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
+import { DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { expectSynced, signInAs } from './support/session';
+import { withSyncHeld } from './support/sync-service';
+
+// The family's money in its own currency, in a real browser, against the real sync service and finance route. The
+// rules behind the forms have tests of their own (test/unit/lib/money, test/dom/components/sync-money); these are
+// what only a browser shows: its locale, two devices, and a connection that drops.
+
+test.beforeEach(async () => {
+    await resetFamily();
+});
+
+async function openAsDana(page: Page, address: string) {
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.goto('/');
+    await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
+    await expectSynced(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto(address);
+}
+
+async function openElisMoney(page: Page) {
+    await openAsDana(page, '/familyMemberDetail');
+    await page.getByTestId('money-page').getByRole('button', { name: 'Eli' }).click();
+    await expect(page.getByTestId('envelope').first()).toBeVisible();
+}
+
+async function deposit(page: Page, amount: string, into?: string) {
+    await page.locator('#deposit-amount').fill(amount);
+    if (into) await choose(page, '#deposit-envelope', into);
+    const answered = page.waitForResponse((response) => response.url().endsWith('/api/finance/mutations') && response.request().postData()!.includes('"deposit"'));
+    await page.getByRole('button', { name: 'Deposit Funds' }).click();
+    await answered;
+}
+
+async function choose(page: Page, field: string, option: string | RegExp) {
+    await page.locator(field).click();
+    await page.getByRole('option', { name: option }).click();
+}
+
+const balances = () => query(`SELECT e.name, b.currency, b.amount FROM envelope_balances b JOIN allowance_envelopes e ON e.id = b.envelope_id ORDER BY 1, 2`);
+const envelope = (name: string) => query(`INSERT INTO allowance_envelopes (id, family_member_id, name) VALUES (gen_random_uuid(), $1, $2)`, [ELI, name]);
+
+for (const [locale, currency] of [
+    ['en-GB', 'GBP'],
+    ['en-AU', 'AUD'],
+    ['en-US', 'USD'],
+] as const) {
+    test.describe(`a new household on a device set to ${locale}`, () => {
+        test.use({ locale });
+
+        test(`starts every money form from ${currency}`, async ({ page }) => {
+            await openElisMoney(page);
+            await expect(page.locator('#deposit-currency')).toContainText(currency);
+
+            await page.getByRole('button', { name: '+ Add Envelope' }).click();
+            await page.locator('#goal-amount').fill('100');
+            await expect(page.locator('#goal-currency')).toContainText(currency);
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+            await page.goto('/settings');
+            await expect(page.locator('#main-currency')).toContainText(currency);
+
+            await page.goto('/chores');
+            await page.getByRole('button', { name: /Add Chore/ }).first().click();
+            const form = page.getByRole('dialog');
+            await form.getByLabel(/Up for Grabs/i).first().click();
+            await form.locator('#reward-fixed').click();
+            await expect(form.locator('#reward-currency')).toContainText(currency);
+            await form.locator('#reward-currency').click();
+            await expect(page.getByRole('option', { name: new RegExp(`^${currency} `) })).toBeVisible();
+        });
+    });
+}
+
+test('a parent chooses the main currency, and another device starts from it', async ({ page, browser }) => {
+    test.slow();
+    await openAsDana(page, '/settings');
+    await page.locator('#main-currency').click();
+    await page.getByPlaceholder('Type or select...').fill('pound');
+    await page.getByRole('option', { name: 'GBP (British Pound)' }).click();
+    await expect(page.locator('#main-currency')).toContainText('GBP');
+    await expect.poll(() => query(`SELECT value FROM settings WHERE name = 'mainCurrency'`)).toEqual([{ value: 'GBP' }]);
+
+    const other = await secondDevice(browser);
+    await openElisMoney(other);
+    await expect(other.locator('#deposit-currency')).toContainText('GBP');
+    await other.context().close();
+});
+
+async function secondDevice(browser: Browser, options: BrowserContextOptions = {}): Promise<Page> {
+    const context = await browser.newContext({ baseURL: 'http://127.0.0.1:3210', ...options });
+    return context.newPage();
+}
+
+test('$13.63 made of two deposits is withdrawn whole, in one currency nobody was asked about', async ({ page }) => {
+    await openElisMoney(page);
+    // Jack's reward and share, from the Hayes–Tran walkthrough. Added as doubles they are 13.629999999999999.
+    await deposit(page, '6.06');
+    await expect(page.getByTestId('envelope-balance')).toContainText('6.06');
+    await deposit(page, '7.57');
+    await expect(page.getByTestId('envelope-balance')).toContainText('13.63');
+
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+    const form = page.getByRole('dialog');
+    await expect(form.locator('#withdraw-currency')).toHaveCount(0);
+    await expect(form.getByTestId('why-not')).toHaveText('Enter an amount');
+    await form.locator('#withdraw-amount').fill('13.63');
+    await form.getByRole('button', { name: 'Confirm Withdraw' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId('envelope-balance')).toHaveText('Empty');
+    expect(await balances()).toEqual([]);
+});
+
+test('clothes money goes straight into Clothes, and a form opened before it arrives says it is waiting', async ({ page, context, browser }) => {
+    test.slow();
+    await openElisMoney(page);
+    await envelope('Clothes');
+    await expect(page.getByTestId('envelope')).toHaveCount(2);
+    const other = await secondDevice(browser);
+    await openElisMoney(other);
+    await expect(other.getByTestId('envelope')).toHaveCount(2);
+
+    const reason = (on: Page) => on.getByRole('dialog').getByTestId('why-not');
+    const openTransfer = (on: Page) => on.getByRole('button', { name: 'Transfer funds from Clothes envelope' }).click();
+
+    await withSyncHeld(async () => {
+        await deposit(page, '25', 'Clothes');
+        expect(await balances()).toEqual([{ name: 'Clothes', currency: 'USD', amount: 25 }]);
+        await openTransfer(page);
+        await expect(reason(page)).toHaveText('Waiting for the new balance');
+        await expect(page.getByRole('dialog').getByRole('button', { name: 'Confirm Transfer' })).toBeDisabled();
+
+        // The connection going altogether changes nothing: it is still waiting for the same thing.
+        await context.setOffline(true);
+        await expect(reason(page)).toHaveText('Waiting for the new balance');
+        await context.setOffline(false);
+
+        // The other device made no deposit, so as far as it knows the envelope is simply empty.
+        await openTransfer(other);
+        await expect(reason(other)).toHaveText('Clothes is empty');
+    });
+
+    // Both are sent the balance, and each form carries on from where it stood.
+    await expect(reason(other)).toHaveText('Enter an amount', { timeout: 30_000 });
+    await expect(reason(page)).toHaveText('Enter an amount', { timeout: 30_000 });
+    await other.context().close();
+    await page.locator('#transfer-amount').fill('5');
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm Transfer' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(balances).toEqual([
+        { name: 'Clothes', currency: 'USD', amount: 20 },
+        { name: 'Savings', currency: 'USD', amount: 5 },
+    ]);
+});
+
+for (const width of [390, 1280]) {
+    test(`the payday page has no date to simulate at ${width} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await openAsDana(page, '/allowance-distribution');
+        await expect(page.getByRole('heading', { name: 'Allowance Distribution' })).toBeVisible();
+        await expect(page.getByText('Set a family payday to include')).toBeVisible();
+        await expect(page.getByText(/simulated/i)).toHaveCount(0);
+        // Nor is there a debug clock on any page: this is the production build.
+        await expect(page.getByRole('button', { name: 'Open Time Machine' })).toHaveCount(0);
+    });
+}

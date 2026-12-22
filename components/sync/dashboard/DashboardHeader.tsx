@@ -3,7 +3,7 @@
 import React, { useMemo } from 'react';
 import { Users, Zap } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { useChoreBoard, useEnvelopes, useFamilyMembers, useUnitDefinitions, xpForDay } from '@/lib/data';
+import { useChoreBoard, useCurrencies, useEnvelopes, useFamilyMembers, useUnitDefinitions, xpForDay } from '@/lib/data';
 import { formatDateKeyUTC } from '@family-organizer/shared-core';
 import { formatBalances } from '@/lib/money-format';
 import { buildMemberTotalBalances, getPhotoUrl, toInitials, type DashboardFamilyMember } from '@/components/sync/dashboard/dashboard-utils';
@@ -49,21 +49,22 @@ export default function DashboardHeader({
     );
 
     const { data: unitDefinitions } = useUnitDefinitions();
+    const { main } = useCurrencies().data;
 
     const balanceText = useMemo(() => {
         if (!balMember) return null;
-        const balances = buildMemberTotalBalances(balMember);
+        const balances = buildMemberTotalBalances(balMember, main);
         if (Object.keys(balances).length === 0) return null;
         const formatted = formatBalances(balances, unitDefinitions);
         if (formatted === 'Empty') return null;
         return formatted;
-    }, [balMember, unitDefinitions]);
+    }, [balMember, main, unitDefinitions]);
 
     const balanceLabel = useMemo(() => {
         if (!balMember) return 'Balance';
-        const balances = buildMemberTotalBalances(balMember);
+        const balances = buildMemberTotalBalances(balMember, main);
         return Object.keys(balances).length > 1 ? 'Balances' : 'Balance';
-    }, [balMember]);
+    }, [balMember, main]);
 
     return (
         <header className="rounded-xl border border-slate-200 bg-white/95 p-4 shadow-sm">

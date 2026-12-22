@@ -24,6 +24,7 @@ import { Loader2 } from "lucide-react";
 
 // **** IMPORT UPDATED/RENAMED UTILITY FUNCTIONS ****
 import { requestFinance, setDefaultEnvelope, updateEnvelope, type Envelope, type UnitDefinition } from '@/lib/data';
+import { currencyLabel } from '@/lib/money';
 
 interface AddEditEnvelopeFormProps {
   isOpen: boolean;
@@ -31,9 +32,11 @@ interface AddEditEnvelopeFormProps {
   initialData?: Envelope | null; // Envelope data for editing
   memberId: string; // Needed for creating envelopes
   allMemberEnvelopes: Envelope[]; // Pass all envelopes for the member
-  // **** UPDATED Props: Receive unitDefinitions and the computed list ****
   unitDefinitions: UnitDefinition[];
-  allMonetaryCurrenciesInUse: string[];
+  /** What a goal starts in. */
+  mainCurrency: string;
+  /** The currencies a goal can be in, the main one first. */
+  moneyChoices: string[];
 }
 
 const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
@@ -43,30 +46,24 @@ const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
   memberId,
   allMemberEnvelopes,
   unitDefinitions,
-  allMonetaryCurrenciesInUse, // Use this for dropdown options
+  mainCurrency,
+  moneyChoices,
 }) => {
   const { toast } = useToast();
   const [envelopeName, setEnvelopeName] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [goalAmount, setGoalAmount] = useState<string>('');
-  const [goalCurrency, setGoalCurrency] = useState<string | undefined>(undefined);
+  // Nothing until one is chosen: the goal is then in the main currency.
+  const [chosenGoalCurrency, setGoalCurrency] = useState<string | undefined>(undefined);
+  const goalCurrency = chosenGoalCurrency ?? mainCurrency;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isEditMode = !!initialData;
 
-  // Create a map for quick lookup of unit definition details (like symbols)
-  const unitDefMap = useMemo(() => {
-    return new Map(unitDefinitions.map(def => [def.code.toUpperCase(), def]));
-  }, [unitDefinitions]);
-
-    // Prepare options for the goal currency dropdown using the computed list
-    const goalCurrencyOptions = useMemo(() => {
-      return allMonetaryCurrenciesInUse.map(code => {
-          const def = unitDefMap.get(code);
-          const label = def?.symbol ? `${code} (${def.symbol})` : (def?.name ? `${code} (${def.name})` : code);
-          return { value: code, label: label };
-      });
-      // No need to sort here if allMonetaryCurrenciesInUse is already sorted
-  }, [allMonetaryCurrenciesInUse, unitDefMap]);
+  // A goal set in a currency the family no longer uses keeps it.
+  const goalCurrencyOptions = useMemo(
+    () => (moneyChoices.includes(goalCurrency) ? moneyChoices : [...moneyChoices, goalCurrency]).map((code) => ({ value: code, label: currencyLabel(code, unitDefinitions) })),
+    [goalCurrency, moneyChoices, unitDefinitions]
+  );
 
   // Populate form when initialData changes (for edit mode)
   useEffect(() => {
@@ -89,15 +86,6 @@ const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
       setIsSubmitting(false);
     }
   }, [initialData, isEditMode, isOpen]); // Reset when modal opens/closes or data changes
-
-
-  // **** NEW Effect: Clear currency if amount is cleared ****
-  useEffect(() => {
-      // If the goal amount input is empty, automatically unset the currency
-      if (goalAmount.trim() === '') {
-          setGoalCurrency(undefined);
-      }
-  }, [goalAmount]); // Re-run only when goalAmount changes
 
 
   const handleDefaultChange = (checked: boolean) => {
@@ -138,15 +126,6 @@ const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
       toast({ title: "Validation Error", description: "Goal amount must be positive if set.", variant: "destructive" });
       return;
     }
-    if (parsedGoalAmount !== null && !goalCurrency) {
-       toast({ title: "Validation Error", description: "Please select a goal currency when setting an amount.", variant: "destructive" });
-       return;
-    }
-    // **** Updated check: Allow saving if amount is empty (parsedGoalAmount is null) even if currency *was* set ****
-    // The useEffect above handles clearing goalCurrency state if amount is empty.
-    // The previous validation `if (!parsedGoalAmount && goalCurrency)` is no longer needed because
-    // if `!parsedGoalAmount` is true, the `useEffect` should have already set `goalCurrency` to `undefined`.
-
     if (isEditMode && initialData?.isDefault && !isDefault && allMemberEnvelopes.length <= 1) {
          toast({
              title: "Action Denied",
@@ -270,14 +249,13 @@ const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
                   Goal Currency
                 </Label>
                 <Select
-                     value={goalCurrency} // Reflects state, which is cleared by effect if amount is empty
+                     value={goalAmount.trim() ? goalCurrency : ''}
                     onValueChange={setGoalCurrency}
                     // **** Disable if amount is empty OR submitting ****
                     disabled={isSubmitting || !goalAmount.trim()}
                     name="goal-currency"
                  >
-                    <SelectTrigger>
-                        {/* **** Adjust placeholder based on whether amount is set **** */}
+                    <SelectTrigger id="goal-currency">
                         <SelectValue placeholder={!goalAmount.trim() ? "Set amount first" : "Select currency..."} />
                     </SelectTrigger>
                     <SelectContent>
@@ -287,7 +265,6 @@ const AddEditEnvelopeForm: React.FC<AddEditEnvelopeFormProps> = ({
                               {option.label} {/* Display computed label with symbol/name */}
                             </SelectItem>
                         ))}
-                    {goalCurrencyOptions.length === 0 && <SelectItem value="none" disabled>No monetary currencies available</SelectItem>}
                     </SelectContent>
                  </Select>
 

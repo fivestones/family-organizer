@@ -4,7 +4,7 @@ import React, { useMemo } from 'react';
 import { ArrowRightLeft, Edit, Target, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import type { Envelope, ExchangeRate, UnitDefinition } from '@/lib/data';
+import { mainFirst, type Envelope, type ExchangeRate, type UnitDefinition } from '@/lib/data';
 import { goalProgress } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
 
@@ -13,6 +13,7 @@ interface EnvelopeItemProps {
     /** The only envelope a member has cannot be deleted. */
     isLastEnvelope: boolean;
     unitDefinitions: UnitDefinition[];
+    mainCurrency: string;
     rates: ExchangeRate[];
     onEdit: (envelopeId: string) => void;
     onTransfer: (sourceEnvelopeId: string) => void;
@@ -20,7 +21,7 @@ interface EnvelopeItemProps {
 }
 
 /** One envelope: what it holds, how far it is towards its goal, and what can be done with it. */
-export default function EnvelopeItem({ envelope, isLastEnvelope, unitDefinitions, rates, onEdit, onTransfer, onDelete }: EnvelopeItemProps) {
+export default function EnvelopeItem({ envelope, isLastEnvelope, unitDefinitions, mainCurrency, rates, onEdit, onTransfer, onDelete }: EnvelopeItemProps) {
     const hasGoal = Boolean(envelope.goalAmount && envelope.goalCurrency);
     const progress = useMemo(() => (hasGoal ? goalProgress(envelope, unitDefinitions, rates) : null), [hasGoal, envelope, unitDefinitions, rates]);
 
@@ -36,7 +37,7 @@ export default function EnvelopeItem({ envelope, isLastEnvelope, unitDefinitions
             </CardHeader>
             <CardContent className="space-y-2 pb-4">
                 <p className="text-sm text-muted-foreground">
-                    Balance: <span className="font-medium text-foreground" data-testid="envelope-balance">{formatBalances(envelope.balances, unitDefinitions)}</span>
+                    Balance: <span className="font-medium text-foreground" data-testid="envelope-balance">{formatBalances(mainFirst(envelope.balances, mainCurrency), unitDefinitions)}</span>
                 </p>
 
                 {hasGoal && progress && (

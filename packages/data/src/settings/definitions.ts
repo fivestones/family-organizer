@@ -51,6 +51,10 @@ export const SETTING_DEFINITIONS: { [K in SettingKey]: SettingDefinition<Setting
         decode: (stored) =>
             Array.isArray(stored) ? stored.filter((code): code is string => typeof code === 'string') : [...DEFAULT_ENABLED_CURRENCIES],
     },
+    mainCurrency: {
+        name: 'mainCurrency',
+        decode: (stored) => (typeof stored === 'string' && stored.trim() ? stored.trim().toUpperCase() : null),
+    },
     familyPhoto: {
         name: 'familyPhotoUrls',
         decode: decodeFamilyPhoto,

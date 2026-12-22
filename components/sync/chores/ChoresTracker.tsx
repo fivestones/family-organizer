@@ -38,7 +38,6 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
-import { applicableCurrencyCodes } from '@/lib/money';
 import {
     addChore as saveNewChore,
     assigneesOn, occurrencesBetween,
@@ -50,6 +49,7 @@ import {
     isDay,
     isDone,
     isHiddenFromDayList,
+    mainFirst,
     markRoutineMarker,
     planCountdowns,
     removeChore,
@@ -60,6 +60,7 @@ import {
     toggleChoreNotDone as saveNotDone,
     updateChore as saveChore,
     updateFamilyMember,
+    useCurrencies,
     useChoreBoard, usePaydayVersions, memberPeriods,
     useEnvelopes,
     useFamilyMembers,
@@ -150,6 +151,7 @@ function ChoresTracker({
     const gradeTypesResult = useGradeTypes({ enabled: pageMode === 'tasks' });
     const countdownSetting = useSetting('countdown');
     const unitsResult = useUnitDefinitions();
+    const { main: mainCurrency } = useCurrencies().data;
     // The day is drawn against the family's own day boundary, so it waits for the settings as it always has.
     const isLoading =
         membersResult.isLoading || boardResult.isLoading || taskSeriesResult.isLoading || familyDayState.isLoading || countdownSetting.isLoading || unitsResult.isLoading;
@@ -183,54 +185,10 @@ function ChoresTracker({
                         balances[memberId][upperCaseCurrency] = (balances[memberId][upperCaseCurrency] || 0) + amount;
                     });
                 });
+            balances[memberId] = mainFirst(balances[memberId], mainCurrency);
         });
         return balances;
-    }, [familyMembers, allEnvelopes]);
-
-    // +++ Compute Currency Data +++
-    const allMonetaryCurrenciesInUse = useMemo(() => {
-        // Use the utility function imported from currency-utils
-        // Pass *all* fetched envelopes here
-        return applicableCurrencyCodes(allEnvelopes, unitDefinitions);
-    }, [allEnvelopes, unitDefinitions]);
-
-    const currencyOptions = useMemo(() => {
-        const unitDefMap = new Map(unitDefinitions.map((def) => [def.code.toUpperCase(), def]));
-        const codes = new Set<string>();
-
-        // Add codes from definitions
-        unitDefinitions.forEach((def) => codes.add(def.code.toUpperCase()));
-        // Add codes from all monetary currencies found
-        allMonetaryCurrenciesInUse.forEach((code) => codes.add(code.toUpperCase()));
-
-        // Add common defaults like USD if defined or looks monetary
-        ['USD'].forEach((c) => {
-            const def = unitDefMap.get(c);
-            const isMonetary = def?.isMonetary ?? c.length === 3;
-            if (isMonetary || codes.has(c)) {
-                codes.add(c);
-            }
-        });
-
-        const sortedCodes = Array.from(codes).sort();
-
-        // Generate label including symbol/name from definitions
-        const optionsWithLabels = sortedCodes.map((code) => {
-            const def = unitDefMap.get(code);
-            const symbol = def?.symbol;
-            const name = def?.name;
-            let label = code;
-            if (symbol && name) label = `${code} (${symbol} - ${name})`;
-            else if (symbol) label = `${code} (${symbol})`;
-            else if (name) label = `${code} (${name})`;
-            return { value: code, label: label };
-        });
-
-        return [
-            ...optionsWithLabels,
-            { value: '__DEFINE_NEW__', label: 'Define New Unit...' }, // Add define new option
-        ];
-    }, [unitDefinitions, allMonetaryCurrenciesInUse]);
+    }, [familyMembers, allEnvelopes, mainCurrency]);
 
     // --- Countdown engine ---
     const countdownTimelines: CountdownPlan | null = useMemo(() => {
@@ -832,13 +790,12 @@ function ChoresTracker({
                                         <DialogHeader>
                                             <DialogTitle>Add New Chore</DialogTitle>
                                         </DialogHeader>
-                                        {/* Pass computed currencyOptions and other necessary props */}
+                                        
                                         <DetailedChoreForm
                                             familyMembers={familyMembers}
                                             onSave={(data) => void addChore(data)}
                                             initialDate={selectedDate} // Pass the selected date
                                             unitDefinitions={unitDefinitions} // Pass definitions
-                                            currencyOptions={currencyOptions} // Pass computed options
                                             availableChoreAnchors={chores}
                                             completions={completions}
                                             scheduleSettings={scheduleSettings}
@@ -1016,7 +973,6 @@ function ChoresTracker({
                             updateChore={updateChore}
                             updateChoreSchedule={updateChoreSchedule}
                             unitDefinitions={unitDefinitions}
-                            currencyOptions={currencyOptions}
                             canEditChores={isParent}
                             allChores={chores}
                             scheduleSettings={scheduleSettings}
@@ -1081,7 +1037,6 @@ function ChoresTracker({
                                 deleteChore={deleteChore}
                                 // Pass props needed for DetailedChoreForm within ChoreList's Dialog
                                 unitDefinitions={unitDefinitions}
-                                currencyOptions={currencyOptions}
                                 onEditTaskSeries={(seriesId: string) => setEditingTaskSeriesId(seriesId)}
                                 // +++ NEW PROPS +++
                                 currentUser={currentUser}

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { WhyNot } from './WhyNot';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import { useEnvelopes, useLedger } from '@/lib/data';
 
@@ -135,11 +136,12 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                     <Button variant="outline" onClick={() => close(false)} disabled={isSaving}>
                         Cancel
                     </Button>
-                    <Button onClick={save} disabled={!reward || !transactionId || isSaving}>
+                    <Button onClick={save} disabled={!reward || !transactionId || isSaving} aria-describedby="why-not-record-paid">
                         {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         Record as paid
                     </Button>
                 </DialogFooter>
+                <WhyNot id="why-not-record-paid" reason={isSaving ? null : !reward ? 'Choose the reward that was paid' : transactionId ? null : deposits.length > 0 ? 'Choose the deposit that paid it' : 'There is no deposit to match it to'} />
             </DialogContent>
         </Dialog>
     );

@@ -172,6 +172,9 @@ Use fake time for:
 - `FIN-030` `P1` `New (added)` E2E (env-gated): Parent finance-page smoke opens member allowance detail and withdraw modal on `/familyMemberDetail`.
 - `FIN-031` `P1` `New (added)` Unit: Allowance distribution retains the union of confirmed processed period IDs and suppresses them while an older live-query snapshot catches up.
 - `FIN-032` `P2` `New (added)` Unit/contract: Dashboard totals use only canonical envelope `balances`, ignore archived rows, and the schema cannot reintroduce legacy scalar `amount`/`currency` fields.
+- `FIN-033` `P0` `New (added)` Unit/integration: PowerSync main currency (chosen, most used in the ledger, device region), the currency a form starts on, and why a money button is disabled (`data-finance-currencies`, `money`, `data/finance`).
+- `FIN-034` `P0` `New (added)` DOM: PowerSync money page over a real local database: deposits into any envelope, one-currency withdrawals and transfers, waiting for this device's own deposit, combined balance, history and the main currency setting (`sync-money`).
+- `FIN-035` `P0` `New (added)` E2E, three browsers: `e2e-sync/money.spec.ts` covers new households in three regions, two devices, a whole withdrawal of $13.63, a held-back balance, and the payday page without debugging controls.
 
 ## G. Files and uploads
 

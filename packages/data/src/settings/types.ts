@@ -25,6 +25,8 @@ export interface SettingValues {
     householdTimeZone: string | null;
     countdown: CountdownSettings;
     enabledCurrencies: string[];
+    /** The currency every money form starts from. `null` until a parent chooses one: `useCurrencies` works it out. */
+    mainCurrency: string | null;
     /** `null` when the family has no photo. */
     familyPhoto: FamilyPhotoUrls | null;
     dashboardTheme: DashboardTheme;

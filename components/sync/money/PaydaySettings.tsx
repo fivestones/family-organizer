@@ -20,6 +20,7 @@ import {
     unitPrecision,
     upcomingCycles,
     useAllowanceBoard,
+    useCurrencies,
     useFamilyMembers,
     useSettlementConnection,
     useUnitDefinitions,
@@ -29,6 +30,8 @@ import {
     type FamilyMember,
 } from '@/lib/data';
 import { useFamilyDay } from '../useFamilyDay';
+import { whyNotAmount } from './why-not';
+import { WhyNot } from './WhyNot';
 
 const label = (day: string) => formatDay(day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const field = 'grid gap-1.5 text-sm font-medium';
@@ -55,11 +58,14 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
     const { toast } = useToast();
     const { connected } = useSettlementConnection();
     const { data: units } = useUnitDefinitions();
+    const { main } = useCurrencies().data;
     const current = board.paydays.at(-1);
     const terms = board.terms.filter((t) => t.memberId === member?.id).at(-1);
     const [own, setOwn] = useState(!!terms?.schedule);
     const [amount, setAmount] = useState(terms?.amount?.toString() ?? '');
-    const [unit, setUnit] = useState(terms?.unit ?? '');
+    // The main currency, until this person's allowance says or someone types another.
+    const [typedUnit, setUnit] = useState(terms?.unit ?? null);
+    const unit = typedUnit ?? main;
     const [effective, setEffective] = useState(today);
     const [schedule, setSchedule] = useState<AllowanceSchedule>(terms?.schedule ?? current ?? suggestedPayday(today));
     const [busy, setBusy] = useState(false);
@@ -122,6 +128,7 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
               })
             : [];
     const gap = !!member && !!active && active.startDate > from;
+    const whyNot = member && amount.trim() && Number(amount) !== 0 ? (unit.trim() ? whyNotAmount(amount, unit.trim(), units) : 'Choose a currency') : null;
     const save = async () => {
         setBusy(true);
         try {
@@ -287,13 +294,15 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                     !Number.isInteger(schedule.delayDays) ||
                     schedule.delayDays < 0 ||
                     schedule.delayDays > 366 ||
-                    (member && ((!!Number(amount) && !unit.trim()) || Number(amount) < 0))
+                    whyNot !== null
                 }
                 onClick={save}
+                aria-describedby={whyNot ? 'payday-why-not' : undefined}
             >
                 {busy ? 'Saving…' : member ? 'Save allowance' : 'Save family payday'}
             </Button>
             {!connected && <p className="text-sm text-muted-foreground">Connect to save changes.</p>}
+            {whyNot && <WhyNot id="payday-why-not" reason={whyNot} className="justify-start sm:justify-start" />}
         </section>
     );
 }

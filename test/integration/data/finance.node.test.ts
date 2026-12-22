@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensureFirstEnvelope, findExchangeRate, requestFinance, setDefaultEnvelope, updateEnvelope, type Envelope, type Principal } from '@family-organizer/data';
-import { readEnvelopes, readLedger, toEnvelopes } from '@family-organizer/data/finance/reads';
+import { readArrived } from '@family-organizer/data/finance/awaited';
+import { readCurrencyUses, readEnvelopes, readLedger, toEnvelopes } from '@family-organizer/data/finance/reads';
 import { OfflineError, ServerRefusedError } from '@family-organizer/data/powersync/server';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
@@ -27,6 +28,40 @@ afterEach(async () => {
 
 const onServer = async <Row = Record<string, any>>(text: string, params: unknown[] = []) => (await server.sql.query<Row>(text, params as any[])).rows;
 const envelopesOn = async (device: TestDevice, memberId?: string): Promise<Envelope[]> => toEnvelopes(await readEnvelopes(device.device.db, memberId));
+
+describe('what the ledger says of the family\'s currencies', () => {
+    it('counts the entries that moved something, and not the row an envelope opens with', async () => {
+        const device = await home.deviceFor(parent, { online: true });
+        const savings = await ensureFirstEnvelope(ELI);
+        const spending = await requestFinance<string>({ operation: 'create-envelope', familyMemberId: ELI, name: 'Spending', isDefault: false });
+        await home.sync(device);
+        expect(await readCurrencyUses(device.device.db)).toEqual([]);
+
+        await requestFinance({ operation: 'deposit', envelopeId: savings, amount: 5, currency: 'GBP' });
+        await requestFinance({ operation: 'deposit', envelopeId: savings, amount: 9, currency: 'EUR' });
+        await requestFinance({ operation: 'transfer', sourceEnvelopeId: savings, destinationEnvelopeId: spending, amount: 2, currency: 'GBP' });
+        await home.sync(device);
+        const uses = await readCurrencyUses(device.device.db);
+        expect(uses.map((use) => [use.currency, use.entries])).toEqual([['EUR', 1], ['GBP', 3]]);
+        expect(uses.every((use) => use.latest.startsWith('20'))).toBe(true);
+    });
+});
+
+describe('money that has been moved and has not arrived', () => {
+    it('is known by the ledger row the server answered with, which comes in the same delivery as the balance', async () => {
+        const device = await home.deviceFor(parent, { online: true });
+        const savings = await ensureFirstEnvelope(ELI);
+        await home.sync(device);
+
+        const row = await requestFinance<string>({ operation: 'deposit', envelopeId: savings, amount: 5, currency: 'GBP' });
+        expect(await readArrived(device.device.db, [row])).toEqual([]);
+        expect((await envelopesOn(device, ELI))[0]!.balances).toEqual({});
+        await home.sync(device);
+        expect(await readArrived(device.device.db, [row, 'another'])).toEqual([row]);
+        expect((await envelopesOn(device, ELI))[0]!.balances).toEqual({ GBP: 5 });
+        expect(await readArrived(device.device.db, [])).toEqual([]);
+    });
+});
 
 describe('a member\'s envelopes', () => {
     it('are made by the server and arrive on the device with what they hold and which is the default', async () => {

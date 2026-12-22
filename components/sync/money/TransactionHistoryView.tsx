@@ -225,7 +225,8 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
 
     // Get unique currencies for the filter dropdown
     const availableCurrencies = useMemo(() => {
-        const currencies = new Set(processedTransactions.map((tx) => tx.currency));
+        // The row an envelope opens with is in no currency in particular.
+        const currencies = new Set(processedTransactions.filter((tx) => tx.transactionType !== 'init').map((tx) => tx.currency));
         return Array.from(currencies).sort();
     }, [processedTransactions]);
 
@@ -303,17 +304,17 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
                                     <li key={tx.id} className="flex items-center space-x-4 border-b pb-3 last:border-b-0">
                                         {/* Amount Display */}
                                         <div className="flex-shrink-0 w-24 text-right pr-2">
-                                            {' '}
-                                            {/* Slightly wider, right align */}
-                                            {/* **** Display the full formatted string **** */}
-                                            <span className={`text-lg font-semibold ${colorClass}`}>
-                                                {' '}
-                                                {/* Adjusted size slightly */}
-                                                {/* Show sign only if NOT the specially styled intra-member transfer */}
-                                                {!isIntraMemberTransfer && tx.amount !== 0 ? (tx.amount > 0 ? '+' : '') : ''}
-                                                {formattedAmountString}
-                                            </span>
-                                            <span className="text-xs text-muted-foreground block">{tx.currency}</span>
+                                            {/* An envelope's opening row moved nothing, so it shows no amount in a currency nobody chose */}
+                                            {tx.transactionType !== 'init' && (
+                                                <>
+                                                    <span className={`text-lg font-semibold ${colorClass}`}>
+                                                        {/* Show sign only if NOT the specially styled intra-member transfer */}
+                                                        {!isIntraMemberTransfer && tx.amount > 0 ? '+' : ''}
+                                                        {formattedAmountString}
+                                                    </span>
+                                                    <span className="text-xs text-muted-foreground block">{tx.currency}</span>
+                                                </>
+                                            )}
                                         </div>
                                         {/* Details Display */}
                                         <div className="flex-grow">

@@ -1,5 +1,5 @@
-import type { Envelope, ExchangeRate } from '@family-organizer/data';
-import { findExchangeRate } from '@family-organizer/data';
+import type { Envelope, ExchangeRate, UnitDefinition as DefinedUnit } from '@family-organizer/data';
+import { currencyName, findExchangeRate, isMoney, roundAmount, unitPrecision } from '@family-organizer/data';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 
 // Sums over money, for the screens of the app on PowerSync. Each takes what a screen has already read — envelopes,
@@ -11,26 +11,31 @@ export const RATE_FRESH_FOR_MS = 2 * 60 * 60 * 1000;
 /** How long to wait before asking for the same pair again. */
 export const RATE_REFRESH_RETRY_MS = 10 * 60 * 1000;
 
-const isMonetary = (code: string, units: ReadonlyMap<string, UnitDefinition>): boolean => units.get(code.toUpperCase())?.isMonetary ?? code.length === 3;
-const byCode = (unitDefinitions: readonly UnitDefinition[]) => new Map(unitDefinitions.map((definition) => [definition.code.toUpperCase(), definition]));
+const definitionOf = <Unit extends { code: string }>(code: string, units: readonly Unit[]): Unit | undefined => units.find((unit) => unit.code.toUpperCase() === code.toUpperCase());
 
-function codesIn(envelopes: ReadonlyArray<Pick<Envelope, 'balances'>>, unitDefinitions: readonly UnitDefinition[]): Set<string> {
-    const codes = new Set(unitDefinitions.map((definition) => definition.code.toUpperCase()));
-    for (const envelope of envelopes) for (const code of Object.keys(envelope.balances ?? {})) codes.add(code.toUpperCase());
-    return codes;
+/** A currency or unit in a list to choose from: `USD ($ - US Dollar)`, or `GBP (British Pound)` for one nobody has defined. */
+export function currencyLabel(code: string, units: readonly DefinedUnit[], locale?: string): string {
+    const symbol = definitionOf(code, units)?.symbol;
+    const name = currencyName(code, units, locale);
+    if (name === code) return symbol ? `${code} (${symbol})` : code;
+    return symbol ? `${code} (${symbol} - ${name})` : `${code} (${name})`;
 }
 
-/** Every currency in use, defined or held, that is money and not a count of something. */
-export function monetaryCurrencies(envelopes: ReadonlyArray<Pick<Envelope, 'balances'>>, unitDefinitions: readonly UnitDefinition[]): string[] {
-    const units = byCode(unitDefinitions);
-    return Array.from(codesIn(envelopes, unitDefinitions))
-        .filter((code) => isMonetary(code, units))
-        .sort();
+/** What a job pays, as people write it: £4, or £4.50. */
+export function formatReward(amount: number, code: string, units: readonly UnitDefinition[]): string {
+    if (!Number.isInteger(amount)) return formatBalances({ [code]: amount }, [...units]);
+    const definition = definitionOf(code, units);
+    if (definition) return formatBalances({ [code]: amount }, [{ ...definition, decimalPlaces: 0 }]);
+    try {
+        return new Intl.NumberFormat(undefined, { style: 'currency', currency: code, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+    } catch {
+        return `${amount} ${code}`;
+    }
 }
 
-/** Every currency and unit in use, defined or held, with the dollar always among them. */
-export function applicableCurrencyCodes(envelopes: ReadonlyArray<Pick<Envelope, 'balances'>>, unitDefinitions: readonly UnitDefinition[]): string[] {
-    return Array.from(codesIn(envelopes, unitDefinitions).add('USD')).sort();
+/** What an envelope holds of a currency, as its unit counts it, which is what the screen shows and the server goes by. */
+export function heldIn(envelope: Pick<Envelope, 'balances'>, code: string, units: readonly DefinedUnit[]): number {
+    return roundAmount(envelope.balances?.[code] ?? 0, unitPrecision(code, units));
 }
 
 /** What a set of envelopes holds in all, by currency. */
@@ -41,33 +46,29 @@ export function totalBalances(envelopes: ReadonlyArray<Pick<Envelope, 'balances'
 }
 
 export interface CombinedBalance {
-    /** Everything that could be converted, in the display currency. */
-    combinedTotal: number;
-    /** One line for each monetary balance, for the breakdown. */
+    /** All the money, in the display currency, or `null` when some of it has no rate: part of a total is not a total. */
+    total: number | null;
+    /** One line for each balance that is money, for the breakdown. */
     lines: string[];
-    /** Balances left out of the total: units that are not money, and money with no usable rate. */
-    separateBalances: Record<string, number>;
+    /** The currencies there is no rate for. */
+    unrated: string[];
     /** Pairs whose rate is missing or old, as `FROM>TO`. Worth asking the server about once. */
     pairsNeedingRefresh: string[];
 }
 
 /**
- * A member's balances as one figure in a chosen currency. A balance that cannot be converted — stars, or money
- * nobody has a rate for — is never dropped: it is left out of the total and listed apart.
+ * A member's money as one figure in a chosen currency. It is all of the money or no figure at all, and says which
+ * currency has no rate. A count of something, such as stars, is no part of it.
  */
-export function combineBalances(input: { totalBalances: Readonly<Record<string, number>>; displayCurrency: string; unitDefinitions: readonly UnitDefinition[]; rates: readonly ExchangeRate[]; now?: Date }): CombinedBalance {
+export function combineBalances(input: { totalBalances: Readonly<Record<string, number>>; displayCurrency: string; unitDefinitions: readonly DefinedUnit[]; rates: readonly ExchangeRate[]; now?: Date }): CombinedBalance {
     const { displayCurrency, unitDefinitions, rates } = input;
     const now = (input.now ?? new Date()).getTime();
-    const units = byCode(unitDefinitions);
     const definitions = [...unitDefinitions];
-    const result: CombinedBalance = { combinedTotal: 0, lines: [], separateBalances: {}, pairsNeedingRefresh: [] };
+    const result: CombinedBalance = { total: null, lines: [], unrated: [], pairsNeedingRefresh: [] };
+    let total = 0;
 
     for (const [code, amount] of Object.entries(input.totalBalances)) {
-        if (amount === 0) continue;
-        if (!isMonetary(code, units)) {
-            result.separateBalances[code] = amount;
-            continue;
-        }
+        if (amount === 0 || !isMoney(code, unitDefinitions)) continue;
         const same = code.toUpperCase() === displayCurrency.toUpperCase();
         const found = findExchangeRate(rates, code, displayCurrency);
         const old = !same && (!found || !found.fetchedAt || now - new Date(found.fetchedAt).getTime() > RATE_FRESH_FOR_MS);
@@ -75,14 +76,15 @@ export function combineBalances(input: { totalBalances: Readonly<Record<string, 
 
         const original = formatBalances({ [code]: amount }, definitions);
         if (!found) {
-            result.separateBalances[code] = amount;
+            result.unrated.push(code);
             result.lines.push(`${original} (rate to ${displayCurrency} unavailable)`);
             continue;
         }
         const converted = amount * found.rate;
-        result.combinedTotal += converted;
+        total += converted;
         result.lines.push(`${formatBalances({ [displayCurrency]: converted }, definitions)} ${same ? `already in ${displayCurrency}` : `from ${original}`}`);
     }
+    if (result.unrated.length === 0) result.total = total;
     return result;
 }
 
@@ -101,16 +103,15 @@ export interface GoalProgress {
 }
 
 /** How far an envelope is towards its goal, counting whatever of its money can be turned into the goal's currency. */
-export function goalProgress(envelope: Pick<Envelope, 'balances' | 'goalAmount' | 'goalCurrency'>, unitDefinitions: readonly UnitDefinition[], rates: readonly ExchangeRate[]): GoalProgress {
+export function goalProgress(envelope: Pick<Envelope, 'balances' | 'goalAmount' | 'goalCurrency'>, unitDefinitions: readonly DefinedUnit[], rates: readonly ExchangeRate[]): GoalProgress {
     const result: GoalProgress = { totalValueInGoalCurrency: null, percentage: null, errors: [] };
     if (!envelope.goalAmount || envelope.goalAmount <= 0 || !envelope.goalCurrency) {
         result.errors.push('Envelope does not have a valid savings goal set.');
         return result;
     }
-    const units = byCode(unitDefinitions);
     let total = 0;
     for (const [code, amount] of Object.entries(envelope.balances ?? {})) {
-        if (amount === 0 || !isMonetary(code, units)) continue;
+        if (amount === 0 || !isMoney(code, unitDefinitions)) continue;
         const found = findExchangeRate(rates, code, envelope.goalCurrency);
         if (found) total += amount * found.rate;
         else result.errors.push(`Could not find exchange rate from ${code} to ${envelope.goalCurrency}.`);

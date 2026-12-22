@@ -53,6 +53,7 @@ import {
     type TaskWorkflowState,
     type UnitDefinition,
 } from '@/lib/data';
+import { formatReward } from '@/lib/money';
 import CountdownPill from './CountdownPill';
 
 export const TASK_SERIES_EXPANSION_STORAGE_KEY = 'family-organizer:task-series-expansion:v1';
@@ -82,7 +83,6 @@ interface ChoreListProps {
     updateChoreSchedule: (choreId: string, patch: ChoreSchedulePatch) => Promise<void>;
     deleteChore: (choreId: string) => Promise<void>;
     unitDefinitions: readonly UnitDefinition[];
-    currencyOptions: { value: string; label: string }[];
     onEditTaskSeries?: (seriesId: string) => void;
     /** Who is signed in. */
     currentUser: FamilyMember | null;
@@ -158,7 +158,6 @@ function ChoreList({
     updateChoreSchedule,
     deleteChore,
     unitDefinitions,
-    currencyOptions,
     onEditTaskSeries,
     // +++ NEW PROPS +++
     currentUser,
@@ -960,7 +959,7 @@ function ChoreList({
                                         {timing.label}
                                     </span>
                                 ) : null}
-                                <span className="text-xs text-muted-foreground">{fixed ? <strong className="text-emerald-700 dark:text-emerald-300">{chore.rewardCurrency} {chore.rewardAmount}{completerIdActual && ' · Won by '+completerName}{payday ? ' · Ready '+formatDay(payday,{weekday:'short',month:'short',day:'numeric'}) : ' · Payday not set'}{completionsOf(chore).some(c=>c.dateDue===formattedSelectedDate && beaten.has(c.id)) && ' · Earlier claim wins'}</strong> : <>XP: {chore.weight ?? 0}</>}</span>
+                                <span className="text-xs text-muted-foreground">{fixed ? <strong className="text-emerald-700 dark:text-emerald-300">{formatReward(chore.rewardAmount!, chore.rewardCurrency!, unitDefinitions)}{completerIdActual && ' · Won by '+completerName}{payday ? ' · Ready '+formatDay(payday,{weekday:'short',month:'short',day:'numeric'}) : ' · Payday not set'}{completionsOf(chore).some(c=>c.dateDue===formattedSelectedDate && beaten.has(c.id)) && ' · Earlier claim wins'}</strong> : <>XP: {chore.weight ?? 0}</>}</span>
                                 {/* Countdown pills — today only: a countdown for another day means nothing. */}
                                 {(() => {
                                     if (!selectedDateIsToday) return null;
@@ -1353,7 +1352,6 @@ function ChoreList({
                             initialChore={editingChore}
                             initialDate={selectedDate} // Pass selectedDate
                             unitDefinitions={unitDefinitions}
-                            currencyOptions={currencyOptions}
                             availableChoreAnchors={allChores}
                             completions={completions}
                             scheduleSettings={scheduleSettings}

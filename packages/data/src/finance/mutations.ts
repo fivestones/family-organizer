@@ -4,6 +4,7 @@ import { mutate } from '../powersync/mutate';
 import { readRow, updateRow } from '../powersync/rows';
 import { askServer, waitUntilSent } from '../powersync/server';
 import { first, sqlFor } from '../powersync/sql';
+import { awaitBalances } from './awaited';
 import type { ExchangeRate, FinanceRequest, FinanceResult } from './types';
 
 // Money is changed by asking the server, as the signed-in person. It needs a connection; what it changes arrives
@@ -11,7 +12,9 @@ import type { ExchangeRate, FinanceRequest, FinanceResult } from './types';
 
 /** Asks the server to carry out one change to money. Rejects with its reason when it will not, or when it cannot be reached. */
 export async function requestFinance<Result extends FinanceResult = FinanceResult>(request: FinanceRequest): Promise<Result> {
-    const answer = await askServer<{ result: Result }>(currentDevice(), '/api/finance/mutations', { method: 'POST', body: request });
+    const device = currentDevice();
+    const answer = await askServer<{ result: Result }>(device, '/api/finance/mutations', { method: 'POST', body: request });
+    awaitBalances(device, request, answer.result);
     return answer.result;
 }
 

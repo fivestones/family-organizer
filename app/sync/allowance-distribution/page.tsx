@@ -20,9 +20,12 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/components/ui/use-toast';
+import { formatReward } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
+import { isTimeMachineEnabled } from '@/lib/time-machine-config';
 import PeriodBreakdown from '@/components/sync/money/PeriodBreakdown';
 import SettledPeriodReview from '@/components/sync/money/SettledPeriodReview';
+import { WhyNot } from '@/components/sync/money/WhyNot';
 import RewardAlreadyPaidDialog, { type UnpaidReward } from '@/components/sync/money/RewardAlreadyPaidDialog';
 import { getAllowanceAmountWarning, type AllowanceAmountWarning } from '@/lib/allowance-distribution-state';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -38,12 +41,14 @@ import {
     isOfflineError,
     isStaleSettlement,
     linkAllowanceReward,
+    mainFirst,
     newId,
     reviewAllowance,
     roundAmount,
     settleAllowance,
     unitPrecision,
     useAllowanceBoard,
+    useCurrencies,
     useFamilyMembers,
     useSettlementConnection,
     useUnitDefinitions,
@@ -113,6 +118,7 @@ interface PeriodPlan {
 
 const periodKey = (review: BoardReview) => `${review.memberId}:${review.periodStart}`;
 const isDebitPlan = (plan: PeriodPlan) => plan.amountInUnit < 0 || Object.values(plan.other).some((amount) => amount < 0);
+const NEEDS_CONNECTION = 'Paying needs a connection';
 const isEmptyPlan = (plan: PeriodPlan) => plan.amountInUnit === 0 && Object.values(plan.other).every((amount) => amount === 0);
 
 function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, periodEnd: Day) {
@@ -164,6 +170,9 @@ export default function AllowanceDistributionPage() {
     const memberQuery = useFamilyMembers();
     const boardQuery = useAllowanceBoard(simulatedDay, { enabled: /^\d{4}-\d{2}-\d{2}$/.test(simulatedDay) });
     const { data: unitDefinitions } = useUnitDefinitions();
+    const { main: mainCurrency } = useCurrencies().data;
+    /** Several currencies in one line, the family's main one first. */
+    const moneyText = (amounts: UnitAmounts) => formatBalances(mainFirst(amounts, mainCurrency), unitDefinitions);
     const connection = useSettlementConnection();
     const isDataLoading = memberQuery.isLoading || boardQuery.isLoading || isTodayLoading;
     const dataError = memberQuery.error || boardQuery.error;
@@ -194,7 +203,7 @@ export default function AllowanceDistributionPage() {
                 boardQuery.data.terms.filter((t) => t.memberId === member.id),
                 simulatedDay
             );
-            const unit = terms?.unit ?? reviews.find((r) => r.unit)?.unit ?? reviews.flatMap((r) => Object.keys(r.due))[0] ?? '';
+            const unit = terms?.unit ?? reviews.find((r) => r.unit)?.unit ?? reviews.flatMap((r) => Object.keys(r.due))[0] ?? mainCurrency;
             results.push({
                 member,
                 unit,
@@ -205,7 +214,7 @@ export default function AllowanceDistributionPage() {
             });
         }
         return results;
-    }, [isDataLoading, memberQuery.data, boardQuery.data, precision, simulatedDay]);
+    }, [isDataLoading, mainCurrency, memberQuery.data, boardQuery.data, precision, simulatedDay]);
 
     /** The figure a period's box starts at, in the member's currency: the chore share, or a correction's difference. */
     const calculatedFor = useCallback(
@@ -289,7 +298,7 @@ export default function AllowanceDistributionPage() {
     };
 
     const movedText = (moved: UnitAmounts) =>
-        formatBalances(Object.fromEntries(Object.entries(moved).map(([unit, amount]) => [unit, Math.abs(amount)])), unitDefinitions);
+        moneyText(Object.fromEntries(Object.entries(moved).map(([unit, amount]) => [unit, Math.abs(amount)])));
     const tookBack = (moved: UnitAmounts) => Object.values(moved).some((amount) => amount < 0);
 
     const handleSkipPeriod = (allowance: MemberAllowance, review: BoardReview) => {
@@ -410,7 +419,7 @@ export default function AllowanceDistributionPage() {
         const totals: UnitAmounts = {};
         for (const row of rows)
             for (const [unit, amount] of Object.entries(row.amounts)) totals[unit] = roundAmount((totals[unit] ?? 0) + amount, precision(unit));
-        return formatBalances(totals, unitDefinitions);
+        return moneyText(totals);
     };
     const payGroup = async (rows: typeof queue) => {
         setPayingGroup(true);
@@ -425,7 +434,7 @@ export default function AllowanceDistributionPage() {
         setPendingConfirmation({
             title: 'Confirm payments',
             description:
-                checked.map((r) => r.allowance.member.name + ' · ' + formatBalances(r.amounts, unitDefinitions) + (r.edited ? ' (edited)' : '')).join(' / ') +
+                checked.map((r) => r.allowance.member.name + ' · ' + moneyText(r.amounts) + (r.edited ? ' (edited)' : '')).join(' / ') +
                 '. Total ' +
                 sum(checked) +
                 '. Each recipient is processed separately.',
@@ -440,40 +449,46 @@ export default function AllowanceDistributionPage() {
         const isDebit = isDebitPlan(plan);
         const isBusy = processingMemberId === member.id;
         const label = review.kind === 'new' ? 'Period' : 'Correction';
+        // A period never settled with nothing to pay waits; a correction that nets to nothing can still be closed.
+        const reason = offline ? NEEDS_CONNECTION : !plan.valid ? 'Enter an amount' : review.kind === 'new' && isEmptyPlan(plan) ? 'Nothing to pay' : null;
+        const reasonId = `why-not-${periodKey(review)}`;
         return (
-            <div className="flex items-center gap-1 justify-end">
-                <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden h-8">
-                    <span className="pl-1.5 pr-0.5 text-sm font-semibold">{unit}</span>
-                    <Input
-                        id={`periodAmount-${periodKey(review)}`}
-                        type="number"
-                        step={10 ** -precision(unit)}
-                        value={review.unit ? typedFor(review, unit) : plan.amountInUnit}
-                        onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
-                        className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
-                        disabled={locked || !review.unit}
-                        aria-label={`${label} amount for the period ending ${review.periodEnd}`}
-                    />
+            <div className="space-y-1">
+                <div className="flex items-center gap-1 justify-end">
+                    <div className="flex items-center bg-white dark:bg-gray-900 border rounded-md overflow-hidden h-8">
+                        <span className="pl-1.5 pr-0.5 text-sm font-semibold">{unit}</span>
+                        <Input
+                            id={`periodAmount-${periodKey(review)}`}
+                            type="number"
+                            step={10 ** -precision(unit)}
+                            value={review.unit ? typedFor(review, unit) : plan.amountInUnit}
+                            onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
+                            className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
+                            disabled={locked || !review.unit}
+                            aria-label={`${label} amount for the period ending ${review.periodEnd}`}
+                        />
+                    </div>
+                    <Button
+                        size="sm"
+                        className="h-8"
+                        onClick={() => handleSettlePeriod(allowance, review)}
+                        disabled={locked || reason !== null}
+                        aria-describedby={reasonId}
+                        variant={isDebit ? 'destructive' : 'default'}
+                    >
+                        {isBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : isDebit ? (
+                            <TrendingDown className="h-4 w-4" />
+                        ) : (
+                            <DollarSign className="h-4 w-4" />
+                        )}
+                        <span className="sr-only">
+                            {isDebit ? 'Withdraw' : 'Deposit'} {label}
+                        </span>
+                    </Button>
                 </div>
-                <Button
-                    size="sm"
-                    className="h-8"
-                    onClick={() => handleSettlePeriod(allowance, review)}
-                    // A period never settled with nothing to pay waits; a correction that nets to nothing can still be closed.
-                    disabled={locked || offline || !plan.valid || (review.kind === 'new' && isEmptyPlan(plan))}
-                    variant={isDebit ? 'destructive' : 'default'}
-                >
-                    {isBusy ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : isDebit ? (
-                        <TrendingDown className="h-4 w-4" />
-                    ) : (
-                        <DollarSign className="h-4 w-4" />
-                    )}
-                    <span className="sr-only">
-                        {isDebit ? 'Withdraw' : 'Deposit'} {label}
-                    </span>
-                </Button>
+                {reason && <WhyNot id={reasonId} reason={reason} className="min-h-0 justify-end text-xs" />}
             </div>
         );
     };
@@ -538,31 +553,33 @@ export default function AllowanceDistributionPage() {
                 )}
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                     <h1 className="text-3xl font-bold">Allowance Distribution</h1>
-                    <div className="flex items-center gap-2">
-                        <Label htmlFor="simulated-date" className="whitespace-nowrap">
-                            Simulated Date:
-                        </Label>
-                        <Popover>
-                            <PopoverTrigger asChild>
-                                <Button variant={'outline'} className={cn('w-[200px] justify-start text-left font-normal')}>
-                                    <CalendarIcon className="mr-2 h-4 w-4" />
-                                    {format(onLocalClock(simulatedDay), 'PPP')}
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0">
-                                <Calendar
-                                    mode="single"
-                                    selected={onLocalClock(simulatedDay)}
-                                    onSelect={(date) => {
-                                        setSelected([]);
-                                        setResults({});
-                                        chooseSimulatedDay(date ? wallClock(date).day : today);
-                                    }}
-                                    initialFocus
-                                />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
+                    {isTimeMachineEnabled() && (
+                        <div className="flex items-center gap-2">
+                            <Label htmlFor="simulated-date" className="whitespace-nowrap">
+                                Simulated Date:
+                            </Label>
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                    <Button variant={'outline'} className={cn('w-[200px] justify-start text-left font-normal')}>
+                                        <CalendarIcon className="mr-2 h-4 w-4" />
+                                        {format(onLocalClock(simulatedDay), 'PPP')}
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0">
+                                    <Calendar
+                                        mode="single"
+                                        selected={onLocalClock(simulatedDay)}
+                                        onSelect={(date) => {
+                                            setSelected([]);
+                                            setResults({});
+                                            chooseSimulatedDay(date ? wallClock(date).day : today);
+                                        }}
+                                        initialFocus
+                                    />
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                    )}
                 </div>
 
                 {!showLoading && !dataError && (queue.length > 0 || Object.keys(results).length > 0) && (
@@ -597,7 +614,7 @@ export default function AllowanceDistributionPage() {
                                                         </span>
                                                     </span>
                                                 </label>
-                                                <span className="font-semibold tabular-nums">{formatBalances(amounts, unitDefinitions)}</span>
+                                                <span className="font-semibold tabular-nums">{moneyText(amounts)}</span>
                                                 <a className="text-sm underline underline-offset-4" href={'#pay-' + id}>
                                                     Review
                                                 </a>
@@ -613,14 +630,19 @@ export default function AllowanceDistributionPage() {
                                     >
                                         {checked.length === queue.length ? 'Clear selection' : 'Select all'}
                                     </Button>
-                                    <Button disabled={locked || offline || !checked.length} onClick={confirmGroup}>
-                                        {payingGroup
-                                            ? 'Paying…'
-                                            : checked.some((r) => results[r.allowance.member.id]?.ok === false)
-                                              ? 'Review retry'
-                                              : 'Review payments'}
-                                        {checked.length ? ' · ' + sum(checked) : ''}
-                                    </Button>
+                                    <div className="space-y-1">
+                                        <Button disabled={locked || offline || !checked.length} onClick={confirmGroup} aria-describedby="why-not-review-payments">
+                                            {payingGroup
+                                                ? 'Paying…'
+                                                : checked.some((r) => results[r.allowance.member.id]?.ok === false)
+                                                  ? 'Review retry'
+                                                  : 'Review payments'}
+                                            {checked.length ? ' · ' + sum(checked) : ''}
+                                        </Button>
+                                        {!locked && (offline || !checked.length) && (
+                                            <WhyNot id="why-not-review-payments" reason={offline ? NEEDS_CONNECTION : 'Choose who to pay'} className="min-h-0 justify-end text-xs" />
+                                        )}
+                                    </div>
                                 </div>
                             </>
                         )}
@@ -647,7 +669,7 @@ export default function AllowanceDistributionPage() {
                     >
                         <CloudOff className="h-4 w-4 flex-shrink-0" />
                         <span>
-                            Paying needs a connection. Chores ticked here are kept
+                            Paying needs a connection. Chores checked off here are kept
                             {connection.pendingChanges > 0
                                 ? `, ${connection.pendingChanges === 1 ? 'one change is' : `${connection.pendingChanges} changes are`} waiting to send,`
                                 : ''}{' '}
@@ -663,7 +685,7 @@ export default function AllowanceDistributionPage() {
                 )}
                 {boardQuery.data.unscheduled.map((item) => (
                     <a key={item.choreId + item.day} className="block rounded-lg border border-amber-300 p-4 text-sm" href="/settings#family-payday">
-                        {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {item.unit} {item.amount} —{' '}
+                        {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {formatReward(item.amount, item.unit, unitDefinitions)} —{' '}
                         <u>Choose a payday covering {item.day}</u>
                     </a>
                 ))}
@@ -710,6 +732,15 @@ export default function AllowanceDistributionPage() {
                             const displayTotal = allowance ? roundAmount(totals.inUnit, precision(unit)).toFixed(precision(unit)) : '0.00';
                             const hasOtherUnits = Object.values(totals.other).some((amount) => amount !== 0);
                             const hasOtherFixed = Object.keys(totals.fixedOther).length > 0;
+                            const whyNotTogether = offline
+                                ? NEEDS_CONNECTION
+                                : together.length === 0
+                                  ? periods.some((review) => review.kind !== 'new' || review.state === 'due')
+                                      ? 'Review and pay these one at a time'
+                                      : 'No period is ready to pay yet'
+                                  : parseFloat(displayTotal || '0') === 0 && !hasOtherUnits
+                                    ? 'Nothing to pay'
+                                    : null;
 
                             const terms = versionOn(
                                 boardQuery.data.terms.filter((t) => t.memberId === member.id),
@@ -754,7 +785,7 @@ export default function AllowanceDistributionPage() {
                                                             .map((s) => (
                                                                 <p key={s.id}>
                                                                     {dateRange(s.periodStart, s.periodEnd)} · {s.revision ? 'Correction · ' : ''}
-                                                                    {formatBalances(s.paid, unitDefinitions)}
+                                                                    {moneyText(s.paid)}
                                                                 </p>
                                                             ))}
                                                     </details>
@@ -766,7 +797,7 @@ export default function AllowanceDistributionPage() {
                                                     <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
                                                         <Info className="h-4 w-4 mr-2 flex-shrink-0" />
                                                         <span>
-                                                            No allowance periods due for {member.name} based on the current settings and simulated date.
+                                                            No allowance periods due for {member.name} based on the current settings.
                                                         </span>
                                                     </div>
                                                 ) : (
@@ -1002,37 +1033,36 @@ export default function AllowanceDistributionPage() {
                                                                     )}
                                                                     {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
                                                                     {hasOtherFixed && (
-                                                                        <span>Also depositing {formatBalances(totals.fixedOther, unitDefinitions)}</span>
+                                                                        <span>Also depositing {moneyText(totals.fixedOther)}</span>
                                                                     )}
                                                                     {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}
                                                                 </>
                                                             )}
                                                         </div>
                                                     </div>
-                                                    <Button
-                                                        onClick={() => handleSettleAll(allowance)}
-                                                        disabled={
-                                                            locked ||
-                                                            offline ||
-                                                            together.length === 0 ||
-                                                            (parseFloat(displayTotal || '0') === 0 && !hasOtherUnits)
-                                                        }
-                                                        variant={parseFloat(displayTotal || '0') < 0 ? 'destructive' : 'default'}
-                                                        size="lg"
-                                                    >
-                                                        {processingMemberId === member.id ? (
-                                                            <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                                                        ) : parseFloat(displayTotal || '0') < 0 ? (
-                                                            <TrendingDown className="h-5 w-5 mr-2" />
-                                                        ) : (
-                                                            <DollarSign className="h-5 w-5 mr-2" />
-                                                        )}
-                                                        {processingMemberId === member.id
-                                                            ? 'Processing...'
-                                                            : parseFloat(displayTotal || '0') < 0
-                                                              ? 'Withdraw Amount'
-                                                              : 'Deposit Amount'}
-                                                    </Button>
+                                                    <div className="space-y-1">
+                                                        <Button
+                                                            onClick={() => handleSettleAll(allowance)}
+                                                            disabled={locked || whyNotTogether !== null}
+                                                            aria-describedby={`why-not-total-${member.id}`}
+                                                            variant={parseFloat(displayTotal || '0') < 0 ? 'destructive' : 'default'}
+                                                            size="lg"
+                                                        >
+                                                            {processingMemberId === member.id ? (
+                                                                <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+                                                            ) : parseFloat(displayTotal || '0') < 0 ? (
+                                                                <TrendingDown className="h-5 w-5 mr-2" />
+                                                            ) : (
+                                                                <DollarSign className="h-5 w-5 mr-2" />
+                                                            )}
+                                                            {processingMemberId === member.id
+                                                                ? 'Processing...'
+                                                                : parseFloat(displayTotal || '0') < 0
+                                                                  ? 'Withdraw Amount'
+                                                                  : 'Deposit Amount'}
+                                                        </Button>
+                                                        {whyNotTogether && <WhyNot id={`why-not-total-${member.id}`} reason={whyNotTogether} className="min-h-0 justify-start text-xs sm:justify-end" />}
+                                                    </div>
                                                 </CardFooter>
                                             )}
                                         </>

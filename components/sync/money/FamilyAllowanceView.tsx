@@ -2,8 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
-import { useEnvelopes, useFamilyMembers, useUnitDefinitions } from '@/lib/data';
-import { monetaryCurrencies, totalBalances } from '@/lib/money';
+import { mainFirst, useCurrencies, useEnvelopes, useFamilyMembers, useUnitDefinitions } from '@/lib/data';
+import { totalBalances } from '@/lib/money';
 import MemberAllowanceDetail from './MemberAllowanceDetail';
 
 /** The family's money: everyone with what they hold in all, and one member's envelopes beside them. */
@@ -12,14 +12,14 @@ export default function FamilyAllowanceView() {
     const members = useFamilyMembers();
     const envelopes = useEnvelopes();
     const { data: unitDefinitions } = useUnitDefinitions();
+    const { main } = useCurrencies().data;
 
-    const allMonetaryCurrenciesInUse = useMemo(() => monetaryCurrencies(envelopes.data, unitDefinitions), [envelopes.data, unitDefinitions]);
     // What each member holds across their envelopes, for the list.
     const membersBalances = useMemo(() => {
         const balances: Record<string, Record<string, number>> = {};
-        for (const member of members.data) balances[member.id] = totalBalances(envelopes.data.filter((envelope) => envelope.familyMemberId === member.id));
+        for (const member of members.data) balances[member.id] = mainFirst(totalBalances(envelopes.data.filter((envelope) => envelope.familyMemberId === member.id)), main);
         return balances;
-    }, [members.data, envelopes.data]);
+    }, [members.data, envelopes.data, main]);
     const allFamilyMembers = useMemo(() => members.data.map((member) => ({ id: member.id, name: member.name })), [members.data]);
 
     if (members.isLoading || envelopes.isLoading) return <div className="p-4">Loading family members...</div>;
@@ -34,7 +34,7 @@ export default function FamilyAllowanceView() {
 
                 <div className="min-w-0 flex-1">
                     {selectedMemberId && selectedMemberId !== 'All' ? (
-                        <MemberAllowanceDetail key={selectedMemberId} memberId={selectedMemberId} allFamilyMembers={allFamilyMembers} allMonetaryCurrenciesInUse={allMonetaryCurrenciesInUse} unitDefinitions={unitDefinitions} />
+                        <MemberAllowanceDetail key={selectedMemberId} memberId={selectedMemberId} allFamilyMembers={allFamilyMembers} unitDefinitions={unitDefinitions} />
                     ) : (
                         <div className="flex h-full min-h-[200px] items-center justify-center rounded-lg border bg-muted p-4 text-muted-foreground">
                             <p>Select a family member to view their allowance details.</p>

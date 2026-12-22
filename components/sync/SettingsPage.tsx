@@ -2,13 +2,13 @@
 
 import { PaydaySettings } from './money/PaydaySettings';
 import CountdownSettings from '@/components/CountdownSettings';
-import CurrencySettings from '@/components/CurrencySettings';
 import DashboardThemeSelector from '@/components/freeform-dashboard/DashboardThemeSelector';
 import { useFamilyMembers } from '@/lib/data';
 import FamilyMembersList from './family/FamilyMembersList';
 import { ParentOnly } from './ParentOnly';
 import DashboardSettingsPanel from './settings/DashboardSettingsPanel';
 import AppleCalendarSyncSettings from './settings/AppleCalendarSyncSettings';
+import CurrencySettings from './settings/CurrencySettings';
 import GradeTypeSettings from './settings/GradeTypeSettings';
 import HouseholdSchedulingSettings from './settings/HouseholdSchedulingSettings';
 

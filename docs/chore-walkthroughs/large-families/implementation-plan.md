@@ -60,8 +60,8 @@ Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanc
    - Treat a typed three-letter ISO code as money.
    - Show the combined line only when every balance converts.
    - Otherwise show each balance under "Balance", with "No exchange rate for EUR yet".
-7. **Balances to the unit's precision.** Round every balance write to the unit's precision, as the settlement paths already do. Deposits, withdrawals and transfers do not (finance.ts:335, 380–381, 432). A migration rounds existing `envelope_balances` rows and logs each change, expected to be under a millionth.
-8. **No debugging controls for parents.** Show the "Simulated Date" control (page.tsx:540) only when the time machine is enabled.
+7. **Balances to the unit's precision.** Round every balance write to the unit's precision, as the settlement paths already do. Deposits, withdrawals and transfers do not (finance.ts:335, 380–381, 432). A migration rounds existing `envelope_balances` rows and logs each change. One that would move by more than half a cent is left as it is and logged. (This said each change was expected to be under a millionth. In the family's own data two of ten balances hold real fractions of a cent.)
+8. **No debugging controls for parents.** Show the "Simulated Date" control (page.tsx:540) only when the time machine is enabled, and make sure a production build in the browser counts as not enabled.
 
 **Pass when:**
 - A new household in en-GB, en-AU and en-US sees its own currency first in every money form, and AUD appears in the reward picker.
@@ -412,3 +412,19 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 ## Implementation log
 
 **Section 10, step 1 · One way to write a day** (December 22, 2026). `dayName(day, 'full' | 'short')` in [family-day.ts](../../../packages/data/src/chores/family-day.ts) writes "Monday, March 1" or "Mon, Mar 1" in the device's region, and adds the year when it isn't the family's current one. A caller passes the family's today, which decides that year. The date in the app's header uses it, so it no longer shows the year or stays American on a device set to another region. Unit tests cover the American, British and German forms, New Year's Eve on both sides of a time zone, and five device zones. The rest of section 10 follows in its own turn.
+
+**Section 1 · Money in the family's currency** (December 22, 2026).
+
+*Main currency.* `useCurrencies()` in the data layer answers which currency is the main one and what a picker offers. The order is a parent's choice, then the money most ledger entries are in (the most recent on a tie), then the device's region, then dollars. Stars and other units are never the main currency. The opening row of an envelope moves nothing, so it isn't counted. Settings has a "Main currency" picker beside the two currency switches, and says it is a suggestion until a parent chooses. Deposits, goals, rewards, the payday unit and the payday page all start from it.
+
+*Forms.* The withdraw, transfer, send and deposit forms are the new app's own copies. A currency is asked for only when an envelope holds more than one. "Into" on the deposit form starts on the default envelope and returns to it after each deposit. Every disabled money button has its reason under it. The forms also refuse more decimal places than the unit has.
+
+*Waiting for a balance.* The server answers a deposit, withdrawal or transfer with the ledger row it wrote. This device waits for that row, which arrives in the same delivery as the balance. Another device's deposit neither starts nor ends the wait.
+
+*Combined.* Lucy's card had no exchange rate for the euros. Granny's typed EUR defined no unit, was counted as money by its three letters, and found no rate, since the test stack had no internet. I established this from the code, and a unit test now reproduces the same balances. The card shows one total only when all of the money converts. Otherwise it lists the balances under "Balance" and names each currency without a rate.
+
+*Precision.* The server keeps every balance at its unit's precision and refuses an amount finer than that. Migration 0019 rounds what is stored. Of the ten balances in the newest export, seven were already exact, one was off by less than a millionth, and two held real fractions of a cent. Four of 38 ledger rows are finer than their unit, so the check of a balance against its ledger allows half of the unit's smallest step. Decimal places follow the published ISO 4217 lists, because browsers disagree about some currencies (the Hungarian forint, for one).
+
+*Simulated Date.* It now shows only with the time machine. The July gate on the time machine had never worked in a browser: Next fills in `process.env.NAME` where it is written out, and the gate passed `process.env` whole, which is empty there. The gate now names each variable. That file is shared, so the live app's next build loses its debug clock button too, unless it is built with `NEXT_PUBLIC_ENABLE_TIME_MACHINE=true`.
+
+*Checks.* In Chromium, Firefox and WebKit, the money, allowance, chore-day and dashboard specs ran 115 tests, and 113 passed on the first run. The two others, both in WebKit, passed when run again. One was the tests' own sign-in helper, which didn't expect the dialog a parent's page opens by itself, and it now does. The other was WebKit taking more than 30 seconds to open a person's database on a second device while the machine was busy. The rules have unit tests, the ledger reads run on a device's database, and the money page itself runs in jsdom over a real local database. All 2,613 unit and contract tests pass, and the import rehearsal passed with migration 0019.

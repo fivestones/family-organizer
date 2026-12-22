@@ -1,3 +1,4 @@
+import { mainFirst } from '@family-organizer/data/finance/currencies';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import { filterActiveAllowanceEnvelopes } from '@/lib/allowance-envelopes';
 import { localDateToUTC } from '@family-organizer/shared-core';
@@ -91,26 +92,21 @@ export function normalizeEnvelopeBalances(envelope: EnvelopeLike): Record<string
     return {};
 }
 
-export function buildMemberBalanceLabel(member: DashboardFamilyMember, unitDefinitions: UnitDefinition[]): string {
-    const totalBalances = filterActiveAllowanceEnvelopes(member.allowanceEnvelopes).reduce<Record<string, number>>((acc, envelope) => {
-        const normalized = normalizeEnvelopeBalances(envelope);
-        Object.entries(normalized).forEach(([currencyCode, amount]) => {
-            acc[currencyCode] = (acc[currencyCode] || 0) + amount;
-        });
-        return acc;
-    }, {});
-
-    return formatBalances(totalBalances, unitDefinitions);
+/** What a member holds in all, as one line, their family's main currency first. */
+export function buildMemberBalanceLabel(member: DashboardFamilyMember, unitDefinitions: UnitDefinition[], mainCurrency: string): string {
+    return formatBalances(buildMemberTotalBalances(member, mainCurrency), unitDefinitions);
 }
 
-export function buildMemberTotalBalances(member: DashboardFamilyMember): Record<string, number> {
-    return filterActiveAllowanceEnvelopes(member.allowanceEnvelopes).reduce<Record<string, number>>((acc, envelope) => {
+/** What a member holds in all, by currency, their family's main currency first. */
+export function buildMemberTotalBalances(member: DashboardFamilyMember, mainCurrency: string): Record<string, number> {
+    const totals = filterActiveAllowanceEnvelopes(member.allowanceEnvelopes).reduce<Record<string, number>>((acc, envelope) => {
         const normalized = normalizeEnvelopeBalances(envelope);
         Object.entries(normalized).forEach(([currencyCode, amount]) => {
             acc[currencyCode] = (acc[currencyCode] || 0) + amount;
         });
         return acc;
     }, {});
+    return mainFirst(totals, mainCurrency);
 }
 
 export function buildDueLabel(dueDate: Date, todayUtc: Date): string {

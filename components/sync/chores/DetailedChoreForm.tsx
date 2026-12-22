@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ChevronUp, ChevronDown } from 'lucide-react';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import CurrencySelector from '@/components/CurrencySelector';
+import CurrencySelector from '@/components/sync/money/CurrencySelector';
 import ChoreRecurrenceFields from '@/components/ChoreRecurrenceFields';
 import ChoreScheduleActions from '@/components/ChoreScheduleActions';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
@@ -27,6 +27,7 @@ import {
     isDone,
     planCountdowns,
     toUtcDay as toUTCDate,
+    useCurrencies,
     wouldCreateTimingCycle,
     type AnchorEvent,
     type Chore,
@@ -55,7 +56,6 @@ interface DetailedChoreFormProps {
     initialChore?: Chore | null;
     initialDate: Date;
     unitDefinitions: readonly UnitDefinition[];
-    currencyOptions: { value: string; label: string }[];
     availableChoreAnchors?: readonly Chore[];
     /** What has been done on the day in view, for the preview and the timeline check. */
     completions?: readonly ChoreCompletion[];
@@ -105,7 +105,6 @@ function DetailedChoreForm({
     initialChore = null,
     initialDate,
     unitDefinitions,
-    currencyOptions,
     availableChoreAnchors = [],
     completions = NO_COMPLETIONS,
     scheduleSettings = null,
@@ -127,7 +126,10 @@ function DetailedChoreForm({
     const [isJoint, setIsJoint] = useState(false);
     const [rewardType, setRewardType] = useState<'fixed' | 'weight'>('weight'); // Default to weight-based
     const [rewardAmount, setRewardAmount] = useState<string>('');
-    const [rewardCurrency, setRewardCurrency] = useState<string>('');
+    // The family's main currency, until this chore's reward says or someone picks another.
+    const [chosenRewardCurrency, setRewardCurrency] = useState<string | null>(null);
+    const { data: currencies } = useCurrencies();
+    const rewardCurrency = chosenRewardCurrency ?? currencies.main;
     const [timeBucket, setTimeBucket] = useState<string>('');
     const [timingMode, setTimingMode] = useState<TimingMode>('anytime');
     const [triggerTime, setTriggerTime] = useState<string>('');
@@ -177,7 +179,7 @@ function DetailedChoreForm({
             setIsJoint(initialChore.isJoint ?? false);
             setRewardType(initialChore.rewardType === 'fixed' ? 'fixed' : 'weight');
             setRewardAmount(initialChore.rewardAmount !== null && initialChore.rewardAmount !== undefined ? String(initialChore.rewardAmount) : '');
-            setRewardCurrency(initialChore.rewardCurrency || '');
+            setRewardCurrency(initialChore.rewardCurrency || null);
             setTimeBucket((timing.mode === 'named_window' ? timing.windowKey : null) || timeBucketOptions[0]?.value || '');
             setTimingMode(timing.mode);
             setTriggerTime(timing.mode === 'before_time' || timing.mode === 'after_time' ? timing.time || '' : '');
@@ -218,7 +220,7 @@ function DetailedChoreForm({
             setIsJoint(false);
             setRewardType('weight');
             setRewardAmount('');
-            setRewardCurrency('');
+            setRewardCurrency(null);
             setTimeBucket(timeBucketOptions[0]?.value || '');
             setTimingMode('anytime');
             setTriggerTime('');
@@ -466,13 +468,9 @@ function DetailedChoreForm({
         // Use reward amount/currency only if Up for Grabs and type is fixed
         if (isUpForGrabs && rewardType === 'fixed') {
             finalRewardAmount = parseFloat(rewardAmount);
-            finalRewardCurrency = rewardCurrency.trim().toUpperCase();
+            finalRewardCurrency = rewardCurrency;
             if (isNaN(finalRewardAmount) || finalRewardAmount <= 0) {
                 failValidation('Invalid fixed reward amount. Please enter a positive number.');
-                return;
-            }
-            if (!finalRewardCurrency || finalRewardCurrency === '__DEFINE_NEW__') {
-                failValidation('Please select a valid currency for the fixed reward.');
                 return;
             }
             // If fixed, ensure weight is nullified in save data
@@ -783,17 +781,16 @@ function DetailedChoreForm({
                         />
                     </div>
                     <div>
-                        <Label htmlFor="reward-currency-input">
+                        <Label htmlFor="reward-currency">
                             Reward Currency <span className="text-destructive">*</span>
                         </Label>
-                        {/* +++ Use CurrencySelector Component +++ */}
                         <CurrencySelector
+                            id="reward-currency"
                             value={rewardCurrency}
-                            onChange={setRewardCurrency} // Pass setter for rewardCurrency state
-                            currencyOptions={currencyOptions} // Pass options from props
-                            unitDefinitions={unitDefinitions as UnitDefinition[]} // Pass definitions from props (needed for DefineUnitForm)
+                            onChange={setRewardCurrency}
+                            choices={currencies.choices}
+                            units={unitDefinitions}
                             placeholder="Select reward currency..."
-                            disabled={rewardType !== 'fixed'} // Disable if not fixed reward type
                         />
                     </div>
                 </div>
@@ -1216,7 +1213,7 @@ function DetailedChoreForm({
                     disabled={
                         !title ||
                         assignees.length === 0 ||
-                        (rewardType === 'fixed' && isUpForGrabs && (!rewardAmount || !rewardCurrency || rewardCurrency === '__DEFINE_NEW__'))
+                        (rewardType === 'fixed' && isUpForGrabs && !rewardAmount)
                     }
                 >
                     {initialChore ? 'Update Chore' : 'Save Chore'}

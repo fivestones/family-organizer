@@ -54,7 +54,6 @@ interface AllChoresInventoryProps {
     updateChore: (choreId: string, updatedChore: ChoreSaveData) => Promise<void> | void;
     updateChoreSchedule: (choreId: string, patch: ChoreSchedulePatch) => Promise<void>;
     unitDefinitions: readonly UnitDefinition[];
-    currencyOptions: Array<{ value: string; label: string }>;
     canEditChores: boolean;
     allChores?: readonly Chore[];
     scheduleSettings?: SharedScheduleSettings | null;
@@ -183,7 +182,6 @@ export default function AllChoresInventory({
     updateChore,
     updateChoreSchedule,
     unitDefinitions,
-    currencyOptions,
     canEditChores,
     allChores = [],
     scheduleSettings = null,
@@ -607,7 +605,6 @@ export default function AllChoresInventory({
                             initialChore={editingChore}
                             initialDate={referenceDate}
                             unitDefinitions={unitDefinitions}
-                            currencyOptions={currencyOptions}
                             availableChoreAnchors={allChores}
                             completions={completions}
                             scheduleSettings={scheduleSettings}

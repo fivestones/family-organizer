@@ -1,8 +1,12 @@
+import { useMemo } from 'react';
 import { currentDevice } from '../powersync/current';
 import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
 import { all, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
+import { useSetting } from '../settings/hooks';
+import { useUnitDefinitions } from '../units/hooks';
+import { currencyChoices, isMoney, mainCurrencyOf, type CurrencyUse } from './currencies';
 import type { Envelope, ExchangeRate, LedgerEntry } from './types';
 
 // Money as a device reads it: from its own database, like everything else. Nothing here asks the server.
@@ -116,6 +120,46 @@ export async function readLedger(reader: Reader, filter: LedgerFilter = {}): Pro
 export function useLedger(filter: LedgerFilter = {}, options?: ReadOptions): QueryResult<LedgerEntry[]> {
     const key = `${filter.envelopeIds ? [...filter.envelopeIds].sort().join(',') : '*'}|${filter.limit ?? ''}`;
     return useLiveRead(currentDevice().db, ['allowance_transactions'], (reader) => readLedger(reader, filter), (rows) => rows.map(toEntry), NO_ENTRIES, [key], options);
+}
+
+const NO_USES: CurrencyUse[] = [];
+
+/** How often each currency has moved. A device holds the whole ledger, so everyone's device counts the same. */
+export async function readCurrencyUses(reader: Reader): Promise<CurrencyUse[]> {
+    const rows = await reader.getAll<{ currency: string; entries: number; latest: string | null }>(
+        `SELECT upper(trim(currency)) AS currency, count(*) AS entries, max(created_at) AS latest
+         FROM allowance_transactions WHERE amount <> 0 AND trim(coalesce(currency, '')) <> '' GROUP BY 1 ORDER BY 1`
+    );
+    return rows.map((row) => ({ currency: row.currency, entries: row.entries, latest: row.latest ?? '' }));
+}
+
+export interface Currencies {
+    /** The currency every money form starts from. */
+    main: string;
+    /** Whether a parent chose it. If not, it is this device's best guess, and may change with the ledger. */
+    isChosen: boolean;
+    /** What a picker offers: the main currency, then every other currency and unit in use, by code. */
+    choices: string[];
+    /** Those of them that are money, for a goal or a total. */
+    money: string[];
+}
+
+/** Live. The currencies this family uses, and which of them is the main one. */
+export function useCurrencies(options?: ReadOptions): QueryResult<Currencies> {
+    const chosen = useSetting('mainCurrency', options);
+    const enabled = useSetting('enabledCurrencies', options);
+    const units = useUnitDefinitions(options);
+    const uses = useLiveRead(currentDevice().db, ['allowance_transactions'], readCurrencyUses, (rows) => rows, NO_USES, [], options);
+    const data = useMemo(() => {
+        const main = mainCurrencyOf({ chosen: chosen.data, uses: uses.data, units: units.data, locale: new Intl.NumberFormat().resolvedOptions().locale });
+        const choices = currencyChoices({ main, enabled: enabled.data, units: units.data, held: uses.data.map((use) => use.currency) });
+        return { main, isChosen: chosen.data !== null, choices, money: choices.filter((code) => isMoney(code, units.data)) };
+    }, [chosen.data, enabled.data, uses.data, units.data]);
+    return {
+        data,
+        isLoading: chosen.isLoading || enabled.isLoading || units.isLoading || uses.isLoading,
+        error: chosen.error ?? enabled.error ?? units.error ?? uses.error,
+    };
 }
 
 /** Live. The exchange rates last fetched. */
