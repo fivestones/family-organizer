@@ -161,9 +161,9 @@ const exchange_rates = new Table({ base_currency: text, target_currency: text, r
 // What each paid or skipped allowance period covered, and who each fixed reward went to. Written by the server.
 const allowance_settlements = new Table(
     {
-        family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text, allowance_amount: real,
+        family_member_id: text, period_start: text, period_end: text, revision: integer, outcome: text, unit: text,
         allowance_rrule: text, allowance_start_date: text, payout_delay_days: integer, total_weight: real, completed_weight: real, entitlement: text,
-        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, terms_id: text, cycle_fraction: real, time_off_weight: real,
+        paid: text, edited: integer, created_by: text, created_at: text, request_id: text, time_off_weight: real, base_parts: text,
     },
     { indexes: { period: ['family_member_id', 'period_start', 'revision'] } }
 );

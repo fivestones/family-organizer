@@ -1,7 +1,6 @@
 import { assignedWeight, upForGrabsClaims } from './allowance';
 import { dayToDate } from './family-day';
 import { isDone } from './schedule';
-import type { PeriodBase } from './payday';
 import type { Chore, ChoreCompletion, Day } from './types';
 
 // Settling an allowance period, and putting one right afterwards (docs/chore-walkthroughs/implementation-plan.md,
@@ -25,13 +24,10 @@ export interface Settlement {
     revision: number;
     /** `legacy`: settled before settlements were kept. Its ledger rows are known, its inputs are not. */
     outcome: 'paid' | 'skipped' | 'legacy';
-    /** The base's unit. `null` with no base, for a child paid only fixed rewards. */
+    /** The base's unit, the last it was in. `null` with no base, for a child paid only fixed rewards. */
     unit: string | null;
-    /** The base it was worked out with: the terms' amount for a whole cycle, in proportion to the part of one it was. */
-    allowanceAmount: number | null;
-    /** The terms that gave it, and how much of a whole cycle the period was. */
-    termsId: string | null;
-    cycleFraction: number | null;
+    /** The base it was worked out with: see `baseOf`. `null` for `legacy`. */
+    baseParts: BasePart[] | null;
     timeOffWeight?: number;
     totalWeight: number | null;
     completedWeight: number | null;
@@ -133,6 +129,57 @@ export function sameAmounts(left: Readonly<UnitAmounts>, right: Readonly<UnitAmo
     return Object.keys(tidyAmounts(subtractAmounts(left, right), precision)).length === 0;
 }
 
+// ---- The base ----
+
+/** A run of a period's days under one version of a member's terms. */
+export interface BasePart {
+    /** `null` before the member had any terms. */
+    termsId: string | null;
+    firstDay: Day;
+    lastDay: Day;
+    /** What the terms give for a whole cycle, in `unit`. Neither: rewards only. */
+    amount: number | null;
+    unit: string | null;
+    /** How much of a whole cycle these days are. */
+    fraction: number;
+}
+
+/** A period's base allowance: what its parts come to. */
+export interface PeriodBase {
+    parts: readonly BasePart[];
+    /** In each unit, at that unit's precision. Empty for rewards only. */
+    amounts: UnitAmounts;
+    /** The unit it is in, or the last of two. A parent's own amount for the period is typed in it. */
+    unit: string | null;
+}
+
+export function baseOf(parts: readonly BasePart[], precision: (unit: string) => number): PeriodBase {
+    const amounts: UnitAmounts = {};
+    let unit: string | null = null;
+    for (const part of parts) {
+        if (!part.amount || !part.unit) continue;
+        unit = part.unit.trim().toUpperCase();
+        amounts[unit] = (amounts[unit] ?? 0) + part.amount * part.fraction;
+    }
+    return { parts, amounts: tidyAmounts(amounts, precision), unit };
+}
+
+/** How much of a whole cycle a period's parts are, together. */
+export const fractionOf = (parts: readonly BasePart[]): number => (parts.length === 0 ? 1 : Math.min(1, parts.reduce((sum, part) => sum + part.fraction, 0)));
+
+/** The newest version of a member's terms that a period's parts name: the one on its last day. */
+export const latestTermsIn = (parts: readonly BasePart[] | null): string | null => parts?.[parts.length - 1]?.termsId ?? null;
+
+/** The first day two bases pay a different rate. */
+function firstDifference(before: readonly BasePart[], after: readonly BasePart[]): Day {
+    const rateOn = (parts: readonly BasePart[], day: Day) => {
+        const part = parts.find((candidate) => candidate.firstDay <= day && candidate.lastDay >= day);
+        return part?.amount && part.unit ? `${part.amount} ${part.unit}` : '';
+    };
+    const days = Array.from(new Set([...before, ...after].map((part) => part.firstDay))).sort();
+    return days.find((day) => rateOn(before, day) !== rateOn(after, day)) ?? days[0]!;
+}
+
 // ---- The ledger ----
 
 /**
@@ -218,16 +265,18 @@ export interface PeriodReview {
     periodEnd: Day;
     /** The latest revision, or -1 when there is none. A payment is refused unless it is still the latest. */
     basis: number;
-    /** The base the share is of, and its unit: the member's terms now, or the settled period's. */
-    allowanceAmount: number;
+    /** The base the share is of, by unit, and what it is made of: by the member's terms now, or as it was settled. */
+    base: UnitAmounts;
+    baseParts: readonly BasePart[];
+    /** The unit of the base, or the last of two. */
     unit: string | null;
-    /** The terms for its days changed after it was settled, and so did its base. */
-    baseChange: { from: number; to: number; fromUnit: string | null; toUnit: string | null } | null;
+    /** The terms for its days changed after it was settled, from `since`, and so did its base. */
+    baseChange: { since: Day; from: UnitAmounts; to: UnitAmounts } | null;
     totalWeight: number;
     completedWeight: number;
     upForGrabsWeight: number;
-    /** The chore share, rounded once at the unit's precision. */
-    share: number;
+    /** The chore share of the base in each unit, rounded once at the unit's precision. */
+    share: UnitAmounts;
     fixedRewards: UnitAmounts;
     /** What the period is owed in full, as the work stands. */
     entitlement: UnitAmounts;
@@ -309,9 +358,9 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     };
 
     /** The share of a base the work earns, rounded once, and with the fixed rewards what the period is owed. */
-    const entitlementOf = (allowance: number, unit: string | null, total: number, completed: number, fixed: UnitAmounts) => {
-        const share = !unit || total === 0 ? 0 : roundAmount((allowance * completed) / total, precision(unit));
-        return { share, entitlement: tidyAmounts(addAmounts(unit ? { [unit]: share } : {}, fixed), precision) };
+    const entitlementOf = (base: PeriodBase, total: number, completed: number, fixed: UnitAmounts) => {
+        const share = total === 0 ? {} : tidyAmounts(Object.fromEntries(Object.entries(base.amounts).map(([unit, amount]) => [unit, (amount * completed) / total])), precision);
+        return { share, entitlement: tidyAmounts(addAmounts(share, fixed), precision) };
     };
 
     /** The fixed reward a credit pays: counted, and not gone to someone else or paid by a deposit. */
@@ -341,19 +390,19 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     const affected = evidence.chores.filter(c => c.timeOff?.length && c.assigneeIds.includes(member.id));
     const weightOf = (list: Chore[]) => assignedWeight(member.id,dayToDate(periodStart),dayToDate(periodEnd),list);
     const timeOffWeight = weightOf(affected) - weightOf(affected.map(c => ({...c,timeOff:[]})));
-    const base = { timeOffWeight, periodStart, periodEnd, basis: latest?.revision ?? -1 };
+    const common = { timeOffWeight, periodStart, periodEnd, basis: latest?.revision ?? -1 };
+    const shownBase = (base: PeriodBase) => ({ base: base.amounts, baseParts: base.parts, unit: base.unit });
 
     // Never settled, and nothing says it was paid before settlements were kept.
     if (!latest && Object.keys(legacyPaid).length === 0 && !mine.some((completion) => completion.allowanceAwarded)) {
         const totalWeight = assignedWeight(member.id, dayToDate(periodStart), dayToDate(periodEnd), evidence.chores);
         const credits = mine.map((completion) => ({ completion, credit: creditOf(completion) }));
         const { completed, upForGrabsWeight, fixed } = tally(credits.map(({ credit }) => credit));
-        const { share, entitlement } = entitlementOf(evidence.base.amount, evidence.base.unit, totalWeight, completed, fixed);
+        const { share, entitlement } = entitlementOf(evidence.base, totalWeight, completed, fixed);
         return {
-            ...base,
+            ...common,
             kind: 'new',
-            allowanceAmount: evidence.base.amount,
-            unit: evidence.base.unit,
+            ...shownBase(evidence.base),
             baseChange: null,
             totalWeight,
             completedWeight: completed,
@@ -380,8 +429,8 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
         const credits = mine.map((completion) => ({ completion, credit: creditOf(completion) }));
         const before = tally(credits.filter(({ completion }) => completion.allowanceAwarded).map(({ credit }) => credit));
         const now = tally(credits.map(({ credit }) => credit));
-        const settledEntitlement = entitlementOf(evidence.base.amount, evidence.base.unit, totalWeight, before.completed, before.fixed).entitlement;
-        const { share, entitlement } = entitlementOf(evidence.base.amount, evidence.base.unit, totalWeight, now.completed, now.fixed);
+        const settledEntitlement = entitlementOf(evidence.base, totalWeight, before.completed, before.fixed).entitlement;
+        const { share, entitlement } = entitlementOf(evidence.base, totalWeight, now.completed, now.fixed);
         const changes: PeriodChange[] = credits
             .filter(({ completion, credit }) => !completion.allowanceAwarded && credit.counted)
             .map(({ completion, credit }) => ({
@@ -393,10 +442,9 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
                 reward: rewardPaid(credit),
             }));
         return {
-            ...base,
+            ...common,
             kind: changes.length > 0 ? 'legacy' : 'settled',
-            allowanceAmount: evidence.base.amount,
-            unit: evidence.base.unit,
+            ...shownBase(evidence.base),
             baseChange: null,
             totalWeight,
             completedWeight: now.completed,
@@ -419,20 +467,14 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     // Settled: each completion it counted, as it stands now, and any it did not know about.
     const prior = latest.totalWeight ?? 0;
     const totalWeight = prior + timeOffWeight - (latest.timeOffWeight ?? 0);
-    // The base it was settled with, unless the terms for its days have changed since and give another.
-    const settledUnit = latest.unit ? latest.unit.trim().toUpperCase() : null;
-    const settledBase = latest.allowanceAmount ?? 0;
-    let allowanceAmount = settledBase;
-    let unit = settledUnit;
+    // The base it was settled with, unless the terms for its days have changed since and give another. How a base is
+    // worked out from the same terms may change too, and that alone never reopens what was paid.
+    const settledBase = baseOf(latest.baseParts ?? [], precision);
+    let periodBase = settledBase;
     let baseChange: PeriodReview['baseChange'] = null;
-    if (evidence.base.termsId !== latest.termsId) {
-        const now = evidence.base;
-        const moved = now.unit !== settledUnit || roundAmount(now.amount - settledBase, precision(now.unit ?? '')) !== 0;
-        if (moved) {
-            allowanceAmount = now.amount;
-            unit = now.unit;
-            baseChange = { from: settledBase, to: now.amount, fromUnit: settledUnit, toUnit: now.unit };
-        }
+    if (latestTermsIn(evidence.base.parts) !== latestTermsIn(latest.baseParts) && !sameAmounts(evidence.base.amounts, settledBase.amounts, precision)) {
+        periodBase = evidence.base;
+        baseChange = { since: firstDifference(settledBase.parts, periodBase.parts), from: settledBase.amounts, to: periodBase.amounts };
     }
     const byId = new Map(everyone.map((completion) => [completion.id, completion]));
     const counted = new Set(evidence.items.map((item) => item.completionId));
@@ -470,7 +512,7 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     }
 
     const { completed, upForGrabsWeight, fixed } = tally(pairs.map(({ credit }) => credit));
-    const { share, entitlement } = entitlementOf(allowanceAmount, unit, totalWeight, completed, fixed);
+    const { share, entitlement } = entitlementOf(periodBase, totalWeight, completed, fixed);
     const paid = tidyAmounts(addAmounts(...settlements.map((settlement) => settlement.paid)), precision);
     const originalPaid = tidyAmounts(settlements[0]?.paid ?? {}, precision);
     const settledEntitlement = tidyAmounts(latest.entitlement ?? {}, precision);
@@ -481,11 +523,10 @@ export function reviewPeriod(member: SettlementMember, evidence: PeriodEvidence,
     const kind: ReviewKind = changes.length === 0 && !baseChange && totalWeight === prior ? 'settled' : latest.outcome === 'skipped' ? 'skipped' : 'correction';
 
     return {
-        ...base,
+        ...common,
         kind,
         priorWeight: totalWeight !== prior ? prior : undefined,
-        allowanceAmount,
-        unit,
+        ...shownBase(periodBase),
         baseChange,
         totalWeight,
         completedWeight: completed,

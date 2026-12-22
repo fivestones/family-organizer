@@ -1,5 +1,5 @@
-import type { Envelope, ExchangeRate, UnitDefinition as DefinedUnit } from '@family-organizer/data';
-import { currencyName, findExchangeRate, isMoney, roundAmount, unitPrecision } from '@family-organizer/data';
+import type { BasePart, Envelope, ExchangeRate, UnitDefinition as DefinedUnit } from '@family-organizer/data';
+import { currencyName, daysBetween, findExchangeRate, isMoney, roundAmount, unitPrecision } from '@family-organizer/data';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 
 // Sums over money, for the screens of the app on PowerSync. Each takes what a screen has already read — envelopes,
@@ -31,6 +31,19 @@ export function formatReward(amount: number, code: string, units: readonly UnitD
     } catch {
         return `${amount} ${code}`;
     }
+}
+
+/** A base that changed partway through a period, by days: "9 days at £12.00 · 21 days at £14.00". `null` for one rate throughout. */
+export function describeBaseSplit(parts: readonly BasePart[], units: readonly UnitDefinition[]): string | null {
+    const runs: Array<{ rate: string; days: number }> = [];
+    for (const part of parts) {
+        const rate = part.amount && part.unit ? `at ${formatBalances({ [part.unit]: part.amount }, [...units])}` : 'with no base';
+        const days = daysBetween(part.firstDay, part.lastDay) + 1;
+        const last = runs[runs.length - 1];
+        if (last?.rate === rate) last.days += days;
+        else runs.push({ rate, days });
+    }
+    return runs.length > 1 ? runs.map((run) => `${run.days} ${run.days === 1 ? 'day' : 'days'} ${run.rate}`).join(' · ') : null;
 }
 
 /** What an envelope holds of a currency, as its unit counts it, which is what the screen shows and the server goes by. */

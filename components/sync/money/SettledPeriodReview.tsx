@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { describeBaseSplit } from '@/lib/money';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import type { BoardReview, PeriodChange, UnitAmounts } from '@/lib/data';
 
@@ -55,6 +56,7 @@ export default function SettledPeriodReview({ review, currency, unitDefinitions,
     // Measured against what was owed when it was settled, not what was paid: a parent's own amount, a skip, or a
     // payment made before settlements were kept.
     const againstEntitlement = review.reviewReason !== null || review.kind === 'skipped';
+    const split = describeBaseSplit(review.baseParts, unitDefinitions);
     const percentage = review.totalWeight === 0 ? 0 : (review.completedWeight / review.totalWeight) * 100;
 
     const row = 'flex items-baseline justify-between gap-4';
@@ -107,6 +109,7 @@ export default function SettledPeriodReview({ review, currency, unitDefinitions,
                         <span className={note}>
                             {formatWeight(review.completedWeight)} of {formatWeight(review.totalWeight)} weight done · {percentage.toFixed(1)}%
                         </span>
+                        {split && <span className={note}>{split}</span>}
                     </dt>
                     <dd className={figure}>{format(review.entitlement)}</dd>
                 </div>

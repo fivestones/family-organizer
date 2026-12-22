@@ -6,10 +6,14 @@ import { all, flag, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
 import { upForGrabsClaims } from './allowance';
 import { addDays } from './family-day';
-import { baseFor, memberPeriods, versionOn, type AllowanceSchedule, type AllowanceTerms, type Payday } from './payday';
+import { basePartsOf, memberPeriods, versionOn, type AllowanceSchedule, type AllowanceTerms, type Payday } from './payday';
 import {
+    baseOf,
+    fractionOf,
+    latestTermsIn,
     readSettlementLedgerKey,
     reviewPeriod,
+    type BasePart,
     type PeriodReview,
     type RewardPayment,
     type Settlement,
@@ -40,8 +44,8 @@ export interface BoardPeriod {
     /** Never settled: the first day it can be paid, and whether it can be now. A settled period can be put right any day. */
     payableOn: Day | null;
     state: 'running' | 'waiting' | 'due';
-    /** The member's terms for its days now, and how much of a whole cycle it is: as it was settled, once it was. */
-    terms: AllowanceTerms | null;
+    /** Its days by the member's terms for them now, and how much of a whole cycle it is: as it was settled, once it was. */
+    baseParts: BasePart[];
     fraction: number;
     /** Never settled: the schedule it is a period of. */
     schedule: AllowanceSchedule | null;
@@ -110,6 +114,7 @@ export function toSettlementRow(row: SettlementRow): Settlement {
         const value = fromJson(text);
         return value && typeof value === 'object' && !Array.isArray(value) ? (value as UnitAmounts) : null;
     };
+    const parts = fromJson(row.base_parts);
     return {
         id: row.id,
         familyMemberId: row.family_member_id ?? '',
@@ -118,9 +123,8 @@ export function toSettlementRow(row: SettlementRow): Settlement {
         revision: row.revision ?? 0,
         outcome: row.outcome === 'skipped' || row.outcome === 'legacy' ? row.outcome : 'paid',
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
-        allowanceAmount: row.allowance_amount,
-        termsId: row.terms_id,
-        cycleFraction: row.cycle_fraction, timeOffWeight: row.time_off_weight ?? 0,
+        baseParts: Array.isArray(parts) ? (parts as BasePart[]) : null,
+        timeOffWeight: row.time_off_weight ?? 0,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: amounts(row.entitlement),
@@ -310,17 +314,18 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
         for (const settlement of mine) {
             if (
                 settlement.timeOffWeight || choreList.some(c => c.timeOff?.some(t => t.firstDay <= settlement.periodEnd)) ||
-                (versionOn(terms, settlement.periodEnd)?.id ?? null) !== settlement.termsId ||
+                (versionOn(terms, settlement.periodEnd)?.id ?? null) !== latestTermsIn(settlement.baseParts) ||
                 days.some((day) => day >= settlement.periodStart && day <= settlement.periodEnd)
             ) {
+                const fraction = fractionOf(settlement.baseParts ?? []);
                 periods.push({
                     memberId: member.id,
                     periodStart: settlement.periodStart,
                     periodEnd: settlement.periodEnd,
                     payableOn: null,
                     state: 'due',
-                    terms: versionOn(terms, settlement.periodEnd),
-                    fraction: settlement.cycleFraction ?? 1,
+                    baseParts: basePartsOf(terms, settlement.periodStart, settlement.periodEnd, fraction),
+                    fraction,
                     schedule: null,
                     scheduleReview: null,
                 });
@@ -353,7 +358,7 @@ export async function readAllowanceBoard(reader: Reader, asOf: Day): Promise<Raw
                 periodEnd: period.periodEnd,
                 payableOn: period.payableOn,
                 state: period.state,
-                terms: period.terms,
+                baseParts: period.baseParts,
                 fraction: period.fraction,
                 schedule: period.schedule,
                 scheduleReview: period.review,
@@ -535,7 +540,7 @@ export function reviewAllowance(member: { id: string }, board: AllowanceBoard, p
             {
                 periodStart: period.periodStart,
                 periodEnd: period.periodEnd,
-                base: baseFor(period.terms, period.fraction, precision),
+                base: baseOf(period.baseParts, precision),
                 chores: board.chores,
                 completions: board.completions,
                 settlements: settled,
@@ -550,7 +555,7 @@ export function reviewAllowance(member: { id: string }, board: AllowanceBoard, p
         const hasWork = review.covered.some((item) => item.done) || Object.keys(review.due).length > 0;
         // A period with nothing done in it is shown while it runs, for a member with a base to earn; never once due.
         if (review.kind === 'new' && !review.unit && !Object.keys(review.due).length && !review.heldRewards.length) continue;
-        if (review.kind === 'new' && !hasWork && (period.state === 'due' || review.allowanceAmount === 0)) continue;
+        if (review.kind === 'new' && !hasWork && (period.state === 'due' || Object.keys(review.base).length === 0)) continue;
         reviews.push({
             ...review,
             memberId: member.id,

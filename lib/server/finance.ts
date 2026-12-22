@@ -5,15 +5,18 @@ import { sql, type Transaction } from 'kysely';
 import type { AllowanceSettlementResult, AllowanceVersionResult, FinanceRequest, FinanceResult, ReconcileResult } from '@family-organizer/data/finance/types';
 import { allowanceRule, upForGrabsClaims } from '@family-organizer/data/chores/allowance';
 import { dayToDate } from '@family-organizer/data/chores/family-day';
-import { baseFor, memberPeriods, versionOn, type AllowanceSchedule, type PeriodBase, type ScheduledPeriod } from '@family-organizer/data/chores/payday';
+import { basePartsOf, memberPeriods, versionOn, type AllowanceSchedule, type ScheduledPeriod } from '@family-organizer/data/chores/payday';
 import {
     addAmounts,
+    baseOf,
+    fractionOf,
     reviewPeriod,
     roundAmount,
     sameAmounts,
     settlementLedgerKey,
     tidyAmounts,
     unitPrecision,
+    type PeriodBase,
     type PeriodEvidence,
     type PeriodReview,
     type UnitAmounts,
@@ -629,8 +632,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         (row) => ({ periodStart: row.period_start, periodEnd: row.period_end })
     );
 
-    type Recorded = { schedule: { rrule: string | null; startDate: Day | null; delayDays: number | null }; termsId: string | null; fraction: number };
-    type Settling = { period: (typeof periods)[number]; review: PeriodReview; evidence: PeriodEvidence; pay: UnitAmounts; edited: boolean; revision: number; recorded: Recorded };
+    type Settling = { period: (typeof periods)[number]; review: PeriodReview; evidence: PeriodEvidence; pay: UnitAmounts; edited: boolean; revision: number; schedule: { rrule: string | null; startDate: Day | null; delayDays: number | null } };
     const settling: Settling[] = [];
     for (const period of periods) {
         const read = await readPeriodEvidence(trx, memberId, period.start, period.end, chores);
@@ -641,7 +643,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         let base: PeriodBase;
         let scheduled: ScheduledPeriod | null = null;
         if (settledAs) {
-            base = baseFor(versionOn(versions.terms, period.end), settledAs.cycleFraction ?? 1, precision);
+            base = baseOf(basePartsOf(versions.terms, period.start, period.end, fractionOf(settledAs.baseParts ?? [])), precision);
         } else {
             scheduled = memberPeriods(memberId, versions, settledRanges, period.start, today).find((candidate) => candidate.periodStart === period.start) ?? null;
             if (!scheduled || scheduled.periodEnd !== period.end) {
@@ -649,7 +651,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
                 if (overlapping) throw stale(`${dayRange(period.start, period.end)} overlaps ${dayRange(overlapping.periodStart, overlapping.periodEnd)}, which was settled already.`);
                 throw stale(`${member.name}'s allowance schedule has no period ${dayRange(period.start, period.end)}.`);
             }
-            base = baseFor(scheduled.terms, scheduled.fraction, precision);
+            base = baseOf(scheduled.baseParts, precision);
         }
         const evidence: PeriodEvidence = { ...read, base };
         const review = reviewPeriod({ id: memberId }, evidence, precision);
@@ -668,19 +670,15 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         const edited = period.outcome === 'paid' && !sameAmounts(pay, review.due, precision);
         if (Object.values(pay).some((amount) => amount < 0) && !period.confirmDebit) throw new FinanceError(`Confirm taking money back for the period ending ${period.end}.`, 409, 'confirm_debit');
 
-        // What it is recorded as worked out from: its schedule and terms, or, for a correction, the first's schedule.
-        let recorded: Recorded;
+        // The schedule it is recorded as a period of: its own, or, for a correction, the first's.
+        let schedule: Settling['schedule'];
         if (scheduled) {
-            recorded = { schedule: scheduled.schedule, termsId: base.termsId, fraction: scheduled.fraction };
+            schedule = scheduled.schedule;
         } else {
             const first = await trx.selectFrom('allowance_settlements').select(['allowance_rrule', 'allowance_start_date', 'payout_delay_days']).where('id', '=', settledAs!.id).executeTakeFirstOrThrow();
-            recorded = {
-                schedule: { rrule: first.allowance_rrule, startDate: first.allowance_start_date, delayDays: first.payout_delay_days },
-                termsId: review.baseChange ? base.termsId : settledAs!.termsId,
-                fraction: settledAs!.cycleFraction ?? 1,
-            };
+            schedule = { rrule: first.allowance_rrule, startDate: first.allowance_start_date, delayDays: first.payout_delay_days };
         }
-        settling.push({ period, review, evidence, pay, edited, revision: review.kind === 'legacy' ? 1 : review.basis + 1, recorded });
+        settling.push({ period, review, evidence, pay, edited, revision: review.kind === 'legacy' ? 1 : review.basis + 1, schedule });
     }
 
     // Where the money goes.
@@ -701,7 +699,7 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
     }
 
     const settled: AllowanceSettlementResult['settled'] = [];
-    for (const { period, review, evidence, pay, edited, revision, recorded } of settling) {
+    for (const { period, review, evidence, pay, edited, revision, schedule } of settling) {
         if (review.kind === 'legacy') {
             // The payment made before settlements were kept goes on record first, as what the review was against.
             await trx
@@ -720,12 +718,11 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
                 revision,
                 outcome: period.outcome,
                 unit: review.unit,
-                allowance_amount: review.allowanceAmount,
-                allowance_rrule: recorded.schedule.rrule,
-                allowance_start_date: recorded.schedule.startDate,
-                payout_delay_days: recorded.schedule.delayDays,
-                terms_id: recorded.termsId,
-                cycle_fraction: recorded.fraction, time_off_weight: review.timeOffWeight ?? 0,
+                allowance_rrule: schedule.rrule,
+                allowance_start_date: schedule.startDate,
+                payout_delay_days: schedule.delayDays,
+                base_parts: jsonb(review.baseParts),
+                time_off_weight: review.timeOffWeight ?? 0,
                 total_weight: review.totalWeight,
                 completed_weight: review.completedWeight,
                 entitlement: jsonb(review.entitlement),

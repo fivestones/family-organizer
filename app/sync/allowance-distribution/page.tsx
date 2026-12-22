@@ -20,7 +20,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/components/ui/use-toast';
-import { formatReward } from '@/lib/money';
+import { describeBaseSplit, formatReward } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
 import { isTimeMachineEnabled } from '@/lib/time-machine-config';
 import PeriodBreakdown from '@/components/sync/money/PeriodBreakdown';
@@ -35,9 +35,9 @@ import { ParentOnly } from '@/components/sync/ParentOnly';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { PendingAllowancePolicyNotice } from '@/components/allowance/PendingAllowancePolicyNotice';
 import {
-    versionOn,
+    addAmounts,
     dateToDay,
-    wallClock,
+    dayName,
     isOfflineError,
     isStaleSettlement,
     linkAllowanceReward,
@@ -52,6 +52,8 @@ import {
     useFamilyMembers,
     useSettlementConnection,
     useUnitDefinitions,
+    versionOn,
+    wallClock,
     type AllowanceSettlementPeriod,
     type BoardReview,
     type Day,
@@ -173,6 +175,7 @@ export default function AllowanceDistributionPage() {
     const { main: mainCurrency } = useCurrencies().data;
     /** Several currencies in one line, the family's main one first. */
     const moneyText = (amounts: UnitAmounts) => formatBalances(mainFirst(amounts, mainCurrency), unitDefinitions);
+    const baseText = (amounts: UnitAmounts) => (Object.keys(amounts).length > 0 ? moneyText(amounts) : 'no base');
     const connection = useSettlementConnection();
     const isDataLoading = memberQuery.isLoading || boardQuery.isLoading || isTodayLoading;
     const dataError = memberQuery.error || boardQuery.error;
@@ -218,7 +221,7 @@ export default function AllowanceDistributionPage() {
 
     /** The figure a period's box starts at, in the member's currency: the chore share, or a correction's difference. */
     const calculatedFor = useCallback(
-        (review: BoardReview, unit: string) => roundAmount(review.kind === 'new' ? review.share : (review.due[unit] ?? 0), precision(unit)),
+        (review: BoardReview, unit: string) => roundAmount((review.kind === 'new' ? review.share[unit] : review.due[unit]) ?? 0, precision(unit)),
         [precision]
     );
     const figureOf = (review: BoardReview) => JSON.stringify([review.basis, review.due, review.share]);
@@ -710,28 +713,27 @@ export default function AllowanceDistributionPage() {
                             const unit = allowance?.unit ?? '';
                             const memberUnit = unit;
                             const memberAllowance = allowance!;
-                            const totals = together.reduce<{ inUnit: number; other: UnitAmounts; fixedInUnit: number; fixedOther: UnitAmounts }>(
+                            const totals = together.reduce<{ inUnit: number; other: UnitAmounts; fixedInUnit: number; newOther: UnitAmounts }>(
                                 (sum, review) => {
                                     const plan = planFor(review, unit);
                                     const next = {
                                         inUnit: sum.inUnit + plan.amountInUnit,
                                         other: { ...sum.other },
                                         fixedInUnit: sum.fixedInUnit,
-                                        fixedOther: { ...sum.fixedOther },
+                                        newOther: { ...sum.newOther },
                                     };
                                     for (const [code, amount] of Object.entries(plan.other)) next.other[code] = (next.other[code] ?? 0) + amount;
                                     if (review.kind === 'new') {
                                         next.fixedInUnit += review.fixedRewards[unit] ?? 0;
-                                        for (const [code, amount] of Object.entries(review.fixedRewards))
-                                            if (code !== unit) next.fixedOther[code] = (next.fixedOther[code] ?? 0) + amount;
+                                        next.newOther = addAmounts(next.newOther, plan.other);
                                     }
                                     return next;
                                 },
-                                { inUnit: 0, other: {}, fixedInUnit: 0, fixedOther: {} }
+                                { inUnit: 0, other: {}, fixedInUnit: 0, newOther: {} }
                             );
                             const displayTotal = allowance ? roundAmount(totals.inUnit, precision(unit)).toFixed(precision(unit)) : '0.00';
                             const hasOtherUnits = Object.values(totals.other).some((amount) => amount !== 0);
-                            const hasOtherFixed = Object.keys(totals.fixedOther).length > 0;
+                            const hasNewOther = Object.keys(totals.newOther).length > 0;
                             const whyNotTogether = offline
                                 ? NEEDS_CONNECTION
                                 : together.length === 0
@@ -813,6 +815,9 @@ export default function AllowanceDistributionPage() {
                                                             Object.entries(review.fixedRewards).filter(([code]) => code !== allowance.unit)
                                                         );
                                                         const hasFixedOther = Object.keys(fixedOther).length > 0;
+                                                        // A base that changed currency partway through has a share in both.
+                                                        const shareElsewhere = Object.fromEntries(Object.entries(review.share).filter(([code]) => code !== allowance.unit));
+                                                        const hasShareElsewhere = Object.keys(shareElsewhere).length > 0;
                                                         const paidRewards: UnpaidReward[] = review.covered
                                                             .filter((item) => item.rewardPaid && item.rewardAmount !== null && item.rewardUnit)
                                                             .map((item) => ({
@@ -848,9 +853,9 @@ export default function AllowanceDistributionPage() {
                                                                     </p>
                                                                     {review.scheduleReview && (
                                                                         <p className="rounded-md bg-amber-100 p-2 text-sm text-amber-950">
-                                                                            Needs review · Partial period ({Math.round(review.fraction * 100)}% of a cycle).
-                                                                            Base {review.allowanceAmount} {review.unit}. Pay separately after checking these
-                                                                            dates.
+                                                                            Needs review · Partial period ({Math.round(review.fraction * 100)}% of a cycle).{' '}
+                                                                            {Object.keys(review.base).length > 0 && `Base ${moneyText(review.base)}. `}Pay
+                                                                            separately after checking these dates.
                                                                         </p>
                                                                     )}
                                                                     {review.priorWeight != null && (
@@ -861,8 +866,8 @@ export default function AllowanceDistributionPage() {
                                                                     )}
                                                                     {review.baseChange && (
                                                                         <p className="text-sm">
-                                                                            Base changed from {review.baseChange.from} {review.baseChange.fromUnit} to{' '}
-                                                                            {review.baseChange.to} {review.baseChange.toUnit}
+                                                                            Allowance changed from {dayName(review.baseChange.since, 'short', { today: simulatedDay })} ·{' '}
+                                                                            {baseText(review.baseChange.from)} to {baseText(review.baseChange.to)} for this period
                                                                         </p>
                                                                     )}
                                                                     {isInProgress && review.payableOn ? (
@@ -890,7 +895,8 @@ export default function AllowanceDistributionPage() {
                                                                                         review.totalWeight === 0
                                                                                             ? 0
                                                                                             : (review.completedWeight / review.totalWeight) * 100,
-                                                                                    calculatedAmount: review.share,
+                                                                                    share: review.share,
+                                                                                    split: describeBaseSplit(review.baseParts, unitDefinitions),
                                                                                     fixedRewardsEarned: review.fixedRewards,
                                                                                     upForGrabsContributionPercentage:
                                                                                         review.totalWeight === 0
@@ -930,8 +936,9 @@ export default function AllowanceDistributionPage() {
 
                                                                 <div className="flex flex-col items-end gap-1">
                                                                     {!isInProgress && amountBox(allowance, review)}
-                                                                    {!isInProgress && !isCorrection && (fixedPrimary > 0 || hasFixedOther) && (
+                                                                    {!isInProgress && !isCorrection && (fixedPrimary > 0 || hasFixedOther || hasShareElsewhere) && (
                                                                         <div className="text-xs text-muted-foreground text-right w-full pr-1 mt-0.5">
+                                                                            {hasShareElsewhere && <span>(Also pays {moneyText(shareElsewhere)} of the chore share.) </span>}
                                                                             {fixedPrimary > 0 && hasFixedOther && (
                                                                                 <span>
                                                                                     (Deposit includes{' '}
@@ -1020,7 +1027,7 @@ export default function AllowanceDistributionPage() {
                                                             </div>
                                                         </div>
                                                         <div className="text-xs text-muted-foreground pl-1 h-4">
-                                                            {totals.fixedInUnit === 0 && !hasOtherFixed ? (
+                                                            {totals.fixedInUnit === 0 && !hasNewOther ? (
                                                                 <span>&nbsp;</span>
                                                             ) : (
                                                                 <>
@@ -1028,14 +1035,12 @@ export default function AllowanceDistributionPage() {
                                                                     {totals.fixedInUnit > 0 && (
                                                                         <span>
                                                                             Deposit amount includes{' '}
-                                                                            {formatBalances({ [unit]: totals.fixedInUnit }, unitDefinitions)}
+                                                                            {formatBalances({ [unit]: totals.fixedInUnit }, unitDefinitions)} from fixed rewards.
                                                                         </span>
                                                                     )}
-                                                                    {totals.fixedInUnit > 0 && hasOtherFixed && <span>. </span>}
-                                                                    {hasOtherFixed && (
-                                                                        <span>Also depositing {moneyText(totals.fixedOther)}</span>
-                                                                    )}
-                                                                    {totals.fixedInUnit > 0 ? <span> from fixed rewards.)</span> : <span>.)</span>}
+                                                                    {totals.fixedInUnit > 0 && hasNewOther && ' '}
+                                                                    {hasNewOther && <span>Also depositing {moneyText(totals.newOther)}.</span>}
+                                                                    {')'}
                                                                 </>
                                                             )}
                                                         </div>

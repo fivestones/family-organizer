@@ -126,8 +126,8 @@ describe('settling a period', () => {
                 key: `allowance:${ELI}:2026-11-02:2026-11-08:GBP`,
             },
         ]);
-        expect(await rows(`SELECT revision, outcome, unit, allowance_amount, total_weight, completed_weight, entitlement, paid, edited FROM allowance_settlements`)).toEqual([
-            { revision: 0, outcome: 'paid', unit: 'GBP', allowance_amount: 5, total_weight: 8, completed_weight: 7, entitlement: { GBP: 6.38 }, paid: { GBP: 6.38 }, edited: false },
+        expect(await rows(`SELECT revision, outcome, unit, base_parts, total_weight, completed_weight, entitlement, paid, edited FROM allowance_settlements`)).toEqual([
+            { revision: 0, outcome: 'paid', unit: 'GBP', base_parts: [{ termsId: expect.any(String), firstDay: '2026-11-02', lastDay: '2026-11-08', amount: 5, unit: 'GBP', fraction: 1 }], total_weight: 8, completed_weight: 7, entitlement: { GBP: 6.38 }, paid: { GBP: 6.38 }, edited: false },
         ]);
         expect(await rows(`SELECT count(*)::integer AS n, bool_and(done) AS done FROM allowance_settlement_items`)).toEqual([{ n: 8, done: true }]);
         expect(await rows(`SELECT completion_id, family_member_id, amount, unit, transaction_id FROM allowance_reward_payments`)).toEqual([
@@ -408,4 +408,69 @@ it('reviews only the change in weight after time off is added to a paid period a
     await refused(()=>settle([{basis:1,expected:{GBP:-0.62}}]),409,undefined,'confirm_debit');
     await settle([{basis:1,expected:{GBP:-0.62},confirmDebit:true}]);
     expect(await holds(ELI)).toEqual({GBP:6.38});
+});
+
+describe('an allowance that changes partway through a period', () => {
+    // Lucy's April, from the Brennans' walkthrough: £12 a month, £14 from the 10th, and 208 of 246 weight done.
+    const APRIL = { periodStart: '2027-04-01', periodEnd: '2027-04-30' };
+    const MAY = new Date('2027-05-02T12:00:00.000Z');
+    const monthly = { rrule: 'FREQ=MONTHLY;BYMONTHDAY=1', startDate: '2027-04-01', delayDays: 0 };
+    let basis: number;
+    const change = async (effectiveFrom: string, amount: number | null, unit: string | null = amount === null ? null : 'GBP') => {
+        await ask(PARENT, { operation: 'allowance-terms', memberId: ELI, requestId: id(700 + basis), basis, effectiveFrom, amount, unit, schedule: monthly }, MAY);
+        basis += 1;
+    };
+    const pay = (expected: Record<string, number>, more: Partial<AllowanceSettlementPeriod> = {}, requestId = id(900 + completionNumber++)) =>
+        ask<AllowanceSettlementResult>(PARENT, { operation: 'allowance-settle', memberId: ELI, requestId, periods: [{ ...APRIL, basis: -1, expected, outcome: 'paid', ...more }] as AllowanceSettlementPeriod[] }, MAY);
+    beforeEach(async () => {
+        basis = 1;
+        await rows(`UPDATE chores SET start_date = '2027-04-05', rrule = NULL, weight = 208 WHERE id = $1`, [CAT]);
+        await rows(`UPDATE chores SET start_date = '2027-04-06', rrule = NULL, weight = 38 WHERE id = $1`, [TOWELS]);
+        await done(CAT, ELI, '2027-04-05');
+        await change('2027-04-01', 12);
+    });
+    const parts = async () => (await rows(`SELECT base_parts FROM allowance_settlements ORDER BY revision`)).map((row) => row.base_parts.map((part: any) => [part.firstDay, part.lastDay, part.amount, part.unit]));
+
+    it("pays Lucy £11.33 of her £13.40, and records what the £13.40 was made of", async () => {
+        await change('2027-04-10', 14);
+        await refused(() => pay({ GBP: 11.84 }), 409, undefined, 'stale');
+        expect((await pay({ GBP: 11.33 })).amountsByCurrency).toEqual({ GBP: 11.33 });
+        expect(await parts()).toEqual([[['2027-04-01', '2027-04-09', 12, 'GBP'], ['2027-04-10', '2027-04-30', 14, 'GBP']]]);
+        expect(await holds(ELI)).toEqual({ GBP: 11.33 });
+    });
+
+    it('pays a change from the first day of a period for all of it', async () => {
+        await change('2027-04-01', 14);
+        expect((await pay({ GBP: 11.84 })).amountsByCurrency).toEqual({ GBP: 11.84 });
+        expect(await parts()).toEqual([[['2027-04-01', '2027-04-30', 14, 'GBP']]]);
+    });
+
+    it('puts a paid period right once, however often it is asked', async () => {
+        await pay({ GBP: 10.15 });
+        await change('2027-04-10', 14);
+        const correction = { basis: 0 } as const;
+        expect((await pay({ GBP: 1.18 }, correction, id(960))).amountsByCurrency).toEqual({ GBP: 1.18 });
+        expect(await pay({ GBP: 1.18 }, correction, id(960))).toMatchObject({ repeated: true });
+        await refused(() => pay({ GBP: 1.18 }, correction, id(961)), 409, undefined, 'stale');
+        await refused(() => pay({}, { basis: 1 }, id(962)), 409, /Nothing is owed/, 'stale');
+        expect(await holds(ELI)).toEqual({ GBP: 11.33 });
+        expect((await parts()).map((settlement) => settlement.length)).toEqual([1, 2]);
+    });
+
+    it('pays each unit when the unit changes, with a parent\'s own amount in the new one', async () => {
+        await change('2027-04-16', 20, 'EUR');
+        // Half a month of each: £6 and €10, and 208 of 246 of both.
+        expect((await pay({ GBP: 5.07, EUR: 8.46 }, { amount: 9 })).amountsByCurrency).toEqual({ GBP: 5.07, EUR: 9 });
+        expect(await holds(ELI)).toEqual({ EUR: 9, GBP: 5.07 });
+        expect((await ledgerOf(ELI)).map((row) => [row.currency, row.amount]).sort()).toEqual([['EUR', 9], ['GBP', 5.07]]);
+    });
+
+    it('takes a base away, or brings one in, from the day it says', async () => {
+        await change('2027-04-10', null);
+        expect((await pay({ GBP: 3.04 })).amountsByCurrency).toEqual({ GBP: 3.04 });
+        await change('2027-04-01', null);
+        await change('2027-04-10', 14);
+        // Rewards only for nine days, then £14: £9.80, against the £3.60 it was paid from.
+        expect((await pay({ GBP: 5.25 }, { basis: 0 })).amountsByCurrency).toEqual({ GBP: 5.25 });
+    });
 });

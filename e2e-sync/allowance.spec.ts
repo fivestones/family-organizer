@@ -235,3 +235,45 @@ test('a ten-person household pays five children and retries only the unpaid one'
     expect(await query('SELECT id FROM allowance_settlements WHERE family_member_id<>$1 ORDER BY id', [ELI])).toEqual(prior);
     expect(await query("SELECT amount FROM envelope_balances WHERE currency='USD' ORDER BY amount")).toEqual([1, 1, 1, 2, 2.86].map((amount) => ({ amount })));
 });
+
+test('a raise partway through a paid month is shown by days, and paid once as a correction', async ({ page }) => {
+    // Lucy's April, from the Brennans' walkthrough: £12 a month, £14 from the 10th, and 208 of 246 weight done. Set in
+    // 2026, because only the page's clock is moved and the server pays nothing for a month still to come.
+    await query(`UPDATE allowance_terms SET amount = 12, unit = 'GBP', effective_from = '2026-04-01', start_date = '2026-04-01', rrule = 'FREQ=MONTHLY;BYMONTHDAY=1' WHERE family_member_id = $1`, [ELI]);
+    await query(`DELETE FROM chore_completions`);
+    await query(`UPDATE chores SET start_date = '2026-04-05', rrule = NULL, weight = 208, is_joint = false WHERE id = $1`, [DISHES]);
+    await query(`DELETE FROM chore_assignees WHERE chore_id = $1 AND family_member_id = $2`, [DISHES, FAY]);
+    await query(`INSERT INTO chores (id, title, start_date, weight, is_up_for_grabs, is_joint, sort_order) VALUES ('00000000-0000-4000-8000-000000000012', 'Pans', '2026-04-06', 38, false, false, 3)`);
+    await query(`INSERT INTO chore_assignees (chore_id, family_member_id, position) VALUES ('00000000-0000-4000-8000-000000000012', $1, 0)`, [ELI]);
+    await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-04-05', now())`, [DISHES, ELI]);
+    await page.clock.setFixedTime(new Date('2026-05-02T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await page.goto('/allowance-distribution');
+    await page.getByRole('button', { name: 'Deposit Amount' }).click();
+    await expect.poll(async () => (await deposits()).map((row) => row.amount)).toEqual([10.15]);
+
+    await page.goto('/familyMemberDetail');
+    await page.getByTestId('money-page').getByRole('button', { name: 'Eli' }).click();
+    const editor = page.locator('#personal-payday');
+    await editor.getByLabel('Amount per period').fill('14');
+    // In the month that is running, the form says what the change would do to it.
+    await editor.getByLabel('Effective from').fill('2026-05-11');
+    await expect(editor).toContainText('10 days at £12.00 · 21 days at £14.00 · £13.35 base');
+    await editor.getByLabel('Effective from').fill('2026-04-10');
+    await editor.getByRole('button', { name: 'Save allowance' }).click();
+    await expect.poll(() => query('SELECT version FROM allowance_terms ORDER BY version')).toEqual([{ version: 1 }, { version: 2 }]);
+
+    await page.goto('/allowance-distribution');
+    const correction = page.getByTestId('allowance-correction');
+    await expect(correction).toContainText('Allowance changed from Fri, Apr 10 · £12.00 to £13.40 for this period');
+    await expect(correction).toContainText('9 days at £12.00 · 21 days at £14.00');
+    await expect(correction).not.toContainText('Review time off');
+    await expect(page.getByTestId('settled-period-difference')).toHaveText('£1.18');
+    await correction.getByRole('button', { name: 'Deposit Correction' }).click();
+    await expect.poll(() => query("SELECT amount FROM envelope_balances WHERE currency = 'GBP'")).toEqual([{ amount: 11.33 }]);
+    await expect(correction).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('May 1 - May 31, 2026')).toBeVisible();
+    await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
+});

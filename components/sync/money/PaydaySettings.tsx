@@ -9,7 +9,7 @@ import { useToast } from '@/components/ui/use-toast';
 import RecurrenceRuleForm from '@/components/RecurrenceRuleForm';
 import {
     addDays,
-    baseFor,
+    baseOf,
     describePayday,
     formatDay,
     memberPeriods,
@@ -27,8 +27,11 @@ import {
     versionOn,
     type AllowanceBoard,
     type AllowanceSchedule,
+    type BasePart,
     type FamilyMember,
 } from '@/lib/data';
+import { describeBaseSplit } from '@/lib/money';
+import { formatBalances } from '@/lib/money-format';
 import { useFamilyDay } from '../useFamilyDay';
 import { whyNotAmount } from './why-not';
 import { WhyNot } from './WhyNot';
@@ -82,6 +85,12 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
             )?.schedule
     );
     const inherit = overrides.filter((person) => !keep.includes(person.id)).map((person) => person.id);
+    const describeBase = (parts: readonly BasePart[]) => {
+        const { amounts } = baseOf(parts, (code) => unitPrecision(code, units));
+        const split = describeBaseSplit(parts, units);
+        const base = Object.keys(amounts).length > 0 ? `${formatBalances(amounts, units)} base` : 'Rewards only';
+        return split ? `${split} · ${base}` : base;
+    };
     const preview =
         cycles.length === 2
             ? family.flatMap((person) => {
@@ -115,18 +124,17 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                       cycles[1]!.end
                   );
                   return periods
-                      .filter((p) => p.review)
-                      .map((p) => {
-                          const base = baseFor(p.terms, p.fraction, (code) => unitPrecision(code, units));
-                          return (
-                              <li key={person.id + p.periodStart}>
-                                  {person.name} · {label(p.periodStart)} – {label(p.periodEnd)} ·{' '}
-                                  {base.unit ? base.unit + ' ' + base.amount + ' base' : 'Rewards only'}
-                              </li>
-                          );
-                      });
+                      .filter((p) => p.review || (p.baseParts.some((part) => part.termsId === 'preview') && describeBaseSplit(p.baseParts, units)))
+                      .map((p) => (
+                          <li key={person.id + p.periodStart}>
+                              {person.name} · {label(p.periodStart)} – {label(p.periodEnd)} · {describeBase(p.baseParts)}
+                          </li>
+                      ));
               })
             : [];
+    // The period this person is in now, when what they get already changes partway through it.
+    const now = member ? memberPeriods(member.id, board, board.settlements.filter((s) => s.familyMemberId === member.id), today, today).find((p) => p.periodStart <= today && p.periodEnd >= today) : undefined;
+    const nowSplit = now ? describeBaseSplit(now.baseParts, units) : null;
     const gap = !!member && !!active && active.startDate > from;
     const whyNot = member && amount.trim() && Number(amount) !== 0 ? (unit.trim() ? whyNotAmount(amount, unit.trim(), units) : 'Choose a currency') : null;
     const save = async () => {
@@ -169,6 +177,11 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                               ? describePayday(current)
                               : 'One schedule for everyone, including children who earn only fixed rewards.'}
                     </p>
+                    {now && nowSplit && (
+                        <p className="text-sm text-muted-foreground" data-testid="base-split">
+                            {label(now.periodStart)} – {label(now.periodEnd)}: {describeBase(now.baseParts)}
+                        </p>
+                    )}
                 </div>
             </header>
             {member && (
@@ -195,7 +208,7 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                         </label>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                        Leave the amount blank for rewards only. The base applies to periods ending on or after this date.
+                        Leave the amount blank for rewards only. A change partway through a period is shared out by days.
                     </p>
                     <label className="flex items-center gap-2 text-sm font-medium">
                         <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
@@ -275,7 +288,7 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                         ))}
                         {preview.length > 0 && (
                             <div className="rounded-md border border-amber-400 p-2">
-                                <strong>Review partial periods</strong>
+                                <strong>{member ? 'What this changes' : 'Review partial periods'}</strong>
                                 <ul>{preview}</ul>
                             </div>
                         )}

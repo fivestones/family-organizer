@@ -3,7 +3,7 @@ import 'server-only';
 import type { Selectable, Transaction } from 'kysely';
 import { toChore, toCompletion } from '@family-organizer/data/powersync/chore-rows';
 import type { AllowanceTerms, Payday } from '@family-organizer/data/chores/payday';
-import { readSettlementLedgerKey, type PeriodEvidence, type RewardPayment, type Settlement, type SettlementItem, type UnitAmounts } from '@family-organizer/data/chores/settlement';
+import { readSettlementLedgerKey, type BasePart, type PeriodEvidence, type RewardPayment, type Settlement, type SettlementItem, type UnitAmounts } from '@family-organizer/data/chores/settlement';
 import type { Chore, Day } from '@family-organizer/data/chores/types';
 import type { AllowanceSettlementsTable, Database } from '@/db/types';
 
@@ -69,9 +69,8 @@ export function toSettlement(row: Selectable<AllowanceSettlementsTable>): Settle
         revision: row.revision,
         outcome: row.outcome,
         unit: row.unit ? row.unit.trim().toUpperCase() : null,
-        allowanceAmount: row.allowance_amount,
-        termsId: row.terms_id,
-        cycleFraction: row.cycle_fraction, timeOffWeight: row.time_off_weight,
+        baseParts: (row.base_parts as BasePart[] | null) ?? null,
+        timeOffWeight: row.time_off_weight,
         totalWeight: row.total_weight,
         completedWeight: row.completed_weight,
         entitlement: (row.entitlement as UnitAmounts | null) ?? null,

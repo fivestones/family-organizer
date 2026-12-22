@@ -1,6 +1,6 @@
 import { allowanceRule } from './allowance';
 import { addDays, dateToDay, dayToDate, daysBetween, formatDay } from './family-day';
-import { roundAmount } from './settlement';
+import type { BasePart } from './settlement';
 import type { Day } from './types';
 
 // When each member is paid, and how much. The family has one payday; a member follows it unless they have a schedule
@@ -67,8 +67,27 @@ export function scheduleOn(
     return payday ? { schedule: { rrule: payday.rrule, startDate: payday.startDate, delayDays: payday.delayDays }, source: 'family' } : null;
 }
 
+/**
+ * A rule's parts in one order and spelling. The schedule form writes a rule back in its own words, "every 1 month" for
+ * "every month", and a raise saved from it must not look like a new schedule, which would cut the period in two.
+ */
+const ruleParts = (rrule: string) =>
+    rrule
+        .trim()
+        .toUpperCase()
+        .replace(/^RRULE:/, '')
+        .split(';')
+        .map((part) => part.trim())
+        .filter((part) => part && part !== 'INTERVAL=1')
+        .map((part) => {
+            const [name, values = ''] = part.split('=');
+            return `${name}=${values.split(',').sort().join(',')}`;
+        })
+        .sort()
+        .join(';');
+
 const sameSchedule = (left: AllowanceSchedule, right: AllowanceSchedule) =>
-    left.rrule === right.rrule && left.startDate === right.startDate && left.delayDays === right.delayDays;
+    ruleParts(left.rrule) === ruleParts(right.rrule) && left.startDate === right.startDate && left.delayDays === right.delayDays;
 
 /** A period a member is owed for, by their schedule, not yet settled. */
 export interface ScheduledPeriod {
@@ -80,8 +99,8 @@ export interface ScheduledPeriod {
     state: 'running' | 'waiting' | 'due';
     schedule: AllowanceSchedule;
     source: 'family' | 'own';
-    /** The terms in force on its last day, which say its base and unit: see `baseFor`. */
-    terms: AllowanceTerms | null;
+    /** Its days by the terms in force on them, which say its base: see `baseOf`. */
+    baseParts: BasePart[];
     /** How much of a whole cycle it is: 1, or less where a schedule changed part way through a cycle. */
     fraction: number;
     /**
@@ -231,7 +250,7 @@ export function memberPeriods(
                     state: asOf >= payableOn ? 'due' : asOf <= piece.end ? 'running' : 'waiting',
                     schedule: segment.schedule,
                     source: segment.source,
-                    terms: versionOn(terms, piece.end),
+                    baseParts: basePartsOf(terms, piece.start, piece.end, fraction),
                     fraction,
                     review: clipped ? 'clipped' : fraction < 1 ? 'partial' : null,
                 });
@@ -241,19 +260,29 @@ export function memberPeriods(
     return periods;
 }
 
-/** A period's base: what a member's terms give for a whole cycle, in proportion to the part of one it is. */
-export interface PeriodBase {
-    /** 0 with no base. */
-    amount: number;
-    unit: string | null;
-    termsId: string | null;
-    fraction: number;
-}
-
-export function baseFor(terms: AllowanceTerms | null, fraction: number, precision: (unit: string) => number): PeriodBase {
-    if (!terms?.amount || !terms.unit) return { amount: 0, unit: null, termsId: terms?.id ?? null, fraction };
-    const unit = terms.unit.trim().toUpperCase();
-    return { amount: roundAmount(terms.amount * fraction, precision(unit)), unit, termsId: terms.id, fraction };
+/**
+ * A period's days by the version of a member's terms in force on them, in order. The part of a cycle the period is, is
+ * shared out between them by days, so a raise from the 10th pays nine days at the old rate and the rest at the new.
+ *
+ * A higher version applies from its first day on, whatever came before it, so the last part always names the newest
+ * version that touches the period.
+ */
+export function basePartsOf(terms: readonly AllowanceTerms[], start: Day, end: Day, fraction: number): BasePart[] {
+    const firsts = [start, ...terms.map((version) => version.effectiveFrom).filter((day) => day > start && day <= end)].sort();
+    const parts: BasePart[] = [];
+    for (const firstDay of Array.from(new Set(firsts))) {
+        const version = versionOn(terms, firstDay);
+        const last = parts[parts.length - 1];
+        if (last && last.termsId === (version?.id ?? null)) continue;
+        if (last) last.lastDay = addDays(firstDay, -1);
+        const unit = version?.amount && version.unit ? version.unit.trim().toUpperCase() : null;
+        parts.push({ termsId: version?.id ?? null, firstDay, lastDay: end, amount: unit ? version!.amount : null, unit, fraction });
+    }
+    if (parts.length > 1) {
+        const days = daysBetween(start, end) + 1;
+        for (const part of parts) part.fraction = (fraction * (daysBetween(part.firstDay, part.lastDay) + 1)) / days;
+    }
+    return parts;
 }
 
 /** The next few cycles of a schedule from a day: what work each covers and when it can be paid. */

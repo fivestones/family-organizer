@@ -368,7 +368,6 @@ export interface AllowanceSettlementsTable {
     revision: number;
     outcome: 'paid' | 'skipped' | 'legacy';
     unit: string | null;
-    allowance_amount: number | null;
     allowance_rrule: string | null;
     allowance_start_date: Day | null;
     payout_delay_days: number | null;
@@ -380,9 +379,8 @@ export interface AllowanceSettlementsTable {
     created_by: string | null;
     created_at: Instant;
     request_id: string;
-    terms_id: string | null;
     time_off_weight: Generated<number>;
-    cycle_fraction: number | null;
+    base_parts: Json;
 }
 
 export interface AllowanceSettlementItemsTable {
@@ -1018,9 +1016,9 @@ export const DATABASE_COLUMNS = {
     },
     exchange_rates: { base_currency: true, target_currency: true, rate: true, fetched_at: true },
     allowance_settlements: {
-        id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true, allowance_amount: true,
+        id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true,
         allowance_rrule: true, allowance_start_date: true, payout_delay_days: true, total_weight: true, completed_weight: true, entitlement: true,
-        paid: true, edited: true, created_by: true, created_at: true, request_id: true, terms_id: true, cycle_fraction: true, time_off_weight: true,
+        paid: true, edited: true, created_by: true, created_at: true, request_id: true, time_off_weight: true, base_parts: true,
     },
     allowance_settlement_items: {
         settlement_id: true, completion_id: true, chore_id: true, date_due: true, done: true, weight: true, reward_amount: true, reward_unit: true, reward_paid: true,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChoreCompletion } from '@family-organizer/data';
 import {
+    baseOf,
     readSettlementLedgerKey,
     reviewPeriod as reviewWithBase,
     roundAmount,
@@ -12,6 +13,7 @@ import {
     type RewardPayment,
     type Settlement,
     type SettlementItem,
+    type BasePart,
 } from '@family-organizer/data/chores/settlement';
 import { createAllowanceDistributionKey } from '@/lib/allowance-distribution-key';
 import { aChore, aCompletion } from '../../utils/chores';
@@ -26,8 +28,10 @@ const cat = aChore({ id: 'cat', startDate: '2026-11-02', rrule: 'FREQ=DAILY', as
 const towels = aChore({ id: 'towels', startDate: '2026-11-02', rrule: 'FREQ=WEEKLY;BYDAY=MO', isJoint: true, assigneeIds: [IRIS, THEO], weight: 1 });
 const sweep = aChore({ id: 'sweep', startDate: '2026-11-04', rrule: null, isUpForGrabs: true, rewardType: 'fixed', rewardAmount: 2, rewardCurrency: 'GBP', assigneeIds: [IRIS, THEO] });
 const chores = [cat, towels, sweep];
-const theo = { id: THEO, base: { amount: 5, unit: 'GBP', termsId: 'terms-theo', fraction: 1 } };
-const iris = { id: IRIS, base: { amount: 10, unit: 'GBP', termsId: 'terms-iris', fraction: 1 } };
+/** One set of terms over a whole week. */
+const weekAt = (amount: number, termsId: string, unit = 'GBP'): BasePart => ({ termsId, firstDay: '2026-11-02', lastDay: '2026-11-08', amount, unit, fraction: 1 });
+const theo = { id: THEO, base: baseOf([weekAt(5, 'terms-theo')], precision) };
+const iris = { id: IRIS, base: baseOf([weekAt(10, 'terms-iris')], precision) };
 
 /** A member's period reviewed with their own base, unless the evidence gives another. */
 type Evidence = Omit<PeriodEvidence, 'base'> & { base?: PeriodEvidence['base'] };
@@ -68,10 +72,8 @@ function settle(review: PeriodReview, member: string, outcome: 'paid' | 'skipped
         periodEnd: review.periodEnd,
         revision: review.basis + 1,
         outcome,
-        unit: 'GBP',
-        allowanceAmount: review.allowanceAmount,
-        termsId: `terms-${member}`,
-        cycleFraction: 1,
+        unit: review.unit,
+        baseParts: [...review.baseParts],
         totalWeight: review.totalWeight,
         completedWeight: review.completedWeight,
         entitlement: review.entitlement,
@@ -112,7 +114,7 @@ describe('amounts', () => {
 describe('a period never settled', () => {
     it("pays the chore share rounded once, and the fixed reward of the first claim: Theo's £6.38", () => {
         const review = reviewPeriod(theo, evidence(weekOne()), precision);
-        expect(review).toMatchObject({ kind: 'new', basis: -1, totalWeight: 8, completedWeight: 7, share: 4.38, fixedRewards: { GBP: 2 }, entitlement: { GBP: 6.38 }, due: { GBP: 6.38 } });
+        expect(review).toMatchObject({ kind: 'new', basis: -1, totalWeight: 8, completedWeight: 7, share: { GBP: 4.38 }, fixedRewards: { GBP: 2 }, entitlement: { GBP: 6.38 }, due: { GBP: 6.38 } });
         expect(review.covered).toHaveLength(8);
     });
 
@@ -207,6 +209,49 @@ describe('a period paid, and then the work changes', () => {
 
         // Theo's correction gives the reward back, and then it is Iris's.
         expect(reviewPeriod(iris, evidence(now, { rewardPayments: [] }), precision).fixedRewards).toEqual({ GBP: 2 });
+    });
+});
+
+describe('terms that change for days already settled', () => {
+    const completions = weekOne();
+    const first = settle(reviewPeriod(theo, evidence(completions), precision), THEO, 'paid');
+    const settled = { settlements: [first.settlement], items: first.items, rewardPayments: first.rewards };
+    /** Theo's week with his £5 until Wednesday and a new rate from Thursday. */
+    const fromThursday = (amount: number | null, unit: string | null = 'GBP') =>
+        baseOf(
+            [
+                { ...weekAt(5, 'terms-theo'), lastDay: '2026-11-04', fraction: 3 / 7 },
+                { termsId: 'terms-theo-2', firstDay: '2026-11-05', lastDay: '2026-11-08', amount, unit, fraction: 4 / 7 },
+            ],
+            precision
+        );
+
+    it('are put right with one correction, from the day they changed, and not offered again', () => {
+        const review = reviewPeriod(theo, evidence(completions, { ...settled, base: fromThursday(12) }), precision);
+        // 3 days at £5 and 4 at £12 are £9, and 7 of 8 weight is £7.88, against the £4.38 paid.
+        expect(review).toMatchObject({ kind: 'correction', changes: [], base: { GBP: 9 }, share: { GBP: 7.88 }, due: { GBP: 3.5 }, baseChange: { since: '2026-11-05', from: { GBP: 5 }, to: { GBP: 9 } } });
+        expect(review.priorWeight).toBeUndefined();
+
+        const second = settle(review, THEO, 'paid');
+        expect(second.settlement.baseParts).toHaveLength(2);
+        const both = { settlements: [first.settlement, second.settlement], items: second.items, rewardPayments: first.rewards, base: fromThursday(12) };
+        expect(reviewPeriod(theo, evidence(completions, both), precision)).toMatchObject({ kind: 'settled', due: {}, baseChange: null });
+    });
+
+    it('can change the unit: each is put right in its own', () => {
+        const review = reviewPeriod(theo, evidence(completions, { ...settled, base: fromThursday(14, 'EUR') }), precision);
+        expect(review).toMatchObject({ kind: 'correction', unit: 'EUR', base: { GBP: 2.14, EUR: 8 }, share: { GBP: 1.87, EUR: 7 }, due: { GBP: -2.51, EUR: 7 } });
+    });
+
+    it('change nothing when the base comes to the same', () => {
+        expect(reviewPeriod(theo, evidence(completions, { ...settled, base: fromThursday(5) }), precision)).toMatchObject({ kind: 'settled', baseChange: null });
+    });
+
+    it('never reopen a period settled when its last day\'s terms covered all of it', () => {
+        // Recorded as one part at the new rate, which is how such a period was paid before a base was shared out by days.
+        const whole = settle(reviewPeriod({ id: THEO, base: baseOf([weekAt(12, 'terms-theo-2')], precision) }, evidence(completions), precision), THEO, 'paid');
+        const review = reviewPeriod(theo, evidence(completions, { settlements: [whole.settlement], items: whole.items, rewardPayments: whole.rewards, base: fromThursday(12) }), precision);
+        expect(review).toMatchObject({ kind: 'settled', due: {}, baseChange: null });
     });
 });
 

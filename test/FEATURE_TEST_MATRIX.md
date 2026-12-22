@@ -175,6 +175,7 @@ Use fake time for:
 - `FIN-033` `P0` `New (added)` Unit/integration: PowerSync main currency (chosen, most used in the ledger, device region), the currency a form starts on, and why a money button is disabled (`data-finance-currencies`, `money`, `data/finance`).
 - `FIN-034` `P0` `New (added)` DOM: PowerSync money page over a real local database: deposits into any envelope, one-currency withdrawals and transfers, waiting for this device's own deposit, combined balance, history and the main currency setting (`sync-money`).
 - `FIN-035` `P0` `New (added)` E2E, three browsers: `e2e-sync/money.spec.ts` covers new households in three regions, two devices, a whole withdrawal of $13.63, a held-back balance, and the payday page without debugging controls.
+- `FIN-036` `P0` `New (added)` Unit/integration/E2E: PowerSync allowance prorated by day across a change of terms: weekly, every two weeks and monthly, a base gained or removed, a change of unit, one correction for a paid period across retries and devices, and migration 0020 (`data-payday`, `data-chore-settlement`, `allowance-settlement`, `data/allowance`, `settlement-base-migration`, `e2e-sync/allowance`).
 
 ## G. Files and uploads
 

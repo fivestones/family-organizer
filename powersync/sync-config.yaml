@@ -81,8 +81,8 @@ streams:
       - SELECT base_currency || '.' || target_currency AS id, base_currency, target_currency, rate, fetched_at FROM exchange_rates
       # What each paid or skipped allowance period covered, and who each fixed reward went to.
       - >-
-        SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_amount, allowance_rrule, allowance_start_date,
-        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, terms_id, cycle_fraction, time_off_weight
+        SELECT id, family_member_id, period_start, period_end, revision, outcome, unit, allowance_rrule, allowance_start_date,
+        payout_delay_days, total_weight, completed_weight, entitlement, paid, edited, created_by, created_at, request_id, time_off_weight, base_parts
         FROM allowance_settlements
       - >-
         SELECT settlement_id || '.' || completion_id AS id, settlement_id, completion_id, chore_id, date_due, done, weight, reward_amount, reward_unit, reward_paid

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import PeriodBreakdown from '@/components/sync/money/PeriodBreakdown';
 import SettledPeriodReview from '@/components/sync/money/SettledPeriodReview';
 import type { UnitDefinition } from '@/lib/money-format';
-import { reviewPeriod, unitPrecision, type BoardReview, type Settlement } from '@family-organizer/data';
+import { baseOf, reviewPeriod, unitPrecision, type BoardReview, type Settlement } from '@family-organizer/data';
 import { aChore, aCompletion } from '../../utils/chores';
 
 const UNITS = [{ id: 'gbp', code: 'GBP', symbol: '£', isMonetary: true }] as unknown as UnitDefinition[];
@@ -19,12 +19,23 @@ function figures() {
 
 describe('the chore share of a period never settled', () => {
     it('is marked edited only when the amount typed differs from the share as the currency counts it', () => {
-        const period = { totalWeight: 8, completedWeight: 1, percentage: 12.5, calculatedAmount: 0.63, fixedRewardsEarned: {}, upForGrabsContributionPercentage: 0 };
+        const period = { totalWeight: 8, completedWeight: 1, percentage: 12.5, share: { GBP: 0.63 }, fixedRewardsEarned: {}, upForGrabsContributionPercentage: 0 };
         const { rerender } = render(<PeriodBreakdown period={period} currency="GBP" unitDefinitions={UNITS} editedAmount={0.63} precision={2} />);
         expect(screen.queryByText(/Edited from/)).toBeNull();
 
         rerender(<PeriodBreakdown period={period} currency="GBP" unitDefinitions={UNITS} editedAmount={0.62} precision={2} />);
         expect(figures().join(' ')).toContain('Edited from £0.63');
+    });
+
+    it('says how a base that changed partway through was shared out, and pays each unit it was in', () => {
+        const period = { totalWeight: 246, completedWeight: 208, percentage: 84.55, share: { GBP: 11.33 }, split: '9 days at £12.00 · 21 days at £14.00', fixedRewardsEarned: {}, upForGrabsContributionPercentage: 0 };
+        const { rerender } = render(<PeriodBreakdown period={period} currency="GBP" unitDefinitions={UNITS} />);
+        expect(figures()[0]).toContain('9 days at £12.00 · 21 days at £14.00');
+
+        // Typing another amount changes the share in its own unit, and leaves the other as it was.
+        rerender(<PeriodBreakdown period={{ ...period, share: { GBP: 5, EUR: 8 }, fixedRewardsEarned: { GBP: 2 } }} currency="EUR" unitDefinitions={UNITS} editedAmount={10} />);
+        expect(screen.getByTestId('period-breakdown')).toHaveTextContent('This period pays£7.00, €10.00');
+        expect(figures()[0]).toContain('Edited from €8.00');
     });
 });
 
@@ -39,9 +50,7 @@ describe('a settled period whose work has changed', () => {
         revision: 0,
         outcome: 'paid',
         unit: 'GBP',
-        allowanceAmount: 7,
-        termsId: 'terms',
-        cycleFraction: 1,
+        baseParts: [{ termsId: 'terms', firstDay: '2026-11-02', lastDay: '2026-11-08', amount: 7, unit: 'GBP', fraction: 1 }],
         totalWeight: 7,
         completedWeight: 6,
         entitlement: { GBP: 6 },
@@ -50,7 +59,7 @@ describe('a settled period whose work has changed', () => {
         createdBy: 'ruth',
         createdAt: '2026-11-09T18:00:00.000Z',
     };
-    const base = { amount: 7, unit: 'GBP', termsId: 'terms', fraction: 1 };
+    const base = baseOf(settled.baseParts!, (unit) => unitPrecision(unit));
     const items = week.map((completion) => ({ settlementId: 'settlement', completionId: completion.id, choreId: 'cat', dateDue: completion.dateDue, done: true, weight: 1, rewardAmount: null, rewardUnit: null, rewardPaid: false }));
     const thursday = aCompletion('cat', 'theo', '2026-11-05');
     const review: BoardReview = {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isStaleSettlement, reviewAllowance, settleAllowance, unitPrecision, type Principal } from '@family-organizer/data';
+import { isStaleSettlement, reviewAllowance, setAllowanceTerms, settleAllowance, unitPrecision, type Principal } from '@family-organizer/data';
 import { readAllowanceBoard, toAllowanceBoard, type AllowanceBoard } from '@family-organizer/data/chores/allowance-board';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
@@ -11,7 +11,7 @@ import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 const parent: Principal = { type: 'parent', familyMemberId: DANA };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const eli = { id: ELI, allowanceAmount: 7, unit: 'USD' };
+const eli = { id: ELI };
 const precision = (unit: string) => unitPrecision(unit);
 
 let server: TestDatabase;
@@ -103,6 +103,31 @@ describe('allowance distribution', () => {
         const [week] = reviewAllowance(eli, await boardOn(device), precision);
         expect(week).toMatchObject({ periodStart: '2026-03-08', kind: 'new', upForGrabsWeight: 0, due: { USD: 1 } });
     });
+});
+
+it('offers one correction, on every device, for an allowance changed partway through a week already paid', async () => {
+    const other = await home.deviceFor(parent);
+    const device = await home.deviceFor(parent, { online: true });
+    const week = { periodStart: '2026-03-08', periodEnd: '2026-03-14' };
+    await settleAllowance(ELI, id(900), [{ ...week, basis: -1, expected: { USD: 1 }, outcome: 'paid' }]);
+    // $7 until Tuesday, then $21: three sevenths of one and four of the other are $15, of which one job in seven is done.
+    await setAllowanceTerms({ memberId: ELI, requestId: id(901), basis: 1, effectiveFrom: '2026-03-11', amount: 21, unit: 'USD', schedule: { rrule: 'FREQ=WEEKLY;BYDAY=SU', startDate: '2026-03-01', delayDays: 0 } });
+    for (const each of [device, other]) await home.sync(each);
+
+    const offered = async (on: TestDevice) => reviewAllowance(eli, await boardOn(on), precision).filter((review) => review.kind === 'correction');
+    for (const each of [device, other]) {
+        expect(await offered(each)).toMatchObject([{ ...week, basis: 0, base: { USD: 15 }, due: { USD: 1.14 }, baseChange: { since: '2026-03-11', from: { USD: 7 }, to: { USD: 15 } } }]);
+    }
+    const [review] = await offered(device);
+    const correction = [{ ...week, basis: 0, expected: review!.due, outcome: 'paid' as const }];
+    await settleAllowance(ELI, id(902), correction);
+    expect((await settleAllowance(ELI, id(902), correction)).repeated).toBe(true);
+    // The second device pays what it still shows, and is turned away.
+    expect(isStaleSettlement(await settleAllowance(ELI, id(903), correction).catch((error) => error))).toBe(true);
+
+    for (const each of [device, other]) await home.sync(each);
+    for (const each of [device, other]) expect(await offered(each)).toEqual([]);
+    expect((await server.sql.query(`SELECT amount FROM allowance_transactions WHERE transaction_type <> 'init' ORDER BY created_at, amount`)).rows).toEqual([{ amount: 1 }, { amount: 1.14 }]);
 });
 
 it('keeps a fixed reward visible when the family payday starts after it', async () => {

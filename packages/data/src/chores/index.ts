@@ -159,7 +159,7 @@ export {
     type BoardReview,
 } from './allowance-board';
 export {
-    baseFor,
+    basePartsOf,
     cycleAround,
     cycleFraction,
     describePayday,
@@ -171,11 +171,11 @@ export {
     type AllowanceSchedule,
     type AllowanceTerms,
     type Payday,
-    type PeriodBase,
     type ScheduledPeriod,
 } from './payday';
 export {
     addAmounts,
+    baseOf,
     readSettlementLedgerKey,
     reviewPeriod,
     roundAmount,
@@ -184,7 +184,9 @@ export {
     subtractAmounts,
     tidyAmounts,
     unitPrecision,
+    type BasePart,
     type CoveredItem,
+    type PeriodBase,
     type PeriodChange,
     type PeriodEvidence,
     type PeriodReview,
