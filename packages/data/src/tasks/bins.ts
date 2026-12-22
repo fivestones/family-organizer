@@ -1,5 +1,5 @@
 import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
-import { occurrencesBetween, toUtcDay } from '../chores/schedule';
+import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
 import { hasResponseContent, isTaskNoted, latestUpdate as latestOf, sortUpdates, updateTime } from './progress';

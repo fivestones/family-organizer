@@ -1,4 +1,4 @@
-import { choreOn, withEdit, type Chore, type ChoreChanges, type ChoreCompletion, type ChoreOnDay, type ChoreTerms, type Day, type Routine, type RoutineMarkerStatus } from '@family-organizer/data';
+import { choreOn, withEdit, type Chore, type ChoreChanges, type ChoreCompletion, type ChoreOnDay, type ChoreTerms, type ChoreTimeOff, type Day, type Routine, type RoutineMarkerStatus } from '@family-organizer/data';
 
 // Chores, completions, routines and moments as the data layer gives them, for tests of the logic over them.
 
@@ -40,6 +40,11 @@ export function aChore(overrides: Partial<ChoreOnDay> = {}): ChoreOnDay {
 /** The chore changed from a day on, as a parent saving the form would change it. */
 export function changedFrom(chore: Chore, from: Day, changes: ChoreChanges, changedAt = `${from}T12:00:00.000Z`): ChoreOnDay {
     return choreOn(withEdit(chore, { from, changes, changedBy: 'parent', changedAt }), from);
+}
+
+/** `memberId` away from the first day until they are back, with the next in the rotation taking any turns and the rest skipped. */
+export function aTimeOff(memberId: string, firstDay: Day, returnDay: Day, overrides: Partial<ChoreTimeOff> = {}): ChoreTimeOff {
+    return { id: `${memberId}-${firstDay}`, memberId, firstDay, returnDay, everyChore: true, cover: { kind: 'usual', memberId: null }, owesFrom: null, days: {}, createdAt: `${firstDay}T06:00:00.000Z`, ...overrides };
 }
 
 let nextCompletion = 1;

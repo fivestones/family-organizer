@@ -64,7 +64,14 @@ const SPECS: Spec[] = [
     { table: 'unit_definitions', row: (n) => ({ id: u(1, n), data: { code: `U${n}`, name: 'Unit', symbol: 'u', is_monetary: 0 } }), change: (i) => ({ name: `Unit ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     // A kid changes how the app behaves for themselves, on their own row and no other.
     { table: 'family_members', row: (n) => ({ id: u(2, n), data: { name: `Member ${n}`, role: 'child', sort_order: 10 + n } }), target: ELI, change: (i) => ({ last_display_currency: `C${i}` }), insert: PARENTS, update: OWN, delete: PARENTS },
-    { table: 'chore_time_off', row: n => ({ id: u(91,n), data: { group_id:u(92,n), chore_id:DISHES, family_member_id:ELI, first_day:DAY, return_day:'2026-03-11' } }), change: i => ({return_day: '2026-04-'+String(i+1).padStart(2,'0')}), insert:PARENTS, update:PARENTS, delete:PARENTS },
+    { table: 'time_off', row: (n) => ({ id: u(91, n), data: { family_member_id: ELI, first_day: DAY, return_day: '2026-03-11' } }), change: (i) => ({ return_day: `2026-04-${String(i + 1).padStart(2, '0')}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
+    {
+        table: 'time_off_jobs',
+        needs: `INSERT INTO time_off (id, family_member_id, first_day, return_day) ${many(20, `${uSql(92)}, '${ELI}', '${DAY}', '2026-03-11'`)}`,
+        row: (n) => ({ id: `${u(92, n)}.${DISHES}`, data: { time_off_id: u(92, n), chore_id: DISHES, cover: 'none', days: '{}' } }),
+        change: (i) => ({ days: JSON.stringify({ [DAY]: null, [`2026-04-${String(i + 1).padStart(2, '0')}`]: ELI }) }),
+        insert: PARENTS, update: PARENTS, delete: PARENTS,
+    },
     { table: 'chores', row: (n) => ({ id: u(3, n), data: { title: `Chore ${n}` } }), change: (i) => ({ title: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
     {
         table: 'chore_versions',

@@ -41,12 +41,45 @@ export interface ChorePauseState {
 
 export type RotationType = 'none' | 'daily' | 'weekly' | 'monthly';
 
-export interface ChoreTimeOff {
+/** Who does a chore while the person whose day it is is away. */
+export type TimeOffCover =
+    /** Whatever the time off says for a chore it says nothing else about: the next person where it rotates, and otherwise the one named, or nobody. */
+    | { kind: 'usual'; memberId: string | null }
+    /** The next person in the rotation who is here, for that day. */
+    | { kind: 'rotation' }
+    /** `null` once they have left the family. */
+    | { kind: 'person'; memberId: string | null }
+    | { kind: 'none' };
+
+export interface TimeOffJob {
+    choreId: string;
+    cover: TimeOffCover;
+}
+
+/** Someone away for some days, and who does their chores on them. */
+export interface TimeOff {
     id: string;
-    groupId: string;
     memberId: string;
     firstDay: Day;
+    /** The first day they are back. */
     returnDay: Day;
+    /** It is from everything they do, and from any chore given to them later. */
+    everyChore: boolean;
+    /** Who does what only they do. Nobody, when it is skipped. */
+    coverBy: string | null;
+    /** They give back the turns others took, from this day at the earliest. `null` when they owe none. */
+    owesFrom: Day | null;
+    /** The chores chosen, and any covered in a way of their own. */
+    jobs: readonly TimeOffJob[];
+    /** ISO 8601. `null` for one still being entered. */
+    createdAt: string | null;
+}
+
+/** A time off as it is for one chore. */
+export interface ChoreTimeOff extends Omit<TimeOff, 'coverBy' | 'jobs'> {
+    cover: TimeOffCover;
+    /** Days that do not go by the cover: whoever had already done it, or nobody for a day that was over. */
+    days: Readonly<Record<Day, string | null>>;
 }
 
 /** What a chore is on a day: everything about it that can change from one day on. */
@@ -90,6 +123,7 @@ export interface Chore {
     exdates: readonly Day[];
     /** A pause in progress, with what is needed to undo it. */
     pauseState: ChorePauseState | null;
+    /** Everyone's time off that reaches it. For each person, the one that counts comes first. */
     timeOff?: readonly ChoreTimeOff[];
     /** Folded into its routine's row in the day list. */
     hideFromDayList: boolean;

@@ -394,10 +394,10 @@ it('switches to a shared payday once, keeps personal bases and pays only the dif
 it('reviews only the change in weight after time off is added to a paid period and again after cancellation',async()=>{
     await elisWeek();
     await settle([{expected:{GBP:6.38}}]);
-    await rows("INSERT INTO chore_time_off VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,'2026-11-05','2026-11-06')",[CAT,ELI]);
+    await rows("INSERT INTO time_off (id,family_member_id,first_day,return_day,every_chore) VALUES (gen_random_uuid(),$1,'2026-11-05','2026-11-06',true)",[ELI]);
     await settle([{basis:0,expected:{GBP:0.62}}]);
     expect(await holds(ELI)).toEqual({GBP:7});
-    await rows("DELETE FROM chore_time_off");
+    await rows("DELETE FROM time_off");
     await refused(()=>settle([{basis:1,expected:{GBP:-0.62}}]),409,undefined,'confirm_debit');
     await settle([{basis:1,expected:{GBP:-0.62},confirmDebit:true}]);
     expect(await holds(ELI)).toEqual({GBP:6.38});

@@ -1,6 +1,6 @@
 import { endOf, versionDayFor } from './edits';
 import { addDays, dayToDate } from './family-day';
-import { dayKey, nextOccurrence, occurrencesBetween } from './schedule';
+import { dayKey, nextOccurrence, occurrencesBetween } from './occurrences';
 import type { Chore, ChorePauseState, ChoreScheduleEndCondition, ChoreVersion, Day } from './types';
 import { stretchesOf, stretchOn, type Scheduled } from './versions';
 

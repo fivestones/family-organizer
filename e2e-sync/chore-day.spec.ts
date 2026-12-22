@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { APP_URL, DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
+import { APP_URL, DANA, DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
 import { signInAs, signOut } from './support/session';
 
 // The app on PowerSync, in a real browser, against the real sync service.
@@ -404,23 +404,66 @@ test('future credit requires confirmation, queues offline for Monday and can be 
     await expect.poll(dueDays).toEqual([]);
 });
 
-test('a parent previews a joint chore absence and the return date stays eligible',async({page})=>{
+test('a parent gives a child days off a chore each does for themselves, and the return date stays theirs', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
     await open(page);
-    await signInAs(page,'Dana','2468');
+    await signInAs(page, 'Dana', '2468');
     await openChores(page);
-    await chore(page,DISHES).getByRole('button',{name:'Dishes',exact:true}).click();
-    await page.getByRole('button',{name:'Time off',exact:true}).click();
-    const dialog=page.getByRole('dialog',{name:'Time off',exact:true});
+    await chore(page, DISHES).getByRole('button', { name: 'Dishes', exact: true }).click();
+    await page.getByRole('button', { name: 'Time off', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Time off', exact: true });
     await dialog.getByLabel('Back on').fill('2026-11-09');
-    await expect(dialog).toContainText('Eli, Fay → Fay');
-    await dialog.getByRole('button',{name:'Save time off'}).click();
+    await expect(dialog.getByRole('region', { name: 'What changes' })).toContainText('Skipped: Dishes');
+    await dialog.getByRole('button', { name: 'Save time off' }).click();
     await expect(dialog).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await expect(chore(page,DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
-    await expect.poll(()=>query('SELECT return_day::text FROM chore_time_off')).toEqual([{return_day:'2026-11-09'}]);
-    for(let i=0;i<3;i++) await page.getByRole('button',{name:'Next day'}).click();
-    await expect(chore(page,DISHES).locator('button[aria-pressed]:visible')).toHaveCount(2);
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+    await expect.poll(() => query('SELECT family_member_id, first_day::text, return_day::text FROM time_off')).toEqual([{ family_member_id: ELI, first_day: '2026-11-06', return_day: '2026-11-09' }]);
+    for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(2);
+});
+
+test('a day with everyone away says so, and naming who covers puts the job on their list', async ({ page, context }) => {
+    // Eli and Fay take turns with the dishes. November 6 is Fay's, and Eli is away already.
+    await query("UPDATE chore_versions SET rotation_type = 'daily' WHERE chore_id = $1", [DISHES]);
+    await query("INSERT INTO time_off (id, family_member_id, first_day, return_day, every_chore) VALUES (gen_random_uuid(), $1, '2026-11-06', '2026-11-07', true)", [ELI]);
+    await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await openChores(page);
+    // A turn that passes to nobody is said only where it happens.
+    await expect(page.getByText(/has no one today/)).toHaveCount(0);
+
+    await context.setOffline(true);
+    await chore(page, DISHES).getByRole('button', { name: 'Dishes', exact: true }).click();
+    await page.getByRole('button', { name: 'Time off', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Time off', exact: true });
+    await dialog.getByLabel('Who is away').selectOption({ label: 'Fay' });
+    await dialog.getByLabel('Back on').fill('2026-11-08');
+    await expect(dialog.getByLabel('Who takes the turns')).toHaveValue('rotation');
+    await dialog.getByRole('button', { name: 'Save time off' }).click();
+    // The dishes are no one's now, so they are off the list and their details have closed.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(chore(page, DISHES)).toHaveCount(0);
+
+    await expect(page.getByText('1 job has no one today')).toBeVisible();
+    await page.getByRole('button', { name: 'Choose who covers' }).click();
+    await dialog.getByLabel('Who takes the turns').selectOption({ label: 'Dana' });
+    await dialog.getByRole('button', { name: 'Save time off' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('1 job has no one today')).toHaveCount(0);
+    await expect(chore(page, DISHES)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    const box = chore(page, DISHES).locator('button[aria-pressed]:visible');
+    await expect(box).toHaveCount(1);
+    await box.click();
+    await context.setOffline(false);
+    await expect.poll(completions, { timeout: 30000 }).toEqual([DANA]);
+    expect(await query('SELECT j.cover, j.cover_by FROM time_off_jobs j JOIN time_off o ON o.id = j.time_off_id WHERE o.family_member_id = $1', [FAY])).toEqual([{ cover: 'person', cover_by: DANA }]);
+    // The day after is Eli's again, as it would have been.
+    await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES)).toContainText('Eli');
 });
 
 test('family review distinguishes missed work and records both joint participants once', async ({page})=>{

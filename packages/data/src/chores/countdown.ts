@@ -1,5 +1,6 @@
 import { getDayBoundaryMinute, getRoutineMarkerPreset, type CountdownSettings, type SharedScheduleSettings } from '@family-organizer/shared-core';
-import { assigneesOn, dayKey, isDone } from './schedule';
+import { dayKey } from './occurrences';
+import { assigneesOn, isDone } from './schedule';
 import { resolveTiming, type TimingContext, type TimingMode } from './timing';
 import type { Chore, ChoreCompletion, ChoreTiming, RoutineMarkerStatus } from './types';
 import { termsOn } from './versions';

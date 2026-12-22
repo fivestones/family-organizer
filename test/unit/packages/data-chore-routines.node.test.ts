@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { choresInRoutines, isHiddenFromDayList, nextRoutineSortOrder, sortRoutines, summarizeRoutinesForDay, type ChoreCompletion, type ChoreOnDay } from '@family-organizer/data';
-import { aChore, aCompletion, aRoutine } from '../../utils/chores';
+import { aChore, aCompletion, aRoutine, aTimeOff } from '../../utils/chores';
 
 // The same cases the old shared-core suite holds for routines and their row in the day list, over the data layer's
 // own chores and routines.
@@ -57,6 +57,19 @@ describe('a routine’s row in the day list', () => {
         const completions = [done('teeth', 'kid-b')];
         expect(summarizeRoutinesForDay(routines, chores, completions, FAMILY, DATE, 'kid-a')[0]).toMatchObject({ completed: 0, total: 1, xpEarned: 0, xpPossible: 2 });
         expect(summarizeRoutinesForDay(routines, chores, completions, FAMILY, DATE, 'kid-b')[0]).toMatchObject({ completed: 1, total: 2, xpEarned: 2, xpPossible: 4 });
+    });
+
+    it('counts only the people who are home', () => {
+        const away = aTimeOff('kid-a', DAY, '2026-04-01');
+        const off = (id: string, assigneeIds: string[]) => chore(id, { assigneeIds, timeOff: [away] });
+        const chores = [off('teeth', ['kid-a', 'kid-b']), off('pajamas', ['kid-a']), off('story', ['kid-a'])];
+        const routines = [routine('Bedtime', ['teeth', 'pajamas']), routine('Just Alex', ['story'])];
+        const summaries = summarizeRoutinesForDay(routines, chores, [done('teeth', 'kid-b')], FAMILY, DATE);
+        // Alex's own steps go with him, and so does a routine that was only his.
+        expect(summaries.map(({ name, completed, total, xpPossible, members }) => ({ name, completed, total, xpPossible, members }))).toEqual([
+            { name: 'Bedtime', completed: 1, total: 1, xpPossible: 2, members: [{ id: 'kid-b', name: 'Blair', completed: 1, total: 1 }] },
+        ]);
+        expect(summarizeRoutinesForDay(routines, chores, [], FAMILY, DATE, 'kid-a')).toEqual([]);
     });
 
     it('leaves out steps not due, and routines with nothing due', () => {

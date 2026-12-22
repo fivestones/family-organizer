@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assignedWeights, assigneesOn, choreOn, dayChanges, dayKey, dayToDate, occurrencesBetween, plannedAfter, settledPeriodsMoved, termsOn, type Chore, type Day } from '@family-organizer/data';
-import { aChore, aCompletion, changedFrom } from '../../utils/chores';
+import { aChore, aCompletion, changedFrom, aTimeOff } from '../../utils/chores';
 
 // Changing a chore from a day on: what the days before keep, what carries through to a later change, and whose turn
 // comes next.
@@ -128,7 +128,7 @@ describe('what a parent is shown before saving', () => {
 });
 
 describe("the Brennans' pans", () => {
-    // Patrick, Anna and Grace in turn from March 1, with Anna's turns passed on for her exams. Clare took Patrick off on
+    // Patrick, Anna and Grace in turn from March 1, with Anna's turns covered for her exams. Clare took Patrick off on
     // April 18, which used to deal every day since March 1 out again between the other two.
     const rota = aChore({
         id: 'pans',
@@ -136,16 +136,16 @@ describe("the Brennans' pans", () => {
         rotationType: 'daily',
         assigneeIds: ['patrick', 'anna', 'grace'],
         weight: 2,
-        timeOff: [{ id: 'exams', groupId: 'exams', memberId: 'anna', firstDay: '2027-03-15', returnDay: '2027-03-20' }],
+        timeOff: [aTimeOff('anna', '2027-03-15', '2027-03-20')],
     });
     const given = (chore: Chore, from: Day, to: Day) => Object.fromEntries(['anna', 'grace', 'patrick'].map((person) => [person, assignedWeights(person, dayToDate(from), dayToDate(to), [chore]).pans]));
 
     it('leave the month before the change as it was, and share out the days after it between two', () => {
         const edited = changedFrom(rota, '2027-04-18', { assigneeIds: ['anna', 'grace'] });
         expect(turns(edited, '2027-03-01', '2027-04-17')).toEqual(turns(rota, '2027-03-01', '2027-04-17'));
-        expect(turns(edited, '2027-04-16', '2027-04-21')).toEqual(['patrick', 'anna', 'grace', 'anna', 'grace', 'anna']);
+        expect(turns(edited, '2027-04-16', '2027-04-21')).toEqual(['anna', 'grace', 'anna', 'grace', 'anna', 'grace']);
         expect(given(edited, '2027-03-01', '2027-03-31')).toEqual({ anna: 18, grace: 22, patrick: 22 });
-        expect(given(edited, '2027-04-01', '2027-04-30')).toEqual({ anna: 24, grace: 24, patrick: 12 });
+        expect(given(edited, '2027-04-01', '2027-04-30')).toEqual({ anna: 26, grace: 24, patrick: 10 });
     });
 
     it('move each of them when the change is dated into the month', () => {

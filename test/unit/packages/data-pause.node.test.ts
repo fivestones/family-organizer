@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cancelEnd, cancelPause, endChore, endConditionOf, nextDayWithoutPause, pauseChore, pauseStatus, restartChore, resumeChore } from '@family-organizer/data/chores/pause';
-import { assigneesOn, dayKey, occurrencesBetween } from '@family-organizer/data/chores/schedule';
+import { dayKey, occurrencesBetween } from '@family-organizer/data/chores/occurrences';
+import { assigneesOn } from '@family-organizer/data/chores/schedule';
 import { dayToDate } from '@family-organizer/data/chores/family-day';
 import type { ChoreOnDay, Day } from '@family-organizer/data/chores/types';
 import { termsOn, type Scheduled } from '@family-organizer/data/chores/versions';

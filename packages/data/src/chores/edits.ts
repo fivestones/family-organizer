@@ -1,5 +1,7 @@
 import { dayToDate } from './family-day';
-import { assigneesOn, dayKey, daysFor, isDone, nextOccurrence, occurrencesBetween } from './schedule';
+import { dayKey, nextOccurrence, occurrencesBetween } from './occurrences';
+import { assigneesOn, daysFor, isDone } from './schedule';
+import { turnOn } from './turns';
 import type { Chore, ChoreCompletion, ChoreTerms, ChoreVersion, Day } from './types';
 import { choreStart, restartsTurns, setsGroup, stretchesOf, termsOn, VERSION_GROUPS, worthOf } from './versions';
 
@@ -44,8 +46,8 @@ const differences = (chore: Pick<Chore, 'versions'>, on: Day, changes: ChoreChan
 const without = (chore: Chore, day: Day): Chore => ({ ...chore, versions: chore.versions.filter((version) => version.from !== day) });
 
 /**
- * Who goes first when a chore's turns begin again on a day: whoever would have had the next turn, or, when they are no
- * longer on it, the next after them who still is. `null` when that says nothing, and the first in the list begins.
+ * Who goes first when a chore's turns begin again on a day: whoever would have had the next turn, away or not, or, when
+ * they are no longer on it, the next after them who still is. `null` when that says nothing, and the first in the list begins.
  */
 function nextInTurn(before: Chore, from: Day, people: readonly string[]): string | null {
     const next = nextOccurrence(before, dayToDate(from), true);
@@ -55,7 +57,7 @@ function nextInTurn(before: Chore, from: Day, people: readonly string[]): string
         const terms = termsOn(before, dayKey(next));
         if (terms.rotationType === 'none' || terms.isUpForGrabs) return null;
         order = terms.assigneeIds;
-        place = order.indexOf(assigneesOn(before, next)[0] ?? '');
+        place = order.indexOf(turnOn(before, dayKey(next)) ?? order[0] ?? '');
     } else {
         // It had run out. The turn after its last is next.
         const last = occurrencesBetween(before, dayToDate(choreStart(before)), dayToDate(from)).pop();
@@ -63,9 +65,9 @@ function nextInTurn(before: Chore, from: Day, people: readonly string[]): string
         const terms = termsOn(before, dayKey(last));
         if (terms.rotationType === 'none' || terms.isUpForGrabs) return null;
         order = terms.assigneeIds;
-        place = order.indexOf(assigneesOn(before, last)[0] ?? '') + 1;
+        place = order.indexOf(turnOn(before, dayKey(last)) ?? order[0] ?? '') + 1;
     }
-    if (place < 0) return null;
+    if (order.length === 0) return null;
     for (let step = 0; step < order.length; step += 1) {
         const person = order[(place + step) % order.length]!;
         if (people.includes(person)) return person;

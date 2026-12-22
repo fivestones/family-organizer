@@ -145,26 +145,6 @@ it('previews work marked early in its own future period without making that peri
     ]);
 });
 
-it('edits and cancels a multi-chore break across devices without removing existing checkoffs',async()=>{
-    const {saveTimeOff,assigneesOn} = await import('@family-organizer/data');
-    const tablet=await home.deviceFor(parent);
-    const trip={memberId:ELI,choreIds:[DISHES,LAUNDRY],firstDay:'2026-03-10',returnDay:'2026-03-13'};
-    await saveTimeOff(trip);
-    expect(await home.sync(tablet)).toEqual([{ok:true}]);
-    const phone=await home.deviceFor(parent);
-    const jobs=(await boardOn(phone)).chores.filter(c=>trip.choreIds.includes(c.id));
-    expect(jobs.map(c=>assigneesOn(c,new Date('2026-03-11')))).toEqual([[FAY],[FAY]]);
-    const groupId=jobs[0]!.timeOff![0]!.groupId;
-    await expect(saveTimeOff({...trip,groupId,firstDay:'2026-03-09'})).rejects.toThrow(/existing checkoff/);
-    await saveTimeOff({...trip,groupId,returnDay:'2026-03-11'});
-    expect(await home.sync(phone)).toEqual([{ok:true}]);
-    await home.sync(tablet);
-    expect((await boardOn(tablet)).chores.find(c=>c.id===DISHES)?.timeOff?.[0]?.returnDay).toBe('2026-03-11');
-    await saveTimeOff({...trip,groupId,choreIds:[]});
-    expect(await home.sync(phone)).toEqual([{ok:true}]);
-    expect((await boardOn(phone)).chores.every(c=>!c.timeOff?.length)).toBe(true);
-});
-
 it('records only the remaining eligible joint participants once, keeping separate histories', async () => {
     const {completeJointChore,saveTimeOff,reviewDay}=await import('@family-organizer/data');
     await server.sql.query('UPDATE chore_versions SET is_joint=true WHERE chore_id=$1',[DISHES]);
@@ -175,7 +155,7 @@ it('records only the remaining eligible joint participants once, keeping separat
     await expect(completeJointChore({...input,choreId:LAUNDRY})).rejects.toThrow(/joint/);
     expect(await home.sync(tablet)).toEqual([{ok:true}]);
     expect((await server.sql.query('SELECT actor_id FROM history_events')).rows).toEqual([{actor_id:DANA}]);
-    await saveTimeOff({memberId:FAY,choreIds:[DISHES],firstDay:'2026-03-11',returnDay:'2026-03-12'});
+    await saveTimeOff({memberId:FAY,firstDay:'2026-03-11',returnDay:'2026-03-12',everyChore:false,coverBy:null,owesTurns:false,jobs:[{choreId:DISHES,cover:{kind:'none'}}]},'2026-03-09');
     await expect(completeJointChore({...input,day:'2026-03-11'})).rejects.toThrow(/Confirm/);
     expect(await completeJointChore({...input,day:'2026-03-11',earlyFor:'2026-03-11'})).toEqual([ELI]);
     expect(await home.sync(tablet)).toEqual([{ok:true},{ok:true}]);

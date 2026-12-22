@@ -1,6 +1,7 @@
 import { Frequency, RRule } from 'rrule';
 import { addDays, dateToDay } from './family-day';
-import { dayKey, daysFor, isDone, toUtcDay } from './schedule';
+import { dayKey, toUtcDay } from './occurrences';
+import { daysFor, isDone } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
 import { termsOn, worthOf } from './versions';
 

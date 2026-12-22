@@ -4,7 +4,7 @@ import { currentDevice } from '../powersync/current';
 import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
 import { askServer, waitUntilSent } from '../powersync/server';
-import { all, sqlFor } from '../powersync/sql';
+import { all, asRecord, fromJson, sqlFor } from '../powersync/sql';
 import type { FamilyRole, MemberPhotoUrls } from './types';
 
 // Changes to who is in the family. Each is one local transaction: it shows on this device at once and is sent when
@@ -129,6 +129,15 @@ export async function removeFamilyMember(memberId: string): Promise<void> {
         // A chore is no longer theirs on this device either, without waiting to hear so.
         const versions = await all(writer, sqlFor.selectFrom('chore_versions').selectAll().where('assignee_ids', 'like', `%${memberId}%`));
         for (const row of versions) await updateRow(device, writer, 'chore_versions', row.id, { assignee_ids: (toChoreVersion(row).assigneeIds ?? []).filter((id) => id !== memberId) });
+        // Nor do they stand in for anyone, and their own time off goes with them.
+        for (const row of await all(writer, sqlFor.selectFrom('time_off_jobs').select(['id', 'cover_by', 'days']).where((eb) => eb.or([eb('cover_by', '=', memberId), eb('days', 'like', `%${memberId}%`)]))))
+            await updateRow(device, writer, 'time_off_jobs', row.id, {
+                cover_by: row.cover_by === memberId ? null : row.cover_by,
+                days: Object.fromEntries(Object.entries(asRecord(fromJson(row.days)) ?? {}).map(([day, by]) => [day, by === memberId ? null : by])),
+            });
+        for (const row of await all(writer, sqlFor.selectFrom('time_off').select(['id', 'family_member_id']).where((eb) => eb.or([eb('cover_by', '=', memberId), eb('family_member_id', '=', memberId)]))))
+            if (row.family_member_id === memberId) await deleteRow(device, writer, 'time_off', row.id);
+            else await updateRow(device, writer, 'time_off', row.id, { cover_by: null });
         const remaining = await all(writer, sqlFor.selectFrom('family_members').select('id').orderBy('sort_order').orderBy('id'));
         let place = 0;
         for (const row of remaining) await updateRow(device, writer, 'family_members', row.id, { sort_order: place++ });

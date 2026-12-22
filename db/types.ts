@@ -12,6 +12,7 @@ type InstantWithDefault = ColumnType<string, string | Date | undefined, string |
 type TimeOfDay = string;
 /** Read as parsed JSON. Written as JSON text cast to jsonb; see `jsonb` in lib/server/db.ts. */
 type Json = ColumnType<unknown, unknown, unknown>;
+type JsonWithDefault<Value> = ColumnType<Value, string | undefined, string>;
 
 export interface SettingsTable {
     name: string;
@@ -101,6 +102,28 @@ export interface ChoreVersionsTable {
     reward_currency: string | null;
     changed_by: string | null;
     changed_at: InstantWithDefault;
+}
+
+/** Someone away for some days, and who does their chores on them. */
+export interface TimeOffTable {
+    id: string;
+    family_member_id: string;
+    first_day: Day;
+    return_day: Day;
+    every_chore: Generated<boolean>;
+    cover_by: string | null;
+    owes_from: Day | null;
+    created_by: string | null;
+    created_at: InstantWithDefault;
+}
+
+/** One chore of a time off: chosen, covered in a way of its own, or with days that do not go by the cover. */
+export interface TimeOffJobsTable {
+    time_off_id: string;
+    chore_id: string;
+    cover: 'rotation' | 'person' | 'none' | null;
+    cover_by: string | null;
+    days: JsonWithDefault<Record<Day, string | null>>;
 }
 
 export interface ChoreCompletionsTable {
@@ -879,7 +902,8 @@ export interface Database {
     family_members: FamilyMembersTable;
     chores: ChoresTable;
     chore_versions: ChoreVersionsTable;
-    chore_time_off: { id: string; group_id: string; chore_id: string; family_member_id: string; first_day: Day; return_day: Day };
+    time_off: TimeOffTable;
+    time_off_jobs: TimeOffJobsTable;
     chore_completions: ChoreCompletionsTable;
     routines: RoutinesTable;
     routine_steps: RoutineStepsTable;
@@ -961,7 +985,11 @@ export const DATABASE_COLUMNS = {
         starts_with: true, is_joint: true, is_up_for_grabs: true, reward_type: true, weight: true, reward_amount: true, reward_currency: true,
         changed_by: true, changed_at: true,
     },
-    chore_time_off: { id: true, group_id: true, chore_id: true, family_member_id: true, first_day: true, return_day: true },
+    time_off: {
+        id: true, family_member_id: true, first_day: true, return_day: true, every_chore: true, cover_by: true, owes_from: true,
+        created_by: true, created_at: true,
+    },
+    time_off_jobs: { time_off_id: true, chore_id: true, cover: true, cover_by: true, days: true },
     chore_completions: { id: true, chore_id: true, completed_by: true, marked_by: true, date_due: true, completed_at: true, not_done: true, allowance_awarded: true },
     routines: { id: true, name: true, on_step_overrun: true, sort_order: true, created_at: true },
     routine_steps: { routine_id: true, chore_id: true, position: true },

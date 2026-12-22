@@ -19,12 +19,13 @@ function asDeviceRow<Row extends Record<string, unknown>>(row: Row): any {
     );
 }
 
-/** Every chore, with its versions. */
+/** Every chore, with its versions and everyone's time off. */
 export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
     const chores = await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute();
     const versions = await trx.selectFrom('chore_versions').selectAll().orderBy('effective_from').execute();
-    const intervals = await trx.selectFrom('chore_time_off').selectAll().orderBy('id').execute();
-    return toChores({ chores: chores.map(asDeviceRow), versions: versions.map(asDeviceRow), timeOff: intervals });
+    const timeOff = await trx.selectFrom('time_off').selectAll().orderBy('id').execute();
+    const jobs = await trx.selectFrom('time_off_jobs').selectAll().orderBy('time_off_id').orderBy('chore_id').execute();
+    return toChores({ chores: chores.map(asDeviceRow), versions: versions.map(asDeviceRow), timeOff: timeOff.map(asDeviceRow), timeOffJobs: jobs.map(asDeviceRow) });
 }
 
 /** Every version of the family's payday, and of one member's terms, or everyone's. */

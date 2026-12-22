@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { assignedDuring, assigneesOn, choreStart, dayKey, dayToDate, isDone, occurrencesBetween, termsOn, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
+import { assignedDuring, assigneesOn, choreStart, dayKey, dayToDate, isDone, occurrencesBetween, standInsFor, termsOn, toUtcDay as toUTCDate, type Chore, type ChoreCompletion, type FamilyMember } from '@/lib/data';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { cn } from '@/lib/utils';
 import { useDebouncedCallback } from 'use-debounce';
@@ -71,10 +71,11 @@ const ChoreCalendarView: React.FC<ChoreCalendarViewProps> = ({ chore, completion
   const [choreStartDate, setChoreStartDate] = useState<Date | null>(null);
   const [atLeftBoundary, setAtLeftBoundary] = useState(false);
   // Everyone it is assigned to: those on it on the day in view, in the order of its rotation, then anyone else who is
-  // on it at some time in the dates shown.
+  // on it at some time in the dates shown, or stands in for someone away.
   const familyMembers = useMemo(() => {
     const anchor = dayKey(scrollAnchorDate);
-    const people = [...termsOn(chore, anchor).assigneeIds, ...assignedDuring(chore, rangeStart ? dayKey(rangeStart) : anchor)];
+    const from = rangeStart ? dayKey(rangeStart) : anchor;
+    const people = [...termsOn(chore, anchor).assigneeIds, ...assignedDuring(chore, from), ...standInsFor(chore, from)];
     return Array.from(new Set(people)).flatMap((id) => everyone.filter((member) => member.id === id));
   }, [chore, everyone, rangeStart, scrollAnchorDate]);
   const [loadingLeft, setLoadingLeft] = useState(false);

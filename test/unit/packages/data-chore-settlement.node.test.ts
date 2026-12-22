@@ -16,7 +16,7 @@ import {
     type BasePart,
 } from '@family-organizer/data/chores/settlement';
 import { createAllowanceDistributionKey } from '@/lib/allowance-distribution-key';
-import { aChore, aCompletion, changedFrom } from '../../utils/chores';
+import { aChore, aCompletion, changedFrom, aTimeOff } from '../../utils/chores';
 
 // Settling an allowance period and putting it right afterwards, on the Bristol walkthrough's figures: Theo's £5 a
 // week for feeding the cat every day and folding towels on Mondays, with a £2 sweep up for grabs on Nov 4.
@@ -237,7 +237,7 @@ describe('a chore that changes, for days already settled', () => {
     });
 
     it('names time off for a member as the reason their days moved', () => {
-        const away = { ...cat, timeOff: [{ id: 'off', groupId: 'trip', memberId: THEO, firstDay: '2026-11-05', returnDay: '2026-11-06' }] };
+        const away = { ...cat, timeOff: [aTimeOff(THEO, '2026-11-05', '2026-11-06')] };
         const review = after({ chores: [away, towels, sweep] });
         expect(review).toMatchObject({ kind: 'correction', totalWeight: 7, completedWeight: 7, due: { GBP: 0.62 } });
         expect(review.jobChanges).toMatchObject([{ choreId: 'cat', cause: { kind: 'time-off', memberIds: [THEO] }, assigned: { before: 7, after: 6 } }]);

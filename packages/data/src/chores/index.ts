@@ -9,6 +9,9 @@ export type {
     ChoreTerms,
     ChoreVersion,
     ChoreTimeOff,
+    TimeOff,
+    TimeOffCover,
+    TimeOffJob,
     ChoreCompletion,
     ChoreCompletionInput,
     ChoreCompletionResult,
@@ -55,7 +58,8 @@ export {
     type DayChange,
     type SettledPeriod,
 } from './edits';
-export { saveTimeOff, withTimeOff, type TimeOffChange } from './time-off';
+export { cancelTimeOff, doneWhileOff, saveTimeOff, useTimeOff, withoutTimeOff, withTimeOff, type TimeOffChange } from './time-off';
+export { assignmentOn, isDayOff, rotates, standInsFor, timeOffOn, turnOn, type Assignment } from './turns';
 export { useChoreBoard, type ChoreBoard } from './board';
 export { useChoreCompletionsBetween } from './completions';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';
@@ -86,7 +90,8 @@ export {
     type DayNameLength,
     type DayNameOptions,
 } from './family-day';
-export { assigneesOn, dayKey, firstCompletion, isDone, isDoneBy, isDueOn, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay, xpForDay, type XpTally } from './schedule';
+export { dayKey, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay } from './occurrences';
+export { assigneesOn, firstCompletion, isDone, isDoneBy, isDueOn, daysFor, xpForDay, type XpTally } from './schedule';
 export {
     cancelEnd,
     cancelPause,

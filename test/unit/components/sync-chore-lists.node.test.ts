@@ -3,7 +3,7 @@ import { choreMatchesCatalogFilter, getChoreCatalogState } from '@/components/sy
 import { startingPoint } from '@/components/sync/chores/duplicate';
 import { daysOf, sameTitleLines } from '@/components/sync/chores/same-title';
 import { endChore, pauseChore } from '@family-organizer/data/chores/pause';
-import { aChore, changedFrom } from '../../utils/chores';
+import { aChore, changedFrom, aTimeOff } from '../../utils/chores';
 
 // Telling jobs apart in a list, starting one from another, and what the list of all chores says about each.
 
@@ -65,7 +65,7 @@ describe('jobs with the same title', () => {
 });
 
 describe('a copy to start a new chore from', () => {
-    const skipped = { exdates: ['2027-03-29'], timeOff: [{ id: 't', groupId: 'g', memberId: 'anna', firstDay: '2027-03-29', returnDay: '2027-04-05' }] };
+    const skipped = { exdates: ['2027-03-29'], timeOff: [aTimeOff('anna', '2027-03-29', '2027-04-05')] };
 
     it('begins at the next turn, in the same weeks, and leaves the pause, skipped days and time off behind', () => {
         const bins = aChore({ id: 'bins', title: 'Bins', assigneeIds: ['anna'], weight: 2, startDate: '2027-03-01', rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', ...skipped });

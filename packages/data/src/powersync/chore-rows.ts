@@ -1,4 +1,5 @@
-import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreTiming, ChoreVersion } from '../chores/types';
+import { inOrder } from '../chores/turns';
+import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreTimeOff, ChoreTiming, ChoreVersion, Day, TimeOff, TimeOffCover } from '../chores/types';
 import type { ClientDatabase } from './schema';
 import { asRecord, flag, fromJson, toMinutes } from './sql';
 
@@ -8,6 +9,8 @@ import { asRecord, flag, fromJson, toMinutes } from './sql';
 type ChoreRow = ClientDatabase['chores'];
 export type ChoreVersionRow = ClientDatabase['chore_versions'];
 type CompletionRow = ClientDatabase['chore_completions'];
+type TimeOffRow = ClientDatabase['time_off'];
+type TimeOffJobRow = ClientDatabase['time_off_jobs'];
 
 /** A pause as it was stored. One without the days it skips is not a pause the app can undo, and is read as none. */
 function asPauseState(value: unknown): ChorePauseState | null {
@@ -61,18 +64,57 @@ export function toChoreVersion(row: ChoreVersionRow): ChoreVersion {
     };
 }
 
-/** A chore with its versions, which come in the order of their days. */
-function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], intervals: readonly ClientDatabase['chore_time_off'][] = []): Chore {
-    const timeOff = intervals.filter(i => i.chore_id === row.id).map(i => ({
-        id:i.id, groupId:i.group_id!, memberId:i.family_member_id!, firstDay:i.first_day!, returnDay:i.return_day!,
+const isCover = (value: string | null): value is 'rotation' | 'person' | 'none' => value === 'rotation' || value === 'person' || value === 'none';
+
+/** How a time off covers a chore: in the row's own way, or in the way it covers any chore it says nothing about. */
+function toCover(off: TimeOffRow, job: TimeOffJobRow | undefined): TimeOffCover {
+    if (!job || !isCover(job.cover)) return { kind: 'usual', memberId: off.cover_by };
+    return job.cover === 'person' ? { kind: 'person', memberId: job.cover_by } : { kind: job.cover };
+}
+
+const datesOf = (row: TimeOffRow) => ({
+    id: row.id,
+    memberId: row.family_member_id ?? '',
+    firstDay: row.first_day ?? '',
+    returnDay: row.return_day ?? '',
+    everyChore: flag(row.every_chore),
+    owesFrom: row.owes_from,
+    createdAt: row.created_at,
+});
+
+/** Every time off with the chores it names. */
+export const toTimeOff = ({ timeOff, timeOffJobs }: Pick<RawChores, 'timeOff' | 'timeOffJobs'>): TimeOff[] =>
+    timeOff.map((row) => ({
+        ...datesOf(row),
+        coverBy: row.cover_by,
+        jobs: timeOffJobs.filter((job) => job.time_off_id === row.id).map((job) => ({ choreId: job.chore_id ?? '', cover: toCover(row, job) })),
     }));
+
+/** What gives each chore the time off that reaches it. */
+function timeOffByChore({ timeOff, timeOffJobs }: Pick<RawChores, 'timeOff' | 'timeOffJobs'>): (choreId: string) => readonly ChoreTimeOff[] {
+    // Most chores have no row of their own in anyone's time off, and share one list.
+    const usual = new Map(timeOff.map((row) => [row.id, { ...datesOf(row), cover: toCover(row, undefined), days: {} }]));
+    const forAll = inOrder(timeOff.flatMap((row) => (flag(row.every_chore) ? [usual.get(row.id)!] : [])));
+    const rows = new Map(timeOff.map((row) => [row.id, row]));
+    const jobsOf = new Map<string, TimeOffJobRow[]>();
+    for (const job of timeOffJobs) if (job.chore_id && rows.has(job.time_off_id ?? '')) jobsOf.set(job.chore_id, [...(jobsOf.get(job.chore_id) ?? []), job]);
+    return (choreId) => {
+        const jobs = jobsOf.get(choreId);
+        if (!jobs) return forAll;
+        const own = jobs.map((job) => ({ ...usual.get(job.time_off_id!)!, cover: toCover(rows.get(job.time_off_id!)!, job), days: (asRecord(fromJson(job.days)) ?? {}) as Record<Day, string | null> }));
+        return inOrder([...own, ...forAll.filter((off) => !own.some((each) => each.id === off.id))]);
+    };
+}
+
+/** A chore with its versions, which come in the order of their days, and the time off that reaches it. */
+function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], timeOff: readonly ChoreTimeOff[]): Chore {
     const exdates = fromJson(row.exdates);
     return {
         id: row.id,
         title: row.title ?? '',
         description: row.description,
         exdates: Array.isArray(exdates) ? exdates.filter((value): value is string => typeof value === 'string') : [],
-        ...(timeOff.length && {timeOff}),
+        ...(timeOff.length > 0 && { timeOff }),
         pauseState: asPauseState(fromJson(row.pause_state)),
         hideFromDayList: flag(row.hide_from_day_list),
         sortOrder: row.sort_order ?? 0,
@@ -83,18 +125,20 @@ function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], intervals:
     };
 }
 
-/** Every chore as a device or the server reads it: the chores, their versions in the order of their days, and time off from them. */
+/** Every chore as a device or the server reads it: the chores, their versions in the order of their days, and everyone's time off. */
 export interface RawChores {
     chores: ChoreRow[];
     versions: ChoreVersionRow[];
-    timeOff: ClientDatabase['chore_time_off'][];
+    timeOff: TimeOffRow[];
+    timeOffJobs: TimeOffJobRow[];
 }
 
 export function toChores(raw: RawChores): Chore[] {
     const versionsOf = new Map<string, ChoreVersionRow[]>();
     for (const row of raw.versions) if (row.chore_id) versionsOf.set(row.chore_id, [...(versionsOf.get(row.chore_id) ?? []), row]);
+    const timeOffFor = timeOffByChore(raw);
     // A chore is made with its first version and goes with its last, so one without any is not a chore yet.
-    return raw.chores.flatMap((row) => (versionsOf.has(row.id) ? [toChore(row, versionsOf.get(row.id)!, raw.timeOff)] : []));
+    return raw.chores.flatMap((row) => (versionsOf.has(row.id) ? [toChore(row, versionsOf.get(row.id)!, timeOffFor(row.id))] : []));
 }
 
 export function toCompletion(row: CompletionRow): ChoreCompletion {

@@ -33,6 +33,7 @@ import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
 import { startingPoint } from './duplicate';
 import { FamilyReview } from './FamilyReview';
 import RoutineDayRows from './RoutineDayRows';
+import NobodyToday from './NobodyToday';
 import { useCurrentMember, useIsParent } from '@/components/sync/session';
 import { RestrictedButton } from '@/components/ui/RestrictedButton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -46,7 +47,7 @@ import {
     addDays,
     changeChoreSchedule,
     choreOn,
-    assigneesOn, occurrencesBetween,
+    assigneesOn,
     choresInRoutines,
     clearRoutineMarker,
     completeChore,
@@ -751,8 +752,7 @@ function ChoresTracker({
                     <span className="font-semibold" data-testid="viewing">Viewing {selectedMember==='All' ? 'Family' : selectedMemberName || 'Loading…'}</span>
                     {currentUser && <Button className="ml-auto" variant="outline" size="sm" onClick={()=>setSelectedMember(selectedMember==='All'?currentUser.id:'All')}>{selectedMember==='All' ? 'My chores' : 'Family'}</Button>}
                 </div>}
-                {isParent && pageMode === 'chores' && chores.filter(c => c.timeOff?.length && !c.isUpForGrabs && occurrencesBetween(c,selectedDate,selectedDate).length && !assigneesOn(c,selectedDate).length).map(c=>
-                    <div key={c.id} className="rounded-lg border border-amber-300 p-3 text-sm">Uncovered · {c.title} · Everyone is away. No weight assigned.</div>)}
+                {isParent && pageMode === 'chores' && viewScope === 'daily' && <NobodyToday chores={chores} day={selectedDateKey} today={todayDateKey} />}
                 {isParent && pageMode==='chores' && viewScope==='daily' && selectedMember==='All' &&
                     <FamilyReview key={selectedDateKey} day={selectedDateKey} chores={chores} completions={completions} family={familyMembers}/>}
                 {undo && <div role="status" className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-950">

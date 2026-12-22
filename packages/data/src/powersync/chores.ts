@@ -23,19 +23,24 @@ interface RawChoreDay extends RawChores {
 }
 
 /** The tables a chore is read from. */
-export const CHORE_TABLES = ['chores', 'chore_versions', 'chore_time_off'] as const;
+export const CHORE_TABLES = ['chores', 'chore_versions', 'time_off', 'time_off_jobs'] as const;
 
-/** Every chore with its versions, in the family's order; or one. */
+/** Every chore with its versions and everyone's time off, in the family's order; or one. */
 export async function readChores(reader: Reader, choreId?: string): Promise<RawChores> {
     let chores = sqlFor.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id');
     let versions = sqlFor.selectFrom('chore_versions').selectAll().orderBy('effective_from');
-    let timeOff = sqlFor.selectFrom('chore_time_off').selectAll().orderBy('id');
+    let timeOffJobs = sqlFor.selectFrom('time_off_jobs').selectAll().orderBy('id');
     if (choreId !== undefined) {
         chores = chores.where('id', '=', choreId);
         versions = versions.where('chore_id', '=', choreId);
-        timeOff = timeOff.where('chore_id', '=', choreId);
+        timeOffJobs = timeOffJobs.where('chore_id', '=', choreId);
     }
-    return { chores: await all(reader, chores), versions: await all(reader, versions), timeOff: await all(reader, timeOff) };
+    return {
+        chores: await all(reader, chores),
+        versions: await all(reader, versions),
+        timeOff: await all(reader, sqlFor.selectFrom('time_off').selectAll().orderBy('id')),
+        timeOffJobs: await all(reader, timeOffJobs),
+    };
 }
 
 /** One chore, or `null` when there is no such chore. */
@@ -80,7 +85,7 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
     return mutate(device, done ? 'completeChore' : input.undo ? 'undoChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
 }
 
-/** Ticks or un-ticks a chore inside a mutation already under way, with its history entry. */
+/** Checks a chore off, or takes that back, inside a mutation already under way, with its history entry. */
 export async function writeCompletion(device: Device, writer: Writer, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
     const instant = device.now();
     if (!isDay(input.day)) throw new Error('Choose a valid day.');

@@ -335,8 +335,9 @@ function causeOf(chore: Chore, { periodStart, periodEnd, createdAt }: Settlement
     const reaching = chore.versions.filter((version, index) => index === 0 || version.from <= periodEnd);
     const since = reaching.find((version) => isSince(version.changedAt));
     if (since) return { kind: 'changed', from: since.from };
-    const away = (chore.timeOff ?? []).filter((time) => time.firstDay <= periodEnd && time.returnDay > periodStart);
-    if (away.length > 0) return { kind: 'time-off', memberIds: Array.from(new Set(away.map((time) => time.memberId))) };
+    const away = (chore.timeOff ?? []).filter((off) => off.firstDay <= periodEnd && off.returnDay > periodStart);
+    const entered = away.filter((off) => off.createdAt && isSince(off.createdAt));
+    if (away.length > 0) return { kind: 'time-off', memberIds: Array.from(new Set((entered.length > 0 ? entered : away).map((off) => off.memberId))).sort() };
     // A change saved before the period was settled can reach here after it, from a device that had been offline.
     const within = reaching.filter((version) => version.from > periodStart).pop();
     return within ? { kind: 'changed', from: within.from } : { kind: 'schedule' };

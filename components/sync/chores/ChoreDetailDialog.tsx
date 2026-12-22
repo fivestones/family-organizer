@@ -12,10 +12,12 @@ import {
     isDone,
     isTaskDone,
     dayKey,
+    dayName,
     nextOccurrence as nextDueDate,
     pauseStatus,
     taskSeriesProgress,
     tasksForDate,
+    timeOffOn,
     useUnitDefinitions,
     type ChoreOnDay,
     type ChoreCompletion,
@@ -27,6 +29,8 @@ import {
 } from '@/lib/data';
 import { formatReward } from '@/lib/money';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
+import TimeOff from './TimeOff';
+import { useIsParent } from '../session';
 
 interface ChoreDetailDialogProps {
     /** As it is on the day in view. */
@@ -175,9 +179,6 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
     );
 }
 
-import TimeOff from './TimeOff';
-import { useIsParent } from '../session';
-
 export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, onDuplicate, selectedDate, selectedMember }: ChoreDetailDialogProps) {
     const { data: units } = useUnitDefinitions();
     const isParent = useIsParent();
@@ -302,6 +303,11 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
     const allAssigneeNames = chore.assigneeIds.map(memberName);
     // A rotation runs through its assignees in their order.
     const rotationOrder = chore.rotationType !== 'none' && !chore.isUpForGrabs ? chore.assigneeIds.map(memberName) : [];
+
+    const away = chore.assigneeIds.flatMap((id) => {
+        const off = timeOffOn(chore, id, selectedDateKey);
+        return off ? [`${memberName(id)} until ${dayName(off.returnDay, 'short', { today: selectedDateKey })}`] : [];
+    });
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -546,6 +552,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                 <MetaRow label="Assignment mode" value={describeRotation(chore)} />
                                 <MetaRow label="Joint work" value={chore.isJoint ? 'Yes' : 'No'} />
                                 {rotationOrder.length > 0 ? <MetaRow label="Rotation order" value={rotationOrder.join(' -> ')} /> : null}
+                                {away.length > 0 ? <MetaRow label="Away" value={away.join(', ')} /> : null}
                             </Section>
 
                             <Section title="Reward">

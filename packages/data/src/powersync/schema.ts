@@ -38,7 +38,11 @@ const chore_versions = new Table(
     { indexes: { chore: ['chore_id', 'effective_from'] } }
 );
 
-const chore_time_off = new Table({ group_id: text, chore_id: text, family_member_id: text, first_day: text, return_day: text });
+// Someone away for some days, and how each of their chores is covered where it is not covered as the rest are.
+const time_off = new Table({
+    family_member_id: text, first_day: text, return_day: text, every_chore: integer, cover_by: text, owes_from: text, created_by: text, created_at: text,
+});
+const time_off_jobs = new Table({ time_off_id: text, chore_id: text, cover: text, cover_by: text, days: text });
 
 const chore_completions = new Table(
     { chore_id: text, completed_by: text, marked_by: text, date_due: text, completed_at: text, not_done: integer, allowance_awarded: integer },
@@ -319,7 +323,7 @@ const write_refusals = new Table({
 const local_transactions = new Table({ mutation: text }, { insertOnly: true });
 
 export const AppSchema = new Schema({
-    settings, unit_definitions, family_members, chores, chore_versions, chore_time_off, chore_completions, routines, routine_steps, routine_marker_statuses,
+    settings, unit_definitions, family_members, chores, chore_versions, time_off, time_off_jobs, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
     allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,

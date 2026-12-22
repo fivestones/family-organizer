@@ -107,9 +107,18 @@ export const POLICY = {
         ...parentsWrite,
     },
 
-    chore_time_off: {
+    time_off: {
         key: ['id'],
-        columns: { id: uuid, group_id: uuid, chore_id: uuid, family_member_id: uuid, first_day: day, return_day: day },
+        columns: {
+            id: uuid, family_member_id: uuid, first_day: day, return_day: day, every_chore: boolean, cover_by: uuid, owes_from: day,
+            created_by: uuid, created_at: instant,
+        },
+        ...parentsWrite,
+    },
+
+    time_off_jobs: {
+        key: ['time_off_id', 'chore_id'],
+        columns: { time_off_id: uuid, chore_id: uuid, cover: oneOf('rotation', 'person', 'none'), cover_by: uuid, days: json },
         ...parentsWrite,
     },
 

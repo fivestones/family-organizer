@@ -1,5 +1,5 @@
 import { getTodayKey } from '@family-organizer/shared-core';
-import { occurrencesBetween, toUtcDay } from '../chores/schedule';
+import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import { termsOn, type Scheduled } from '../chores/versions';
 import { isActionableTask, isTaskDone, isTaskInActiveQueue, splitTaskDayBlocks } from './progress';
 import type { Task } from './types';

@@ -21,7 +21,8 @@ import {
     type SettlementItem,
     type UnitAmounts,
 } from './settlement';
-import { dayKey, occurrencesBetween, peopleOn } from './schedule';
+import { dayKey, occurrencesBetween } from './occurrences';
+import { peopleOn } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
 import { stretchesOf, termsOn, worthOf } from './versions';
 
@@ -564,7 +565,8 @@ const EMPTY: AllowanceBoard = {
 export const ALLOWANCE_BOARD_TABLES = [
     'chores',
     'chore_versions',
-    'chore_time_off',
+    'time_off',
+    'time_off_jobs',
     'chore_completions',
     'family_members',
     'allowance_settlements',

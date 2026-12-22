@@ -261,6 +261,11 @@ function ChoreList({
         if (!detailChoreId) return null;
         return chores.find((chore) => chore.id === detailChoreId) || null;
     }, [chores, detailChoreId]);
+    // Time off entered from its own details can take a chore off this day. Its details close with it, and stay closed when
+    // it comes back.
+    useEffect(() => {
+        if (detailChoreId && !detailChore) setDetailChoreId(null);
+    }, [detailChoreId, detailChore]);
 
     useEffect(() => {
         setTaskSeriesExpansion(readTaskSeriesExpansion());

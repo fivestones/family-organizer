@@ -1,5 +1,6 @@
 import type { FamilyMember } from '../family/types';
-import { assigneesOn, dayKey, isDone, xpForDay } from './schedule';
+import { dayKey } from './occurrences';
+import { assigneesOn, isDone, xpForDay } from './schedule';
 import type { Chore, ChoreCompletion, Routine } from './types';
 
 // Routines as the day sees them: which chores belong to one, and the one row the day list shows for a routine in

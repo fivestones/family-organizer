@@ -1,6 +1,6 @@
 import type { Day } from '../chores/types';
 import type { Scheduled } from '../chores/versions';
-import { nextOccurrence } from '../chores/schedule';
+import { nextOccurrence } from '../chores/occurrences';
 import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';

@@ -196,12 +196,13 @@ The cause is structural. `chore_assignees` and the chore's own columns hold one 
 Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOff.tsx](../../../components/sync/chores/TimeOff.tsx), `availableTurn` and `assigneesOn` in [schedule.ts](../../../packages/data/src/chores/schedule.ts), and the uncovered notice at [ChoresTracker.tsx](../../../components/sync/chores/ChoresTracker.tsx):792.
 
 1. **Store a time off with its cover.**
-   - Replace `chore_time_off` with `time_off`: person, first day off, back on, owe the turns back, who entered it, when, and a request id. Leave room for section 7's repeat columns.
-   - Add `time_off_jobs`, one row per job, with its cover:
+   - Replace `chore_time_off` with `time_off`: person, first day off, back on, whether it covers every job or only the ones chosen, the day from which turns are owed back, who entered it and when. The row's id is chosen by the device, so an upload sent twice makes one time off. Leave room for section 7's repeat columns.
+   - Add `time_off_jobs`, with a row for each job that is covered some other way than the time off itself says, or that was chosen when not every job was. Its cover is one of:
      - `rotation`, the next available person in the rotation;
      - `person`, a named stand-in;
      - `none`, skipped.
    - `time_off` also holds the cover for a job with no row of its own: next in the rotation where there is one, and otherwise the stand-in or "Nobody" chosen for the whole time off.
+   - The same row says what happened on days that were over when the time off was entered: who had already done the job, or that nobody had. Those days don't go to a stand-in.
    - Migrate each existing group into one `time_off` with `rotation` cover. Because this changes the rule they were entered under, the log notes it.
 2. **Cover only the days off.** For each occurrence, the holder comes from the version's rotation, exactly as if nobody were away. If the holder is away that day, the job's cover decides:
    - the stand-in;
@@ -221,6 +222,7 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
 5. **Never refuse because of a checkoff.** Remove the refusal at time-off.ts:66–71.
    - A checkoff inside the dates by anyone but the absent person stays, with its credit: "Done by Grace".
    - A checkoff by the absent person asks "Keep Thomas's checkoff?", answered Keep by default.
+   - A day that is over, with the job not done, is nobody's. "Give the days before today to whoever covers" passes it to the stand-in, and starts off.
    - Days outside the dates cannot change.
    - Paid periods get corrections labeled "Time off for Thomas".
 6. **Routines know who is away.** A person away has no routine steps that day, and routine rows count only people who are home.
@@ -229,7 +231,7 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
 **Pass when:**
 - The Kesslers' three sick days move only those days, and the zones split 28 each.
 - After Anna's practice exams the pans return to their order on March 20.
-- Thomas's camp saves on the Sunday night with his siblings' checkoffs kept, and his April pay rises by the 58p the camp cost.
+- Thomas's camp saves on the Sunday night with his siblings' checkoffs kept, and his April pay rises by what Saturday's and Sunday's jobs cost him: 56p with his own checkoff kept, 61p with it undone.
 - Peter's cat goes to the stand-in for 7 days with its weight, and no notice shows.
 - Liam's six weeks save despite the checkoff.
 - For A, B, C daily with B away on day 2: A, C, C, A, B, C without owed turns, and A, C, B, A, B, C with them.
@@ -498,3 +500,30 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *What is left.* If two parents, both offline, change one job's repeat from the same day and one of them makes it a one-time job, the other's repeat rule stays. Either can set it again.
 
 *Checks.* The import rehearsal passed on the latest export: 40 chores became 40 versions. A test converts chores in the old shape, with every kind of pause and end. Tests cover a weight change from a date, two devices editing one job, an edit saved offline, stopping and restarting a job, and corrections paid by the server. Two new browser tests hand a job over from a day with no network, and move a day in a paid week and put it right at payday. They passed with the chore, day list, allowance, routine, task series, countdown and dashboard specs in Chromium, Firefox and WebKit (151 passed, 2 skipped in WebKit, as before). Looking for changed jobs across three years of weekly settlements (40 jobs, five children) took 0.1 to 0.35 seconds on David's Mac; it has not been timed on a phone.
+
+**Section 6 · Time off that covers only the days off** (December 22, 2026). Steps 1 and 5 and one of the checks above were corrected as it was built.
+
+*The rule changed for time off already entered.* It was entered when an absence moved every later turn. The migration makes each group one time off with "Next in the rotation", so it now moves only its own days, and turns after it go back to where they would have been. This matters on staging alone: the live app has no time off to import.
+
+*Every job, or some.* With everything checked, a time off also covers jobs added later. Unchecking one makes it a time off from the jobs still checked, and a later job is not part of it.
+
+*Days already over.* Whoever did a job while the person was away keeps the day and the credit. A day nobody did is nobody's, because handing it to a sibling a week later would only lower their pay. A parent can still pass those days on. Editing a time off leaves days already over as they were, and removing it puts everything back.
+
+*When a stand-in is away too,* the job goes by the cover on the stand-in's own time off. If that leads nowhere, the day has no one, and parents see the line.
+
+*Owed turns* start from the day the option is switched on, so switching it on never moves a day already over. A weekly or monthly turn covered whole is paid back with a whole one, and anything less is paid back a day at a time.
+
+*The three families, replayed from their own records.*
+
+| | Before | Now |
+| --- | --- | --- |
+| Kesslers, zone weight March 15–31 | 60 / 52 / 0 / 0 | 28 each; no day outside the dates moves |
+| Brennans, the pans after Anna's exams | one place out for 30 days | back in their order on March 20 |
+| Brennans, Peter's cat | on no one's list for 7 days | the stand-in's for 7 days, weight 7 |
+| Brennans, Thomas's camp entered on Sunday | refused three times | £10.95 → £11.51, with all 52 of his siblings' checkoffs kept |
+
+*The 58p.* The report's £11.53 also left out Friday evening's jobs. Time off is for whole days, so a camp that starts on Friday evening is entered from Friday (£11.69) or from Saturday (£11.51).
+
+*Two results to know about.* In the Kesslers' three sick days, 6 jobs have no one free, because three or four of the four children on a rotation were away at once. And Francis and Lucy each gain 1 weight from Thomas's camp, on the Sunday it was entered, because that day was not over.
+
+*Checks.* The import rehearsal passed on the latest export. Tests cover everyone away, a block holder leaving and returning, overlapping time off, a stand-in who is away, turns owed, a change to the job inside the dates, removing a time off, two devices, no network, a member who leaves the family, and corrections after payday. A test converts time off in the old shape. The new browser test enters time off with no network, finds the day with no one, names a stand-in and checks the job off as them. It found two faults the component tests had missed, both fixed: reopening a time off for chosen jobs ignored a new choice of who takes the turns, and the details of a chore that time off took off the list came back open with it. The chore, day list, allowance, routine, task series, countdown, dashboard and calendar specs passed in Chromium, Firefox and WebKit.
