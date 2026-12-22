@@ -9,7 +9,7 @@ import { getSyncBadgePresentation } from '@/lib/sync-status';
 /**
  * The old app's sync badge, over this device's sync: Synced once it has caught up with nothing left to send,
  * Syncing while it catches up or sends, Reconnecting while the network is there but the sync service is not, and
- * Offline. How many changes are waiting is in its tooltip.
+ * Offline. How many changes are waiting is in its tooltip. On a phone it is the icon alone, with the state in its name.
  */
 export function SyncBadge({ db }: { db: AbstractPowerSyncDatabase }) {
     const { connected, hasSynced, pendingChanges } = useSyncState(db);
@@ -36,7 +36,8 @@ export function SyncBadge({ db }: { db: AbstractPowerSyncDatabase }) {
 
     return (
         <div
-            className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${presentation.className}`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${presentation.className}`}
+            aria-label={presentation.label}
             title={`Network: ${online ? 'online' : 'offline'} · Sync: ${connected ? 'connected' : 'not connected'} · ${waiting}`}
             aria-live="polite"
             role="status"
@@ -46,7 +47,7 @@ export function SyncBadge({ db }: { db: AbstractPowerSyncDatabase }) {
             data-pending={pendingChanges}
         >
             <Icon className={`h-3.5 w-3.5 ${presentation.spinning ? 'animate-spin' : ''}`} />
-            <span>{presentation.label}</span>
+            <span className="sr-only sm:not-sr-only">{presentation.label}</span>
         </div>
     );
 }

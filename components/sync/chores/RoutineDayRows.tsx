@@ -56,8 +56,8 @@ export default function RoutineDayRows({ routines, canRun, showMembers, onToggle
                                     {finished ? <Check className="h-5 w-5" strokeWidth={3} /> : <ListChecks className="h-5 w-5" />}
                                 </span>
                                 <span className="min-w-0 flex-1">
-                                    <span className="flex items-baseline gap-2">
-                                        <span className="truncate text-sm font-semibold">{routine.name}</span>
+                                    <span className="flex flex-wrap items-baseline gap-x-2 sm:flex-nowrap">
+                                        <span className="min-w-0 break-words text-sm font-semibold sm:truncate">{routine.name}</span>
                                         <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
                                             {routine.completed}/{routine.total}
                                         </span>
@@ -104,15 +104,16 @@ export default function RoutineDayRows({ routines, canRun, showMembers, onToggle
                                     {routine.steps.map((step, index) => {
                                         const allDone = step.members.every((member) => member.done);
                                         return (
-                                            <li key={step.choreId} className="flex items-center gap-2.5 text-sm">
+                                            // On a phone, the step's name has the first line and its people the next.
+                                            <li key={step.choreId} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm sm:flex-nowrap">
                                                 <span className="w-4 shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
-                                                <span className={cn('min-w-0 flex-1 truncate', allDone && 'text-muted-foreground line-through')}>
+                                                <span className={cn('min-w-0 flex-1 basis-3/4 break-words sm:basis-0 sm:truncate', allDone && 'text-muted-foreground line-through')}>
                                                     {step.title}
                                                 </span>
                                                 {step.hidden && (
                                                     <EyeOff className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Only listed here" />
                                                 )}
-                                                <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                                                <span className={cn('flex min-w-0 flex-wrap gap-1.5 sm:shrink-0 sm:justify-end', showMembers ? 'w-full pl-[1.625rem] sm:w-auto sm:pl-0' : 'shrink-0')}>
                                                     {step.members.map((member) => (
                                                         <button
                                                             key={member.id}

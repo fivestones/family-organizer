@@ -135,8 +135,8 @@ Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanc
 2. **Rows fit at 390 px.** Titles wrap, and badges move under the title. No element is wider than the viewport.
 3. **The sync state shows on phones.** Show a compact [SyncBadge](../../../components/sync/SyncBadge.tsx) at every width, with its state in the accessible name.
 4. **Routine rows keep their step names** at 390 px.
-5. **Lateness that reads right.** A done job is never under "Late". Make the [CountdownPill](../../../components/sync/chores/CountdownPill.tsx) a pure function of the window, the time and the job's state, and test the Kesslers' three cases first. After an hour over, the pill says "Late" instead of a growing count. The hour is a judgement to confirm in the repeat run.
-6. **A Family view for many jobs.** Add "Group by person" to View options, remembered on each device. Each person gets a heading with a count ("Francis · 4 of 10"), and their done jobs fold into "Done (6)". This is inferred to help a nine-child morning, and section 11 measures it.
+5. **Lateness that reads right.** A done job is never under "Late": once its time has passed it goes under "Done", at the end of the list. Make the [CountdownPill](../../../components/sync/chores/CountdownPill.tsx) a pure function of the window, the time and the job's state, and test the Kesslers' three cases first. After an hour over, the pill says "Late" instead of a growing count. The hour is a judgement to confirm in the repeat run.
+6. **A Family view for many jobs.** Add "Group by person" to View options, remembered on each device. Each person gets a heading with a count ("Francis · 4 of 10 left"), and their done jobs fold into "Done (6)". Jobs up for grabs come last, under a heading of their own. This is inferred to help a nine-child morning, and section 11 measures it.
 7. **Checking off a chore on a paid day says so.** The status line reads "Monday, March 1 is already paid. This will show as a correction at the next payday."
 8. **XP says what it counts.** The sidebar's daily XP reads "XP today".
 
@@ -458,3 +458,25 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *Duplicate.* The copy leaves the original's row in the database unchanged, which the browser test checks.
 
 *Checks.* Unit tests cover the four time zones, the 11 cases, the custody job, and both families' same-title jobs. The chore, chore setup and routine specs passed in Chromium, Firefox and WebKit: 67 tests in 4.4 minutes. Two more are skipped in WebKit, as before, because Playwright's WebKit can't load a page offline or keep a secure cookie over plain HTTP.
+
+**Section 4 · The day list on phones and in big families** (December 22, 2026).
+
+*The three pills.* Each had its own cause.
+
+- **The hens, "in 10m".** This was March 14, the day the clocks went forward. The countdown's plan added elapsed hours to midnight, so on that day everything in it was an hour out. It now reads the clock on the wall, which also corrects the countdown page itself on the two days a year the clocks change.
+- **Babysitting, "+10m over".** The day list planned a won job for everyone who could have taken it. It now uses the data layer's own rule, which leaves it to the winner.
+- **The goats, "in 11h 30m".** The pill still held 7:30 PM from the evening before. The walkthrough's clock jumped to morning and the picture was taken before the pill's next one-second update. A real phone would have shown it for at most a second after waking. Pills now read the clock every time they are drawn.
+
+*A fourth cause, found on the way.* Checking off one job starts the plan's next one. When that is done hours late, the next job's pill counted toward the evening although its own window had closed in the morning. A pill is now held to its job's window: it is over only after the deadline, and never "in" anything once the deadline has passed. A job with no deadline ("After 6:30 PM") loses its pill an hour after its planned time, because it can still be done.
+
+*Late, Now and Upcoming* used to be worked out when the page loaded or something changed. They now follow the clock.
+
+*A done job* stays where it is while its time lasts, so a row doesn't move from under a finger.
+
+*Rows on a phone.* The day strip used to open over the list, at a fixed distance from the top. It now opens in the page, under the day's name.
+
+*A day already paid.* The notice also covers "Mark together", and says so differently when the period was skipped, because a skipped period stays closed until a parent opens it. Chores with no weight and no reward say nothing.
+
+*Shared parts copied.* The sidebar's member row and the pop-up messages have their own copies on the new screens, for "XP today" and for a name on the button that closes a message.
+
+*Checks.* The browser test's big day has 65 jobs for eight children. At 390 px nothing reaches past the screen's edge and every button has a name. The day list, chore, routine, countdown, task series and dashboard specs passed in Chromium, Firefox and WebKit (109 passed, 2 skipped in WebKit), and so did every unit test.

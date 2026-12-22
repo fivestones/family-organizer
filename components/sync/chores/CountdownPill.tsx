@@ -1,90 +1,41 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { cn } from '@/lib/utils';
-import type { CountdownSlot, CountdownSlotState } from '@/lib/data';
+import type { CountdownSlot } from '@/lib/data';
+import { useNow } from '../useNow';
+import { countdownPill, type PillState } from './countdown-pill';
 
 interface CountdownPillProps {
     slot: CountdownSlot;
-    now?: number; // current timestamp ms, for live updates
     className?: string;
 }
 
-function formatCountdown(remainingMs: number): string {
-    const totalSecs = Math.abs(Math.round(remainingMs / 1000));
-    const h = Math.floor(totalSecs / 3600);
-    const m = Math.floor((totalSecs % 3600) / 60);
-    const s = totalSecs % 60;
-    const sign = remainingMs < 0 ? '+' : '';
-    if (h > 0) return `${sign}${h}h ${m}m`;
-    if (m > 0) return `${sign}${m}m ${s}s`;
-    return `${sign}${s}s`;
-}
-
-const STATE_STYLES: Record<CountdownSlotState, string> = {
+const STATE_STYLES: Record<PillState, string> = {
     upcoming: 'bg-slate-100 text-slate-600 border-slate-200',
     active: 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse',
-    overdue_active: 'bg-red-100 text-red-700 border-red-300 animate-pulse',
-    completed: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    over: 'bg-red-100 text-red-700 border-red-300 animate-pulse',
+    late: 'bg-red-50 text-red-700 border-red-200',
+    done: 'bg-emerald-100 text-emerald-700 border-emerald-200',
 };
 
-const STATE_LABELS: Record<CountdownSlotState, string> = {
-    upcoming: '',
-    active: '⏱',
-    overdue_active: '⚠️',
-    completed: '✓',
-};
+const STATE_ICONS: Record<PillState, string> = { upcoming: '', active: '⏱', over: '⚠️', late: '', done: '✓' };
 
-export default function CountdownPill({ slot, now: nowProp, className }: CountdownPillProps) {
-    const [nowMs, setNowMs] = useState(() => nowProp ?? Date.now());
-
-    // Tick every second for live countdown when active/overdue.
-    useEffect(() => {
-        if (slot.state === 'completed') return;
-        const interval = setInterval(() => setNowMs(Date.now()), 1000);
-        return () => clearInterval(interval);
-    }, [slot.state]);
-
-    // Update from prop if provided.
-    useEffect(() => {
-        if (nowProp != null) setNowMs(nowProp);
-    }, [nowProp]);
-
-    const remainingMs = slot.countdownEndMs - nowMs;
-    const isOverdue = remainingMs < 0 && slot.state !== 'completed';
-
-    // Determine effective state (live recalculation).
-    let effectiveState = slot.state;
-    if (slot.state !== 'completed') {
-        if (nowMs >= slot.countdownStartMs && nowMs < slot.countdownEndMs) {
-            effectiveState = 'active';
-        } else if (nowMs >= slot.countdownEndMs) {
-            effectiveState = 'overdue_active';
-        } else {
-            effectiveState = 'upcoming';
-        }
-    }
-
-    const stateIcon = STATE_LABELS[effectiveState];
-    const timeText = effectiveState === 'completed'
-        ? 'Done'
-        : effectiveState === 'upcoming'
-        ? `in ${formatCountdown(slot.countdownStartMs - nowMs)}`
-        : isOverdue
-        ? `${formatCountdown(remainingMs)} over`
-        : formatCountdown(remainingMs);
-
+export default function CountdownPill({ slot, className }: CountdownPillProps) {
+    const pill = countdownPill(slot, useNow(1000));
+    if (!pill) return null;
+    const { state, text } = pill;
     return (
         <span
             className={cn(
                 'inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap flex-shrink-0 border font-medium tabular-nums',
-                STATE_STYLES[effectiveState],
+                STATE_STYLES[state],
                 className,
             )}
-            title={`${slot.scheduleType} · ${slot.durationSecs}s duration · ends ${new Date(slot.countdownEndMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
+            title={`${slot.scheduleType} · ${slot.durationSecs}s duration · ends ${new Date(slot.deadlineMs ?? slot.countdownEndMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
         >
-            {stateIcon && <span>{stateIcon}</span>}
-            {timeText}
+            {STATE_ICONS[state] && <span aria-hidden>{STATE_ICONS[state]}</span>}
+            {text}
         </span>
     );
 }

@@ -583,3 +583,27 @@ export function usePaydayVersions(): QueryResult<Pick<AllowanceBoard, 'paydays' 
         []
     );
 }
+
+const NOTHING_SETTLED: ReadonlyMap<string, 'paid' | 'skipped'> = new Map();
+
+/** Live. How the period `day` falls in was last settled, for each member it has been settled for. */
+export function useSettledOn(day: Day): QueryResult<ReadonlyMap<string, 'paid' | 'skipped'>> {
+    return useLiveRead(
+        currentDevice().db,
+        ['allowance_settlements'],
+        (reader) =>
+            all(
+                reader,
+                sqlFor
+                    .selectFrom('allowance_settlements')
+                    .select(['family_member_id', 'revision', 'outcome'])
+                    .where('period_start', '<=', day)
+                    .where('period_end', '>=', day)
+                    .orderBy('revision')
+            ),
+        // Later revisions replace earlier ones.
+        (rows): ReadonlyMap<string, 'paid' | 'skipped'> => new Map(rows.map((row) => [row.family_member_id!, row.outcome === 'skipped' ? 'skipped' : 'paid'])),
+        NOTHING_SETTLED,
+        [day]
+    );
+}

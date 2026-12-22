@@ -58,7 +58,7 @@ import {
 import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { extractClosestEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge';
 import { reorderWithEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/reorder-with-edge';
-import { SortableFamilyMemberItem } from '@/components/SortableFamilyMemberItem';
+import { SortableFamilyMemberItem } from './SortableFamilyMemberItem';
 
 // +++ NEW: Import RadioGroup for Role selection +++
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';

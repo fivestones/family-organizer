@@ -76,7 +76,14 @@ export function JointCheckoff({
     family,
     recorder,
     versions,
-}: DayProps & { chore: Chore; today: string; recorder: string; versions: Pick<AllowanceBoard, 'terms' | 'paydays'> }) {
+    onRecorded,
+}: DayProps & {
+    chore: Chore;
+    today: string;
+    recorder: string;
+    versions: Pick<AllowanceBoard, 'terms' | 'paydays'>;
+    onRecorded?: (chore: Chore, memberIds: string[]) => void;
+}) {
     const [selection, setSelection] = useState<string[] | null>(null);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
@@ -91,6 +98,7 @@ export function JointCheckoff({
             const saved = await completeJointChore({ choreId: chore.id, day, memberIds: chosen, recorder, earlyFor: early ? day : undefined });
             setMessage(saved.length ? 'Recorded for ' + names(saved) : 'No remaining checkoffs.');
             setSelection(null);
+            if (saved.length) onRecorded?.(chore, saved);
         } catch (e) {
             setMessage(e instanceof Error ? e.message : 'Could not record this chore.');
         } finally {

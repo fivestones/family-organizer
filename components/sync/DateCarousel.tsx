@@ -25,7 +25,7 @@ const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CARD_PX = 64;
 const GAP_PX = 6;
 const SLOT_PX = CARD_PX + GAP_PX;
-// Nav buttons: size="icon" (36px) + gap-2 (8px) on each side
+// Nav buttons: size="icon" (36px) + gap-2 (8px) on each side. A phone has them beside the day's name instead.
 const NAV_AREA_PX = 2 * (36 + 8);
 
 export default function DateCarousel({ day, today, onSelect }: DateCarouselProps) {
@@ -37,7 +37,7 @@ export default function DateCarousel({ day, today, onSelect }: DateCarouselProps
         const el = containerRef.current;
         if (!el) return;
         const update = (width: number) => {
-            const available = width - NAV_AREA_PX;
+            const available = width - (el.querySelector('button')?.offsetParent ? NAV_AREA_PX : 0);
             const max = Math.floor((available + GAP_PX) / SLOT_PX);
             const odd = max % 2 === 0 ? max - 1 : max;
             setVisibleDays(Math.max(3, Math.min(9, odd)));
@@ -74,7 +74,7 @@ export default function DateCarousel({ day, today, onSelect }: DateCarouselProps
 
     return (
         <div ref={containerRef} className="flex items-center justify-center gap-2 p-3 w-full overflow-hidden">
-            <Button variant="outline" size="icon" className="shrink-0" aria-label="Previous day" onClick={() => onSelect(addDays(day, -1))}>
+            <Button variant="outline" size="icon" className="hidden shrink-0 md:inline-flex" aria-label="Previous day" onClick={() => onSelect(addDays(day, -1))}>
                 <ChevronLeft className="h-4 w-4" />
             </Button>
             <div>
@@ -124,7 +124,7 @@ export default function DateCarousel({ day, today, onSelect }: DateCarouselProps
                     })}
                 </div>
             </div>
-            <Button variant="outline" size="icon" className="shrink-0" aria-label="Next day" onClick={() => onSelect(addDays(day, 1))}>
+            <Button variant="outline" size="icon" className="hidden shrink-0 md:inline-flex" aria-label="Next day" onClick={() => onSelect(addDays(day, 1))}>
                 <ChevronRight className="h-4 w-4" />
             </Button>
         </div>

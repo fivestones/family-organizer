@@ -211,6 +211,13 @@ export function isDueOn(chore: Chore, date: Date): boolean {
 /** Whether a completion stands as done. */
 export const isDone = (completion: Pick<ChoreCompletion, 'completedAt'>) => completion.completedAt !== null;
 
+/** Whether `people` have nothing left to do of a chore on a day: each has done it, or it was up for grabs and someone has. */
+export function isDoneBy(chore: Pick<Chore, 'id' | 'isUpForGrabs'>, completions: readonly ChoreCompletion[], day: Day, people: readonly string[]): boolean {
+    const done = completions.filter((completion) => completion.choreId === chore.id && completion.dateDue === day && isDone(completion));
+    if (chore.isUpForGrabs) return done.length > 0;
+    return people.length > 0 && people.every((person) => done.some((completion) => completion.completedBy === person));
+}
+
 /**
  * Of several completions, the one that counts: the earliest done, and among those made in the same moment the one
  * with the lowest id, so every device picks the same.

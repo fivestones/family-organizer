@@ -63,6 +63,8 @@ export interface CountdownSlot {
     jointParticipantIds: string[];
     /** The deadline it is packed against, in minutes from the start of the family's day. */
     deadlineOffset: number | null;
+    /** The same deadline as a moment. */
+    deadlineMs: number | null;
     scheduleType: 'deadline' | 'start';
 }
 
@@ -118,14 +120,21 @@ export function countdownChoresOn(chores: readonly Chore[], completions: readonl
     return result;
 }
 
-/** A moment, from minutes since the start of the family's day on `date` (the calendar day, at UTC midnight). */
+/**
+ * A moment, from minutes since the start of the family's day on `date` (the calendar day, at UTC midnight). Minutes
+ * are read off the clock on the wall, so half past seven is half past seven on the day the clocks change too.
+ */
 export function offsetToTimestampMs(offsetMinutes: number, date: Date, schedule: SharedScheduleSettings): number {
-    const midnight = new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, 0, 0, 0);
-    return midnight.getTime() + (getDayBoundaryMinute(schedule) + offsetMinutes) * 60_000;
+    const minutes = getDayBoundaryMinute(schedule) + offsetMinutes;
+    const whole = Math.floor(minutes);
+    return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 0, whole).getTime() + (minutes - whole) * 60_000;
 }
 
 export function timestampMsToOffset(timestampMs: number, date: Date, schedule: SharedScheduleSettings): number {
-    return (timestampMs - offsetToTimestampMs(0, date, schedule)) / 60_000;
+    const at = new Date(timestampMs);
+    const days = (Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - date.getTime()) / 86_400_000;
+    const minute = at.getHours() * 60 + at.getMinutes() + (at.getSeconds() * 1000 + at.getMilliseconds()) / 60_000;
+    return days * 1440 + minute - getDayBoundaryMinute(schedule);
 }
 
 /** A chore's own time: its estimated duration, else a minute per XP. `null` means it is untimed. */
@@ -413,6 +422,7 @@ export function planCountdowns(input: CountdownPlanInput): CountdownPlan {
             isJoint: slot.isJoint,
             jointParticipantIds: slot.jointParticipantIds,
             deadlineOffset: slot.deadlineOffset,
+            deadlineMs: slot.scheduleType === 'deadline' && slot.deadlineOffset !== null ? offsetToTimestampMs(slot.deadlineOffset, input.date, input.schedule) : null,
             scheduleType: slot.scheduleType,
         }));
         plan.timelines[personId] = { personId, slots, warnings: warningsFor(placedSlots, personId, input.date, input.schedule) };

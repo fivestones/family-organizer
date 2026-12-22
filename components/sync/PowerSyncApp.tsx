@@ -12,7 +12,7 @@ import DebugTimeWidget from '@/components/debug/DebugTimeWidget';
 import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegistration';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
-import { Toaster } from '@/components/ui/toaster';
+import { Toaster } from './Toaster';
 import { dayName, principalKey, useFamilyMembers, type Principal } from '@/lib/data';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';

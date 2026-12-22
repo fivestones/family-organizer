@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useSelectedLayoutSegments } from 'next/navigation';
-import { Toaster } from '@/components/ui/toaster';
+import { Toaster } from './Toaster';
 
 // The PowerSync client runs SQLite in the browser and has nothing to do on the server, so the frame, and every
 // page inside it, is loaded there only.

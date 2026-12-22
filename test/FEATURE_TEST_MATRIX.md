@@ -103,6 +103,7 @@ Use fake time for:
 - `CHORE-027` `P1` `New (added)` DOM: `ChoreList` non-parent edit/delete clicks show access-denied toasts and block callbacks; parent flow opens edit/delete dialogs and confirms delete.
 - `CHORE-028` `P1` `New (added)` E2E (env-gated): Parent chore-dashboard create flow smoke (open add dialog, create chore, verify it appears in list).
 - `CHORE-029` `P0` `New (added)` Unit/DOM/E2E: PowerSync chore setup: pauses in family days in four time zones, repeats reopened as saved, the first-due warning's 11 walkthrough cases, search across every status, same-title lines, Duplicate, and a routine editor that asks who first (`data-pause`, `sync-recurrence-start`, `sync-chore-lists`, `sync-AllChoresInventory`, `sync-RoutineManager`, `e2e-sync/chore-setup`).
+- `CHORE-030` `P0` `New (added)` Unit/E2E: PowerSync day list on phones and in big families: stepping through days, rows and names at 390 px, the sync state, routine step names, countdown pills held to the job's window (clock changes, won jobs, late checkoffs), done jobs out of Late, the Family view by person, and the notice on a paid day (`sync-countdown-pill`, `sync-by-person`, `e2e-sync/day-list`).
 
 ## D. Task series editor, manager, checklist, attachments
 

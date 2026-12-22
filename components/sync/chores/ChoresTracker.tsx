@@ -5,6 +5,8 @@ import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import {
+    ChevronLeft,
+    ChevronRight,
     PlusCircle,
     SlidersHorizontal,
     Menu,
@@ -24,6 +26,7 @@ import AllChoresInventory from './AllChoresInventory';
 import SequenceTimeline from './SequenceTimeline';
 import DetailedChoreForm, { type ChoreSaveData } from './DetailedChoreForm';
 import DateCarousel from '@/components/sync/DateCarousel';
+import { useDeviceFlag } from '@/components/sync/useDeviceFlag';
 import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { useToast } from '@/components/ui/use-toast';
 import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
@@ -40,10 +43,13 @@ import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import {
     addChore as saveNewChore,
+    addDays,
     assigneesOn, occurrencesBetween,
     choresInRoutines,
     clearRoutineMarker,
     completeChore,
+    countdownChoresOn,
+    dayName,
     dayToDate,
     formatDay,
     isDay,
@@ -61,7 +67,7 @@ import {
     updateChore as saveChore,
     updateFamilyMember,
     useCurrencies,
-    useChoreBoard, usePaydayVersions, memberPeriods,
+    useChoreBoard, usePaydayVersions, useSettledOn, memberPeriods,
     useEnvelopes,
     useFamilyMembers,
     useGradeTypes,
@@ -70,7 +76,6 @@ import {
     useUnitDefinitions,
     type Chore,
     type ChoreSchedule,
-    type CountdownChore,
     type CountdownPlan,
     type PersonCountdownTimeline,
 } from '@/lib/data';
@@ -195,31 +200,8 @@ function ChoresTracker({
     const countdownTimelines: CountdownPlan | null = useMemo(() => {
         if (chores.length === 0) return null;
         try {
-            const choreInputs: CountdownChore[] = chores.flatMap((c) => {
-                if (c.timing.mode === 'anytime') return [];
-                // Only include chores actually assigned to someone on this date
-                // (handles occurrence check, rotation, exdates)
-                const assigned = assigneesOn(c, selectedDate);
-                if (assigned.length === 0) return [];
-                const memberCompletions: Record<string, string> = {};
-                for (const comp of completions) {
-                    if (comp.choreId === c.id && isDone(comp) && comp.dateDue === selectedDateKey) {
-                        memberCompletions[comp.completedBy] = comp.completedAt || new Date().toISOString();
-                    }
-                }
-                return [{
-                    id: c.id,
-                    title: c.title,
-                    estimatedDurationSecs: c.estimatedDurationSecs ?? null,
-                    weight: c.weight ?? null,
-                    sortOrder: c.sortOrder ?? null,
-                    isJoint: c.isJoint ?? false,
-                    assigneeIds: assigned,
-                    timing: c.timing,
-                    completedAt: null,
-                    memberCompletions,
-                }];
-            });
+            // The day's timed chores. One up for grabs that someone has won is only the winner's.
+            const choreInputs = countdownChoresOn(chores, completions, selectedDate).filter((chore) => chore.timing.mode !== 'anytime');
 
             if (choreInputs.length === 0) return null;
 
@@ -237,7 +219,7 @@ function ChoresTracker({
             console.error('Countdown engine error:', err);
             return null;
         }
-    }, [chores, completions, selectedDateKey, selectedDate, routineMarkerStatuses, countdownSettings, scheduleSettings]);
+    }, [chores, completions, selectedDate, routineMarkerStatuses, countdownSettings, scheduleSettings]);
 
     // --- Tick for sequence view ---
     React.useEffect(() => {
@@ -359,6 +341,16 @@ function ChoresTracker({
     const isDoneBy = (choreId: string, familyMemberId: string, dateKey: string) =>
         completions.some((completion) => completion.choreId === choreId && completion.completedBy === familyMemberId && completion.dateDue === dateKey && isDone(completion));
 
+    // A change to a day that has been paid waits for the next payday, and says so where it is made.
+    const { data: settledOn } = useSettledOn(selectedDateKey);
+    const [paidDay, setPaidDay] = useState<{ day: string; outcome: 'paid' | 'skipped' } | null>(null);
+    const noticePaidDay = (chore: Chore, memberIds: readonly string[]) => {
+        const outcomes = memberIds.map((memberId) => settledOn.get(memberId));
+        const outcome = outcomes.includes('paid') ? 'paid' : outcomes.includes('skipped') ? 'skipped' : null;
+        const counts = Boolean(chore.weight) || chore.rewardType === 'fixed';
+        setPaidDay(outcome && counts ? { day: selectedDateKey, outcome } : null);
+    };
+
     const { data: paydayVersions } = usePaydayVersions();
     const [early, setEarly] = useState<{ choreId:string; memberId:string; day:string; before?:()=>Promise<void> } | null>(null);
     const earlyChore = chores.find(c=>c.id===early?.choreId);
@@ -404,6 +396,7 @@ function ChoresTracker({
             }
             if (change.status === 'unchanged') return;
             setUndo(null);
+            noticePaidDay(chore, [familyMemberId]);
             if (change.status === 'completed' && change.recordedAt && currentUser?.id !== familyMemberId) {
                 setUndo({id:change.completionId, at:change.recordedAt, choreId, memberId:familyMemberId, day:formattedDate});
                 return;
@@ -616,6 +609,8 @@ function ChoresTracker({
     const showChoreDescriptions = loggedInMember?.viewShowChoreDescriptions ?? defaultViewSetting;
     const showTaskDetails = loggedInMember?.viewShowTaskDetails ?? defaultViewSetting;
 
+    const [groupPeople, setGroupPeople] = useDeviceFlag('family-organizer:chores-by-person:v1');
+
     const toggleViewSetting = (setting: 'viewShowChoreDescriptions' | 'viewShowTaskDetails', value: boolean) => {
         if (!loggedInMember) return;
         void updateFamilyMember(loggedInMember.id, { [setting]: value });
@@ -767,13 +762,20 @@ function ChoresTracker({
                         catch(err) { toast({title:'Could not undo', description: err instanceof Error ? err.message : 'Check the latest entry.', variant:'destructive'}); }
                     }}>Undo</Button>
                 </div>}
+                {paidDay?.day === selectedDateKey && (
+                    <div role="status" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                        {paidDay.outcome === 'paid'
+                            ? `${dayName(selectedDateKey, 'full', { today: todayDateKey })} is already paid. This will show as a correction at the next payday.`
+                            : `The allowance for ${dayName(selectedDateKey, 'full', { today: todayDateKey })} was skipped. This will only be paid if a parent opens that period again.`}
+                    </div>
+                )}
                 {/* +++ UPDATED LAYOUT: Top Bar Container +++ */}
                 <div className="flex items-center justify-between gap-2 md:gap-4 flex-shrink-0 flex-wrap">
                     {/* 1. Header Title & Add Chore Button Column */}
                     <div className="flex items-center gap-3">
                         {/* Mobile Menu Button */}
                         {viewScope === 'daily' ? (
-                            <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setIsMobileMenuOpen(true)}>
+                            <Button variant="ghost" size="icon" className="md:hidden" aria-label="Family and pages" onClick={() => setIsMobileMenuOpen(true)}>
                                 <Menu className="h-5 w-5" />
                             </Button>
                         ) : null}
@@ -893,14 +895,14 @@ function ChoresTracker({
                     </div>
 
                     {/* 2. DateCarousel (Centered and Flexible) */}
-                    {/* Desktop: Visible / Mobile: Controlled by toggle */}
+                    {/* Desktop: Visible / Mobile: Controlled by toggle, below the row that steps through the days */}
                     {viewScope === 'daily' ? (
                         <div
-                            className={`
-                        absolute md:static top-[120px] left-0 right-0 z-20 bg-background md:bg-transparent shadow-md md:shadow-none p-2 md:p-0
-                        ${isMobileDateVisible ? 'flex' : 'hidden'} md:flex
-                        flex-grow justify-center min-w-0
-                    `}
+                            id="day-strip"
+                            className={cn(
+                                'order-last w-full min-w-0 justify-center md:order-none md:flex md:w-auto md:flex-grow',
+                                isMobileDateVisible ? 'flex' : 'hidden'
+                            )}
                         >
                             <DateCarousel day={selectedDateKey} today={todayDateKey} onSelect={chooseDay} />
                         </div>
@@ -909,14 +911,30 @@ function ChoresTracker({
                     )}
 
                     {/* 3. Settings & Mobile Calendar Toggle (Right side) */}
-                    <div className="flex-shrink-0 flex items-center gap-2">
-                        {/* Mobile Date Toggle */}
+                    <div className={cn('flex items-center gap-2 md:w-auto md:flex-shrink-0', viewScope === 'daily' && 'w-full')}>
+                        {/* Mobile: the day before and after, always at hand */}
                         {viewScope === 'daily' ? (
                             <>
+                                <div className="flex min-w-0 flex-1 items-center gap-1 md:hidden">
+                                    <Button variant="outline" size="icon" className="shrink-0" aria-label="Previous day" onClick={() => chooseDay(addDays(selectedDateKey, -1))}>
+                                        <ChevronLeft className="h-4 w-4" />
+                                    </Button>
+                                    <span aria-live="polite" data-testid="shown-day" className="min-w-0 flex-1 text-center text-sm font-semibold">
+                                        {dayName(selectedDateKey, 'short', { today: todayDateKey })}
+                                    </span>
+                                    <Button variant="outline" size="icon" className="shrink-0" aria-label="Next day" onClick={() => chooseDay(addDays(selectedDateKey, 1))}>
+                                        <ChevronRight className="h-4 w-4" />
+                                    </Button>
+                                </div>
+
+                                {/* Mobile Date Toggle */}
                                 <Button
                                     variant={isMobileDateVisible ? 'secondary' : 'outline'}
                                     size="icon"
-                                    className="md:hidden"
+                                    className="shrink-0 md:hidden"
+                                    aria-label="Choose a day"
+                                    aria-expanded={isMobileDateVisible}
+                                    aria-controls="day-strip"
                                     onClick={() => setIsMobileDateVisible(!isMobileDateVisible)}
                                 >
                                     <CalendarIcon className="h-4 w-4" />
@@ -924,7 +942,7 @@ function ChoresTracker({
 
                                 <Popover>
                                     <PopoverTrigger asChild>
-                                        <Button variant="outline" size="icon">
+                                        <Button variant="outline" size="icon" className="shrink-0" aria-label="View options">
                                             <SlidersHorizontal className="h-4 w-4" />
                                         </Button>
                                     </PopoverTrigger>
@@ -953,6 +971,15 @@ function ChoresTracker({
                                                         disabled={!loggedInMember}
                                                     />
                                                 </div>
+                                                {pageMode === 'chores' ? (
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        <div>
+                                                            <Label htmlFor="group-by-person">Group by person</Label>
+                                                            <p className="text-xs text-muted-foreground">In the Family view, on this device</p>
+                                                        </div>
+                                                        <Switch id="group-by-person" checked={groupPeople} onCheckedChange={setGroupPeople} />
+                                                    </div>
+                                                ) : null}
                                             </div>
                                         </div>
                                     </PopoverContent>
@@ -1073,6 +1100,8 @@ function ChoresTracker({
                                 scheduleSettings={scheduleSettings}
                                 countdownTimelines={countdownTimelines}
                                 countdownSettings={countdownSettings}
+                                groupPeople={groupPeople}
+                                onRecorded={noticePaidDay}
                             />
                             {/* Optional: Add back allowance balance display if needed */}
                             {/* {selectedMember !== 'All' && ( ... allowance display ... )} */}

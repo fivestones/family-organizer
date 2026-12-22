@@ -32,8 +32,9 @@ export interface ResolvedTiming {
     ruleKey: string;
     label: string;
     summary: string;
-    sectionKey: TimingSection;
-    sectionLabel: 'Late' | 'Now' | 'Upcoming';
+    /** Where the day list puts it: with its status, or with what is done once its time has passed. */
+    sectionKey: TimingSection | 'done';
+    sectionLabel: 'Late' | 'Now' | 'Upcoming' | 'Done';
     sectionOrder: number;
     status: TimingSection;
     isActiveNow: boolean;
@@ -331,9 +332,19 @@ function chainWindow(chore: Pick<Chore, 'id' | 'timing'>, every: readonly Chore[
  * A chore timed against another chore that has not happened yet, with no fallback, sorts just before or just after
  * the window the chain leads to, or at the very start or end of the day where there is none. An anytime chore sorts
  * at the next window edge after now, so it appears in the gap the day is in rather than always last.
+ *
+ * With `done`, a chore whose time has passed but is done comes last, in a section of its own: nothing done is late.
  */
-export function sortForDay<T extends Pick<Chore, 'id' | 'title' | 'timing' | 'sortOrder'>>(chores: readonly T[], context: TimingContext): Array<{ chore: T; timing: ResolvedTiming }> {
-    const items = chores.map((chore) => ({ chore, timing: resolveTiming(chore, context) }));
+export function sortForDay<T extends Pick<Chore, 'id' | 'title' | 'timing' | 'sortOrder'>>(
+    chores: readonly T[],
+    context: TimingContext,
+    done?: (chore: T) => boolean
+): Array<{ chore: T; timing: ResolvedTiming }> {
+    const items = chores.map((chore) => {
+        const timing = resolveTiming(chore, context);
+        const settled = timing.status === 'late' && done?.(chore);
+        return { chore, timing: settled ? { ...timing, sectionKey: 'done' as const, sectionLabel: 'Done' as const, sectionOrder: 3 } : timing };
+    });
     const schedule = scheduleOf(context.schedule);
     const now = context.now || new Date();
     const nowOffset = fromBoundary(now.getHours() * 60 + now.getMinutes(), getDayBoundaryMinute(schedule)) ?? 0;
