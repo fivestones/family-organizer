@@ -8,10 +8,13 @@ import { expect, type Page } from '@playwright/test';
 const loginDialog = (page: Page) => page.getByRole('dialog').filter({ has: page.getByTestId('person-option') });
 
 export async function signInAs(page: Page, name: string, pin?: string) {
-    if (!(await loginDialog(page).isVisible())) {
-        await page.getByTestId('person-button').click();
-        await page.getByTestId('switch-user').or(page.getByTestId('log-in')).first().click();
-    }
+    // A parent's page opens the dialog by itself, and may do so while the menu is being reached for, which covers it.
+    await expect(async () => {
+        if (await loginDialog(page).isVisible()) return;
+        await page.getByTestId('person-button').click({ timeout: 3_000 });
+        await page.getByTestId('switch-user').or(page.getByTestId('log-in')).first().click({ timeout: 3_000 });
+        await expect(loginDialog(page)).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     await loginDialog(page).getByTestId('person-option').filter({ hasText: name }).click();
     if (pin) await page.getByTestId('pin-input').fill(pin);
     await page.getByTestId('pin-submit').click();
