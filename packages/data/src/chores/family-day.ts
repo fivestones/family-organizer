@@ -5,8 +5,8 @@ import type { Day } from './types';
 //
 // A day is a `YYYY-MM-DD` key and nothing else: a chore's due day, a payday, the day a screen shows. Arithmetic on
 // days is done at UTC midnight, where every day is 24 hours long, so a clock change never skips or repeats one, and a
-// day is written out in UTC for the same reason. Only an instant, such as when a chore was ticked, belongs to a
-// clock.
+// day is written out in UTC for the same reason. Only an instant, such as when a chore was checked off, belongs
+// to a clock.
 //
 // Today is the family's own: the date on the household's clock, in its time zone, until the family day boundary has
 // passed, which keeps it on yesterday through the small hours. A household that has not confirmed a zone uses the
@@ -49,7 +49,10 @@ export function weekdayOf(day: Day): number {
     return dayToDate(day).getUTCDay();
 }
 
-/** A day written out for people, as the date it is, never the evening before it. */
+/**
+ * A day written out for people, as the date it is, never the evening before it. What the names below are made with. A
+ * screen uses those, so that a day reads the same wherever it is written.
+ */
 export function formatDay(day: Day, options: Intl.DateTimeFormatOptions, locale?: string): string {
     return dayToDate(day).toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
 }
@@ -80,6 +83,38 @@ export function dayName(day: Day, length: DayNameLength, { today, locale }: DayN
         },
         locale
     );
+}
+
+/** A run of days: "Mon, Mar 1 to Sun, Mar 28", or its one day. */
+export function daySpanName(first: Day, last: Day, length: DayNameLength, options?: DayNameOptions): string {
+    return first === last ? dayName(first, length, options) : `${dayName(first, length, options)} to ${dayName(last, length, options)}`;
+}
+
+/** A weekday alone, where the date is already plain or does not matter: "Monday" or "Mon". */
+export function weekdayName(day: Day, length: DayNameLength, locale?: string): string {
+    return formatDay(day, { weekday: length === 'full' ? 'long' : 'short' }, locale);
+}
+
+/** When something happened, or is to. */
+export type Moment = Date | string | number | null | undefined;
+
+function momentDate(moment: Moment): Date | null {
+    if (moment === null || moment === undefined || moment === '') return null;
+    const date = new Date(moment);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** The day a moment falls on, on this device's clock: "Mon, Mar 1". Empty for no moment. */
+export function momentDayName(moment: Moment, length: DayNameLength, options?: DayNameOptions): string {
+    const date = momentDate(moment);
+    return date ? dayName(wallClock(date).day, length, options) : '';
+}
+
+/** The day and the time of a moment, on this device's clock: "Mon, Mar 1, 3:12 PM". Empty for no moment. */
+export function momentName(moment: Moment, length: DayNameLength, options?: DayNameOptions): string {
+    const date = momentDate(moment);
+    if (!date) return '';
+    return `${momentDayName(date, length, options)}, ${date.toLocaleTimeString(options?.locale, { hour: 'numeric', minute: '2-digit' })}`;
 }
 
 /** Whether a value names a time zone this engine knows, such as `America/Chicago`. */

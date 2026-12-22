@@ -64,7 +64,7 @@ describe('the list of all chores', () => {
         expect(listed()).toHaveLength(2);
         await user.type(screen.getByRole('textbox', { name: 'Search all chores' }), 'dishwasher');
         expect(listed()).toHaveLength(2);
-        expect(listed()[1]).toContain('Starts Mar 12, 2027');
+        expect(listed()[1]).toContain('Starts Fri, Mar 12');
         expect(screen.getByRole('status')).toHaveTextContent('2 chores found, whatever their status.');
 
         await user.clear(screen.getByRole('textbox', { name: 'Search all chores' }));
@@ -87,8 +87,8 @@ describe('the list of all chores', () => {
         await user.click(screen.getByRole('button', { name: 'All (4)' }));
         const cards = screen.getAllByRole('button', { name: /Open details/ });
         const card = (text: string) => cards.find((each) => each.textContent?.includes(text))!;
-        expect(within(card('Jack · from Mar 12')).getByText('Unload the dishwasher')).toBeInTheDocument();
-        expect(card('Josh · from Mar 1')).toBeTruthy();
+        expect(within(card('Jack · from Fri, Mar 12')).getByText('Unload the dishwasher')).toBeInTheDocument();
+        expect(card('Josh · from Mon, Mar 1')).toBeTruthy();
         expect(card('Feed the dog').textContent).not.toContain('from Mar');
     });
 

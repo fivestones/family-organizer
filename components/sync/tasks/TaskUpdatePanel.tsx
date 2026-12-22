@@ -16,6 +16,7 @@ import {
     isTaskWorkflowState,
     latestDraft,
     latestUpdate,
+    momentName,
     taskProgressPlaceholder as getTaskProgressPlaceholder,
     taskResponseSubmissions,
     taskStatusLabel as getTaskStatusLabel,
@@ -152,19 +153,6 @@ function getDefaultState(currentState: TaskWorkflowState): TaskWorkflowState {
 // ---------------------------------------------------------------------------
 // Review mode helpers
 // ---------------------------------------------------------------------------
-
-function formatReviewTimestamp(value: number | string | Date | null | undefined): string {
-    if (!value) return '';
-    const date = typeof value === 'number' ? new Date(value) : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleString(undefined, {
-        month: 'numeric',
-        day: 'numeric',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
-}
 
 type ParentPanelMode = 'response' | 'feedback';
 
@@ -685,7 +673,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     // --------------- REVIEW MODE LAYOUT ---------------
     if (isReviewMode && selectedSubmissionUpdate) {
         const submissionActorName = lookup.memberName(selectedSubmissionUpdate.actorId);
-        const submissionTimestamp = formatReviewTimestamp(selectedSubmissionUpdate.createdAt);
+        const submissionTimestamp = momentName(selectedSubmissionUpdate.createdAt, 'short');
         const submissionToState: TaskWorkflowState | undefined = selectedSubmissionUpdate.toState;
         const existingReplies: TaskUpdate[] = feedbackReplies(selectedSubmissionUpdate, task.updates);
 

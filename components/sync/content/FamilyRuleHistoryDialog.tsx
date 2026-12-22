@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
 import { Badge } from '@/components/ui/badge';
+import { momentName } from '@/lib/data';
 
 interface FamilyRuleHistoryDialogProps {
     open: boolean;
@@ -96,9 +97,7 @@ export function FamilyRuleHistoryDialog({
                                                 )}
                                                 <span className="text-xs text-slate-400 ml-auto">
                                                     <Clock className="mr-0.5 inline h-3 w-3" />
-                                                    {new Date(
-                                                        version.createdAt,
-                                                    ).toLocaleString()}
+                                                    {momentName(version.createdAt, 'short')}
                                                 </span>
                                             </div>
 

@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { AttachmentThumbnailRow } from '@/components/attachments/AttachmentThumbnail';
 import { TaskFeedbackReplies, TaskResponseFieldValuesList } from './TaskUpdateThread';
 import { useTaskLookup } from './lookup';
-import { hasFeedbackContent, taskHistoryEntries, taskStatusLabel as getTaskStatusLabel, type TaskUpdate, type TaskWorkflowState } from '@/lib/data';
+import { hasFeedbackContent, momentName, taskHistoryEntries, taskStatusLabel as getTaskStatusLabel, type TaskUpdate, type TaskWorkflowState } from '@/lib/data';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -31,13 +31,6 @@ const toneClassName: Record<TaskWorkflowState, string> = {
     needs_review: 'bg-violet-100 text-violet-700 border-violet-200',
     done: 'bg-emerald-100 text-emerald-700 border-emerald-200',
 };
-
-function formatTimestamp(value: number | string | Date | null | undefined): string {
-    if (!value) return 'Unknown time';
-    const date = typeof value === 'number' ? new Date(value) : new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Unknown time';
-    return date.toLocaleString();
-}
 
 function getToneClass(state: string | null | undefined): string {
     if (!state) return toneClassName.not_started;
@@ -69,7 +62,7 @@ export const UpdateHistory: React.FC<Props> = ({ updates, limit, className }) =>
                 const toState = getTaskStatusLabel(entry.toState);
                 const actorName = lookup.memberName(entry.actorId);
                 const affectedName = lookup.memberName(entry.affectedPersonId);
-                const timestamp = formatTimestamp(entry.createdAt);
+                const timestamp = momentName(entry.createdAt, 'short') || 'Unknown time';
                 const hasGrade = entry.gradeDisplayValue != null;
                 const replyToId = entry.replyToId;
                 const replyTarget = replyToId ? updatesById.get(replyToId) || null : null;

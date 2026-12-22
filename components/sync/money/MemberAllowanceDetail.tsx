@@ -244,7 +244,7 @@ export default function MemberAllowanceDetail({ memberId, allFamilyMembers, unit
     return (
         <div className="flex h-full flex-col space-y-6 rounded-lg border bg-card p-4 text-card-foreground">
             <div className="flex items-center justify-between border-b pb-4">
-                <h2 className="text-xl font-bold">Allowance for {member.name}</h2>
+                <h2 className="text-xl font-bold">{member.name}’s allowance</h2>
                 <Button variant="outline" size="sm" onClick={() => setShowingTransactions(true)}>
                     <History className="mr-2 h-4 w-4" />
                     View History

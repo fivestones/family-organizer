@@ -701,7 +701,7 @@ function DetailedChoreForm({
                         </p>
                         {startsLate ? (
                             <p className="text-xs">
-                                It starts {formatOccurrence(startDateValue)}, but this repeat first falls on {formatOccurrence(firstDue.days[0])}. Check
+                                It starts {formatOccurrence(startDateValue, 'full')}, but this repeat first falls on {formatOccurrence(firstDue.days[0], 'full')}. Check
                                 the days before saving.
                             </p>
                         ) : null}

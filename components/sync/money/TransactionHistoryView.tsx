@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft, Filter } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useEnvelopeNames, useFamilyMembers, useLedger, type UnitDefinition } from '@/lib/data';
+import { momentName, useEnvelopeNames, useFamilyMembers, useLedger, type UnitDefinition } from '@/lib/data';
 import { formatBalances } from '@/lib/money-format';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge'; // For transaction type
@@ -33,21 +33,6 @@ interface TransactionHistoryViewProps {
     unitDefinitions: UnitDefinition[];
     onClose: () => void; // Callback to close/go back
 }
-
-// Helper to format date
-const formatDate = (dateString: string): string => {
-    try {
-        return new Date(dateString).toLocaleDateString(undefined, {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-        });
-    } catch (e) {
-        return dateString; // Fallback
-    }
-};
 
 const getTransactionActorLabel = (tx: Transaction, familyMemberNamesById: Map<string, string>): string | null => {
     if (tx.createdByFamilyMemberId) {
@@ -324,7 +309,7 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
                                             {tx.description && tx.description !== details && (
                                                 <p className="text-xs text-muted-foreground pt-1 italic">{tx.description}</p>
                                             )}
-                                            <p className="text-xs text-muted-foreground pt-1">{formatDate(tx.createdAt)}</p>
+                                            <p className="text-xs text-muted-foreground pt-1">{momentName(tx.createdAt, 'short')}</p>
                                             {actorLabel && <p className="text-xs text-muted-foreground pt-1">Created by {actorLabel}</p>}
                                         </div>
                                         {/* Transaction Type Badge */}

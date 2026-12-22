@@ -16,9 +16,9 @@ import { cn } from '@/lib/utils';
 import ChoreDetailDialog from './ChoreDetailDialog';
 import type { CountdownSettings, SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
-    assigneesOn, upForGrabsClaims, memberPeriods, usePaydayVersions,
+    assigneesOn,
+    dayName,
     familyDay,
-    formatDay,
     hasScheduledChildren,
     hasVisibleTaskSeriesContent,
     isActionableTask,
@@ -26,6 +26,7 @@ import {
     isDoneBy,
     isSeriesActiveForDate,
     isTaskDone,
+    memberPeriods,
     newId,
     occurrencesBetween,
     readChoreRemovalImpact,
@@ -35,18 +36,20 @@ import {
     tasksMissingRequiredResponses,
     updateTaskProgress,
     updateTasksProgress,
+    upForGrabsClaims,
+    usePaydayVersions,
     type Chore,
-    type ChoreOnDay,
-    type Day,
-    type ScheduleChange,
     type ChoreCompletion,
+    type ChoreOnDay,
     type ChoreRemovalImpact,
     type CountdownPlan,
     type CountdownSlot,
+    type Day,
     type FamilyMember,
     type GradeType,
     type ResolvedTiming,
     type RoutineMarkerStatus,
+    type ScheduleChange,
     type SeriesWithTasks,
     type Task,
     type TaskGradeInput,
@@ -306,7 +309,7 @@ function ChoreList({
     const canBackfillChoreCompletion = isPastDate && canEditChores;
     const isChoreCompletionReadOnly = isPastDate && !canEditChores;
     const formattedSelectedDate = selectedDateKey || safeSelectedDate.toISOString().slice(0, 10);
-    const longSelectedDateLabel = formatDay(formattedSelectedDate, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    const longSelectedDateLabel = dayName(formattedSelectedDate, 'full');
     const selectedDateIsToday = todayDateKey ? formattedSelectedDate === todayDateKey : isToday;
 
     // Each chore's task series, and whose each one is.
@@ -877,7 +880,7 @@ function ChoreList({
                             {timing.label}
                         </span>
                     ) : null}
-                    <span className="text-xs text-muted-foreground">{fixed ? <strong className="text-emerald-700 dark:text-emerald-300">{formatReward(chore.rewardAmount!, chore.rewardCurrency!, unitDefinitions)}{completerIdActual && ' · Won by '+completerName}{payday ? ' · Ready '+formatDay(payday,{weekday:'short',month:'short',day:'numeric'}) : ' · Payday not set'}{completionsOf(chore).some(c=>c.dateDue===formattedSelectedDate && beaten.has(c.id)) && ' · Earlier claim wins'}</strong> : <>XP: {chore.weight ?? 0}</>}</span>
+                    <span className="text-xs text-muted-foreground">{fixed ? <strong className="text-emerald-700 dark:text-emerald-300">{formatReward(chore.rewardAmount!, chore.rewardCurrency!, unitDefinitions)}{completerIdActual && ' · Won by '+completerName}{payday ? ' · Ready '+dayName(payday, 'short') : ' · Payday not set'}{completionsOf(chore).some(c=>c.dateDue===formattedSelectedDate && beaten.has(c.id)) && ' · Earlier claim wins'}</strong> : <>XP: {chore.weight ?? 0}</>}</span>
                     {/* Countdown pills — today only: a countdown for another day means nothing. */}
                     {slot ? <CountdownPill slot={slot} /> : null}
                     {/* Under a person's name there is no Late heading, so the row says it. */}
@@ -1134,12 +1137,7 @@ function ChoreList({
                                         choreTitle: chore.title,
                                         seriesName: series.name,
                                         ownerName,
-                                        selectedDateLabel: formatDay(formattedSelectedDate, {
-                                            weekday: 'short',
-                                            month: 'short',
-                                            day: 'numeric',
-                                            year: 'numeric',
-                                        }),
+                                        selectedDateLabel: dayName(formattedSelectedDate, 'short'),
                                     }}
                                     isParentReviewer={canEditChores}
                                     gradeTypes={gradeTypes}

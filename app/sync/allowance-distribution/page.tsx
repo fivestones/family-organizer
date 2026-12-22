@@ -2,7 +2,6 @@
 'use client';
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { format } from 'date-fns';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,8 +35,8 @@ import { useFamilyDay, useShownDay } from '@/components/sync/useFamilyDay';
 import { PendingAllowancePolicyNotice } from '@/components/allowance/PendingAllowancePolicyNotice';
 import {
     addAmounts,
-    dateToDay,
     dayName,
+    daySpanName,
     isOfflineError,
     isStaleSettlement,
     linkAllowanceReward,
@@ -61,21 +60,10 @@ import {
     type UnitAmounts,
 } from '@/lib/data';
 
-/**
- * A family day, or a period's day at UTC midnight, on this device's clock at midnight, for date-fns to write out as
- * the old page did. Written straight from a UTC midnight, a day west of UTC came out as the day before.
- */
-function onLocalClock(day: Day | Date): Date {
-    const key = typeof day === 'string' ? day : dateToDay(day);
-    const [year, month, date] = key.split('-').map(Number);
+/** A family day at midnight on this device's clock, for the calendar to show as picked. */
+function onLocalClock(day: Day): Date {
+    const [year, month, date] = day.split('-').map(Number);
     return new Date(year, month - 1, date);
-}
-
-function dateRange(start: Day, end: Day): string {
-    const periodStart = onLocalClock(start);
-    const periodEnd = onLocalClock(end);
-    if (start === end) return format(periodStart, 'MMM d, yyyy');
-    return `${format(periodStart, 'MMM d')}${periodStart.getFullYear() !== periodEnd.getFullYear() ? ', ' + periodStart.getFullYear() : ''} - ${format(periodEnd, 'MMM d, yyyy')}`;
 }
 
 // --- Component Types ---
@@ -123,7 +111,8 @@ const isDebitPlan = (plan: PeriodPlan) => plan.amountInUnit < 0 || Object.values
 const NEEDS_CONNECTION = 'Paying needs a connection';
 const isEmptyPlan = (plan: PeriodPlan) => plan.amountInUnit === 0 && Object.values(plan.other).every((amount) => amount === 0);
 
-function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, periodEnd: Day) {
+function describeAmountWarning(warning: AllowanceAmountWarning, currency: string, lastDay: Day) {
+    const periodEnd = dayName(lastDay, 'full');
     const calculated = `${currency.toUpperCase()} ${warning.calculatedAmount.toFixed(2)}`;
     const edited = `${currency.toUpperCase()} ${warning.editedAmount.toFixed(2)}`;
 
@@ -268,7 +257,7 @@ export default function AllowanceDistributionPage() {
         try {
             periods = chosen.map((review) => {
                 const plan = planFor(review, unit);
-                if (outcome === 'paid' && !plan.valid) throw new Error(`Enter a valid amount for the period ending ${review.periodEnd}.`);
+                if (outcome === 'paid' && !plan.valid) throw new Error(`Enter a valid amount for the period ending ${dayName(review.periodEnd, 'full')}.`);
                 return {
                     periodStart: review.periodStart,
                     periodEnd: review.periodEnd,
@@ -307,7 +296,7 @@ export default function AllowanceDistributionPage() {
     const handleSkipPeriod = (allowance: MemberAllowance, review: BoardReview) => {
         void settle(allowance, [review], 'skipped', false, () => ({
             title: 'Period Skipped',
-            description: `Allowance period ending ${review.periodEnd} marked as skipped.`,
+            description: `Allowance period ending ${dayName(review.periodEnd, 'full')} marked as skipped.`,
         }));
     };
 
@@ -359,7 +348,7 @@ export default function AllowanceDistributionPage() {
             (confirmDebit) =>
                 void settle(allowance, [review], 'paid', confirmDebit, (moved) => ({
                     title: tookBack(moved) ? 'Period Processed' : 'Period Deposited',
-                    description: `${movedText(moved)} for period ending ${review.periodEnd} processed.`,
+                    description: `${movedText(moved)} for period ending ${dayName(review.periodEnd, 'full')} processed.`,
                 }))
         );
     };
@@ -468,7 +457,7 @@ export default function AllowanceDistributionPage() {
                             onChange={(event) => handlePeriodAmountChange(review, event.target.value)}
                             className="w-20 text-sm font-semibold border-0 rounded-none focus-visible:ring-0 h-full p-1"
                             disabled={locked || !review.unit}
-                            aria-label={`${label} amount for the period ending ${review.periodEnd}`}
+                            aria-label={`${label} amount for the period ending ${dayName(review.periodEnd, 'full', { today: simulatedDay })}`}
                         />
                     </div>
                     <Button
@@ -565,7 +554,7 @@ export default function AllowanceDistributionPage() {
                                 <PopoverTrigger asChild>
                                     <Button variant={'outline'} className={cn('w-[200px] justify-start text-left font-normal')}>
                                         <CalendarIcon className="mr-2 h-4 w-4" />
-                                        {format(onLocalClock(simulatedDay), 'PPP')}
+                                        {dayName(simulatedDay, 'full')}
                                     </Button>
                                 </PopoverTrigger>
                                 <PopoverContent className="w-auto p-0">
@@ -689,7 +678,7 @@ export default function AllowanceDistributionPage() {
                 {boardQuery.data.unscheduled.map((item) => (
                     <a key={item.choreId + item.day} className="block rounded-lg border border-amber-300 p-4 text-sm" href="/settings#family-payday">
                         {memberNames.get(item.memberId)} · {choreTitles.get(item.choreId)} · {formatReward(item.amount, item.unit, unitDefinitions)} —{' '}
-                        <u>Choose a payday covering {item.day}</u>
+                        <u>Choose a payday covering {dayName(item.day, 'full', { today: simulatedDay })}</u>
                     </a>
                 ))}
                 {showLoading && (
@@ -786,14 +775,14 @@ export default function AllowanceDistributionPage() {
                                                             .reverse()
                                                             .map((s) => (
                                                                 <p key={s.id}>
-                                                                    {dateRange(s.periodStart, s.periodEnd)} · {s.revision ? 'Correction · ' : ''}
+                                                                    {daySpanName(s.periodStart, s.periodEnd, 'short', { today: simulatedDay })} · {s.revision ? 'Correction · ' : ''}
                                                                     {moneyText(s.paid)}
                                                                 </p>
                                                             ))}
                                                     </details>
                                                 )}
                                                 <h3 className="text-lg font-semibold mb-2 border-b pb-2">
-                                                    Pending Allowance Periods (up to {format(onLocalClock(simulatedDay), 'PPP')})
+                                                    Pending Allowance Periods (up to {dayName(simulatedDay, 'full')})
                                                 </h3>
                                                 {!hasAnyPeriodsToShow || !allowance ? (
                                                     <div className="flex items-center text-muted-foreground text-sm p-3 bg-secondary rounded-md">
@@ -839,7 +828,7 @@ export default function AllowanceDistributionPage() {
                                                             >
                                                                 <div className="flex-grow">
                                                                     <p className="font-medium text-base">
-                                                                        {dateRange(review.periodStart, review.periodEnd)}{' '}
+                                                                        {daySpanName(review.periodStart, review.periodEnd, 'short', { today: simulatedDay })}{' '}
                                                                         {isInProgress && (
                                                                             <span className="text-xs font-normal text-blue-600 dark:text-blue-400 italic ml-1">
                                                                                 ({hasEnded ? 'Ended' : 'In Progress'})
@@ -866,7 +855,7 @@ export default function AllowanceDistributionPage() {
                                                                     )}
                                                                     {isInProgress && review.payableOn ? (
                                                                         <p className="text-xs text-muted-foreground" data-testid="allowance-period-payable-on">
-                                                                            Ready to pay {format(onLocalClock(review.payableOn), 'EEE, MMM d')}
+                                                                            Ready to pay {dayName(review.payableOn, 'short', { today: simulatedDay })}
                                                                         </p>
                                                                     ) : null}
                                                                     {isCorrection ? (
@@ -973,7 +962,7 @@ export default function AllowanceDistributionPage() {
                                                                 const isDebit = isDebitPlan(plan);
                                                                 return (
                                                                     <div key={periodKey(review)} className="rounded border bg-white p-3 dark:bg-gray-700">
-                                                                        <p className="font-medium">{dateRange(review.periodStart, review.periodEnd)}</p>
+                                                                        <p className="font-medium">{daySpanName(review.periodStart, review.periodEnd, 'short', { today: simulatedDay })}</p>
                                                                         <SettledPeriodReview
                                                                             review={review}
                                                                             currency={unit}

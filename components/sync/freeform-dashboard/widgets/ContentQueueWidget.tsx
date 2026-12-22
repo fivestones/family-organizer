@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, ExternalLink, Pencil, Play } from 'lucide-react';
 import { useIsParent } from '@/components/sync/session';
-import { advanceContentQueue, makeContentQueueItemLive, useContentQueues } from '@/lib/data';
+import { advanceContentQueue, makeContentQueueItemLive, momentDayName, useContentQueues } from '@/lib/data';
 import { registerFreeformWidget } from '@/lib/freeform-dashboard/freeform-widget-registry';
 import type { FreeformWidgetProps } from '@/lib/freeform-dashboard/types';
 import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
@@ -178,7 +178,7 @@ function ContentQueueWidget({ config, width, height, todayUtc }: FreeformWidgetP
                     style={{ fontSize: sv(10), marginTop: s(8), color: 'var(--fd-ink-faint)', borderTop: '1px solid var(--fd-line-subtle)' }}
                 >
                     Until{' '}
-                    {new Date(liveItem.liveUntil).toLocaleDateString()}
+                    {momentDayName(liveItem.liveUntil, 'short')}
                 </div>
             )}
 

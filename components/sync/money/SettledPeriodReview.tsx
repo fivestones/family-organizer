@@ -20,10 +20,6 @@ function formatWeight(value: number): string {
     return value.toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
-function shortDay(day: string): string {
-    return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
 function describeChange(change: PeriodChange): string {
     switch (change.kind) {
         case 'late':
@@ -175,7 +171,7 @@ export default function SettledPeriodReview({ review, currency, unitDefinitions,
                     {review.changes.map((change) => (
                         <li key={change.completionId} className="flex items-baseline justify-between gap-3">
                             <span>
-                                <span className="font-medium text-foreground">{choreTitles.get(change.choreId) || 'A chore'}</span>, {shortDay(change.dateDue)}:{' '}
+                                <span className="font-medium text-foreground">{choreTitles.get(change.choreId) || 'A chore'}</span>, {dayName(change.dateDue, 'short')}:{' '}
                                 {describeChange(change)}
                             </span>
                             <span className="shrink-0 font-mono tabular-nums">
@@ -195,7 +191,7 @@ export default function SettledPeriodReview({ review, currency, unitDefinitions,
                 <ul className="space-y-1 text-xs text-muted-foreground">
                     {review.heldRewards.map((held) => (
                         <li key={`${held.choreId}:${held.dateDue}`}>
-                            {choreTitles.get(held.choreId) || 'A chore'}, {shortDay(held.dateDue)}: its {formatBalances({ [held.unit]: held.amount }, unitDefinitions)} reward was paid to{' '}
+                            {choreTitles.get(held.choreId) || 'A chore'}, {dayName(held.dateDue, 'full')}: its {formatBalances({ [held.unit]: held.amount }, unitDefinitions)} reward was paid to{' '}
                             {memberNames.get(held.paidTo) || 'someone else'} first. It can be paid here once that is put right.
                         </li>
                     ))}

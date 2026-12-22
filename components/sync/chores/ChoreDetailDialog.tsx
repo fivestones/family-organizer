@@ -2,26 +2,31 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
 import {
-    assigneesOn, backOn, upForGrabsClaims, usePaydayVersions, memberPeriods,
-    isDone,
-    isTaskDone,
+    assigneesOn,
+    backOn,
     dayKey,
     dayName,
+    isDone,
+    isTaskDone,
+    memberPeriods,
+    momentName,
     nextOccurrence as nextDueDate,
     pauseStatus,
     taskSeriesProgress,
     tasksForDate,
     timeOffOn,
+    upForGrabsClaims,
+    usePaydayVersions,
     useUnitDefinitions,
-    type ChoreOnDay,
     type ChoreCompletion,
+    type ChoreOnDay,
     type ChorePauseStatus,
+    type DayNameLength,
     type FamilyMember,
     type SeriesWithTasks,
     type Task,
@@ -72,18 +77,10 @@ function getDateOnlyToken(value?: string | Date | null): string {
     return parsed.toISOString().slice(0, 10);
 }
 
-function formatDateLabel(value?: string | Date | null): string {
+/** Short in a row, and spelled out in a sentence. */
+function formatDateLabel(value: string | Date | null | undefined, length: DayNameLength = 'short'): string {
     const token = getDateOnlyToken(value);
-    if (!token) return 'Unknown';
-    const parsed = parseISO(`${token}T00:00:00`);
-    return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function formatDateTimeLabel(value?: string | null): string {
-    if (!value) return '';
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return value;
-    return parsed.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return token ? dayName(token, length) : 'Unknown';
 }
 
 function describeScheduleStatus({ kind, pauseState, endsFrom }: ChorePauseStatus): string {
@@ -212,7 +209,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
 
         if (chore.isUpForGrabs && claimedByName) {
             statusHeadline = `Claimed by ${claimedByName}`;
-            statusDescription = `${claimedByName} completed this first-come chore on ${formatDateLabel(selectedDate)}.`;
+            statusDescription = `${claimedByName} completed this first-come chore on ${formatDateLabel(selectedDate, 'full')}.`;
             if (chore.rewardType === 'fixed' && claimedByMemberId) {
                 const period = memberPeriods(claimedByMemberId, versions, [], selectedDateKey, selectedDateKey)[0];
                 statusDescription += ' ' + describeReward(chore, units) + (completionsForDate[0]?.allowanceAwarded ? ' · Settled' : period ? ' · Ready ' + formatDateLabel(period.payableOn) : ' · Payday not set');
@@ -224,7 +221,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
             statusHeadline = 'Partially completed';
             statusDescription = `${completedCount} of ${completionStatuses.length} assigned member${completionStatuses.length === 1 ? '' : 's'} finished it.`;
         } else if (assignedMembersForDate.length > 0) {
-            statusDescription = `${assignedMembersForDate.length} member${assignedMembersForDate.length === 1 ? '' : 's'} are assigned on this date.`;
+            statusDescription = `${assignedMembersForDate.length} ${assignedMembersForDate.length === 1 ? 'member is' : 'members are'} assigned on this date.`;
         }
 
         const latestCompletions = choreCompletions
@@ -320,10 +317,10 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                 <DialogTitle className="text-2xl font-semibold text-slate-950">{chore.title || 'Untitled chore'}</DialogTitle>
                                 <DialogDescription className="mt-2 text-sm text-slate-600">
                                     {detailState.assignedMembersForDate.length > 0
-                                        ? `Due on ${formatDateLabel(selectedDate)} for ${detailState.assignedMembersForDate
+                                        ? `Due on ${formatDateLabel(selectedDate, 'full')} for ${detailState.assignedMembersForDate
                                               .map((member) => member.name || 'Unknown member')
                                               .join(', ')}.`
-                                        : `Viewing details for ${formatDateLabel(selectedDate)}.`}
+                                        : `Viewing details for ${formatDateLabel(selectedDate, 'full')}.`}
                                 </DialogDescription>
                             </div>
                             <div className="flex flex-wrap gap-2">
@@ -370,7 +367,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                 <div className="text-lg font-semibold text-slate-950">{detailState.statusHeadline}</div>
                                 <p className="mt-1 text-sm text-slate-600">{detailState.statusDescription}</p>
                             </div>
-                            <div className="text-sm text-slate-500">{formatDateLabel(selectedDate)}</div>
+                            <div className="text-sm text-slate-500">{formatDateLabel(selectedDate, 'full')}</div>
                         </div>
 
                         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -421,7 +418,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                                     </Badge>
                                                 </div>
                                                 {completion?.completedAt ? (
-                                                    <div className="mt-2 text-xs text-slate-500">Completed {formatDateTimeLabel(completion.completedAt)}{completion.markedBy && <> · Recorded by {familyMembers.find(m => m.id === completion.markedBy)?.name || "another member"} for {member.name}</>}</div>
+                                                    <div className="mt-2 text-xs text-slate-500">Completed {momentName(completion.completedAt, 'short')}{completion.markedBy && <> · Recorded by {familyMembers.find(m => m.id === completion.markedBy)?.name || "another member"} for {member.name}</>}</div>
                                                 ) : null}
                                             </div>
                                         ))
@@ -514,7 +511,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                                     <div className="text-sm font-medium text-slate-900">{completion.memberName}</div>
                                                     <div className="mt-1 text-xs text-slate-500">
                                                         Due {formatDateLabel(completion.dateDue)}
-                                                        {completion.dateCompleted ? ` • completed ${formatDateTimeLabel(completion.dateCompleted)}` : ''}
+                                                        {completion.dateCompleted ? ` • completed ${momentName(completion.dateCompleted, 'short')}` : ''}
                                                     </div>
                                                 </div>
                                                 <Badge className={completion.allowanceAwarded ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'}>

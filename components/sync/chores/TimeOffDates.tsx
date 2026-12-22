@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
-import { addDays, dayName, daysBetween, formatDay, isDay, type Day } from '@/lib/data';
+import { addDays, dayName, daysBetween, isDay, weekdayName, type Day } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import type { EnteredDates } from './time-off-jobs';
 
@@ -77,7 +77,7 @@ export function problemWith(draft: DatesDraft, name: string, today: Day): string
     } else {
         if (!isDay(returnDay) || returnDay <= firstDay) return `The day ${name} is back must come after the first day off.`;
         const again = repeatWeeks && addDays(firstDay, repeatWeeks * 7);
-        if (again && returnDay >= again) return `${name} must be back before the time off comes round again on ${dayName(again, 'short', { today })}.`;
+        if (again && returnDay >= again) return `${name} must be back before the time off comes round again on ${dayName(again, 'full', { today })}.`;
     }
     if (repeatWeeks && lastDay && (!isDay(lastDay) || lastDay < firstDay)) return 'The last day must not come before the first.';
     return null;
@@ -208,8 +208,8 @@ function DaysHere({ draft, change, weeks, disabled }: Pick<TimeOffDatesProps, 'd
                             on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background text-muted-foreground hover:bg-muted'
                         )}
                     >
-                        <span>{formatDay(day, { weekday: 'short' })}</span>
-                        <span className="text-sm font-medium tabular-nums">{formatDay(day, { day: 'numeric' })}</span>
+                        <span>{weekdayName(day, 'short')}</span>
+                        <span className="text-sm font-medium tabular-nums">{Number(day.slice(8))}</span>
                     </button>
                 );
             })}

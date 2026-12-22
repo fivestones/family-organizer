@@ -127,7 +127,7 @@ describe('skipping chores', () => {
         ]);
         const dialog = await openSkip({ today: '2027-03-30' });
         fireEvent.click(within(dialog).getByRole('checkbox', { name: /^Feed the hens/ }));
-        await waitFor(() => expect(within(dialog).getByRole('region', { name: 'What changes' }).textContent).toContain('Ezra · Mar 22 to Mar 28 is paid. A correction will be offered at payday.'));
+        await waitFor(() => expect(within(dialog).getByRole('region', { name: 'What changes' }).textContent).toContain('Ezra · Monday, March 22 to Sunday, March 28 is paid. A correction will be offered at payday.'));
     });
 
     it('does not offer a chore that someone has checked off', async () => {

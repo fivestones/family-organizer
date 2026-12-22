@@ -355,7 +355,7 @@ test.describe('the chore form in Chicago', () => {
         await expect(firstDue).toContainText('First due Mon, Nov 9');
         await expect(firstDue).not.toContainText('Check the days');
         await dialog.locator('#chore-advanced-rrule').fill('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO');
-        await expect(firstDue).toContainText('It starts Sat, Nov 7, but this repeat first falls on Mon, Nov 16. Check the days');
+        await expect(firstDue).toContainText('It starts Saturday, November 7, but this repeat first falls on Monday, November 16. Check the days');
 
         await dialog.locator('#chore-repeat-mode').selectOption('weekly');
         await dialog.getByRole('button', { name: /save chore/i }).click();
@@ -395,13 +395,13 @@ test('future credit requires confirmation, queues offline for Monday and can be 
     const tick = person(page,DISHES,ELI);
     await tick.click();
     const dialog=page.getByRole('dialog',{name:'Mark ahead of schedule?'});
-    await expect(dialog).toContainText('2026-11-16 – 2026-11-22');
+    await expect(dialog).toContainText('the allowance period Monday, November 16 to Sunday, November 22');
     await dialog.getByRole('button',{name:'Cancel'}).click();
     await expect(tick).toHaveAttribute('aria-pressed','false');
     expect(await dueDays()).toEqual([]);
     await context.setOffline(true);
     await tick.click();
-    await dialog.getByRole('button',{name:'Mark early for Monday, Nov 16'}).click();
+    await dialog.getByRole('button',{name:'Mark early for Monday, November 16'}).click();
     await expect(tick).toHaveAttribute('aria-pressed','true');
     expect(await dueDays()).toEqual([]);
     await context.setOffline(false);

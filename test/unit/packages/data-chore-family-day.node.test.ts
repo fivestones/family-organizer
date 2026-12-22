@@ -1,5 +1,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { addDays, allowancePeriodDetails, allowanceWindows, assigneesOn, dateToDay, dayName, dayToDate, daysBetween, familyDay, formatDay, isDay, isTimeZone, occurrencesBetween, wallClock, weekdayOf } from '@family-organizer/data';
+import {
+    addDays,
+    allowancePeriodDetails,
+    allowanceWindows,
+    assigneesOn,
+    dateToDay,
+    dayName,
+    daysBetween,
+    daySpanName,
+    dayToDate,
+    familyDay,
+    isDay,
+    isTimeZone,
+    momentDayName,
+    momentName,
+    occurrencesBetween,
+    wallClock,
+    weekdayName,
+    weekdayOf,
+} from '@family-organizer/data';
 import { getDefaultScheduleSettings } from '@family-organizer/shared-core';
 import { aChore } from '../../utils/chores';
 
@@ -37,8 +56,9 @@ describe('a day key', () => {
     it('is written as its own date, never the evening before', () => {
         for (const zone of ZONES) {
             onDeviceIn(zone, () => {
-                expect(formatDay('2026-11-01', { weekday: 'short', month: 'short', day: 'numeric' }, 'en-US')).toBe('Sun, Nov 1');
-                expect(formatDay('2026-11-08', { month: 'short', day: 'numeric' }, 'en-US')).toBe('Nov 8');
+                expect(dayName('2026-11-01', 'short', { today: '2026-11-08', locale: 'en-US' })).toBe('Sun, Nov 1');
+                expect(weekdayName('2026-11-01', 'full', 'en-US')).toBe('Sunday');
+                expect(weekdayName('2026-11-01', 'short', 'en-US')).toBe('Sun');
                 expect(weekdayOf('2026-11-07')).toBe(6);
                 expect(dateToDay(dayToDate('2026-11-01'))).toBe('2026-11-01');
             });
@@ -73,6 +93,30 @@ describe("a day's name", () => {
             expect(dayName('2026-12-31', 'short', { today: '2026-12-31', locale: 'en-US' })).toBe('Thu, Dec 31');
             expect(dayName('2027-01-01', 'short', { today: '2026-12-31', locale: 'en-US' })).toBe('Fri, Jan 1, 2027');
         });
+    });
+
+    it('names a run of days by its ends, and one day once', () => {
+        expect(daySpanName('2027-03-01', '2027-03-28', 'short', us)).toBe('Mon, Mar 1 to Sun, Mar 28');
+        expect(daySpanName('2026-12-28', '2027-01-03', 'full', us)).toBe('Monday, December 28, 2026 to Sunday, January 3');
+        expect(daySpanName('2027-03-01', '2027-03-01', 'full', us)).toBe('Monday, March 1');
+    });
+
+    it("dates a moment by this device's clock, with its time", () => {
+        // 9:30 pm on Monday in Chicago is already Tuesday morning in Kathmandu.
+        const moment = '2027-03-02T03:30:00.000Z';
+        const plain = (text: string) => text.replace(/\s/g, ' ');
+        onDeviceIn('America/Chicago', () => {
+            expect(momentDayName(moment, 'full', us)).toBe('Monday, March 1');
+            expect(plain(momentName(moment, 'short', us))).toBe('Mon, Mar 1, 9:30 PM');
+        });
+        onDeviceIn('Asia/Kathmandu', () => {
+            expect(plain(momentName(new Date(moment), 'short', us))).toBe('Tue, Mar 2, 9:15 AM');
+            expect(plain(momentName(Date.parse(moment), 'full', { ...us, locale: 'en-GB' }))).toBe('Tuesday 2 March, 9:15');
+        });
+        for (const none of [null, undefined, '', 'not a date']) {
+            expect(momentName(none, 'short')).toBe('');
+            expect(momentDayName(none, 'short')).toBe('');
+        }
     });
 
     it("follows the device's region", () => {

@@ -8,7 +8,7 @@ import {
     choreStart,
     dayChanges,
     dayName,
-    formatDay,
+    daySpanName,
     plannedAfter,
     settledPeriodsMoved,
     termsOn,
@@ -76,7 +76,6 @@ function PastChanges({ chore, edited, from, today, familyMembers, unitDefinition
         const { weight, reward } = worthOf(terms);
         return `${reward ? formatReward(reward.amount, reward.unit, unitDefinitions) : `${weight} weight`}${terms.isUpForGrabs ? ', up for grabs' : ''}`;
     };
-    const shown = (day: Day) => formatDay(day, { month: 'short', day: 'numeric' });
 
     if (days.length === 0) return null;
     return (
@@ -98,7 +97,7 @@ function PastChanges({ chore, edited, from, today, familyMembers, unitDefinition
             </ul>
             {paid.map((period) => (
                 <p key={`${period.memberId}:${period.periodStart}`} className="border-t border-amber-200 pt-2">
-                    <span className="font-medium">{nameOf(period.memberId)}</span> · {shown(period.periodStart)} – {shown(period.periodEnd)} is paid. A correction will be offered at payday.
+                    <span className="font-medium">{nameOf(period.memberId)}</span> · {daySpanName(period.periodStart, period.periodEnd, 'full', { today })} is paid. A correction will be offered at payday.
                 </p>
             ))}
         </section>

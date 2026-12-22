@@ -65,14 +65,14 @@ for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
             // Still logged in a day later, so on a device of her own.
             await signInAs(page, 'Dana', '2468', { remember: true });
             await page.goto('/allowance-distribution');
-            await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+            await expect(page.getByText('Mon, Nov 2 to Sun, Nov 8')).toBeVisible();
             await expect(page.getByText('(In Progress)')).toBeVisible();
             await expect(page.getByTestId('allowance-period-payable-on')).toHaveText('Ready to pay Sun, Nov 8');
 
             // Sunday evening, local time.
             await page.clock.setFixedTime(zone === 'Asia/Kathmandu' ? new Date('2026-11-08T14:15:00Z') : new Date('2026-11-09T02:00:00Z'));
             await page.reload();
-            await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+            await expect(page.getByText('Mon, Nov 2 to Sun, Nov 8')).toBeVisible();
             await expect(page.getByText('(In Progress)')).toHaveCount(0);
             await page.getByRole('button', { name: 'Deposit Amount' }).click();
             await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution for period ending 2026-11-08' }]);
@@ -84,7 +84,7 @@ for (const zone of ['Asia/Kathmandu', 'America/Chicago']) {
 // for the difference, a skip goes through the server, and neither is ever offered twice. The week in progress stays on
 // the page throughout, as it does on the old screen.
 
-const weekOne = (page: Page) => page.getByTestId('allowance-period').filter({ hasText: 'Nov 2 - Nov 8, 2026' });
+const weekOne = (page: Page) => page.getByTestId('allowance-period').filter({ hasText: 'Mon, Nov 2 to Sun, Nov 8' });
 
 test('a chore checked off after payday is put right with one correction for the difference, and not offered again', async ({ page }) => {
     await weekFromMonday();
@@ -92,11 +92,11 @@ test('a chore checked off after payday is put right with one correction for the 
     await open(page);
     await signInAs(page, 'Dana', '2468');
     await page.goto('/allowance-distribution');
-    await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+    await expect(page.getByText('Mon, Nov 2 to Sun, Nov 8')).toBeVisible();
     await page.getByRole('button', { name: 'Deposit Amount' }).click();
     await expect.poll(deposits).toEqual([{ amount: 1.43, description: 'Allowance distribution for period ending 2026-11-08' }]);
     await expect(weekOne(page)).toHaveCount(0);
-    await expect(page.getByText('Nov 9 - Nov 15, 2026')).toBeVisible();
+    await expect(page.getByText('Mon, Nov 9 to Sun, Nov 15')).toBeVisible();
 
     // Wednesday's dishes are checked off on another device after the week was paid.
     await query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, '2026-11-04', now())`, [DISHES, ELI]);
@@ -112,7 +112,7 @@ test('a chore checked off after payday is put right with one correction for the 
     ]);
     await expect(correction).toHaveCount(0);
     await page.reload();
-    await expect(page.getByText('Nov 9 - Nov 15, 2026')).toBeVisible();
+    await expect(page.getByText('Mon, Nov 9 to Sun, Nov 15')).toBeVisible();
     await expect(weekOne(page)).toHaveCount(0);
     await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
     expect(await query(`SELECT revision, outcome FROM allowance_settlements ORDER BY revision`)).toEqual([
@@ -139,7 +139,7 @@ test('a job moved to someone else from a day in a paid week says so while it is 
     await form.getByLabel('Applies from').fill('2026-11-04');
     const past = form.getByRole('region', { name: 'Past days that change' });
     await expect(past.getByRole('heading')).toHaveText('5 past days change');
-    await expect(past).toContainText('Eli · Nov 2 – Nov 8 is paid. A correction will be offered at payday.');
+    await expect(past).toContainText('Eli · Monday, November 2 to Sunday, November 8 is paid. A correction will be offered at payday.');
     await form.getByRole('button', { name: 'Update Chore' }).click();
     await expect(form).toHaveCount(0);
 
@@ -158,7 +158,7 @@ test('a parent skips a week through the server, and nothing is paid for it', asy
     await open(page);
     await signInAs(page, 'Dana', '2468');
     await page.goto('/allowance-distribution');
-    await expect(page.getByText('Nov 2 - Nov 8, 2026')).toBeVisible();
+    await expect(page.getByText('Mon, Nov 2 to Sun, Nov 8')).toBeVisible();
     await weekOne(page).getByRole('button', { name: 'Skip' }).click();
 
     await expect.poll(() => query(`SELECT outcome, paid FROM allowance_settlements`)).toEqual([{ outcome: 'skipped', paid: {} }]);
@@ -198,7 +198,7 @@ test('a rewards-only child receives NPR 20 on Monday and only NPR 35 more after 
         await page.getByTestId('main-nav-overflow-item-settings').click();
     }
     const settings = page.locator('#family-payday');
-    await expect(settings).toContainText('Mon, Nov 9, 2026');
+    await expect(settings).toContainText('Mon, Nov 9');
     await settings.getByRole('button', { name: 'Save family payday' }).click();
     await expect.poll(() => query('SELECT version FROM allowance_paydays')).toEqual([{ version: 1 }]);
     await distribution();
@@ -242,7 +242,7 @@ test('a ten-person household pays five children and retries only the unpaid one'
     await expect(review).toContainText('Ready to deposit · 5');
     await page
         .locator('#pay-' + FAY)
-        .getByLabel('Period amount for the period ending 2026-11-08')
+        .getByLabel('Period amount for the period ending Sunday, November 8')
         .fill('2');
     await review.getByRole('button', { name: 'Select all' }).click();
     await review.getByRole('button', { name: /Review payments/ }).click();
@@ -307,6 +307,6 @@ test('a raise partway through a paid month is shown by days, and paid once as a 
     await expect.poll(() => query("SELECT amount FROM envelope_balances WHERE currency = 'GBP'")).toEqual([{ amount: 11.33 }]);
     await expect(correction).toHaveCount(0);
     await page.reload();
-    await expect(page.getByText('May 1 - May 31, 2026')).toBeVisible();
+    await expect(page.getByText('Fri, May 1 to Sun, May 31')).toBeVisible();
     await expect(page.getByTestId('allowance-correction')).toHaveCount(0);
 });

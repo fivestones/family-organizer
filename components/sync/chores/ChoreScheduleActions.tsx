@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { addDays, choreStart, formatDay, nextDayWithoutPause, pauseStatus, repeats, type Chore, type Day, type ScheduleChange } from '@/lib/data';
+import { addDays, choreStart, dayName, nextDayWithoutPause, pauseStatus, repeats, type Chore, type Day, type ScheduleChange } from '@/lib/data';
 import { useFamilyDay } from '../useFamilyDay';
 
 // Pausing, ending and resuming a repeating chore, from its form. The rules are in the data layer and count in family
@@ -17,7 +17,7 @@ interface ChoreScheduleActionsProps {
     onChange: (change: ScheduleChange) => Promise<void> | void;
 }
 
-const formatDateLabel = (day: Day) => formatDay(day, { month: 'short', day: 'numeric', year: 'numeric' });
+const formatDateLabel = (day: Day) => dayName(day, 'full');
 
 export default function ChoreScheduleActions({ chore, onChange }: ChoreScheduleActionsProps) {
     const { today } = useFamilyDay();

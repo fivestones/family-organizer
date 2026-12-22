@@ -19,6 +19,7 @@ import {
     advanceContentQueue,
     archiveContentQueueItem,
     makeContentQueueItemLive,
+    momentDayName,
     removeContentCategory,
     removeContentQueueItem,
     requeueContentQueueItem,
@@ -253,9 +254,7 @@ export function ContentCategoryManager() {
                                                 <span className="text-xs text-slate-500">
                                                     <Clock className="mr-0.5 inline h-3 w-3" />
                                                     until{' '}
-                                                    {new Date(
-                                                        liveItem.liveUntil,
-                                                    ).toLocaleDateString()}
+                                                    {momentDayName(liveItem.liveUntil, 'short')}
                                                 </span>
                                             )}
                                             <Button

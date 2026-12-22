@@ -22,21 +22,24 @@ import { Fireworks } from '@/components/ui/fireworks';
 import {
     bucketedTasks as tasksInBucket,
     childProgressPercent as getTaskChildProgressPercent,
+    dayName,
     hasFeedbackContent,
     hasVisibleTaskSeriesContent,
     isActionableTask,
+    isDay,
     isTaskDone,
     latestResponseThread as getLatestTaskResponseThread,
     latestUpdate as getLatestTaskUpdate,
+    momentName,
     sortUpdates,
     taskStatusLabel as getTaskStatusLabel,
     type GradeType,
     type Task,
     type TaskBucketState,
     type TaskGradeInput,
-    type TaskRestoreTiming,
     type TaskResponseValue,
     type TaskResponseValueInput,
+    type TaskRestoreTiming,
     type TaskWorkflowState,
 } from '@/lib/data';
 
@@ -102,24 +105,7 @@ const statusToneClassName: Record<TaskWorkflowState, string> = {
 
 type TaskModalIntent = 'details' | 'update';
 
-const formatDateTimeLabel = (value: number | string | Date | null | undefined) => {
-    if (!value) return null;
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return parsed.toLocaleString();
-};
-
-const formatDateKeyLabel = (value: string | null | undefined) => {
-    if (!value) return null;
-    const parsed = new Date(`${value}T00:00:00`);
-    if (Number.isNaN(parsed.getTime())) return value;
-    return parsed.toLocaleDateString(undefined, {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-    });
-};
+const formatDateKeyLabel = (value: string | null | undefined) => (value && isDay(value) ? dayName(value, 'short') : value || null);
 
 const getResponseThreadLabel = (feedbackReplies: unknown[] | null | undefined) => {
     return feedbackReplies && feedbackReplies.length > 0 ? 'Latest reviewed response' : 'Latest response';
@@ -623,7 +609,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
         if (latestEntryIsThreadedFeedback) return null;
 
         const actorName = nameOf(latestEntry.actorId);
-        const createdAt = latestEntry.createdAt ? new Date(latestEntry.createdAt).toLocaleString() : null;
+        const createdAt = momentName(latestEntry.createdAt, 'short');
 
         return (
             <div className="mt-2 rounded-md border border-slate-200 bg-white/80 px-3 py-2 text-[11px] text-slate-600">
@@ -819,7 +805,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
         const latestResponseThread = getLatestTaskResponseThread(task);
         const latestEntryIsThreadedFeedback = Boolean(latestEntry?.replyToId) && Boolean(latestEntry && hasFeedbackContent(latestEntry));
         const actorName = nameOf(latestEntry?.actorId);
-        const createdAt = formatDateTimeLabel(latestEntry?.createdAt);
+        const createdAt = momentName(latestEntry?.createdAt, 'short');
 
         // Check which response fields have meaningful submitted values
         const submittedFieldIds = new Set(
@@ -992,7 +978,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
     };
 
     const composerLatestActorName = nameOf(composerLatestEntry?.actorId);
-    const composerLatestCreatedAt = formatDateTimeLabel(composerLatestEntry?.createdAt);
+    const composerLatestCreatedAt = momentName(composerLatestEntry?.createdAt, 'short');
     const composerScheduledForDate = formatDateKeyLabel(composerLatestEntry?.scheduledFor || composerTask?.completedOn || null);
     const composerDeferredUntilDate = formatDateKeyLabel(composerTask?.deferredUntil || null);
     const composerCompletedOnDate = formatDateKeyLabel(composerTask?.completedOn || null);

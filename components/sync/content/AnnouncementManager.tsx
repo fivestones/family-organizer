@@ -12,7 +12,7 @@ import {
     Megaphone,
     Calendar,
 } from 'lucide-react';
-import { expireAnnouncements, removeAnnouncement, restoreAnnouncement, useAnnouncements } from '@/lib/data';
+import { expireAnnouncements, momentDayName, removeAnnouncement, restoreAnnouncement, useAnnouncements } from '@/lib/data';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
@@ -155,7 +155,7 @@ export function AnnouncementManager() {
                             <div className="mt-2 text-xs text-slate-400">
                                 <Calendar className="mr-0.5 inline h-3 w-3" />
                                 Expires:{' '}
-                                {new Date(ann.expiresAt).toLocaleDateString()}
+                                {momentDayName(ann.expiresAt, 'short')}
                             </div>
                         )}
                     </div>

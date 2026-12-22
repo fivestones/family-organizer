@@ -5,7 +5,7 @@
 // later; it is reached only at /preview-retired-dashboards.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useDashboardConfig, useFamilyMembers } from '@/lib/data';
+import { dateToDay, dayName, useDashboardConfig, useFamilyMembers } from '@/lib/data';
 import { localDateToUTC } from '@family-organizer/shared-core';
 import { type DashboardFamilyMember } from '@/components/sync/dashboard/dashboard-utils';
 import { resolveDashboardConfig, getEnabledWidgetsInOrder, type DashboardConfig } from '@/lib/dashboard-config';
@@ -43,9 +43,7 @@ export default function PersonalWidgetDashboard({ onSwitchToFamily, showAllWidge
     };
 
     const todayUtc = useMemo(() => localDateToUTC(new Date()), []);
-    const todayLabel = todayUtc.toLocaleDateString(undefined, {
-        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric',
-    });
+    const todayLabel = dayName(dateToDay(todayUtc), 'full');
 
     // Resolve widget config for active member
     const enabledWidgetIds = useMemo(() => {

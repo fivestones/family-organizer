@@ -602,3 +602,21 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *What is left.* A countdown step with no set time never runs over, so it keeps its child logged in until they stop it or the day ends. The phone app's new session screen still passes the old "shared device" choice, and needs "Remember me" in its place.
 
 *Checks.* Type check clean. 1,351 unit and contract tests, 505 screen tests, 176 data tests and 910 server tests passed, and the rehearsal of the import with migration 0025 passed every check. All 77 browser tests ran in each browser: Chromium passed 77, Firefox 75, and WebKit 74 with its two expected offline skips. The three failures were two mistakes in the tests: the phone width check counted the names' sideways line as off the screen, and the login helper clicked behind a menu that was already open. Both are fixed, and those tests passed twice in each browser. Not measured: how a sleeping iPad wakes, and logging out with no network in Safari itself.
+
+**Section 10 · Headings that say whose and when** (December 22, 2026).
+
+*One way to write a day.* `dayName` has four companions in [family-day.ts](../../../packages/data/src/chores/family-day.ts): `daySpanName` for a run of days ("Mon, Mar 1 to Sun, Mar 28"), `weekdayName` for a weekday alone, and `momentDayName` and `momentName` for when something happened, with its time in the second. `formatDay`, which took any options, is no longer offered to screens. A contract test ([day-names.contract.node.test.ts](../../../test/contracts/day-names.contract.node.test.ts)) reads every file under `components/sync` and `app/sync` and fails on one that writes a date any other way. Only a calendar's own month labels are let through.
+
+*Headings.* Chores names the person and the day (built with section 9). Tasks reads "Everybody's tasks" and "Patrick's tasks". Money reads "Patrick's allowance". My Task Series keeps that name for the viewer's own, and is headed "Patrick's task series" for someone else's.
+
+*Full or short.* Sentences, dialogs and messages spell the day out: a paid period, the family review, checking off early, a pause, a job with no one on it. Rows, badges, tables and pickers are short, and they now carry the weekday.
+
+*Found on the way:*
+
+- **Dates that were not written for people.** Several places showed the stored form, such as "2026-11-16 – 2026-11-22": checking off early, the family review, clearing a marker, skipping or paying a period, and the calendar's date filter.
+- **A day early, west of UTC.** An event that lasts all day showed the day before on the dashboard, and was "today" a day early. So did a task series' planned finish.
+- "1 member are assigned on this date" in a chore's details.
+
+*What is left.* A deposit's own description in the ledger still says "period ending 2026-11-08". The server writes it once for every device, so it cannot follow a device's region.
+
+*Checks.* Type check clean. 1,359 unit and contract tests, 505 screen tests, 176 data tests and 910 server tests passed. All 81 browser tests ran in each browser: Chromium and Firefox passed 81, and WebKit passed 79 with its two expected offline skips. A contract test fails if a new screen writes a date in a form of its own.

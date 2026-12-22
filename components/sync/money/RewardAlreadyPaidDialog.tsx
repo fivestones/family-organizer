@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { WhyNot } from './WhyNot';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
-import { useEnvelopes, useLedger } from '@/lib/data';
+import { dayName, momentDayName, useEnvelopes, useLedger } from '@/lib/data';
 
 export interface UnpaidReward {
     completionId: string;
@@ -25,10 +25,6 @@ interface RewardAlreadyPaidDialogProps {
     unitDefinitions: UnitDefinition[];
     /** Records that the deposit paid the reward. Rejects with what went wrong. */
     onLink: (completionId: string, transactionId: string) => Promise<void>;
-}
-
-function shortDay(day: string): string {
-    return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 /**
@@ -99,7 +95,7 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                                 }}
                             >
                                 <span>
-                                    {candidate.choreTitle}, {shortDay(candidate.dateDue)}
+                                    {candidate.choreTitle}, {dayName(candidate.dateDue, 'short')}
                                 </span>
                                 <span className="font-mono tabular-nums">{formatBalances({ [candidate.unit]: candidate.amount }, unitDefinitions)}</span>
                             </button>
@@ -110,7 +106,7 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                 {reward && (
                     <div className="space-y-2">
                         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                            Deposit that paid {reward.choreTitle}, {shortDay(reward.dateDue)}
+                            Deposit that paid {reward.choreTitle}, {dayName(reward.dateDue, 'full')}
                         </p>
                         {deposits.length === 0 ? (
                             <p className="text-sm text-muted-foreground">No deposits in {reward.unit.toUpperCase()} to {memberName}&apos;s envelopes.</p>
@@ -120,7 +116,7 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                                     <button key={entry.id} type="button" className={`${option} ${entry.id === transactionId ? chosen : ''}`} onClick={() => setTransactionId(entry.id)}>
                                         <span>
                                             <span className="block">{entry.description || 'Deposit'}</span>
-                                            <span className="block text-xs text-muted-foreground">{new Date(entry.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                                            <span className="block text-xs text-muted-foreground">{momentDayName(entry.createdAt, 'short')}</span>
                                         </span>
                                         <span className="font-mono tabular-nums">{formatBalances({ [entry.currency]: entry.amount }, unitDefinitions)}</span>
                                     </button>

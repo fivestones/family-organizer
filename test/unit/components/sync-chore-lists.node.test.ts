@@ -37,13 +37,13 @@ describe('jobs with the same title', () => {
         for (const zone of ['America/New_York', 'Europe/London', 'Pacific/Auckland']) {
             process.env.TZ = zone;
             expect(Object.fromEntries(sameTitleLines([...teas, ...visits, aChore({ id: 'bins', title: 'Put the bins out' })], NAMES, today))).toEqual({
-                wed: 'Anna · from Mar 3',
-                tue: 'Dominic · Mar 23 to Apr 13',
-                thu: 'Anna · Mar 25 to Apr 8',
-                sat: 'Patrick · Mar 27 to Apr 10',
-                '2027-03-23': 'Grace, Thomas · Mar 23',
-                '2027-03-25': 'Grace, Thomas · Mar 25',
-                '2027-04-01': 'Grace, Thomas · Apr 1',
+                wed: 'Anna · from Wed, Mar 3',
+                tue: 'Dominic · Tue, Mar 23 to Tue, Apr 13',
+                thu: 'Anna · Thu, Mar 25 to Thu, Apr 8',
+                sat: 'Patrick · Sat, Mar 27 to Sat, Apr 10',
+                '2027-03-23': 'Grace, Thomas · Tue, Mar 23',
+                '2027-03-25': 'Grace, Thomas · Thu, Mar 25',
+                '2027-04-01': 'Grace, Thomas · Thu, Apr 1',
             });
         }
     });
@@ -54,13 +54,13 @@ describe('jobs with the same title', () => {
             aChore({ id: 'pm', title: 'Feed the dog', assigneeIds: ['anna'], startDate: '2027-03-01', timing: { mode: 'after_time', time: '17:00' } }),
         ];
         const lines = sameTitleLines(twice, NAMES, today);
-        expect(lines.get('am')).toContain('Anna · from Mar 1 · Before 9:00 AM');
-        expect(lines.get('pm')).toContain('Anna · from Mar 1 · After 5:00 PM');
+        expect(lines.get('am')).toContain('Anna · from Mon, Mar 1 · Before 9:00 AM');
+        expect(lines.get('pm')).toContain('Anna · from Mon, Mar 1 · After 5:00 PM');
     });
 
     it('name the year of a day outside this one, and one day for a repeat that only happens once', () => {
-        expect(daysOf(aChore({ startDate: '2026-12-28', rrule: 'FREQ=DAILY;UNTIL=20270102' }), today)).toBe('Dec 28, 2026 to Jan 2');
-        expect(daysOf(aChore({ startDate: '2027-03-25', rrule: 'FREQ=DAILY;COUNT=1' }), today)).toBe('Mar 25');
+        expect(daysOf(aChore({ startDate: '2026-12-28', rrule: 'FREQ=DAILY;UNTIL=20270102' }), today)).toBe('Mon, Dec 28, 2026 to Sat, Jan 2');
+        expect(daysOf(aChore({ startDate: '2027-03-25', rrule: 'FREQ=DAILY;COUNT=1' }), today)).toBe('Thu, Mar 25');
     });
 });
 
@@ -98,7 +98,7 @@ describe('the list of all chores', () => {
             const piano = aChore({ startDate: '2027-03-01' });
             const paused = { ...piano, ...pauseChore(piano, { from: '2027-03-29', backOn: '2027-04-12', today }) };
             expect(getChoreCatalogState(paused, '2027-03-28')).toMatchObject({ status: 'active', auxiliaryBadge: 'Pause scheduled', occursToday: true });
-            expect(getChoreCatalogState(paused, '2027-03-29')).toMatchObject({ status: 'paused', statusBadge: 'Paused until Apr 12, 2027', occursToday: false });
+            expect(getChoreCatalogState(paused, '2027-03-29')).toMatchObject({ status: 'paused', statusBadge: 'Paused until Mon, Apr 12', occursToday: false });
             expect(getChoreCatalogState(paused, '2027-04-12')).toMatchObject({ status: 'active', auxiliaryBadge: null, occursToday: true });
         }
     });
@@ -112,7 +112,7 @@ describe('the list of all chores', () => {
 
     it('sorts one-time, later and finished chores into their filters', () => {
         const state = (chore: Parameters<typeof aChore>[0]) => getChoreCatalogState(aChore(chore), today);
-        expect(state({ startDate: '2027-03-29' })).toMatchObject({ status: 'starts_later', statusBadge: 'Starts Mar 29, 2027' });
+        expect(state({ startDate: '2027-03-29' })).toMatchObject({ status: 'starts_later', statusBadge: 'Starts Mon, Mar 29' });
         expect(state({ startDate: today, rrule: null })).toMatchObject({ status: 'active', isOneTime: true, auxiliaryBadge: 'One-time • Today' });
         expect(state({ startDate: '2027-03-01', rrule: 'FREQ=DAILY;UNTIL=20270310' }).status).toBe('ended');
         expect(choreMatchesCatalogFilter(state({ startDate: '2027-03-01', rrule: null }), 'one_time')).toBe(true);

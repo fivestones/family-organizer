@@ -3,7 +3,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress'; // if you don’t have this, we can inline a div-based bar
@@ -23,19 +22,20 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/use-toast';
 import {
     catchUpSeriesSchedule,
+    choreStart,
     countCompletedTaskDayBlocks,
     countTaskDayBlocks,
     duplicateTaskSeries,
     isActionableTask,
     isTaskDone,
+    lastOccurrence,
     liveProjectedEndDate,
+    momentDayName,
     plannedEndDate,
     removeTaskSeries,
+    repeats,
     scheduleDrift,
     seriesGrade as computeSeriesGrade,
-    choreStart,
-    lastOccurrence,
-    repeats,
     useChores,
     useFamilyMembers,
     useGradeTypes,
@@ -530,7 +530,7 @@ const TaskSeriesManager: React.FC = () => {
                                     <div className="flex flex-wrap gap-3 text-xs text-muted-foreground mt-1">
                                         {s.familyMember && <span>Assignee: {s.familyMember.name}</span>}
                                         {s.scheduledActivity && <span>Activity: {s.scheduledActivity.title}</span>}
-                                        {s.updatedAt && <span>Updated: {format(new Date(s.updatedAt), 'MMM d, yyyy')}</span>}
+                                        {s.updatedAt && <span>Updated: {momentDayName(s.updatedAt, 'short')}</span>}
                                     </div>
                                 </div>
 

@@ -1,5 +1,5 @@
 import { allowanceRule } from './allowance';
-import { addDays, dateToDay, dayToDate, daysBetween, formatDay } from './family-day';
+import { addDays, dateToDay, dayToDate, daysBetween, weekdayName } from './family-day';
 import type { BasePart } from './settlement';
 import type { Day } from './types';
 
@@ -319,7 +319,7 @@ export function describePayday(schedule: AllowanceSchedule): string {
     const rule = allowanceRule(schedule.rrule, schedule.startDate);
     const delay = schedule.delayDays === 0 ? 'paid on the last day' : schedule.delayDays === 1 ? 'paid the next day' : `paid ${schedule.delayDays} days later`;
     if (!rule || !cycle) return 'A schedule that cannot be read';
-    const weekday = (day: Day) => formatDay(day, { weekday: 'long' });
+    const weekday = (day: Day) => weekdayName(day, 'full');
     const text = rule.toText();
     const length = daysBetween(cycle.start, cycle.end) + 1;
     const span = length === 7 ? `, ${weekday(cycle.start)} to ${weekday(cycle.end)}` : '';

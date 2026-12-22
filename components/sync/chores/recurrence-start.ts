@@ -1,5 +1,5 @@
 import { getDefaultRecurrenceUiState, parseRecurrenceUiStateFromRrule, type RecurrenceUiState } from '@/lib/recurrence';
-import { dayKey, dayName, dayToDate, daysBetween, nextOccurrence, type Day, type Scheduled } from '@/lib/data';
+import { dayKey, dayName, daysBetween, dayToDate, nextOccurrence, type Day, type DayNameLength, type Scheduled } from '@/lib/data';
 
 // How a new chore's repeat follows its start date, how a saved one is read back, and what the form says about the days
 // it gives.
@@ -59,4 +59,4 @@ export function firstOccurrences(chore: Scheduled, from: Day): FirstOccurrences 
 }
 
 /** "Sat, Nov 7", for the form's list of first days. */
-export const formatOccurrence = (day: Day) => dayName(day, 'short');
+export const formatOccurrence = (day: Day, length: DayNameLength = 'short') => dayName(day, length);

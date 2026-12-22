@@ -11,15 +11,16 @@ import {
     firstCompletion,
     hasScheduledChildren,
     isDone,
+    momentDayName,
     tasksForDate,
+    termsOn,
     useCalendar,
     useChoreCompletionsBetween,
-    termsOn,
     useChores,
+    useCurrencies,
     useEnvelopes,
     useFamilyMembers,
     useTaskSeriesWithTasks,
-    useCurrencies,
     useUnitDefinitions,
     xpForDay,
 } from '@/lib/data';
@@ -397,7 +398,7 @@ export default function FamilyOverviewDashboard() {
                                 </div>
                                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">What&apos;s Next</h1>
                                 <p className="text-xs text-slate-600">
-                                    {snapshot.generatedAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                    {momentDayName(snapshot.generatedAt, 'full')}
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center justify-end gap-1.5 text-[11px]">

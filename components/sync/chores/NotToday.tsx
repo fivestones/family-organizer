@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { dayName, formatDay, skipChores, usePaidPeriodsFrom, type Chore, type ChoreCompletion, type Day, type FamilyMember, type Routine } from '@/lib/data';
+import { dayName, daySpanName, skipChores, usePaidPeriodsFrom, type Chore, type ChoreCompletion, type Day, type FamilyMember, type Routine } from '@/lib/data';
 import { sameTitleLines } from './same-title';
 import { searchGroups, skipEffects, skipGroups } from './skip-jobs';
 import { TimeOffDialog } from './TimeOff';
@@ -27,7 +27,6 @@ interface NotTodayProps {
 }
 
 const plural = (count: number) => `${count} ${count === 1 ? 'chore' : 'chores'}`;
-const monthDay = (day: Day) => formatDay(day, { month: 'short', day: 'numeric' });
 
 /** The menu above the day list. For parents. */
 export default function NotToday(props: NotTodayProps) {
@@ -181,7 +180,7 @@ function SkipForm({ chores, completions, routines, family, day, today, close }: 
                     ) : null}
                     {corrected.map((period) => (
                         <p key={`${period.memberId}:${period.periodStart}`} className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-                            <span className="font-medium">{nameOf(period.memberId)}</span> · {monthDay(period.periodStart)} to {monthDay(period.periodEnd)} is paid. A correction will be offered at payday.
+                            <span className="font-medium">{nameOf(period.memberId)}</span> · {daySpanName(period.periodStart, period.periodEnd, 'full', { today })} is paid. A correction will be offered at payday.
                         </p>
                     ))}
                 </section>

@@ -1,23 +1,33 @@
 import type { SharedScheduleSettings } from '@family-organizer/shared-core';
-import { choreStart, dayKey, dayToDate, formatDay, lastOccurrence, nextOccurrence, repeats, termsOn, timingSummary, type Chore, type Day, type Scheduled } from '@/lib/data';
+import {
+    choreStart,
+    dayKey,
+    dayName,
+    daySpanName,
+    dayToDate,
+    lastOccurrence,
+    nextOccurrence,
+    repeats,
+    termsOn,
+    timingSummary,
+    type Chore,
+    type Day,
+    type Scheduled,
+} from '@/lib/data';
 
 // Jobs with the same title, told apart. A family adds "Cook tea" once for each person who covers it, and a list of
 // titles alone then shows the same line four times.
 
 const titleOf = (chore: Pick<Chore, 'title'>) => chore.title.trim().toLowerCase();
 
-/** "Mar 22", with its year when that is not this year. */
-const shortDay = (day: Day, today: Day) => formatDay(day, { month: 'short', day: 'numeric', ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
-
-/** The days a chore runs over: "Mar 22 to Apr 11", "from Mar 22" when nothing ends it, or its one day. */
+/** The days a chore runs over: "Mon, Mar 22 to Sun, Apr 11", "from Mon, Mar 22" when nothing ends it, or its one day. */
 export function daysOf(chore: Scheduled, today: Day): string {
     const start = choreStart(chore);
     const first = nextOccurrence(chore, dayToDate(start), true);
     const from = first ? dayKey(first) : start;
     const last = lastOccurrence(chore);
-    if (!last) return repeats(chore) && first ? `from ${shortDay(from, today)}` : shortDay(from, today);
-    const to = dayKey(last);
-    return to === from ? shortDay(from, today) : `${shortDay(from, today)} to ${shortDay(to, today)}`;
+    if (!last) return repeats(chore) && first ? `from ${dayName(from, 'short', { today })}` : dayName(from, 'short', { today });
+    return daySpanName(from, dayKey(last), 'short', { today });
 }
 
 /**

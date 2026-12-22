@@ -27,6 +27,7 @@ import {
 import {
     hasFeedbackContent,
     hasResponseContent,
+    momentName,
     useFamilyMembers,
     useGradeTypes,
     useHistory,
@@ -79,20 +80,6 @@ function matchesFilterGroup(filterModes: Record<string, HistoryFilterMode>, even
         return false;
     }
     return true;
-}
-
-function formatOccurredAt(value?: string | null) {
-    if (!value) return '';
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return '';
-
-    return parsed.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
 }
 
 function filterButtonClass(mode: HistoryFilterMode) {
@@ -568,7 +555,7 @@ export default function HistoryPage({
                                             {event.source === 'apple_sync' ? (
                                                 <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">Apple Sync</span>
                                             ) : null}
-                                            <span>{formatOccurredAt(event.occurredAt)}</span>
+                                            <span>{momentName(event.occurredAt, 'short')}</span>
                                         </div>
 
                                         <div className="mt-3 text-base font-semibold text-slate-900">{taskHistorySummary}</div>
@@ -665,7 +652,7 @@ export default function HistoryPage({
                                                             return (
                                                                 <div key={detailEvent.id} className="rounded-2xl border border-slate-200 bg-white px-3 py-2.5">
                                                                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                                                        <span>{formatOccurredAt(detailEvent.occurredAt)}</span>
+                                                                        <span>{momentName(detailEvent.occurredAt, 'short')}</span>
                                                                         {detailEvent.source === 'apple_sync' ? <span>Apple Sync</span> : null}
                                                                     </div>
                                                                     <div className="mt-1 text-sm font-medium text-slate-900">{detailEvent.summary}</div>
@@ -727,7 +714,7 @@ export default function HistoryPage({
                                 return (
                                     <div key={detailEvent.id} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
                                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                                            <span>{formatOccurredAt(detailEvent.occurredAt)}</span>
+                                            <span>{momentName(detailEvent.occurredAt, 'short')}</span>
                                             {detailEvent.source === 'apple_sync' ? <span>Apple Sync</span> : null}
                                         </div>
                                         <div className="mt-2 text-sm font-semibold text-slate-900">{detailEvent.summary}</div>

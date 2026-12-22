@@ -3,7 +3,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentMember } from '../session';
 import Link from 'next/link';
-import { addDays, format } from 'date-fns';
+import { addDays } from 'date-fns';
 import { CalendarDays, CheckCircle2, ChevronDown, ListTodo, MessageCircle } from 'lucide-react';
 import Calendar from '@/components/sync/calendar/Calendar';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -14,6 +14,7 @@ import { formatDateKeyUTC, localDateToUTC } from '@family-organizer/shared-core'
 import {
     addDays as addDayKeys,
     assigneesOn,
+    dayName,
     firstCompletion,
     hasFeedbackContent,
     hasScheduledChildren,
@@ -25,6 +26,7 @@ import {
     useFamilyMembers,
     useMessageThreads,
     useTaskSeriesWithTasks,
+    type Day,
     type TaskUpdate,
     type TaskWorkflowState,
 } from '@/lib/data';
@@ -143,16 +145,6 @@ function dateKeyToLocalDate(dateKey: string): Date {
     return new Date(`${dateKey}T00:00:00`);
 }
 
-function formatUtcDateLabel(
-    dateKey: string,
-    options: Intl.DateTimeFormatOptions
-) {
-    return dateKeyToUtcDate(dateKey).toLocaleDateString(undefined, {
-        timeZone: 'UTC',
-        ...options,
-    });
-}
-
 function stripToPlainText(value?: string | null) {
     return String(value || '')
         .replace(/<br\s*\/?>/gi, ' ')
@@ -183,11 +175,10 @@ function taskUpdateHasMeaningfulDashboardResponseContent(entry: TaskUpdate | nul
     });
 }
 
-function formatEventDayLabel(startsAt: Date, selectedDateKey: string, nextDateKey: string) {
-    const eventDayKey = format(startsAt, 'yyyy-MM-dd');
-    if (eventDayKey === selectedDateKey) return 'Today';
-    if (eventDayKey === nextDateKey) return 'Tomorrow';
-    return format(startsAt, 'EEE, MMM d');
+function formatEventDayLabel(day: Day, selectedDateKey: Day, nextDateKey: Day) {
+    if (day === selectedDateKey) return 'Today';
+    if (day === nextDateKey) return 'Tomorrow';
+    return dayName(day, 'short');
 }
 
 function useIsDesktop() {
@@ -655,8 +646,8 @@ export default function PersonalDashboard() {
                     return null;
                 }
 
-                const { startsAt, endsAt, label } = buildCalendarLabel(item);
-                if (endsAt.getTime() < selectedDateLocal.getTime()) {
+                const { startsAt, endsAt, day, lastDay, label } = buildCalendarLabel(item);
+                if (item.isAllDay ? lastDay < selectedDateKey : endsAt.getTime() < selectedDateLocal.getTime()) {
                     return null;
                 }
 
@@ -664,7 +655,7 @@ export default function PersonalDashboard() {
                     id: item.id,
                     title: item.title || 'Untitled event',
                     timeLabel: label,
-                    dayLabel: formatEventDayLabel(startsAt, selectedDateKey, nextSelectedDateKey),
+                    dayLabel: formatEventDayLabel(day, selectedDateKey, nextSelectedDateKey),
                     isFamilyWide,
                     isAllDay: item.isAllDay,
                     withinInitialWindow: startsAt.getTime() < addDays(selectedDateLocal, 2).getTime(),
@@ -905,12 +896,7 @@ export default function PersonalDashboard() {
                                         {isSelectedToday ? 'Today' : 'Selected date'}
                                     </p>
                                     <p className="text-sm font-medium text-slate-900">
-                                        {formatUtcDateLabel(selectedDateKey, {
-                                            weekday: 'short',
-                                            month: 'short',
-                                            day: 'numeric',
-                                            year: 'numeric',
-                                        })}
+                                        {dayName(selectedDateKey, 'short')}
                                     </p>
                                 </div>
                             </div>
@@ -1009,12 +995,7 @@ export default function PersonalDashboard() {
                                                     {isSelectedToday ? 'Today' : 'Selected date'}
                                                 </p>
                                                 <p className="text-sm font-medium text-slate-900">
-                                                    {formatUtcDateLabel(selectedDateKey, {
-                                                        weekday: 'short',
-                                                        month: 'short',
-                                                        day: 'numeric',
-                                                        year: 'numeric',
-                                                    })}
+                                                    {dayName(selectedDateKey, 'short')}
                                                 </p>
                                             </div>
                                         </div>
@@ -1152,7 +1133,7 @@ export default function PersonalDashboard() {
                                 <p className="text-sm text-slate-600">Selected member and family events</p>
                             </div>
                             <div className="text-right text-sm font-medium text-slate-700">
-                                {formatUtcDateLabel(selectedDateKey, { month: 'short', day: 'numeric' })} + 3 days
+                                {dayName(selectedDateKey, 'short')} + 3 days
                             </div>
                         </div>
                         <div className="h-[320px] sm:h-[360px] lg:h-[min(42vh,420px)]">

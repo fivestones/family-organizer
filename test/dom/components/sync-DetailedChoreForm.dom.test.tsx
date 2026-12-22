@@ -72,8 +72,8 @@ describe('changing a chore from a day', () => {
         expect(days.at(-1)).toBe('Thu, Apr 15 · Patrick → Grace');
         await waitFor(() =>
             expect(within(past).getAllByText(/A correction will be offered at payday\./).map((line) => line.textContent)).toEqual([
-                'Patrick · Mar 1 – Mar 31 is paid. A correction will be offered at payday.',
-                'Anna · Mar 1 – Mar 31 is paid. A correction will be offered at payday.',
+                'Patrick · Monday, March 1 to Wednesday, March 31 is paid. A correction will be offered at payday.',
+                'Anna · Monday, March 1 to Wednesday, March 31 is paid. A correction will be offered at payday.',
             ])
         );
     });

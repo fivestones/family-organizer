@@ -12,7 +12,6 @@ import ChoreDetailDialog from './ChoreDetailDialog';
 import SortableInventoryCard from '@/components/SortableInventoryCard';
 import {
     choreMatchesCatalogFilter,
-    formatCatalogDateLabel,
     getChoreCatalogState,
     getChoreRecurrenceSummary,
     type ChoreCatalogFilter,
@@ -25,6 +24,7 @@ import { reorderWithEdge } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/r
 import type { SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
     dayKey,
+    dayName,
     reorderChores,
     resolveTiming,
     timingSummary,
@@ -178,9 +178,9 @@ function buildNextRelevantLabel(entry: InventoryEntry) {
         return entry.state.statusBadge;
     }
     if (entry.state.status === 'ended') {
-        return entry.state.isOneTime ? `Scheduled ${formatCatalogDateLabel(entry.chore.startDate)}` : 'No future occurrence';
+        return entry.state.isOneTime ? `Scheduled ${dayName(entry.chore.startDate, 'short')}` : 'No future occurrence';
     }
-    return entry.state.nextActiveDate ? `Next active ${formatCatalogDateLabel(entry.state.nextActiveDate)}` : 'No future occurrence';
+    return entry.state.nextActiveDate ? `Next active ${dayName(dayKey(entry.state.nextActiveDate), 'short')}` : 'No future occurrence';
 }
 
 export default function AllChoresInventory({
@@ -438,7 +438,7 @@ export default function AllChoresInventory({
                         <div title={entry.timing.summary}>{entry.timingText}</div>
                         <div>{buildNextRelevantLabel(entry)}</div>
                         <div>{entry.assigneeText}</div>
-                        <div>First scheduled {formatCatalogDateLabel(entry.chore.startDate)}</div>
+                        <div>First scheduled {dayName(entry.chore.startDate, 'short')}</div>
                     </div>
                 </div>
                 <div className="text-xs font-medium uppercase tracking-[0.18em] text-slate-400">Open details</div>

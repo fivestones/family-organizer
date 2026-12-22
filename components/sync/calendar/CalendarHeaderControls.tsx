@@ -81,6 +81,7 @@ import {
     normalizeCalendarPersistentFilters,
     normalizeCalendarTagExpression,
 } from '@/lib/calendar-search';
+import { dayName, isDay } from '@/lib/data';
 
 const clampNumber = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const normalizeChecked = (value: boolean | 'indeterminate') => value === true;
@@ -102,17 +103,18 @@ const normalizeDateRange = (value?: CalendarFilterDateRange | null): CalendarFil
     endDate: String(value?.endDate || ''),
 });
 
-const summarizeDateRange = (dateRange: CalendarFilterDateRange) => {
-    if (dateRange.mode === 'before') {
-        return dateRange.endDate ? `On or before ${dateRange.endDate}` : 'Any date';
+const summarizeDateRange = ({ mode, startDate, endDate }: CalendarFilterDateRange) => {
+    const short = (day: string) => (isDay(day) ? dayName(day, 'short') : day);
+    if (mode === 'before') {
+        return endDate ? `On or before ${short(endDate)}` : 'Any date';
     }
-    if (dateRange.mode === 'after') {
-        return dateRange.startDate ? `On or after ${dateRange.startDate}` : 'Any date';
+    if (mode === 'after') {
+        return startDate ? `On or after ${short(startDate)}` : 'Any date';
     }
-    if (dateRange.mode === 'between') {
-        if (dateRange.startDate && dateRange.endDate) return `${dateRange.startDate} to ${dateRange.endDate}`;
-        if (dateRange.startDate) return `From ${dateRange.startDate}`;
-        if (dateRange.endDate) return `Until ${dateRange.endDate}`;
+    if (mode === 'between') {
+        if (startDate && endDate) return `${short(startDate)} to ${short(endDate)}`;
+        if (startDate) return `From ${short(startDate)}`;
+        if (endDate) return `Until ${short(endDate)}`;
     }
     return 'Any date';
 };

@@ -15,6 +15,7 @@ import {
     ensureStandingThreads,
     markThreadRead,
     messageServerTime,
+    momentName,
     newId,
     openThread,
     removeMessage,
@@ -47,18 +48,6 @@ type MessageRecord = Message & { _optimistic?: boolean };
 
 type ReplyPreviewVariant = 'composer' | 'bubble-own' | 'bubble-other';
 const MESSAGE_PAGE_SIZE = 100;
-
-function formatMessageTime(value?: string | null) {
-    if (!value) return '';
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return '';
-    return parsed.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
-}
 
 function getAuthorName(message: Pick<MessageReplyTarget, 'authorId'>, familyMemberNamesById: Map<string, string>) {
     if (message.authorId) {
@@ -867,7 +856,7 @@ export default function FamilyMessagesPage() {
                                             </div>
                                             <div className="mt-3 flex min-w-0 items-center gap-2 text-[11px] text-slate-400">
                                                 <span className="min-w-0 truncate">{getThreadTypeLabel(thread)}</span>
-                                                <span className="ml-auto shrink-0">{formatMessageTime(thread.latestMessageAt)}</span>
+                                                <span className="ml-auto shrink-0">{momentName(thread.latestMessageAt, 'short')}</span>
                                             </div>
                                         </button>
                                     );
@@ -1053,7 +1042,7 @@ export default function FamilyMessagesPage() {
                                                 >
                                                     <div className={cn('mb-1 flex flex-wrap items-center gap-2 text-xs', isOwnMessage ? 'text-sky-100' : 'text-slate-500')}>
                                                         <span className="font-semibold">{getAuthorName(message, familyMemberNamesById)}</span>
-                                                        <span>{formatMessageTime(message.createdAt)}</span>
+                                                        <span>{momentName(message.createdAt, 'short')}</span>
                                                         {message.editedAt ? <span>edited</span> : null}
                                                         {message.importance === 'urgent' ? <span className="rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">urgent</span> : null}
                                                         {message.importance === 'announcement' ? <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700">announcement</span> : null}

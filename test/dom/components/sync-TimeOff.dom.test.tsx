@@ -143,7 +143,7 @@ describe('on days already over', () => {
         const over = within(await screen.findByRole('region', { name: 'Days already over' }));
         await waitFor(() => expect(over.getByRole('heading').textContent).toBe('Keep Thomas’s checkoff?'));
         expect(over.getByRole('checkbox', { name: 'Fri, Apr 16 · Tidy my things' }).getAttribute('aria-checked')).toBe('true');
-        await waitFor(() => expect(shown().getByText(/is paid\. A correction will be offered at payday\./).textContent).toBe('Thomas · Apr 10 to Apr 16 is paid. A correction will be offered at payday.'));
+        await waitFor(() => expect(shown().getByText(/is paid\. A correction will be offered at payday\./).textContent).toBe('Thomas · Saturday, April 10 to Friday, April 16 is paid. A correction will be offered at payday.'));
         // Grace did his turn on the 17th. The one on the 14th is over and was not done: it is nobody's, until whoever
         // covers is given it.
         expect(shown().getAllByText('Wash the pans · Thomas → Grace')).toHaveLength(1);
@@ -169,7 +169,7 @@ describe('time off already entered', () => {
         const chores = [await readChore(device.device.db, PANS), await readChore(device.device.db, CAT)].map((chore) => chore!);
         render(<NobodyToday chores={chores} day="2027-04-13" today="2027-04-12" />);
         // The cat was skipped by choice, so it is not counted.
-        expect(screen.getByRole('status').textContent).toContain('1 job has no one on Tue, Apr 13Wash the pans');
+        expect(screen.getByRole('status').textContent).toContain('1 job has no one on Tuesday, April 13Wash the pans');
         fireEvent.click(screen.getByRole('button', { name: 'Choose who covers' }));
         await screen.findByRole('group', { name: 'Jobs' });
         expect((screen.getByLabelText('Who is away') as HTMLSelectElement).selectedOptions[0]!.text).toBe('Peter');
@@ -214,7 +214,7 @@ describe('time off that repeats', () => {
         await open();
         set('Repeats', '1');
         set('Back on', '2027-04-19');
-        expect(screen.getByText('Peter must be back before the time off comes round again on Mon, Apr 19.')).toBeTruthy();
+        expect(screen.getByText('Peter must be back before the time off comes round again on Monday, April 19.')).toBeTruthy();
         expect(save().disabled).toBe(true);
         set('Repeats', '2');
         await waitFor(() => expect(save().disabled).toBe(false), { timeout: 5000 });

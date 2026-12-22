@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { addDays, dayToDate, formatDay, type Day } from '@/lib/data';
+import { addDays, dayToDate, dayName, type Day } from '@/lib/data';
 
 // The old app's date strip, drawn the same, over the family's days. A day is a `YYYY-MM-DD` key and the strip steps
 // through keys, so each card is the next civil day whatever the clock does: the old strip stepped through instants and,
@@ -104,7 +104,7 @@ export default function DateCarousel({ day, today, onSelect }: DateCarouselProps
                                 role="button"
                                 tabIndex={0}
                                 aria-pressed={isSelected}
-                                aria-label={formatDay(entry, { weekday: 'long', month: 'long', day: 'numeric' })}
+                                aria-label={dayName(entry, 'full', { today })}
                                 data-day={entry}
                                 className={`flex flex-col items-center justify-center w-16 h-20 rounded-lg cursor-pointer transition-all duration-200 ${
                                     isSelected ? 'bg-primary text-primary-foreground shadow-lg transform scale-105' : 'bg-background hover:bg-secondary'

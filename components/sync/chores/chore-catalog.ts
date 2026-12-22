@@ -1,5 +1,5 @@
 import { parseRecurrenceUiStateFromRrule, recurrenceSummary } from '@/lib/recurrence';
-import { dayKey, dayToDate, formatDay, nextOccurrence, occurrencesBetween, pauseStatus, repeats, termsOn, type Chore, type ChoreTerms, type Day } from '@/lib/data';
+import { dayName, dayToDate, nextOccurrence, occurrencesBetween, pauseStatus, repeats, termsOn, type Chore, type ChoreTerms, type Day } from '@/lib/data';
 
 // What the list of all chores says about each one on a day: whether it is active, paused, still to start or over, and
 // when it is next due.
@@ -21,9 +21,6 @@ export interface ChoreCatalogState {
     auxiliaryBadge: string | null;
     auxiliaryTone: 'slate' | 'sky' | 'amber';
 }
-
-/** "Mar 22, 2027" */
-export const formatCatalogDateLabel = (day: Day | Date) => formatDay(typeof day === 'string' ? day : dayKey(day), { month: 'short', day: 'numeric', year: 'numeric' });
 
 export function getChoreRecurrenceSummary(chore: Pick<ChoreTerms, 'rrule' | 'startDate'>): string {
     if (!chore.rrule) return 'One-time';
@@ -59,10 +56,10 @@ export function getChoreCatalogState(chore: Chore, day: Day): ChoreCatalogState 
     }
     if (pause.kind === 'paused') {
         const back = pause.pauseState?.mode === 'bounded' ? pause.pauseState.resumeOnDate : null;
-        return is('paused', back ? `Paused until ${formatCatalogDateLabel(back)}` : 'Paused');
+        return is('paused', back ? `Paused until ${dayName(back, 'short', { today: day })}` : 'Paused');
     }
     if (pause.kind === 'ended') return is('ended', 'Ended');
-    if (startDate > day) return is('starts_later', `Starts ${formatCatalogDateLabel(startDate)}`);
+    if (startDate > day) return is('starts_later', `Starts ${dayName(startDate, 'short', { today: day })}`);
     if (!next) return is('ended', 'Ended');
     const planned = pause.kind === 'pauses_later' ? 'Pause scheduled' : pause.kind === 'ends_later' ? 'End scheduled' : null;
     return planned ? { ...is('active', 'Active'), auxiliaryBadge: planned, auxiliaryTone: 'amber' } : is('active', 'Active');

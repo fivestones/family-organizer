@@ -15,8 +15,8 @@ import {
     assignedDuring,
     cancelTimeOff,
     dayName,
+    daySpanName,
     doneWhileOff,
-    formatDay,
     hasDayOff,
     isDayOff,
     lastDayOff,
@@ -103,7 +103,6 @@ function LoadTimeOff({ close, ...opening }: Opening & { close: () => void }) {
 }
 
 const short = (day: Day, today: Day) => dayName(day, 'short', { today });
-const monthDay = (day: Day) => formatDay(day, { month: 'short', day: 'numeric' });
 
 /** Someone else is to do it. */
 const isPassedOn = (cover: TimeOffCover) => cover.kind === 'rotation' || (cover.kind !== 'none' && cover.memberId !== null);
@@ -644,7 +643,7 @@ function Preview({ days, weights, corrected, name, nameOf, today, again }: Previ
             ) : null}
             {corrected.map((period) => (
                 <p key={`${period.memberId}:${period.periodStart}`} className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
-                    <span className="font-medium">{nameOf(period.memberId)}</span> · {monthDay(period.periodStart)} to {monthDay(period.periodEnd)} is paid. A correction will be offered at payday.
+                    <span className="font-medium">{nameOf(period.memberId)}</span> · {daySpanName(period.periodStart, period.periodEnd, 'full', { today })} is paid. A correction will be offered at payday.
                 </p>
             ))}
         </section>

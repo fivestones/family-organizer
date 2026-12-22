@@ -5,15 +5,15 @@ import { AttachmentCollection } from '@/components/attachments/AttachmentCollect
 import { GradeDisplay } from '@/components/responses/GradeDisplay';
 import { cn } from '@/lib/utils';
 import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
-import { feedbackReplies as feedbackRepliesOf, hasStateTransition, taskStatusLabel as getTaskStatusLabel, type TaskResponseValue, type TaskUpdate } from '@/lib/data';
+import {
+    feedbackReplies as feedbackRepliesOf,
+    hasStateTransition,
+    momentName,
+    taskStatusLabel as getTaskStatusLabel,
+    type TaskResponseValue,
+    type TaskUpdate,
+} from '@/lib/data';
 import { useTaskLookup } from './lookup';
-
-function formatTimestamp(value: number | string | Date | null | undefined): string {
-    if (!value) return '';
-    const date = typeof value === 'number' ? new Date(value) : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleString();
-}
 
 export const TaskResponseFieldValuesList: React.FC<{
     responseFieldValues?: readonly TaskResponseValue[] | null;
@@ -110,7 +110,7 @@ export const TaskFeedbackReplies: React.FC<{
         <div className={cn('space-y-2', className)}>
             {visibleReplies.map((reply) => {
                 const actorName = lookup.memberName(reply.actorId);
-                const timestamp = formatTimestamp(reply.createdAt);
+                const timestamp = momentName(reply.createdAt, 'short');
                 const gradeType = lookup.gradeType(reply.gradeTypeId);
                 const replyHasStateTransition = hasStateTransition(reply);
                 const fromState = getTaskStatusLabel(reply.fromState);
@@ -194,7 +194,7 @@ export const TaskResponseFeedbackThread: React.FC<{
 }) => {
     const lookup = useTaskLookup();
     const actorName = lookup.memberName(submission.actorId);
-    const timestamp = formatTimestamp(submission.createdAt);
+    const timestamp = momentName(submission.createdAt, 'short');
     const repliesToRender = feedbackReplies;
 
     const shellTone =

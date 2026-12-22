@@ -26,7 +26,7 @@ export default function NobodyToday({ chores, day, today }: { chores: readonly C
                 <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                     <p className="min-w-0">
                         <span className="font-semibold">
-                            {jobs.length} {jobs.length === 1 ? 'job has' : 'jobs have'} no one {day === today ? 'today' : `on ${dayName(day, 'short', { today })}`}
+                            {jobs.length} {jobs.length === 1 ? 'job has' : 'jobs have'} no one {day === today ? 'today' : `on ${dayName(day, 'full', { today })}`}
                         </span>
                         <span className="block truncate text-xs">{jobs.map((job) => job.title).join(', ')}</span>
                     </p>

@@ -5,12 +5,13 @@ import { Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle } f
 import {
     assigneesOn,
     completeJointChore,
+    dayName,
+    daySpanName,
     dayToDate,
-    formatDay,
+    firstCompletion,
     isDone,
     memberPeriods,
     reviewDay,
-    firstCompletion,
     type AllowanceBoard,
     type Chore,
     type ChoreCompletion,
@@ -139,7 +140,7 @@ export function JointCheckoff({
                     <DialogHeader>
                         <DialogTitle>Record {chore.title} together</DialogTitle>
                         <DialogDescription>
-                            Due {formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })} · Recorded by {names([recorder])}. Each person gets full
+                            Due {dayName(day, 'full')} · Recorded by {names([recorder])}. Each person gets full
                             credit.
                         </DialogDescription>
                     </DialogHeader>
@@ -154,7 +155,7 @@ export function JointCheckoff({
                                 />
                                 {names([id])}
                                 {early && (
-                                    <span className="text-muted-foreground">{period ? period.periodStart + ' – ' + period.periodEnd : 'No payday set'}</span>
+                                    <span className="text-muted-foreground">{period ? daySpanName(period.periodStart, period.periodEnd, 'short') : 'No payday set'}</span>
                                 )}
                             </label>
                         );
@@ -165,7 +166,7 @@ export function JointCheckoff({
                             Cancel
                         </Button>
                         <Button disabled={!chosen.length || busy} onClick={submit}>
-                            {early ? 'Mark early for ' + formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' }) : 'Confirm checkoffs'}
+                            {early ? 'Mark early for ' + dayName(day, 'full') : 'Confirm checkoffs'}
                         </Button>
                     </div>
                 </DialogContent>

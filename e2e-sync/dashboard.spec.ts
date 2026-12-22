@@ -61,13 +61,13 @@ test.describe('in Kathmandu', () => {
         await openAs(page, 'Dana', '2468');
         await expect(page.getByRole('heading', { name: "Dana's Day", level: 1 })).toBeVisible();
 
-        const dateButton = page.locator('button:visible', { hasText: 'Sun, Nov 8, 2026' });
+        const dateButton = page.locator('button:visible', { hasText: 'Sun, Nov 8' });
         await expect(dateButton).toContainText('Today');
         await dateButton.click();
         await expect(page.getByRole('button', { name: 'Sunday, November 8' })).toHaveAttribute('aria-pressed', 'true');
         await page.getByRole('button', { name: 'Monday, November 9' }).click();
 
-        const picked = page.locator('button:visible', { hasText: 'Mon, Nov 9, 2026' });
+        const picked = page.locator('button:visible', { hasText: 'Mon, Nov 9' });
         await expect(picked).toContainText('Selected date');
     });
 });

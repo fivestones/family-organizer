@@ -81,17 +81,21 @@ export {
     addDays,
     dateToDay,
     dayName,
+    daySpanName,
     dayToDate,
     daysBetween,
     deviceTimeZone,
     familyDay,
-    formatDay,
     isDay,
     isTimeZone,
+    momentDayName,
+    momentName,
     wallClock,
+    weekdayName,
     weekdayOf,
     type DayNameLength,
     type DayNameOptions,
+    type Moment,
 } from './family-day';
 export { dayKey, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay } from './occurrences';
 export { assigneesOn, firstCompletion, isDone, isDoneBy, isDueOn, daysFor, xpForDay, type XpTally } from './schedule';

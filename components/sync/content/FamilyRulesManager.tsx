@@ -9,7 +9,7 @@ import {
     GripVertical,
     Scale,
 } from 'lucide-react';
-import { archiveFamilyRule, createFamilyRule, useFamilyRules } from '@/lib/data';
+import { archiveFamilyRule, createFamilyRule, momentDayName, useFamilyRules } from '@/lib/data';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -148,9 +148,7 @@ export function FamilyRulesManager() {
                                         <p className="text-xs text-slate-400 mt-1">
                                             v{activeVersion.versionNumber}{' '}
                                             &middot;{' '}
-                                            {new Date(
-                                                activeVersion.createdAt,
-                                            ).toLocaleDateString()}
+                                            {momentDayName(activeVersion.createdAt, 'short')}
                                         </p>
                                     )}
                                 </div>

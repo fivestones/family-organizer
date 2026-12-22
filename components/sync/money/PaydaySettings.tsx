@@ -10,8 +10,9 @@ import RecurrenceRuleForm from '@/components/RecurrenceRuleForm';
 import {
     addDays,
     baseOf,
+    dayName,
+    daySpanName,
     describePayday,
-    formatDay,
     memberPeriods,
     newId,
     setAllowanceTerms,
@@ -36,7 +37,6 @@ import { useFamilyDay } from '../useFamilyDay';
 import { whyNotAmount } from './why-not';
 import { WhyNot } from './WhyNot';
 
-const label = (day: string) => formatDay(day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const field = 'grid gap-1.5 text-sm font-medium';
 
 export function PaydaySettings({ member }: { member?: FamilyMember }) {
@@ -127,7 +127,7 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                       .filter((p) => p.review || (p.baseParts.some((part) => part.termsId === 'preview') && describeBaseSplit(p.baseParts, units)))
                       .map((p) => (
                           <li key={person.id + p.periodStart}>
-                              {person.name} · {label(p.periodStart)} – {label(p.periodEnd)} · {describeBase(p.baseParts)}
+                              {person.name} · {daySpanName(p.periodStart, p.periodEnd, 'short', { today })} · {describeBase(p.baseParts)}
                           </li>
                       ));
               })
@@ -179,7 +179,7 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                     </p>
                     {now && nowSplit && (
                         <p className="text-sm text-muted-foreground" data-testid="base-split">
-                            {label(now.periodStart)} – {label(now.periodEnd)}: {describeBase(now.baseParts)}
+                            {daySpanName(now.periodStart, now.periodEnd, 'short', { today })}: {describeBase(now.baseParts)}
                         </p>
                     )}
                 </div>
@@ -281,9 +281,9 @@ function PaydayEditor({ board, family, member, today }: { board: AllowanceBoard;
                         {cycles.map((c) => (
                             <div key={c.start} className="grid grid-cols-[3fr_2fr] gap-2 border-t pt-2">
                                 <span>
-                                    {label(c.start)} – {label(c.end)}
+                                    {daySpanName(c.start, c.end, 'short', { today })}
                                 </span>
-                                <span>{label(c.payableOn)}</span>
+                                <span>{dayName(c.payableOn, 'short', { today })}</span>
                             </div>
                         ))}
                         {preview.length > 0 && (

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { sessionHeaders } from '@/lib/powersync/session-token';
+import { momentName } from '@/lib/data';
 
 interface SyncCalendarRow {
     id?: string;
@@ -80,7 +81,7 @@ function formatDateWithRelative(value: string | undefined | null, nowMs = Date.n
     if (!value) return 'Never';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'Unknown';
-    return `${date.toLocaleString()} (${formatRelativeDate(value, nowMs)})`;
+    return `${momentName(date, 'short')} (${formatRelativeDate(value, nowMs)})`;
 }
 
 function formatDurationMs(value: number | undefined | null) {

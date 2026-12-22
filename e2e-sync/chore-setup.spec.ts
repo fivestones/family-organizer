@@ -140,8 +140,8 @@ test('a job is copied for another child from its next turn, and the first job st
         ]);
     expect(await query(`SELECT * FROM chores JOIN chore_versions ON chore_id = id WHERE id = '${PIANO}'`)).toEqual(before);
     // With two of the name, each says whose it is.
-    await expect(page.getByRole('button', { name: /Eli · from Nov 1/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Fay · from Nov 6/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Eli · from Sun, Nov 1/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Fay · from Fri, Nov 6/ })).toBeVisible();
 
     // The dialog opened for a new chore starts empty again.
     await page.getByRole('button', { name: /add chore/i }).click();

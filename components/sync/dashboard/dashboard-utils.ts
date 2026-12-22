@@ -2,6 +2,7 @@ import { mainFirst } from '@family-organizer/data/finance/currencies';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import { filterActiveAllowanceEnvelopes } from '@/lib/allowance-envelopes';
 import { localDateToUTC } from '@family-organizer/shared-core';
+import { addDays, dateToDay, dayName, daySpanName, momentDayName, momentName, wallClock, weekdayName, type Day } from '@/lib/data';
 
 export type EnvelopeLike = {
     archivedAt?: string | null;
@@ -117,33 +118,18 @@ export function buildDueLabel(dueDate: Date, todayUtc: Date): string {
     return `In ${diff}d`;
 }
 
-export function buildCalendarLabel(item: DashboardCalendarItem): { startsAt: Date; endsAt: Date; label: string } {
+/** When an event is, with its first and last days: an all-day event's own dates, or those a timed one has on this device's clock. */
+export function buildCalendarLabel(item: DashboardCalendarItem): { startsAt: Date; endsAt: Date; day: Day; lastDay: Day; label: string } {
     const startsAt = item.isAllDay ? localDateToUTC(new Date(`${item.startDate}T00:00:00`)) : new Date(item.startDate);
     const endsAtRaw = item.isAllDay ? localDateToUTC(new Date(`${item.endDate}T00:00:00`)) : new Date(item.endDate);
 
     if (item.isAllDay) {
-        const endsInclusive = addUtcDays(endsAtRaw, -1);
-        const sameDay =
-            startsAt.getUTCFullYear() === endsInclusive.getUTCFullYear() &&
-            startsAt.getUTCMonth() === endsInclusive.getUTCMonth() &&
-            startsAt.getUTCDate() === endsInclusive.getUTCDate();
-
-        const startLabel = startsAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-        if (sameDay) {
-            return { startsAt, endsAt: endsAtRaw, label: `${startLabel} · All day` };
-        }
-
-        const endLabel = endsInclusive.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-        return { startsAt, endsAt: endsAtRaw, label: `${startLabel} - ${endLabel} · All day` };
+        const day = dateToDay(startsAt);
+        const lastDay = dateToDay(addUtcDays(endsAtRaw, -1));
+        return { startsAt, endsAt: endsAtRaw, day, lastDay, label: `${daySpanName(day, lastDay, 'short')} · All day` };
     }
 
-    const dateLabel = startsAt.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-    });
-    return { startsAt, endsAt: endsAtRaw, label: dateLabel };
+    return { startsAt, endsAt: endsAtRaw, day: wallClock(startsAt).day, lastDay: wallClock(endsAtRaw).day, label: momentName(startsAt, 'short') };
 }
 
 export function getPhotoUrl(member: DashboardFamilyMember): string | undefined {
@@ -157,22 +143,16 @@ export function buildRelativeTimeLabel(startsAt: Date, isAllDay: boolean): { rel
     const diffMs = startsAt.getTime() - now.getTime();
     const diffMinutes = Math.round(diffMs / 60000);
 
-    const dateLabel = startsAt.toLocaleDateString(undefined, {
-        weekday: 'long',
-        month: 'short',
-        day: 'numeric',
-    });
+    // An event that lasts all day starts at UTC midnight, which is the evening before on a clock west of there.
+    const day = isAllDay ? dateToDay(startsAt) : wallClock(startsAt).day;
+    const today = wallClock(now).day;
+    const dateLabel = dayName(day, 'short', { today });
 
     const timeStr = isAllDay
         ? ''
         : startsAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-    const isToday = startsAt.toDateString() === now.toDateString();
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const isTomorrow = startsAt.toDateString() === tomorrow.toDateString();
-
-    if (isToday) {
+    if (day === today) {
         if (isAllDay) return { relativeLabel: 'today \u00b7 all day', dateLabel };
         if (diffMinutes > 0 && diffMinutes <= 60) {
             return { relativeLabel: `in ${diffMinutes} minute${diffMinutes !== 1 ? 's' : ''}, at ${timeStr}`, dateLabel };
@@ -180,12 +160,12 @@ export function buildRelativeTimeLabel(startsAt: Date, isAllDay: boolean): { rel
         return { relativeLabel: `today at ${timeStr}`, dateLabel };
     }
 
-    if (isTomorrow) {
+    if (day === addDays(today, 1)) {
         if (isAllDay) return { relativeLabel: 'tomorrow \u00b7 all day', dateLabel };
         return { relativeLabel: `tomorrow at ${timeStr}`, dateLabel };
     }
 
-    const weekday = startsAt.toLocaleDateString(undefined, { weekday: 'long' });
+    const weekday = weekdayName(day, 'full');
     if (isAllDay) return { relativeLabel: `${weekday} \u00b7 all day`, dateLabel };
     return { relativeLabel: `${weekday} at ${timeStr}`, dateLabel };
 }
@@ -223,7 +203,7 @@ export function buildCalendarPreviews(
                 isFamilyWide,
             } satisfies CalendarPreview;
         })
-        .filter((item): item is NonNullable<typeof item> => item !== null && item.endsAt.getTime() >= todayUtc.getTime())
+        .filter((item): item is NonNullable<typeof item> => item !== null && item.endsAt.getTime() > todayUtc.getTime())
         .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
         .slice(0, maxItems);
 }
@@ -240,5 +220,5 @@ export function formatTimeAgo(timestamp: string | number | null | undefined): st
     if (diffHours < 24) return `${diffHours}h ago`;
     const diffDays = Math.floor(diffHours / 24);
     if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return momentDayName(date, 'short');
 }

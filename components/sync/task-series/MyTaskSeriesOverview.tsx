@@ -3,7 +3,6 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { format } from 'date-fns';
 import { ArrowLeft, ChevronDown, ChevronRight, FastForward, Undo2 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +16,7 @@ import {
     canPullForward,
     countCompletedTaskDayBlocks,
     countTaskDayBlocks,
+    dayName,
     isActionableTask,
     isTaskDone,
     liveProjectedEndDate as computeLiveProjectedEndDate,
@@ -24,8 +24,8 @@ import {
     plannedEndDate as computePlannedEndDate,
     pullSeriesForward,
     scheduleDrift as computeScheduleDrift,
-    taskStatusLabel as getTaskStatusLabel,
     tasksForDate,
+    taskStatusLabel as getTaskStatusLabel,
     undoSeriesPullForward,
     useChores,
     useFamilyMembers,
@@ -84,10 +84,11 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
     const error = seriesQuery.error || choreQuery.error || memberQuery.error;
 
     const memberName = useMemo(() => {
-        if (!selectedMemberId) return null;
+        // Someone else's is headed with their name.
+        if (!selectedMemberId || selectedMemberId === currentUser?.id) return null;
         const member = memberQuery.data.find((m) => m.id === selectedMemberId);
         return member?.name || null;
-    }, [selectedMemberId, memberQuery.data]);
+    }, [selectedMemberId, memberQuery.data, currentUser?.id]);
 
     const todayKey = useMemo(() => getTodayKey(), []);
     const today = useMemo(() => new Date(`${todayKey}T00:00:00Z`), [todayKey]);
@@ -213,7 +214,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
 
         toast({
             title: 'Tasks pulled forward',
-            description: `Pulled forward tasks from ${format(new Date(item.nextPullDate + 'T00:00:00'), 'EEEE, MMM d')}`,
+            description: `Pulled forward tasks from ${dayName(item.nextPullDate, 'full')}`,
         });
     };
 
@@ -265,7 +266,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                     </Button>
                 </Link>
                 <h1 className="text-2xl font-bold">
-                    {memberName ? `${memberName}'s Task Series` : 'My Task Series'}
+                    {memberName ? `${memberName}’s task series` : 'My Task Series'}
                 </h1>
             </div>
 
@@ -350,7 +351,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                 <div className="text-xs text-muted-foreground ml-6">
                                                     {activity.title}
                                                     {item.nextScheduledDate && (
-                                                        <> &middot; Next: {format(new Date(item.nextScheduledDate + 'T00:00:00'), 'EEE, MMM d')}</>
+                                                        <> &middot; Next: {dayName(item.nextScheduledDate, 'short')}</>
                                                     )}
                                                 </div>
                                             )}
@@ -381,7 +382,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                     Today&apos;s tasks are finished!
                                                 </p>
                                                 <p className="text-sm text-emerald-700">
-                                                    Want to get started on {format(new Date(item.nextPullDate + 'T00:00:00'), 'EEEE, MMM d')}&apos;s tasks?
+                                                    Want to get started on {dayName(item.nextPullDate, 'full')}&apos;s tasks?
                                                 </p>
                                                 <Button
                                                     size="sm"
@@ -401,7 +402,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
                                                 <p className="text-sm text-blue-800">
                                                     No tasks scheduled today. Next tasks are on{' '}
-                                                    {format(new Date(item.nextPullDate + 'T00:00:00'), 'EEEE, MMM d')}.
+                                                    {dayName(item.nextPullDate, 'full')}.
                                                 </p>
                                                 <Button
                                                     size="sm"
@@ -458,7 +459,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                             {item.raw.plannedEndDate && (
                                                 <div>
                                                     <span className="font-medium">Planned finish:</span>{' '}
-                                                    {format(new Date(item.raw.plannedEndDate), 'MMM d, yyyy')}
+                                                    {dayName(item.raw.plannedEndDate, 'short')}
                                                 </div>
                                             )}
                                             {item.schedule && (
@@ -471,7 +472,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                             item.completedBlocks,
                                                             item.pullForwardCount
                                                         );
-                                                        return live ? format(new Date(live + 'T00:00:00'), 'MMM d, yyyy') : 'N/A';
+                                                        return live ? dayName(live, 'short') : 'N/A';
                                                     })()}
                                                 </div>
                                             )}

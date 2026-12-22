@@ -41,14 +41,15 @@ import { cn } from '@/lib/utils';
 import {
     addTaskAttachment,
     deletionImpact,
+    momentDayName,
     newId as id,
     removeTaskAttachment,
+    repeats,
     saveTaskSeries,
     taskHasData,
     taskHistoryEntries,
     taskSchedulePreview,
     updateTaskDetails,
-    repeats,
     useChores,
     useFamilyMembers,
     useGradeTypes,
@@ -209,13 +210,6 @@ const buildTaskCardItems = (
         ...item,
         parentText: item.parentId ? labelById.get(item.parentId) || null : null,
     }));
-};
-
-const formatTaskMetaDate = (value: Date | string | null | undefined) => {
-    if (!value) return '';
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 };
 
 type TaskSeriesCardProps = {
@@ -394,7 +388,7 @@ const TaskSeriesCard = React.memo(function TaskSeriesCard({
                             </span>
                         ) : item.dateValue ? (
                             <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                                {formatTaskMetaDate(item.dateValue)}
+                                {momentDayName(item.dateValue, 'short')}
                             </span>
                         ) : null}
                         {item.parentText ? (
@@ -2043,7 +2037,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
                                             </span>
                                             <div className="h-px flex-1 bg-amber-200" />
                                         </div>
-                                        {item.dateValue ? <span className="text-xs text-amber-700/80">{formatTaskMetaDate(item.dateValue)}</span> : null}
+                                        {item.dateValue ? <span className="text-xs text-amber-700/80">{momentDayName(item.dateValue, 'short')}</span> : null}
                                         <button
                                             type="button"
                                             onClick={() => removeTaskCard(item.id)}

@@ -21,6 +21,7 @@ import {
     LayoutList,
 } from 'lucide-react';
 import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
+import { DayInHeading } from '../DayInHeading';
 import ChoreList from './ChoreList';
 import AllChoresInventory from './AllChoresInventory';
 import SequenceTimeline from './SequenceTimeline';
@@ -49,43 +50,46 @@ import Link from 'next/link';
 import {
     addChore as saveNewChore,
     addDays,
+    assigneesOn,
     changeChoreSchedule,
     choreOn,
-    assigneesOn,
     choresInRoutines,
     clearRoutineMarker,
     completeChore,
     countdownChoresOn,
     dayName,
+    daySpanName,
     dayToDate,
-    formatDay,
     isDay,
     isDone,
     isHiddenFromDayList,
     mainFirst,
     markRoutineMarker,
+    memberPeriods,
+    membersOnLogin,
     planCountdowns,
     removeChore,
     reopenChore,
     setChoreSortOrders,
+    settledOn,
     sortForDay,
     summarizeRoutinesForDay,
     toggleChoreNotDone as saveNotDone,
     updateChore as saveChore,
     updateFamilyMember,
-    membersOnLogin,
+    useChoreBoard,
     useCurrencies,
-    useChoreBoard, usePaydayVersions, settledOn, memberPeriods,
     useEnvelopes,
     useFamilyMembers,
     useGradeTypes,
+    usePaydayVersions,
     useSetting,
     useTaskSeriesWithTasks,
     useUnitDefinitions,
     type Chore,
     type ChoreDetails,
-    type FamilyMember,
     type CountdownPlan,
+    type FamilyMember,
     type NewChore,
     type PersonCountdownTimeline,
     type ScheduleChange,
@@ -322,7 +326,7 @@ function ChoresTracker({
 
             toast({
                 title: 'Marker cleared',
-                description: `${markerKey[0]?.toUpperCase() || ''}${markerKey.slice(1)} was reset for ${selectedDateKey}.`,
+                description: `${markerKey[0]?.toUpperCase() || ''}${markerKey.slice(1)} was reset for ${dayName(selectedDateKey, 'full', { today: todayDateKey })}.`,
             });
         } catch (error) {
             console.error('Error clearing routine marker status:', error);
@@ -382,7 +386,7 @@ function ChoresTracker({
     const earlyChore = chores.find(c=>c.id===early?.choreId);
     const earlyMember = familyMembers.find(m=>m.id===early?.memberId);
     const earlyPeriod = early ? memberPeriods(early.memberId,paydayVersions,[],early.day,early.day)[0] : null;
-    const dueLabel = early ? formatDay(early.day,{weekday:'long',month:'short',day:'numeric'}) : '';
+    const dueLabel = early ? dayName(early.day, 'full', { today: todayDateKey }) : '';
     const toggleChoreDone = async (choreId: string, familyMemberId: string, before?:()=>Promise<void>, confirmedDay?:string) => {
         const chore = chores.find((c) => c.id === choreId);
         const formattedDate = selectedDateKey;
@@ -599,24 +603,24 @@ function ChoresTracker({
     const isParent = isParentMode;
     const canAddChore = isParent;
     const pageTitle = pageMode === 'tasks' ? 'Tasks' : 'Chores';
-    const selectedMemberName = familyMembers.find((m) => m.id === selectedMember)?.name;
-    const selectedDateLabel = formatDay(selectedDateKey, { weekday: 'short', month: 'short', day: 'numeric' });
     const whose = selectedMember === 'All' ? 'Everybody’s' : `${names.get(selectedMember) ?? 'Selected member'}’s`;
     const pageHeading =
         viewScope === 'all' && pageMode === 'chores' ? (
             'All Chores'
         ) : pageMode === 'chores' ? (
-            // Whose day and which, with the date spelled out where there is room. Only one of the two is ever read out.
+            // Whose day, and which.
             <>
-                {whose} chores for <span className="md:hidden">{dayName(selectedDateKey, 'short', { today: todayDateKey })}</span>
-                <span className="hidden md:inline">{dayName(selectedDateKey, 'full', { today: todayDateKey })}</span>
+                {whose} chores for <DayInHeading day={selectedDateKey} today={todayDateKey} />
             </>
-        ) : selectedMember === 'All' ? (
-            `All ${pageTitle}`
         ) : (
-            `${selectedMemberName || 'Selected Member'}'s ${pageTitle}`
+            `${whose} tasks`
         );
-    const pageSubheading = viewScope === 'all' && pageMode === 'chores' ? `All family members as of ${selectedDateLabel}` : null;
+    const pageSubheading =
+        viewScope === 'all' && pageMode === 'chores' ? (
+            <>
+                All family members as of <DayInHeading day={selectedDateKey} today={todayDateKey} />
+            </>
+        ) : null;
     const tasksHistoryHref = (() => {
         const params = new URLSearchParams();
         params.set('domain', 'tasks');
@@ -659,7 +663,7 @@ function ChoresTracker({
                         <DialogDescription>{earlyChore?.title || 'Unavailable chore'} · {earlyMember?.name || 'Unavailable member'} · Due {dueLabel}</DialogDescription>
                     </DialogHeader>
                     {currentUser?.id !== earlyMember?.id && <p className="text-sm">Recorded by {currentUser?.name} for {earlyMember?.name}</p>}
-                    <p className="rounded-lg bg-muted p-3 text-sm">Credit goes to {earlyPeriod ? 'the allowance period '+earlyPeriod.periodStart+' – '+earlyPeriod.periodEnd : dueLabel+'. No payday covers this date yet'}.</p>
+                    <p className="rounded-lg bg-muted p-3 text-sm">Credit goes to {earlyPeriod ? 'the allowance period ' + daySpanName(earlyPeriod.periodStart, earlyPeriod.periodEnd, 'full', { today: todayDateKey }) : dueLabel+'. No payday covers this date yet'}.</p>
                     <div className="flex flex-wrap justify-end gap-2">
                         <Button variant="outline" onClick={()=>setEarly(null)}>Cancel</Button>
                         <Button disabled={!early || !earlyMember || !earlyChore} onClick={()=>{

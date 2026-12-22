@@ -20,7 +20,18 @@ import {
 import { format, addHours, addDays, parse, parseISO } from 'date-fns';
 import { RecurrenceScopeDialog, type RecurrenceEditScope, type RecurrenceSeriesScopeMode } from '@/components/RecurrenceScopeDialog';
 import { useSession } from '@/components/sync/session';
-import { changeCalendar, newId, useCalendarTags, useFamilyMembers, type CalendarChange, type CalendarHistory, type CalendarItemStatus, type CalendarItemTransparency } from '@/lib/data';
+import {
+    changeCalendar,
+    dayName,
+    isDay,
+    newId,
+    useCalendarTags,
+    useFamilyMembers,
+    type CalendarChange,
+    type CalendarHistory,
+    type CalendarItemStatus,
+    type CalendarItemTransparency,
+} from '@/lib/data';
 import { buildCalendarHistoryMetadata, buildCalendarHistorySnapshot } from '@/lib/calendar-history';
 import {
     dedupeCalendarTagRecords,
@@ -921,13 +932,7 @@ function formatTimeInputInTimeZone(value: Date, timeZone: string) {
 }
 
 function formatHumanDateInTimeZone(value: Date, timeZone: string) {
-    return new Intl.DateTimeFormat(undefined, {
-        timeZone,
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-    }).format(value);
+    return dayName(formatDateInputInTimeZone(value, timeZone), 'full');
 }
 
 function formatClockInTimeZone(value: Date, timeZone: string) {
@@ -1558,10 +1563,7 @@ const AddEventForm = ({
             return `End after ${count} occurrence${count === 1 ? '' : 's'}`;
         }
         if (!recurrenceUi.repeatEndUntil) return 'Ends on a specific date';
-        const parsed = parseISO(`${recurrenceUi.repeatEndUntil}T00:00:00`);
-        return Number.isNaN(parsed.getTime())
-            ? 'Ends on a specific date'
-            : `Ends on ${parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+        return isDay(recurrenceUi.repeatEndUntil) ? `Ends on ${dayName(recurrenceUi.repeatEndUntil, 'full')}` : 'Ends on a specific date';
     }, [recurrenceUi]);
     const localTimeZone = useMemo(() => getLocalTimeZone(), []);
     const effectiveEventTimeZone = useMemo(() => resolveTimeZone(formData.timeZone), [formData.timeZone]);

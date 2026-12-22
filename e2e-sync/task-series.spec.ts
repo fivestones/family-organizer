@@ -70,6 +70,6 @@ test('a kid sees their own series on My Task Series', async ({ page }) => {
     await signInAs(page, 'Eli');
     await page.goto('/my-tasks');
 
-    await expect(page.getByRole('heading', { name: "Eli's Task Series" })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'My Task Series' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible();
 });
