@@ -4,32 +4,26 @@
 //
 //   npm run build && node scripts/powersync/e2e-server.mjs
 //
-// Playwright starts this itself (playwright.sync.config.ts). The app listens on 127.0.0.1:3210.
+// Playwright starts this itself (playwright.sync.config.ts). The app listens on 127.0.0.1:3210, or the port
+// of its slot (test-slot.mjs).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { prepareStandalone, standalone } from './prepare-standalone.mjs';
+import { appPort, envFile } from './test-slot.mjs';
 
 const root = process.cwd();
-const standalone = path.join(root, '.next', 'standalone');
-if (!existsSync(path.join(standalone, 'server.js'))) {
-    console.error('There is no production build. Run `npm run build` first.');
-    process.exit(1);
-}
+// e2e-browsers.mjs has done this once for the three copies it starts.
+if (!process.env.SYNC_E2E_PREPARED) prepareStandalone();
 
 execFileSync('node', ['scripts/powersync/test-stack.mjs', 'up'], { cwd: root, stdio: 'inherit' });
 const env = Object.fromEntries(
-    readFileSync(path.join(root, '.migration', 'sync-test', 'env'), 'utf8')
+    readFileSync(envFile, 'utf8')
         .split('\n')
         .map((line) => /^([A-Z_]+)=(.*)$/.exec(line))
         .filter(Boolean)
         .map((match) => [match[1], match[2]])
 );
-
-// A standalone build serves its static files and public/ from beside server.js, as the Docker image arranges.
-cpSync(path.join(root, '.next', 'static'), path.join(standalone, '.next', 'static'), { recursive: true });
-cpSync(path.join(root, 'public'), path.join(standalone, 'public'), { recursive: true });
-cpSync(path.join(root, 'db'), path.join(standalone, 'db'), { recursive: true });
 
 const server = spawn('node', ['server.js'], {
     cwd: standalone,
@@ -37,7 +31,7 @@ const server = spawn('node', ['server.js'], {
     env: {
         ...process.env,
         ...env,
-        PORT: '3210',
+        PORT: appPort,
         HOSTNAME: '127.0.0.1',
         NODE_ENV: 'production',
         DEVICE_ACCESS_KEY: 'sync-e2e-device-key',

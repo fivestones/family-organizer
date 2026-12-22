@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, ELI, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // The history page on PowerSync, in a real browser, against the real sync service.
@@ -14,7 +14,7 @@ test('the family\'s history shows what was done and who did it', async ({ page }
         `INSERT INTO history_events (id, occurred_at, domain, action_type, summary, source, actor_id, metadata) VALUES (gen_random_uuid(), now(), 'chores', 'chore_completed', 'Marked Dishes done', 'manual', $1, '{}')`,
         [ELI]
     );
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, 'Dana', '2468');

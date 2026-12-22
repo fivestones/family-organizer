@@ -23,5 +23,5 @@ services:
 # The main file joins the reverse proxy's network, which a test machine does not have.
 networks:
   default:
-    name: family-organizer-sync-test
+    name: ${SYNC_TEST_PROJECT:-family-organizer-sync-test}
     external: false

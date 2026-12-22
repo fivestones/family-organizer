@@ -4,7 +4,8 @@
 //   node scripts/powersync/test-stack.mjs up      start them, with fresh secrets, and apply the migrations
 //   node scripts/powersync/test-stack.mjs down    stop them; nothing is kept
 //
-// The secrets and addresses are written to .migration/sync-test/env, which git ignores, for the test to read.
+// The secrets and addresses are written to .migration/sync-test/env, which git ignores, for the test to read. Set
+// SYNC_TEST_SLOT to run a second copy beside the first (test-slot.mjs).
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -12,18 +13,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
 import { applyMigrations, fromPgClient } from '../../db/migrate.mjs';
+import { envFile, postgresPort, powersyncPort, project, storagePort } from './test-slot.mjs';
 
 const root = process.cwd();
-const directory = path.join(root, '.migration', 'sync-test');
-const envFile = path.join(directory, 'env');
-const postgresPort = process.env.SYNC_TEST_POSTGRES_PORT ?? '55433';
-const powersyncPort = process.env.SYNC_TEST_POWERSYNC_PORT ?? '58081';
-const storagePort = process.env.SYNC_TEST_STORAGE_PORT ?? '58082';
-const compose = (...args) => ['compose', '-p', 'family-organizer-sync-test', '--env-file', envFile, '-f', 'docker-compose.yml', '-f', 'docker-compose.sync-test.yml', '--profile', 'powersync', ...args];
-const docker = (args) => spawnSync('docker', args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
+const compose = (...args) => ['compose', '-p', project, '--env-file', envFile, '-f', 'docker-compose.yml', '-f', 'docker-compose.sync-test.yml', '--profile', 'powersync', ...args];
+const ports = { SYNC_TEST_PROJECT: project, SYNC_TEST_POSTGRES_PORT: postgresPort, SYNC_TEST_POWERSYNC_PORT: powersyncPort, SYNC_TEST_STORAGE_PORT: storagePort };
+const docker = (args) => spawnSync('docker', args, { cwd: root, env: { ...process.env, ...ports }, stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
 
 async function up() {
-    mkdirSync(directory, { recursive: true });
+    mkdirSync(path.dirname(envFile), { recursive: true });
     const secrets = execFileSync('node', ['scripts/powersync/setup-env.mjs'], { cwd: root, encoding: 'utf8' });
     const password = /^POSTGRES_PASSWORD=(.+)$/m.exec(secrets)[1];
     writeFileSync(

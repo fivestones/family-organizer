@@ -1,8 +1,8 @@
 import { randomBytes, scryptSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import pg from 'pg';
 import { choresSql } from '../../test/utils/chore-seed';
+import { appUrl, envFile } from '../../scripts/powersync/test-slot.mjs';
 
 // The invented family the browser tests run against, put straight into the test stack's Postgres.
 
@@ -13,8 +13,9 @@ export const FAY = id(3); // kid, PIN 1357
 export const DISHES = id(10);
 export const LAUNDRY = id(11); // up for grabs
 export const DEVICE_KEY = 'sync-e2e-device-key';
+export const APP_URL: string = appUrl;
 
-export const databaseUrl = /^DATABASE_URL=(.+)$/m.exec(readFileSync(path.join(process.cwd(), '.migration', 'sync-test', 'env'), 'utf8'))![1];
+export const databaseUrl = /^DATABASE_URL=(.+)$/m.exec(readFileSync(envFile, 'utf8'))![1];
 
 /** A PIN hashed as the server hashes one. */
 function hashPin(pin: string): string {

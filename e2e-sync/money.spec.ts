@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
-import { DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, ELI, query, resetFamily } from './support/family';
 import { expectSynced, signInAs } from './support/session';
 import { withSyncHeld } from './support/sync-service';
 
@@ -13,7 +13,7 @@ test.beforeEach(async () => {
 });
 
 async function openAsDana(page: Page, address: string) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await expectSynced(page);
@@ -91,7 +91,7 @@ test('a parent chooses the main currency, and another device starts from it', as
 });
 
 async function secondDevice(browser: Browser, options: BrowserContextOptions = {}): Promise<Page> {
-    const context = await browser.newContext({ baseURL: 'http://127.0.0.1:3210', ...options });
+    const context = await browser.newContext({ baseURL: APP_URL, ...options });
     return context.newPage();
 }
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { choresSql } from '../test/utils/chore-seed';
-import { DEVICE_KEY, ELI, FAY, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, ELI, FAY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // Setting up and changing a big family's jobs on PowerSync: the large-family fixes to the chore form and the lists.
@@ -21,7 +21,7 @@ test.beforeEach(async () => {
 
 /** Every chore, seen by Dana. */
 async function openAllChores(page: Page) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/chores/all');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, 'Dana', '2468');

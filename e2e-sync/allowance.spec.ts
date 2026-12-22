@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { choresSql } from '../test/utils/chore-seed';
-import { DEVICE_KEY, DISHES, ELI, FAY, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, DISHES, ELI, FAY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // Allowance distribution on PowerSync, in a real browser, against the real sync service and finance route.
@@ -21,7 +21,7 @@ test.beforeEach(async () => {
 });
 
 async function open(page: Page) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await expect(page.getByTestId('sync-badge')).toContainText('Synced');

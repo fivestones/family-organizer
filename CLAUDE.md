@@ -33,7 +33,8 @@ npm run test:perms:live
 
 # The part of the app that runs on PowerSync (needs Docker; each starts a throwaway Postgres + PowerSync and stops it)
 npm run test:sync:live   # real devices through the real sync service, no browser
-npm run test:sync:e2e    # builds the app, then Playwright in Chromium, Firefox and WebKit against /sync
+npm run test:sync:e2e    # builds the app, then Playwright in Chromium, Firefox and WebKit, side by side, each on its own stack
+node scripts/powersync/e2e-browsers.mjs chore-day.spec.ts   # some specs, on the build there is
 
 # InstantDB schema management (local dev)
 INSTANT_CLI_DEV=1 INSTANT_CLI_API_URI="http://localhost:8888" npx instant-cli@latest push

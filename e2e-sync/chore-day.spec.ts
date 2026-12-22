@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
 import { signInAs, signOut } from './support/session';
 
 // The app on PowerSync, in a real browser, against the real sync service.
@@ -16,9 +16,9 @@ test.beforeEach(async () => {
  * production build, and this test serves one over plain http, where WebKit will not keep such a cookie.
  */
 async function open(page: Page) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
-    await expect(page).toHaveURL(/3210\/$/);
+    await expect(page).toHaveURL(`${APP_URL}/`);
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await expect(page.getByTestId('sync-badge')).toContainText('Synced');
 }
@@ -150,7 +150,7 @@ test('the app starts with no network from what it kept, and a chore checked off 
 
     // Opened afresh, at the app's home address, with nothing to load it from but what was kept.
     expect((await page.goto('/chores'))?.ok()).toBe(true);
-    await expect(page).toHaveURL(/3210\/chores$/);
+    await expect(page).toHaveURL(`${APP_URL}/chores`);
     await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', 'Eli');
     await expect(chore(page, DISHES)).toBeVisible();
 

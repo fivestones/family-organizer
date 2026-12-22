@@ -1,20 +1,24 @@
 import { defineConfig, devices } from '@playwright/test';
+import { appUrl, slot } from './scripts/powersync/test-slot.mjs';
 
 // Browser tests of the app on PowerSync (e2e-sync/). They run the production build against a throwaway Postgres
 // and the real PowerSync service in Docker, which scripts/powersync/e2e-server.mjs starts and stops.
 //
 //   npm run build && npx playwright test --config playwright.sync.config.ts
+//
+// scripts/powersync/e2e-browsers.mjs runs the three browsers side by side, each in a slot of its own.
 export default defineConfig({
     testDir: './e2e-sync',
+    outputDir: `./test-results/sync-${slot}`,
     timeout: 60_000,
     expect: { timeout: 15_000 },
     fullyParallel: false,
     workers: 1,
     reporter: [['list']],
-    use: { baseURL: 'http://127.0.0.1:3210', trace: 'retain-on-failure' },
+    use: { baseURL: appUrl, trace: 'retain-on-failure' },
     webServer: {
         command: 'node scripts/powersync/e2e-server.mjs',
-        url: 'http://127.0.0.1:3210/api/health',
+        url: `${appUrl}/api/health`,
         reuseExistingServer: false,
         timeout: 180_000,
         gracefulShutdown: { signal: 'SIGTERM', timeout: 30_000 },

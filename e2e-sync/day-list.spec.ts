@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { choresSql } from '../test/utils/chore-seed';
-import { DEVICE_KEY, DISHES, ELI, LAUNDRY, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, DISHES, ELI, LAUNDRY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // The day list on a phone and in a big family: the large-family fixes to the header, the rows and lateness.
@@ -41,7 +41,7 @@ async function bigFamily() {
 }
 
 async function openChores(page: Page) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/chores');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, 'Dana', '2468');

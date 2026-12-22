@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { databaseUrl, DEVICE_KEY, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, databaseUrl, query, resetFamily } from './support/family';
 import { signInAs, signOut } from './support/session';
 
 const issueCode = () => execFileSync(process.execPath, ['scripts/powersync/first-parent-code.mjs'], {
@@ -13,7 +13,7 @@ const issueCode = () => execFileSync(process.execPath, ['scripts/powersync/first
 async function activate(page: Page, context: BrowserContext, browserName: string) {
     if (browserName === 'webkit') {
         // The production activation cookie is secure. WebKit refuses it on this test stack's HTTP origin.
-        await context.addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+        await context.addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
         await page.goto('/');
     } else {
         await page.goto('/activate');
@@ -84,7 +84,7 @@ test('two devices submit the same fresh code and only one parent and envelope ar
 
 test('an empty device waiting on sync cannot offer setup for an existing family', async ({ page, context }) => {
     await resetFamily();
-    await context.addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await context.addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     // No token means the device cannot have learned the roster from PowerSync.
     await page.route('**/api/sync/token', (route) => route.abort());
     const status = page.waitForResponse('**/api/sync/first-parent');

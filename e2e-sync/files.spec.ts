@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { DEVICE_KEY, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // The file manager on PowerSync, in a real browser, against the real server actions and file storage.
@@ -10,7 +10,7 @@ test.beforeEach(async () => {
 });
 
 test('a parent uploads a file, and it is listed', async ({ page }) => {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, 'Dana', '2468');

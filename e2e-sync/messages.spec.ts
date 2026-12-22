@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { APP_URL, DEVICE_KEY, ELI, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // Messages on PowerSync, in two real browsers at once, against the real sync service and message routes.
@@ -10,7 +10,7 @@ test.beforeEach(async () => {
 });
 
 async function openAs(page: Page, name: string, pin?: string) {
-    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: 'http://127.0.0.1:3210' }]);
+    await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, name, pin);
@@ -23,7 +23,7 @@ async function openAs(page: Page, name: string, pin?: string) {
 test('one kid writes in the family thread while another watches it: the other sees them typing, then the message', async ({ page: fay, playwright, browserName }) => {
     // Two devices are two browsers. Two pages of one WebKit share its network process and stall each other's sync.
     const otherDevice = await playwright[browserName].launch();
-    const eli = await (await otherDevice.newContext({ baseURL: 'http://127.0.0.1:3210' })).newPage();
+    const eli = await (await otherDevice.newContext({ baseURL: APP_URL })).newPage();
     await openAs(eli, 'Eli');
     await openAs(fay, 'Fay', '1357');
 
