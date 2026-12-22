@@ -41,6 +41,8 @@ interface SortableFamilyMemberItemProps {
     // +++ NEW: XP Data +++
     xpData?: { current: number; possible: number };
     alwaysEditMode?: boolean;
+    /** Said of someone who is away: "Away until Fri, Mar 19". */
+    away?: string | null;
 }
 
 type DropIndicatorEdge = Edge | null; // 'top' | 'bottom' | 'left' | 'right' | null
@@ -60,6 +62,7 @@ export const SortableFamilyMemberItem: React.FC<SortableFamilyMemberItemProps> =
     currentUser, // +++ Destructure +++
     xpData, // +++ Destructure +++
     alwaysEditMode = false,
+    away = null,
 }) => {
     const itemRef = useRef<HTMLDivElement>(null);
     const handleRef = useRef<HTMLButtonElement>(null);
@@ -196,6 +199,7 @@ export const SortableFamilyMemberItem: React.FC<SortableFamilyMemberItemProps> =
                                         </span>
                                     )}
                                 </div>
+                                {away && <div className="mt-0.5 text-xs font-medium">{away}</div>}
                                 {showBalances && <div className="mt-0.5 text-xs text-muted-foreground truncate">{balanceText}</div>}
                             </div>
                         </div>

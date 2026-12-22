@@ -258,6 +258,45 @@ function windowOf(chore: Pick<Chore, 'id' | 'timing'>, context: TimingContext): 
     }
 }
 
+const NOON_MINUTE = 12 * 60;
+
+/**
+ * Which chores belong to the morning: due by noon, or timed against something that is. One with no time of its own does
+ * not. A chore timed against another goes with that one.
+ */
+export function morningChores(chores: readonly Pick<Chore, 'id' | 'timing'>[], household?: SharedScheduleSettings | null): Set<string> {
+    const schedule = scheduleOf(household);
+    const boundary = getDayBoundaryMinute(schedule);
+    const byNoon = (minute: number | null, offset: (minute: number | null, boundary: number) => number | null) => {
+        const at = offset(minute, boundary);
+        return at !== null && at <= fromBoundary(NOON_MINUTE, boundary)!;
+    };
+    const byId = new Map(chores.map((chore) => [chore.id, chore]));
+    const isMorning = ({ timing }: Pick<Chore, 'timing'>, asked: readonly string[]): boolean => {
+        switch (timing.mode) {
+            case 'anytime':
+            case 'after_time':
+                return false;
+            case 'named_window':
+                return byNoon(getTimeBucketDefinition(slug(timing.windowKey), schedule).endMinute, endFromBoundary);
+            case 'before_time':
+                return byNoon(parseTimeOfDayToMinutes(timing.time), endFromBoundary);
+            case 'between_times':
+                return byNoon(parseTimeOfDayToMinutes(timing.endTime), endFromBoundary);
+            case 'before_marker':
+            case 'after_marker':
+                return byNoon(parseTimeOfDayToMinutes(text(timing.fallbackTime) || getRoutineMarkerPreset(timing.markerKey, schedule)?.defaultTime || null), fromBoundary);
+            case 'before_chore':
+            case 'after_chore': {
+                const other = byId.get(text(timing.choreId));
+                if (other && !asked.includes(other.id)) return isMorning(other, [...asked, other.id]);
+                return byNoon(parseTimeOfDayToMinutes(text(timing.fallbackTime) || null), fromBoundary);
+            }
+        }
+    };
+    return new Set(chores.filter((chore) => isMorning(chore, [chore.id])).map((chore) => chore.id));
+}
+
 /** How a chore's timing reads, worked out for its start day. */
 export function timingSummary(chore: Chore, schedule?: SharedScheduleSettings | null): string {
     return windowOf(chore, { date: dayToDate(choreStart(chore)), schedule, chores: [chore] }).summary;

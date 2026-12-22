@@ -5,11 +5,14 @@ import {
     dayKey,
     dayToDate,
     daysFor,
+    isDayOff,
+    lastDayOff,
     occurrencesBetween,
     repeats,
     rotates,
     sortRoutines,
     termsOn,
+    TWELVE_WEEKS,
     type Chore,
     type ChoreOnDay,
     type Day,
@@ -36,14 +39,25 @@ export interface JobLine {
 
 const isShared = (chore: ChoreOnDay) => chore.isUpForGrabs || (chore.assigneeIds.length > 1 && !rotates(chore));
 
-/** The jobs someone would have on the days off if they were here. `chores` leave out the time off being changed. */
-export function jobsDuring(chores: readonly Chore[], routines: readonly Routine[], memberId: string, firstDay: Day, returnDay: Day): JobLine[] {
+/** The dates of a time off, as they are being entered. */
+export type EnteredDates = Pick<TimeOff, 'firstDay' | 'returnDay' | 'repeatWeeks' | 'daysHere' | 'lastDay' | 'fromAfternoon'>;
+
+/**
+ * The jobs someone would have on the days off if they were here. `chores` leave out the time off being changed. One that
+ * repeats and began some time ago is asked about `from` a later day than its first, so that jobs long over are not in it.
+ */
+export function jobsDuring(chores: readonly Chore[], routines: readonly Routine[], memberId: string, dates: EnteredDates, morning: ReadonlySet<string>, from: Day = dates.firstDay): JobLine[] {
     const lines = new Map<string, JobLine>();
     const inOrder = sortRoutines(routines);
     for (const chore of chores) {
-        const [first] = daysFor(chore, memberId, dayToDate(firstDay), dayToDate(addDays(returnDay, -1)));
-        if (!first) continue;
-        const onDay = choreOn(chore, dayKey(first));
+        const off = { ...dates, aDayLater: dates.fromAfternoon && morning.has(chore.id) };
+        const ahead = addDays(from, TWELVE_WEEKS);
+        const last = lastDayOff(off);
+        const day = daysFor(chore, memberId, dayToDate(from), dayToDate(last && (last < ahead || !dates.repeatWeeks) ? last : ahead))
+            .map(dayKey)
+            .find((each) => isDayOff(off, each));
+        if (!day) continue;
+        const onDay = choreOn(chore, day);
         const shared = isShared(onDay);
         // A step that takes turns is someone else's to do that day, so it is listed with the rotations.
         const routine = rotates(onDay) ? undefined : inOrder.find((each) => each.choreIds.includes(chore.id));

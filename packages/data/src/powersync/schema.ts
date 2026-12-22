@@ -40,7 +40,8 @@ const chore_versions = new Table(
 
 // Someone away for some days, and how each of their chores is covered where it is not covered as the rest are.
 const time_off = new Table({
-    family_member_id: text, first_day: text, return_day: text, every_chore: integer, cover_by: text, owes_from: text, created_by: text, created_at: text,
+    family_member_id: text, first_day: text, return_day: text, every_chore: integer, cover_by: text, owes_from: text,
+    repeat_weeks: integer, days_here: text, last_day: text, from_afternoon: integer, created_by: text, created_at: text,
 });
 const time_off_jobs = new Table({ time_off_id: text, chore_id: text, cover: text, cover_by: text, days: text });
 

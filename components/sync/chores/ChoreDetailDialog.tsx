@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
 import {
-    assigneesOn, upForGrabsClaims, usePaydayVersions, memberPeriods,
+    assigneesOn, backOn, upForGrabsClaims, usePaydayVersions, memberPeriods,
     isDone,
     isTaskDone,
     dayKey,
@@ -306,7 +306,8 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
 
     const away = chore.assigneeIds.flatMap((id) => {
         const off = timeOffOn(chore, id, selectedDateKey);
-        return off ? [`${memberName(id)} until ${dayName(off.returnDay, 'short', { today: selectedDateKey })}`] : [];
+        const back = off && backOn(off, selectedDateKey);
+        return off ? [back ? `${memberName(id)} until ${dayName(back, 'short', { today: selectedDateKey })}` : memberName(id)] : [];
     });
 
     return (

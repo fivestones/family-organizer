@@ -1,3 +1,4 @@
+import { hasDayOff, isDayOff, lastDayOff } from './away';
 import { addDays, dayToDate } from './family-day';
 import { dayKey, occurrencesBetween, toUtcDay } from './occurrences';
 import type { ChoreTerms, ChoreTimeOff, Day, RotationType } from './types';
@@ -62,9 +63,6 @@ export function turnOn(chore: Scheduled, day: Day): string | null {
     return holders.get(day) ?? null;
 }
 
-/** Whether a day is one of the days off. */
-export const isDayOff = (off: Pick<ChoreTimeOff, 'firstDay' | 'returnDay'>, day: Day) => off.firstDay <= day && day < off.returnDay;
-
 /** Someone's time off from a chore on a day. */
 export const timeOffOn = (chore: Pick<Scheduled, 'timeOff'>, memberId: string, day: Day): ChoreTimeOff | undefined =>
     chore.timeOff?.find((off) => off.memberId === memberId && isDayOff(off, day));
@@ -128,7 +126,7 @@ function givesBackOn(chore: Scheduled, day: Day): string | null {
     const owing = chore.timeOff?.filter((off) => off.owesFrom) ?? [];
     if (owing.length === 0) return null;
     const begins = owing.map((off) => off.firstDay).sort()[0]!;
-    const ends = owing.map((off) => off.returnDay).sort().pop()!;
+    const ends = owing.map((off) => lastDayOff(off) ?? FOREVER).sort().pop()!;
     if (day <= begins) return null;
     const had = givenBack.get(chore);
     if (had && day <= had.through) return had.days.get(day) ?? null;
@@ -175,7 +173,7 @@ function givesBackOn(chore: Scheduled, day: Day): string | null {
             // Whoever has left the chore owes nothing on it, and is owed nothing.
             debts = debts.filter((debt) => stretch.terms.assigneeIds.includes(debt.from) && stretch.terms.assigneeIds.includes(debt.to));
             turn = holder ? { key, holder, terms: stretch.terms, days: [] } : null;
-            if (due >= ends && debts.length === 0) {
+            if (due > ends && debts.length === 0) {
                 through = FOREVER;
                 turn = null;
                 break;
@@ -191,7 +189,7 @@ function givesBackOn(chore: Scheduled, day: Day): string | null {
 /** Anyone who does days of a chore for those on it who are away, named by them or not on it themselves, from a day on. */
 export function standInsFor(chore: Scheduled, from: Day): string[] {
     const people = (chore.timeOff ?? [])
-        .filter((off) => off.returnDay > from && stretchesOf(chore.versions).some((stretch) => stretch.terms.assigneeIds.includes(off.memberId)))
+        .filter((off) => hasDayOff(off, from, FOREVER) && stretchesOf(chore.versions).some((stretch) => stretch.terms.assigneeIds.includes(off.memberId)))
         .flatMap((off) => ['memberId' in off.cover ? off.cover.memberId : null, ...Object.values(off.days)]);
     return Array.from(new Set(people.filter((id): id is string => id !== null)));
 }

@@ -178,7 +178,7 @@ describe('saving a time off', () => {
         expect(turns(pans!, MONDAY, 5)).toBe('A . C A C');
         expect(turns(own!, MONDAY, 8)).toBe('B B G . Z Z Z B');
         // B's own are asked about, and undone when the answer is no. Days outside the dates are not.
-        const theirs = doneWhileOff(chores, camp(), completions);
+        const theirs = doneWhileOff(chores, camp(), { completions });
         expect(theirs).toEqual([completions[1]]);
         expect(turns(withTimeOff(chores, camp({ takeBack: [theirs[0]!.id] }), { today, completions })[1]!, MONDAY, 4)).toBe('B . G .');
     });

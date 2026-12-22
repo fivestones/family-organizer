@@ -11,6 +11,7 @@ import ChoreRecurrenceFields from '@/components/ChoreRecurrenceFields';
 import { useFamilyDay } from '../useFamilyDay';
 import AppliesFrom from './AppliesFrom';
 import ChoreScheduleActions from './ChoreScheduleActions';
+import AwayNote from './AwayNote';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
 import { changesFrom, fieldsOf, freshFields, likelyFrom, movedTo, termsFrom, withField, type DatedFields } from './dated-fields';
 import { firstOccurrences, followStartDate, formatOccurrence } from './recurrence-start';
@@ -914,6 +915,7 @@ function DetailedChoreForm({
                     })}
                 </div>
                 {assignees.length === 0 && <p className="text-xs text-destructive">At least one assignee is required.</p>}
+                {isUpForGrabs ? null : <AwayNote choreId={initialChore?.id} assigneeIds={assignees} rotates={useRotation && assignees.length > 1} familyMembers={familyMembers} />}
             </div>
 
             {/* +++ NEW: Joint Chore Checkbox (Condition: >1 assignee AND NOT Up for Grabs) +++ */}

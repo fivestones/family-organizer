@@ -1,4 +1,6 @@
+import { morningChores } from '../chores/timing';
 import { inOrder } from '../chores/turns';
+import { SETTING_DEFINITIONS } from '../settings/definitions';
 import type { AnchorEvent, Chore, ChoreCompletion, ChorePauseState, ChoreTimeOff, ChoreTiming, ChoreVersion, Day, TimeOff, TimeOffCover } from '../chores/types';
 import type { ClientDatabase } from './schema';
 import { asRecord, flag, fromJson, toMinutes } from './sql';
@@ -72,11 +74,20 @@ function toCover(off: TimeOffRow, job: TimeOffJobRow | undefined): TimeOffCover 
     return job.cover === 'person' ? { kind: 'person', memberId: job.cover_by } : { kind: job.cover };
 }
 
+const daysIn = (value: string | null): Day[] => {
+    const days = fromJson(value);
+    return Array.isArray(days) ? days.filter((day): day is string => typeof day === 'string') : [];
+};
+
 const datesOf = (row: TimeOffRow) => ({
     id: row.id,
     memberId: row.family_member_id ?? '',
     firstDay: row.first_day ?? '',
     returnDay: row.return_day ?? '',
+    repeatWeeks: row.repeat_weeks,
+    daysHere: daysIn(row.days_here),
+    lastDay: row.last_day,
+    fromAfternoon: flag(row.from_afternoon),
     everyChore: flag(row.every_chore),
     owesFrom: row.owes_from,
     createdAt: row.created_at,
@@ -91,9 +102,15 @@ export const toTimeOff = ({ timeOff, timeOffJobs }: Pick<RawChores, 'timeOff' | 
     }));
 
 /** What gives each chore the time off that reaches it. */
-function timeOffByChore({ timeOff, timeOffJobs }: Pick<RawChores, 'timeOff' | 'timeOffJobs'>): (choreId: string) => readonly ChoreTimeOff[] {
-    // Most chores have no row of their own in anyone's time off, and share one list.
-    const usual = new Map(timeOff.map((row) => [row.id, { ...datesOf(row), cover: toCover(row, undefined), days: {} }]));
+function timeOffByChore({ timeOff, timeOffJobs, morning }: Pick<RawChores, 'timeOff' | 'timeOffJobs' | 'morning'>): (choreId: string) => readonly ChoreTimeOff[] {
+    // Most chores have no row of their own in anyone's time off, and share one list with the others of their half of the day.
+    const mornings = new Set(morning);
+    const halves = [false, true].map((isMorning) => timeOffIn(timeOff, timeOffJobs, isMorning));
+    return (choreId) => halves[mornings.has(choreId) ? 1 : 0]!(choreId);
+}
+
+function timeOffIn(timeOff: readonly TimeOffRow[], timeOffJobs: readonly TimeOffJobRow[], isMorning: boolean): (choreId: string) => readonly ChoreTimeOff[] {
+    const usual = new Map(timeOff.map((row) => [row.id, { ...datesOf(row), cover: toCover(row, undefined), aDayLater: isMorning && flag(row.from_afternoon), days: {} }]));
     const forAll = inOrder(timeOff.flatMap((row) => (flag(row.every_chore) ? [usual.get(row.id)!] : [])));
     const rows = new Map(timeOff.map((row) => [row.id, row]));
     const jobsOf = new Map<string, TimeOffJobRow[]>();
@@ -108,12 +125,11 @@ function timeOffByChore({ timeOff, timeOffJobs }: Pick<RawChores, 'timeOff' | 't
 
 /** A chore with its versions, which come in the order of their days, and the time off that reaches it. */
 function toChore(row: ChoreRow, versions: readonly ChoreVersionRow[], timeOff: readonly ChoreTimeOff[]): Chore {
-    const exdates = fromJson(row.exdates);
     return {
         id: row.id,
         title: row.title ?? '',
         description: row.description,
-        exdates: Array.isArray(exdates) ? exdates.filter((value): value is string => typeof value === 'string') : [],
+        exdates: daysIn(row.exdates),
         ...(timeOff.length > 0 && { timeOff }),
         pauseState: asPauseState(fromJson(row.pause_state)),
         hideFromDayList: flag(row.hide_from_day_list),
@@ -131,7 +147,13 @@ export interface RawChores {
     versions: ChoreVersionRow[];
     timeOff: TimeOffRow[];
     timeOffJobs: TimeOffJobRow[];
+    /** The chores that belong to the morning, which only matters to someone who changes over in the afternoon. */
+    morning: string[];
 }
+
+/** The chores that belong to the morning, by every chore's row and the household's schedule as it is stored. */
+export const morningIn = (rows: readonly ChoreRow[], schedule: string | null | undefined): string[] =>
+    Array.from(morningChores(rows.map((row) => ({ id: row.id, timing: toTiming(row) })), SETTING_DEFINITIONS.householdSchedule.decode(fromJson(schedule ?? null)))).sort();
 
 export function toChores(raw: RawChores): Chore[] {
     const versionsOf = new Map<string, ChoreVersionRow[]>();

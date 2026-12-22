@@ -651,6 +651,7 @@ function ChoresTracker({
                             showBalances={true} // Enable balance display
                             membersBalances={membersBalances}
                             unitDefinitions={unitDefinitions}
+                            day={selectedDateKey}
                         />
                     </div>
                 </div>
@@ -738,6 +739,7 @@ function ChoresTracker({
                                     showBalances={true}
                                     membersBalances={membersBalances}
                                     unitDefinitions={unitDefinitions}
+                                    day={selectedDateKey}
                                 />
                             </div>
                         </div>

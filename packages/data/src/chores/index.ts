@@ -58,8 +58,9 @@ export {
     type DayChange,
     type SettledPeriod,
 } from './edits';
+export { awayOn, backOn, hasDayOff, isDayOff, lastDayOff, overlaps, TWELVE_WEEKS, type DaysOff } from './away';
 export { cancelTimeOff, doneWhileOff, saveTimeOff, useTimeOff, withoutTimeOff, withTimeOff, type TimeOffChange } from './time-off';
-export { assignmentOn, isDayOff, rotates, standInsFor, timeOffOn, turnOn, type Assignment } from './turns';
+export { assignmentOn, rotates, standInsFor, timeOffOn, turnOn, type Assignment } from './turns';
 export { useChoreBoard, type ChoreBoard } from './board';
 export { useChoreCompletionsBetween } from './completions';
 export { removeRoutine, saveRoutine, useRoutines, validateRoutineDraft, type RoutineDraft, type RoutineDraftStep, type RoutineSaveResult } from './routine-writes';
@@ -106,7 +107,7 @@ export {
     type EndRequest,
     type PauseRequest,
 } from './pause';
-export { fitWindowsToFamilyDay, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
+export { fitWindowsToFamilyDay, morningChores, nextSortOrder, resolveTiming, sortForDay, timingRuleKey, timingSummary, windowFitsFamilyDay, wouldCreateTimingCycle, type ResolvedTiming, type TimingContext, type TimingMode, type TimingSection } from './timing';
 export {
     choresInRoutines,
     isHiddenFromDayList,

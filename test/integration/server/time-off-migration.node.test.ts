@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { listMigrations } from '@/db/migrate.mjs';
 
 // Migration 0022 on a database with time off in it, as staging has: what was a row for each chore is one time off with
-// its chores, and each still goes to the next in the rotation.
+// its chores, and each still goes to the next in the rotation. 0023 then lets one repeat, which none of them does.
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const [ELI, FAY, TRIP, EXAMS] = [id(2), id(3), id(20), id(21)];
@@ -36,6 +36,14 @@ it('makes each group one time off, of the chores that were in it', async () => {
         { time_off_id: EXAMS, chore_id: id(10), cover: 'rotation', cover_by: null, days: {} },
     ]);
     expect((await db.query(`SELECT to_regclass('chore_time_off') AS old`)).rows).toEqual([{ old: null }]);
+});
+
+it('leaves it on its days alone when time off can repeat', async () => {
+    await db.exec(readFileSync(migrations.find((each) => each.version.startsWith('0023'))!.file, 'utf8'));
+    expect((await db.query(`SELECT id, repeat_weeks, days_here, last_day, from_afternoon FROM time_off ORDER BY first_day`)).rows).toEqual(
+        [EXAMS, TRIP].map((each) => ({ id: each, repeat_weeks: null, days_here: [], last_day: null, from_afternoon: false }))
+    );
+    await expect(db.query(`UPDATE time_off SET repeat_weeks = 5`)).rejects.toThrow(/check/);
 });
 
 it('refuses a cover that says two things, or a list of days that is not one', async () => {

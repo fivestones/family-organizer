@@ -3,12 +3,16 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { assigneesOn, dayToDate, type Day } from '@family-organizer/data';
+import { assigneesOn, dayToDate, type Day, type FamilyMember } from '@family-organizer/data';
 import { readChore } from '@family-organizer/data/powersync/chores';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { TimeOffDialog } from '@/components/sync/chores/TimeOff';
+import AwayNote from '@/components/sync/chores/AwayNote';
 import NobodyToday from '@/components/sync/chores/NobodyToday';
+import TimeAway from '@/components/sync/chores/TimeAway';
+
+vi.mock('@/components/sync/session', async (original) => ({ ...(await original<typeof import('@/components/sync/session')>()), useIsParent: () => true }));
 
 // The time-off dialog over a real local database: the Brennans, with Peter in bed from Monday, April 12, and Thomas's
 // scout camp entered on the Sunday he came home.
@@ -184,5 +188,134 @@ describe('time off already entered', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Remove time off' }));
         await waitFor(() => expect(closed).toHaveBeenCalled(), { timeout: 5000 });
         expect(await who(CAT, ['2027-04-13'])).toEqual([[PETER]]);
+    });
+});
+
+describe('time off that repeats', () => {
+    beforeEach(() => home('2027-04-12'));
+    const radio = (name: string) => screen.getByRole('radio', { name });
+
+    it('starts as a week at a time, with nobody to cover what only he does, and shows the first time round', async () => {
+        const jobs = await open();
+        set('Repeats', '2');
+        expect((screen.getByLabelText('Back on') as HTMLInputElement).value).toBe('2027-04-19');
+        expect((within(jobs.isConnected ? jobs : screen.getByRole('group', { name: 'Jobs' })).getByLabelText('Who covers what only Peter does') as HTMLSelectElement).selectedOptions[0]!.text).toBe('Nobody, skip it');
+        // Seven days away, and none of the week he is home.
+        await waitFor(() => expect(shown().getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual(['Mon, Apr 12', 'Tue, Apr 13', 'Wed, Apr 14', 'Thu, Apr 15', 'Fri, Apr 16', 'Sat, Apr 17', 'Sun, Apr 18', 'Pay on these days']));
+        expect(shown().getByText('After that, the same every other week.')).toBeTruthy();
+        await clickSave();
+        await waitFor(() => expect(closed).toHaveBeenCalled(), { timeout: 5000 });
+        expect(await who(CAT, ['2027-04-12', '2027-04-18', '2027-04-19', '2027-04-25', '2027-04-26', '2027-05-03'])).toEqual([[], [], [PETER], [PETER], [], [PETER]]);
+        // The pans were Peter's on the 28th, his second week away.
+        expect(await who(PANS, ['2027-04-28'])).toEqual([[THOMAS]]);
+    });
+
+    it('needs him back before it comes round again', async () => {
+        await open();
+        set('Repeats', '1');
+        set('Back on', '2027-04-19');
+        expect(screen.getByText('Peter must be back before the time off comes round again on Mon, Apr 19.')).toBeTruthy();
+        expect(save().disabled).toBe(true);
+        set('Repeats', '2');
+        await waitFor(() => expect(save().disabled).toBe(false), { timeout: 5000 });
+        set('Last day (optional)', '2027-04-10');
+        expect(screen.getByText('The last day must not come before the first.')).toBeTruthy();
+        // Once, there is no last day to be wrong.
+        set('Repeats', '');
+        expect(screen.queryByText('The last day must not come before the first.')).toBeNull();
+    });
+
+    it('of someone who visits, is entered as the days he is here, which stay put when the first day moves', async () => {
+        await open();
+        set('Repeats', '2');
+        fireEvent.click(radio('Only here on some days'));
+        expect(screen.getByText('Choose the days Peter is here.')).toBeTruthy();
+        const day = (name: string) => screen.getByRole('button', { name });
+        for (const name of ['Friday, April 16', 'Saturday, April 17', 'Wednesday, April 14', 'Wednesday, April 21']) fireEvent.click(day(name));
+        fireEvent.click(day('Saturday, April 17'));
+        fireEvent.click(day('Saturday, April 17'));
+        set('Starting on', '2027-04-15');
+        expect(screen.getAllByRole('button', { pressed: true }).map((button) => button.getAttribute('aria-label'))).toEqual(['Friday, April 16', 'Saturday, April 17', 'Wednesday, April 21', 'Wednesday, April 28']);
+        await clickSave();
+        await waitFor(() => expect(closed).toHaveBeenCalled(), { timeout: 5000 });
+        expect(await who(CAT, ['2027-04-14', '2027-04-15', '2027-04-16', '2027-04-17', '2027-04-18', '2027-04-21', '2027-04-23', '2027-04-28', '2027-04-30'])).toEqual([[PETER], [], [PETER], [PETER], [], [PETER], [], [PETER], [PETER]]);
+        cleanup();
+        // It opens again as it was entered.
+        render(<TimeAway memberId={PETER} name="Peter" />);
+        fireEvent.click(await screen.findByRole('button', { name: /^Only here Fri and Sat every other week and every Wed, from Thu, Apr 15/ }));
+        await screen.findByRole('group', { name: 'Jobs' });
+        expect(radio('Only here on some days').getAttribute('aria-checked')).toBe('true');
+        expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(4);
+    });
+
+    it('leaves the morning jobs of the first day to him when he goes in the afternoon', async () => {
+        await device.receive('chores', [{ id: CAT, title: 'Feed the cat', sort_order: 0, exdates: '[]', created_at: '2027-03-01T00:00:00.000Z', timing_mode: 'before_time', timing_time: '08:00' }]);
+        await open();
+        set('Repeats', '2');
+        fireEvent.click(screen.getByRole('switch', { name: 'Peter leaves and comes back in the afternoon' }));
+        await clickSave();
+        await waitFor(() => expect(closed).toHaveBeenCalled(), { timeout: 5000 });
+        expect(await who(CAT, ['2027-04-12', '2027-04-13', '2027-04-19', '2027-04-20'])).toEqual([[PETER], [], [], [PETER]]);
+        expect(await who(PAJAMAS, ['2027-04-12', '2027-04-19'])).toEqual([[], [PETER]]);
+    });
+});
+
+describe('time off that has been repeating', () => {
+    const every = (id: string, member: string, more: Record<string, unknown> = {}) => ({ id, family_member_id: member, first_day: '2027-04-02', return_day: '2027-04-09', every_chore: 1, cover_by: GRACE, owes_from: null, repeat_weeks: 2, days_here: '[]', last_day: null, from_afternoon: 0, created_by: CLARE, created_at: '2027-04-01T00:00:00.000Z', ...more });
+    beforeEach(async () => {
+        await home('2027-04-19');
+        await device.receive('time_off', [
+            every(uuid(61), PETER),
+            // Home when Peter is away, and the other way round.
+            every(uuid(62), THOMAS, { first_day: '2027-04-09', return_day: '2027-04-16', cover_by: null }),
+            { ...every(uuid(63), PETER, { first_day: '2027-04-10', return_day: '2027-04-12' }), repeat_weeks: null },
+        ]);
+    });
+
+    it('is listed in Settings with the rest, and can be stopped from today', async () => {
+        render(<TimeAway memberId={PETER} name="Peter" />);
+        const card = within(screen.getByRole('region', { name: 'Time away' }));
+        const entry = await card.findByRole('button', { name: /^Fri to Thu every other week/ });
+        expect(entry.textContent).toBe('Fri to Thu every other weekAll jobs');
+        expect(card.getByText('Earlier (1)').closest('details')!.textContent).toContain('Sat, Apr 10 to Sun, Apr 11');
+        fireEvent.click(entry);
+        await screen.findByRole('group', { name: 'Jobs' });
+        // Thomas is never away with him.
+        expect(Array.from((screen.getByLabelText('Who takes the turns') as HTMLSelectElement).options).map((option) => option.text)).toEqual(['Next in the rotation', 'Clare', 'Thomas', 'Grace', 'Nobody, skip it']);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+        expect(screen.getByRole('radio', { name: 'Stop from today' }).getAttribute('aria-checked')).toBe('true');
+        expect(shown().queryByRole('heading', { name: 'Sun, Apr 18' })).toBeNull();
+        expect(shown().getByRole('heading', { name: 'Mon, Apr 19' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('radio', { name: 'Remove all of it' }));
+        expect(shown().getByRole('heading', { name: 'Sun, Apr 18' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('radio', { name: 'Stop from today' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Stop from today' }));
+        await waitFor(() => expect(who(CAT, ['2027-04-18', '2027-04-19', '2027-04-30'])).resolves.toEqual([[GRACE], [PETER], [PETER]]), { timeout: 5000 });
+        await waitFor(() => expect(card.getByText('Earlier (2)')).toBeTruthy(), { timeout: 5000 });
+    });
+
+    it('says so when moving its weeks would change some already over', async () => {
+        await open({ timeOffId: uuid(61) });
+        const warning = /^The days before today change too\./;
+        set('Last day (optional)', '2027-06-30');
+        expect(screen.queryByText(warning)).toBeNull();
+        set('Back on', '2027-04-08');
+        expect(screen.getByText(warning)).toBeTruthy();
+    });
+
+    it('is said on the form of a chore given to him, with who does it then', async () => {
+        const family = [[PETER, 'Peter'], [THOMAS, 'Thomas'], [GRACE, 'Grace']].map(([id, name]) => ({ id: id!, name: name! })) as FamilyMember[];
+        const note = (people: string[], rotates = false) => render(<AwayNote assigneeIds={people} rotates={rotates} familyMembers={family} />);
+        const alone = note([PETER]);
+        expect((await alone.findByText(/Peter is away/)).textContent).toBe('Peter is away every other week from Friday. Grace covers this then. Change');
+        alone.unmount();
+        const inTurn = note([THOMAS, GRACE], true);
+        expect((await inTurn.findByText(/Thomas is away/)).textContent).toBe('Thomas is away every other week from Friday. The next person takes those turns. Change');
+        inTurn.unmount();
+        const skipped = note([THOMAS]);
+        expect((await skipped.findByText(/Thomas is away/)).textContent).toBe('Thomas is away every other week from Friday. Nobody covers this then. Change');
+        fireEvent.click(skipped.getByRole('button', { name: 'Change' }));
+        await screen.findByRole('group', { name: 'Jobs' });
+        expect((screen.getByLabelText('Who is away') as HTMLSelectElement).selectedOptions[0]!.text).toBe('Thomas');
     });
 });

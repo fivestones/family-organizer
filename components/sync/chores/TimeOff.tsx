@@ -2,11 +2,13 @@
 
 import React, { useMemo, useState } from 'react';
 import { CalendarMinus } from 'lucide-react';
+import type { SharedScheduleSettings } from '@family-organizer/shared-core';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Switch } from '@/components/ui/switch';
 import {
     addDays,
@@ -15,7 +17,11 @@ import {
     dayName,
     doneWhileOff,
     formatDay,
-    isDay,
+    hasDayOff,
+    isDayOff,
+    lastDayOff,
+    morningChores,
+    overlaps,
     saveTimeOff,
     settledPeriodsMoved,
     useChoreCompletionsBetween,
@@ -39,9 +45,12 @@ import { useFamilyDay } from '../useFamilyDay';
 import { useIsParent } from '../session';
 import { sameTitleLines } from './same-title';
 import { choicesOf, coverOf, isIncluded, jobsDuring, jobsOf, movedDays, needsCover, weightMoved, type Choices, type JobGroup, type JobLine, type MovedDay } from './time-off-jobs';
+import { daysOffText, everyWeeks } from './time-off-text';
+import TimeOffDates, { datesOf, enteredAs, problemWith, sameDays, type DatesDraft } from './TimeOffDates';
 
-// Someone is away: the days, which of their jobs, and who does each of them (docs/chore-walkthroughs/large-families/
-// implementation-plan.md, "6. Time off that covers only the days off").
+// Someone is away: the days, once or every so many weeks, which of their jobs, and who does each of them
+// (docs/chore-walkthroughs/large-families/implementation-plan.md, "6. Time off that covers only the days off" and
+// "7. Repeating time off").
 
 interface Opening {
     /** Someone's own, from their page in Settings. */
@@ -90,7 +99,7 @@ function LoadTimeOff({ close, ...opening }: Opening & { close: () => void }) {
     const family = useFamilyMembers();
     const day = useFamilyDay();
     if ([chores, routines, saved, family, day].some((read) => read.isLoading)) return <p className="text-sm text-muted-foreground">Loading…</p>;
-    return <Editor opening={opening} chores={chores.data} routines={routines.data} saved={saved.data} family={family.data} today={day.today} close={close} />;
+    return <Editor opening={opening} chores={chores.data} routines={routines.data} saved={saved.data} family={family.data} today={day.today} schedule={day.schedule} close={close} />;
 }
 
 const short = (day: Day, today: Day) => dayName(day, 'short', { today });
@@ -101,10 +110,8 @@ const isPassedOn = (cover: TimeOffCover) => cover.kind === 'rotation' || (cover.
 
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-interface Draft extends Choices {
+interface Draft extends Choices, DatesDraft {
     id: string | undefined;
-    firstDay: Day;
-    returnDay: Day;
     owesTurns: boolean;
     coverPast: boolean;
     takeBack: ReadonlySet<string>;
@@ -117,18 +124,25 @@ interface EditorProps {
     saved: SavedTimeOff[];
     family: FamilyMember[];
     today: Day;
+    schedule: SharedScheduleSettings;
     close: () => void;
 }
 
-function Editor({ opening, chores, routines, saved, family, today, close }: EditorProps) {
+/** What is about to go: all of a time off, or the days of one that repeats from today on. */
+type Ending = 'stop' | 'all';
+
+function Editor({ opening, chores, routines, saved, family, today, schedule, close }: EditorProps) {
+    const morning = useMemo(() => morningChores(chores, schedule), [chores, schedule]);
+    /** The jobs of one that repeats are those from today on, since one can run for years. */
+    const jobsFrom = (dates: Pick<SavedTimeOff, 'firstDay' | 'repeatWeeks'>) => (dates.repeatWeeks && dates.firstDay < today ? today : dates.firstDay);
     const draftOf = (entry: SavedTimeOff | undefined, memberId: string): Draft => {
         const rest = { coverPast: false, takeBack: new Set<string>() };
-        if (entry) return { ...choicesOf(entry, chores, jobsDuring(withoutTimeOff(chores, entry.id), routines, memberId, entry.firstDay, entry.returnDay)), ...rest, id: entry.id, firstDay: entry.firstDay, returnDay: entry.returnDay, owesTurns: entry.owesFrom !== null };
+        if (entry) return { ...choicesOf(entry, chores, jobsDuring(withoutTimeOff(chores, entry.id), routines, memberId, entry, morning, jobsFrom(entry))), ...rest, ...enteredAs(entry), id: entry.id, owesTurns: entry.owesFrom !== null };
         const chosen = chores.find((chore) => chore.id === opening.choreId);
         const one = chosen && assignedDuring(chosen).includes(memberId);
         const first = opening.day ?? today;
         const left = new Set(one ? chores.map((chore) => chore.id).filter((id) => id !== chosen.id) : []);
-        return { ...rest, id: undefined, firstDay: first, returnDay: addDays(first, 1), left, coverBy: undefined, turns: { kind: 'rotation' }, own: new Map(), owesTurns: false };
+        return { ...rest, ...enteredAs({ firstDay: first, returnDay: addDays(first, 1), repeatWeeks: null, daysHere: [], lastDay: null, fromAfternoon: false }), id: undefined, left, coverBy: undefined, turns: { kind: 'rotation' }, own: new Map(), owesTurns: false };
     };
     const opened = saved.find((entry) => entry.id === opening.timeOffId);
     const theirs = chores.find((chore) => chore.id === opening.choreId);
@@ -136,8 +150,8 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
     const people = opening.memberId ? family.filter((member) => member.id === opening.memberId) : assigned.length > 0 ? family.filter((member) => assigned.includes(member.id)) : family;
 
     const [memberId, setMemberId] = useState(opened?.memberId ?? people[0]?.id ?? '');
-    const [draft, setDraft] = useState(() => draftOf(opened, memberId));
-    const [ending, setEnding] = useState(false);
+    const [entered, setDraft] = useState(() => draftOf(opened, memberId));
+    const [ending, setEnding] = useState<Ending | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const change = (part: Partial<Draft>) => {
@@ -145,31 +159,44 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
         setError('');
     };
 
-    const { firstDay, returnDay } = draft;
-    const valid = isDay(firstDay) && isDay(returnDay) && firstDay < returnDay;
-    const previous = saved.find((entry) => entry.id === draft.id);
+    // What only they do is skipped when they are away again and again, until someone is chosen for it.
+    const draft = useMemo<Draft>(() => (entered.repeatWeeks && entered.coverBy === undefined ? { ...entered, coverBy: null } : entered), [entered]);
     const nameOf = (id: string) => family.find((member) => member.id === id)?.name || 'someone';
     const name = nameOf(memberId);
+    const dates = useMemo(() => datesOf(draft), [draft]);
+    const { firstDay, returnDay } = dates;
+    const problem = problemWith(draft, name, today);
+    const valid = problem === null;
+    const previous = saved.find((entry) => entry.id === draft.id);
     const entries = saved.filter((entry) => entry.memberId === memberId).reverse();
 
     // The jobs they would have on these days, as though this time off were not there.
     const without = useMemo(() => (draft.id ? withoutTimeOff(chores, draft.id) : chores), [chores, draft.id]);
-    const lines = useMemo(() => (valid ? jobsDuring(without, routines, memberId, firstDay, returnDay) : []), [valid, without, routines, memberId, firstDay, returnDay]);
+    const listed = jobsFrom(dates);
+    const lines = useMemo(() => (valid ? jobsDuring(without, routines, memberId, dates, morning, listed) : []), [valid, without, routines, memberId, dates, morning, listed]);
     const alike = useMemo(() => sameTitleLines(chores, new Map(family.map((member) => [member.id, member.name])), today), [chores, family, today]);
 
+    // The days that are shown: all of them, or for one that repeats, the first time round and any already over.
     const from = previous && previous.firstDay < firstDay ? previous.firstDay : firstDay;
     const until = previous && previous.returnDay > returnDay ? previous.returnDay : returnDay;
-    const marks = useChoreCompletionsBetween(valid ? from : today, valid ? until : today);
+    const cycle = Math.max(dates.repeatWeeks ?? 0, previous?.repeatWeeks ?? 0) * 7;
+    const shownTo = cycle > 0 ? addDays(from > today ? from : today, cycle - 1) : addDays(until, -1);
+    // A day ahead can have been done early.
+    const marks = useChoreCompletionsBetween(valid ? from : today, valid ? (cycle > 0 ? addDays(shownTo, 366) : until) : today);
     const paid = usePaidPeriodsFrom(valid ? from : today);
 
     const everyChore = draft.left.size === 0;
-    const jobs = useMemo(() => jobsOf(lines, draft), [lines, draft]);
+    const jobs = useMemo(() => {
+        // A job of one that repeats can be over, and not listed: it keeps the cover its days had.
+        const isListed = new Set(lines.flatMap((line) => line.chores.map((chore) => chore.id)));
+        const over = previous?.repeatWeeks ? previous.jobs.filter((job) => !isListed.has(job.choreId) && !draft.left.has(job.choreId)) : [];
+        return [...jobsOf(lines, draft), ...over];
+    }, [lines, draft, previous]);
     const proposal = useMemo<TimeOffChange>(
         () => ({
             ...(draft.id && { id: draft.id }),
             memberId,
-            firstDay,
-            returnDay,
+            ...dates,
             everyChore,
             coverBy: draft.coverBy ?? null,
             owesTurns: draft.owesTurns,
@@ -177,14 +204,14 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
             takeBack: Array.from(draft.takeBack),
             jobs,
         }),
-        [draft, memberId, firstDay, returnDay, everyChore, jobs]
+        [draft, memberId, dates, everyChore, jobs]
     );
-    const next = useMemo(
-        () => (!valid ? chores : ending && draft.id ? without : withTimeOff(chores, proposal, { today, completions: marks.data })),
-        [valid, ending, draft.id, without, chores, proposal, today, marks.data]
-    );
+    const next = useMemo(() => {
+        if (ending && draft.id) return ending === 'all' ? without : withoutTimeOff(chores, draft.id, today);
+        return valid ? withTimeOff(chores, proposal, { today, completions: marks.data, morning }) : chores;
+    }, [valid, ending, draft.id, without, chores, proposal, today, marks.data, morning]);
     // Turns given back come after the days off.
-    const through = draft.owesTurns ? addDays(until, 62) : addDays(until, -1);
+    const through = draft.owesTurns ? addDays(shownTo, 62) : shownTo;
     const days = useMemo(() => (valid ? movedDays(chores, next, routines, from, through) : []), [valid, chores, next, routines, from, through]);
     const weights = useMemo(() => (valid ? weightMoved(chores, next, from, through) : new Map<string, number>()), [valid, chores, next, from, through]);
     const corrected = useMemo(() => {
@@ -192,20 +219,30 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
         return Array.from(new Map(moved.map((period) => [`${period.memberId}:${period.periodStart}`, period])).values());
     }, [chores, next, paid.data, marks.data]);
 
-    const done = useMemo(() => (valid && !ending ? doneWhileOff(chores, proposal, marks.data) : []), [valid, ending, chores, proposal, marks.data]);
+    const done = useMemo(() => {
+        const all = valid && !ending ? doneWhileOff(chores, proposal, { completions: marks.data, morning }) : [];
+        // Of one that has been repeating, only those not asked about before.
+        return previous?.repeatWeeks ? all.filter((each) => !isDayOff({ ...previous, aDayLater: previous.fromAfternoon && morning.has(each.choreId) }, each.dateDue)) : all;
+    }, [valid, ending, chores, proposal, marks.data, morning, previous]);
     const included = lines.filter((line) => isIncluded(line, draft));
     const waiting = included.some((line) => needsCover(line, draft));
     const passesTurns = included.some((line) => line.group === 'rotation' && coverOf(line, draft).kind !== 'none');
-    const standIns = family.filter(
-        (member) => member.id !== memberId && !saved.some((entry) => entry.id !== draft.id && entry.memberId === member.id && entry.everyChore && entry.firstDay < returnDay && firstDay < entry.returnDay)
-    );
+    // Someone away for one stretch of it can still stand in for the rest of one that repeats.
+    const isAwayToo = (entry: SavedTimeOff) => (dates.repeatWeeks ? entry.repeatWeeks !== null && overlaps(entry, dates, listed) : hasDayOff(entry, firstDay, addDays(returnDay, -1)));
+    const standIns = family.filter((member) => member.id !== memberId && !(valid && saved.some((entry) => entry.id !== draft.id && entry.memberId === member.id && entry.everyChore && isAwayToo(entry))));
+    const last = previous ? lastDayOff(previous) : null;
+    /** It has been repeating, and would go on. */
+    const canStop = Boolean(previous?.repeatWeeks) && previous!.firstDay < today && (last === null || last >= today);
+
+    /** Its weeks are being moved, and some of them are over. */
+    const movesPast = canStop && valid && !ending && !sameDays(previous!, dates);
 
     if (!memberId) return <p className="text-sm">Assign someone to this chore first.</p>;
 
     const save = async () => {
         setBusy(true);
         try {
-            if (ending && draft.id) await cancelTimeOff(draft.id);
+            if (ending && draft.id) await cancelTimeOff(draft.id, ending === 'stop' ? today : undefined);
             else await saveTimeOff(proposal, today);
             close();
         } catch (problem) {
@@ -216,12 +253,12 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
     const choose = (id: string) => {
         setMemberId(id);
         setDraft(draftOf(undefined, id));
-        setEnding(false);
+        setEnding(null);
         setError('');
     };
     const load = (id: string) => {
         setDraft(draftOf(saved.find((entry) => entry.id === id), memberId));
-        setEnding(false);
+        setEnding(null);
         setError('');
     };
 
@@ -245,7 +282,7 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
                             <option value="">New time off</option>
                             {entries.map((entry) => (
                                 <option key={entry.id} value={entry.id}>
-                                    {short(entry.firstDay, today)} to {short(addDays(entry.returnDay, -1), today)}
+                                    {daysOffText(entry, today)}
                                 </option>
                             ))}
                         </select>
@@ -253,31 +290,37 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
                 ) : null}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                    <Label htmlFor="time-off-first">First day off</Label>
-                    <Input
-                        id="time-off-first"
-                        type="date"
-                        value={firstDay}
-                        disabled={ending}
-                        onChange={(event) => {
-                            const day = event.target.value;
-                            change({ firstDay: day, ...(isDay(day) && isDay(returnDay) && returnDay <= day && { returnDay: addDays(day, 1) }) });
-                        }}
-                    />
-                </div>
-                <div className="space-y-1.5">
-                    <Label htmlFor="time-off-back">Back on</Label>
-                    <Input id="time-off-back" type="date" value={returnDay} disabled={ending} onChange={(event) => change({ returnDay: event.target.value })} />
-                </div>
-            </div>
-
-            {!valid ? (
-                <p role="status" className="rounded-lg bg-muted px-3 py-2">
-                    The day {name} is back must come after the first day off.
+            <TimeOffDates draft={draft} change={change} name={name} disabled={ending !== null} />
+            {movesPast ? (
+                <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950">
+                    The days before today change too. To change only what is ahead, choose Remove…, stop this one from today, and add a new one.
                 </p>
-            ) : ending ? null : (
+            ) : null}
+
+            {ending ? (
+                canStop ? (
+                    <RadioGroup value={ending} onValueChange={(value) => setEnding(value as Ending)} aria-label="What to remove" className="gap-3 rounded-lg border p-3">
+                        {(
+                            [
+                                ['stop', 'Stop from today', 'The days before today stay as they were.'],
+                                ['all', 'Remove all of it', `Every day goes back to ${name}, the days before today too.`],
+                            ] as const
+                        ).map(([value, label, note]) => (
+                            <div key={value} className="flex items-start gap-2.5">
+                                <RadioGroupItem id={`time-off-${value}`} value={value} className="mt-0.5" />
+                                <div>
+                                    <Label htmlFor={`time-off-${value}`}>{label}</Label>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </RadioGroup>
+                ) : null
+            ) : problem ? (
+                <p role="status" className="rounded-lg bg-muted px-3 py-2">
+                    {problem}
+                </p>
+            ) : (
                 <Jobs lines={lines} draft={draft} change={change} name={name} standIns={standIns} nameOf={nameOf} alike={alike} chores={chores} />
             )}
 
@@ -302,7 +345,17 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
                 />
             ) : null}
 
-            {valid ? <Preview days={days} weights={weights} corrected={corrected} name={name} nameOf={nameOf} today={today} /> : null}
+            {valid ? (
+                <Preview
+                    days={days}
+                    weights={weights}
+                    corrected={corrected}
+                    name={name}
+                    nameOf={nameOf}
+                    today={today}
+                    again={!ending && dates.repeatWeeks && (!dates.lastDay || dates.lastDay > shownTo) ? `After that, the same ${everyWeeks(dates.repeatWeeks)}.` : null}
+                />
+            ) : null}
 
             {error ? (
                 <p role="alert" className="text-destructive">
@@ -313,17 +366,17 @@ function Editor({ opening, chores, routines, saved, family, today, close }: Edit
                 {waiting && valid && !ending ? <p className="mr-auto text-amber-800">Choose who covers what only {name} does.</p> : null}
                 {ending ? (
                     <>
-                        <Button type="button" variant="outline" onClick={() => setEnding(false)}>
+                        <Button type="button" variant="outline" onClick={() => setEnding(null)}>
                             Keep it
                         </Button>
                         <Button type="button" variant="destructive" disabled={busy} onClick={save}>
-                            Remove time off
+                            {ending === 'stop' ? 'Stop from today' : 'Remove time off'}
                         </Button>
                     </>
                 ) : (
                     <>
                         {draft.id ? (
-                            <Button type="button" variant="outline" onClick={() => setEnding(true)}>
+                            <Button type="button" variant="outline" onClick={() => setEnding(canStop ? 'stop' : 'all')}>
                                 Remove…
                             </Button>
                         ) : null}
@@ -544,9 +597,11 @@ interface PreviewProps {
     name: string;
     nameOf: (id: string) => string;
     today: Day;
+    /** What follows the days shown, for one that repeats. */
+    again: string | null;
 }
 
-function Preview({ days, weights, corrected, name, nameOf, today }: PreviewProps) {
+function Preview({ days, weights, corrected, name, nameOf, today, again }: PreviewProps) {
     const names = (ids: readonly string[]) => ids.map(nameOf).join(', ') || 'Nobody';
     return (
         <section aria-label="What changes" className="space-y-3 rounded-lg bg-muted p-3">
@@ -574,9 +629,10 @@ function Preview({ days, weights, corrected, name, nameOf, today }: PreviewProps
                     </li>
                 ))}
             </ul>
+            {again ? <p>{again}</p> : null}
             {weights.size > 0 ? (
                 <div className="border-t pt-3">
-                    <h4 className="font-medium">Pay</h4>
+                    <h4 className="font-medium">{again ? 'Pay on these days' : 'Pay'}</h4>
                     <p className="mt-0.5">
                         {Array.from(weights)
                             .sort(([, left], [, right]) => left - right)

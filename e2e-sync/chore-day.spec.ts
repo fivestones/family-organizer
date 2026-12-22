@@ -466,6 +466,57 @@ test('a day with everyone away says so, and naming who covers puts the job on th
     await expect(chore(page, DISHES)).toContainText('Eli');
 });
 
+test('time away that repeats is entered once in Settings, and says itself wherever it matters', async ({ page }) => {
+    // A Friday, and Eli is at his dad's from this afternoon, every other week.
+    await page.clock.setFixedTime(new Date('2026-11-06T12:00:00Z'));
+    await open(page);
+    await signInAs(page, 'Dana', '2468');
+    await openSettingsFromNav(page);
+    await page.getByTestId('settings').getByRole('button', { name: /Eli.*XP today/ }).click();
+    const card = page.getByRole('region', { name: 'Time away' });
+    await expect(card).toContainText('Eli has no time away planned.');
+    await card.getByRole('button', { name: 'Add time away' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Time off', exact: true });
+    await dialog.getByLabel('Repeats').selectOption({ label: 'Every other week' });
+    await expect(dialog.getByLabel('Back on')).toHaveValue('2026-11-13');
+    await dialog.getByRole('switch', { name: 'Eli leaves and comes back in the afternoon' }).click();
+    await expect(dialog.getByRole('region', { name: 'What changes' })).toContainText('After that, the same every other week.');
+    await dialog.getByRole('button', { name: 'Save time off' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(card.getByRole('button', { name: /^Fri to Thu every other week/ })).toBeVisible();
+    await expect.poll(() => query('SELECT first_day::text, return_day::text, repeat_weeks, from_afternoon, every_chore FROM time_off')).toEqual([
+        { first_day: '2026-11-06', return_day: '2026-11-13', repeat_weeks: 2, from_afternoon: true, every_chore: true },
+    ]);
+
+    // The day list: his part of the dishes is off it, and his row says when he is back.
+    await openChores(page);
+    const row = page.getByRole('button', { name: /Eli/ }).filter({ hasText: 'XP today' }).filter({ visible: true });
+    await expect(row).toContainText('Away until Fri, Nov 13');
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+
+    // The form of a new job says it too.
+    await page.getByRole('button', { name: /Add Chore/ }).filter({ visible: true }).first().click();
+    const form = page.getByRole('dialog');
+    await form.getByRole('button', { name: 'Eli', exact: true }).click();
+    await expect(form).toContainText('Eli is away every other week from Friday. Nobody covers this then.');
+    await page.keyboard.press('Escape');
+    await expect(form).toHaveCount(0);
+
+    // A week on he is home, and the week after that he is away again.
+    for (let i = 0; i < 7; i += 1) await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(2);
+    await expect(row).not.toContainText('Away');
+    for (let i = 0; i < 7; i += 1) await page.getByRole('button', { name: 'Next day' }).click();
+    await expect(chore(page, DISHES).locator('button[aria-pressed]:visible')).toHaveCount(1);
+    await expect(row).toContainText('Away until Fri, Nov 27');
+
+    // The login picker is about today.
+    await page.getByTestId('person-button').click();
+    await page.getByTestId('switch-user').click();
+    await expect(page.getByTestId('person-option').filter({ hasText: 'Eli' })).toContainText('Away until Fri, Nov 13');
+    await expect(page.getByTestId('person-option').filter({ hasText: 'Fay' })).not.toContainText('Away');
+});
+
 test('family review distinguishes missed work and records both joint participants once', async ({page})=>{
     await query("INSERT INTO chore_completions (id,chore_id,completed_by,date_due,not_done) VALUES (gen_random_uuid(),$1,$2,'2026-11-09',true)",[DISHES,ELI]);
     await page.clock.setFixedTime(new Date('2026-11-09T12:00:00Z'));

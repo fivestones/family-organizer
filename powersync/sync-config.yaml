@@ -30,7 +30,10 @@ streams:
         SELECT chore_id || '.' || effective_from AS id, chore_id, effective_from, start_date, rrule, is_ended, assignee_ids, rotation_type,
         starts_with, is_joint, is_up_for_grabs, reward_type, weight, reward_amount, reward_currency, changed_by, changed_at
         FROM chore_versions
-      - SELECT id, family_member_id, first_day, return_day, every_chore, cover_by, owes_from, created_by, created_at FROM time_off
+      - >-
+        SELECT id, family_member_id, first_day, return_day, every_chore, cover_by, owes_from, repeat_weeks, days_here, last_day,
+        from_afternoon, created_by, created_at
+        FROM time_off
       - SELECT time_off_id || '.' || chore_id AS id, time_off_id, chore_id, cover, cover_by, days FROM time_off_jobs
       - SELECT id, chore_id, completed_by, marked_by, date_due, completed_at, not_done, allowance_awarded FROM chore_completions
       - SELECT id, name, on_step_overrun, sort_order, created_at FROM routines

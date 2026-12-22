@@ -113,6 +113,11 @@ export interface TimeOffTable {
     every_chore: Generated<boolean>;
     cover_by: string | null;
     owes_from: Day | null;
+    repeat_weeks: number | null;
+    /** Of the first cycle. */
+    days_here: Generated<Day[]>;
+    last_day: Day | null;
+    from_afternoon: Generated<boolean>;
     created_by: string | null;
     created_at: InstantWithDefault;
 }
@@ -987,7 +992,7 @@ export const DATABASE_COLUMNS = {
     },
     time_off: {
         id: true, family_member_id: true, first_day: true, return_day: true, every_chore: true, cover_by: true, owes_from: true,
-        created_by: true, created_at: true,
+        repeat_weeks: true, days_here: true, last_day: true, from_afternoon: true, created_by: true, created_at: true,
     },
     time_off_jobs: { time_off_id: true, chore_id: true, cover: true, cover_by: true, days: true },
     chore_completions: { id: true, chore_id: true, completed_by: true, marked_by: true, date_due: true, completed_at: true, not_done: true, allowance_awarded: true },

@@ -34,6 +34,7 @@ Decided while planning. These are easy to change if David disagrees:
 - **A main currency in Settings** (section 1). The money forms need one family default, and nothing stores one today.
 - **An edit can also start on a future day**, and it carries through changes already planned after it (section 5, steps 3 and 4).
 - **A new job added during someone's repeating time away** follows that time off's own default (section 7, step 1).
+- **An afternoon changeover is a switch on a repeating time off** (section 7, step 1). Without it, a Friday-to-Friday week would give a child who leaves after school none of Friday morning's jobs, and one who arrives after school all of them.
 
 ## 1. Money in the family's currency
 
@@ -246,7 +247,9 @@ Start with [time-off.ts](../../../packages/data/src/chores/time-off.ts), [TimeOf
 
 With repeating time off, custody jobs become plain daily jobs.
 
-1. **Repeat a time off.** Add a repeat to `time_off`: every 1 to 4 weeks, with an optional last date. Also add a scope: "All their jobs, including new ones", or the jobs chosen. A job added later takes the time off's own cover from section 6, which starts on "Nobody, skip it" for a job only they do. The new job's form says so: "Liam is away every other week from Friday. Nobody covers this then", with a link to change it. For a child who visits, add the inverse: "Only here on", for example alternate weekends from Friday and every Wednesday night. It is stored as the gaps between those stays.
+1. **Repeat a time off.** Add a repeat to `time_off`: every 1 to 4 weeks, with an optional last date. Also add a scope: "All their jobs, including new ones", or the jobs chosen. A job added later takes the time off's own cover from section 6, which starts on "Nobody, skip it" for a job only they do. The new job's form says so: "Liam is away every other week from Friday. Nobody covers this then", with a link to change it. For a child who visits, add the inverse: "Only here on", for example alternate weekends from Friday and every Wednesday night. The days they are here are stored, so the form opens again as it was filled in, and every other day of the cycle is a day off.
+   - **An afternoon changeover.** A child who leaves on Friday after school still does that morning's jobs, and one who comes back on Friday after school does not. A switch, "Liam leaves and comes back in the afternoon", makes each job due by noon go by the day before. It starts off.
+   - **Stopping it.** "Remove…" on one that has been repeating offers "Stop from today", which leaves the days before as they were, or taking all of it away.
 2. **One place to set it.** The member's card in Settings gets "Time away", listing one-off and repeating entries. The time-off dialog gets "Repeats", using section 6's cover choices. Cover applies to every repeat.
 3. **Say who is away.** The day list's person row and the login picker show "Away until Fri, Mar 19".
 4. **Everything follows it.** The day list, routines, calendar, dashboard, countdown, XP and pay all read the same resolved assignments, as 7.7C.7 already requires.
@@ -527,3 +530,29 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 *Two results to know about.* In the Kesslers' three sick days, 6 jobs have no one free, because three or four of the four children on a rotation were away at once. And Francis and Lucy each gain 1 weight from Thomas's camp, on the Sunday it was entered, because that day was not over.
 
 *Checks.* The import rehearsal passed on the latest export. Tests cover everyone away, a block holder leaving and returning, overlapping time off, a stand-in who is away, turns owed, a change to the job inside the dates, removing a time off, two devices, no network, a member who leaves the family, and corrections after payday. A test converts time off in the old shape. The new browser test enters time off with no network, finds the day with no one, names a stand-in and checks the job off as them. It found two faults the component tests had missed, both fixed: reopening a time off for chosen jobs ignored a new choice of who takes the turns, and the details of a chore that time off took off the list came back open with it. The chore, day list, allowance, routine, task series, countdown, dashboard and calendar specs passed in Chromium, Firefox and WebKit.
+
+**Section 7 · Repeating time off** (December 22, 2026). Step 1 gained the afternoon changeover and "Stop from today" as it was built.
+
+*Which days are off* is worked out in one place, [away.ts](../../../packages/data/src/chores/away.ts), and the day list, routines, pay, XP, calendar, dashboard and countdown all read it through the same assignments as before. A repeat is one row, however many years it runs. Nothing is written for the weeks ahead.
+
+*The afternoon changeover* was not in the plan. The Hayes–Tran children change over at 3:30, so whole days alone would have been wrong on every changeover morning. A job counts as the morning's when its window or time ends by noon, or when it is timed against another job or marker that does. A job at any time of day goes by the day itself.
+
+*The form.* "Repeats" sits under the dates. It starts at a week away, with nobody to cover the jobs only that person does. "Only here on some days" shows a button for each day of the cycle. The preview shows the days up to the end of the first cycle and says the same follows. Someone can stand in unless their own repeating time away ever falls on the same days.
+
+*Changing the weeks of one already repeating* changes the weeks behind it too, and the form says so. To change only what is ahead, stop it from today and add a new one.
+
+*The Hayes–Tran family, entered again.* Their first 53 jobs become 47, all of them plain daily or weekly jobs, with five children's repeating time away. The second set of jobs that Jack and Josh had for the other weeks is gone: they are stand-ins instead. Three repeats for a single job keep Jack's mopping, and Jack's and Josh's paid mowing, to the weeks those belong in.
+
+| | Result |
+| --- | --- |
+| Day lists the same as the family meant them, by who is in the house | 42 of 42 days, 765 job-days |
+| Routine steps for a child who was not there | 0 |
+| Jack's weight in each two-week period | 106, as the family meant |
+| Every other child's weight in each period | as the family meant |
+
+*What that comparison leaves out.* It follows their usual pattern: the jobs they began with, and none of what came up along the way, such as sick days, the Easter visit, a swapped Wednesday and the school holidays. School breaks are in the [idea backlog](../../organized-aspirational-features.md#chores-scheduling-and-chore-views).
+
+*What is left.* A repeat has no exceptions. A child who is home for a day in the middle of an away week cannot be given that one day back without stopping the repeat and starting it again.
+
+
+*Checks.* The import rehearsal passed on the latest export. Tests cover weekly to four-weekly repeats, visits, the last day, a restart, the afternoon changeover with jobs timed against others, overlaps between two people away, stopping from a day, two devices, no network, old time off carried through the migration, and pay. The new browser test enters an every-other-week absence in Settings and finds it on the day list, in the job form, in the login picker and two weeks on. It passed with the chore, chore setup, day list, allowance, routine, task series, countdown, dashboard, calendar and first-parent specs in Chromium, Firefox and WebKit (163 passed, 2 skipped in WebKit, as before), and so did all 2,819 unit, component and integration tests. The Hayes–Tran comparison above is a calculation from the walkthrough's own data, not a run through the screens; that is section 11's.

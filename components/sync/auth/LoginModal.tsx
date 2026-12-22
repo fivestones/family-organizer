@@ -13,7 +13,9 @@ import { Label } from '@/components/ui/label';
 import { Loader2, ArrowLeft } from 'lucide-react';
 import { useSession } from '@/components/sync/session';
 import { useToast } from '@/components/ui/use-toast';
-import { useFamilyMembers } from '@/lib/data';
+import { useFamilyMembers, useTimeOff } from '@/lib/data';
+import { awayText } from '@/components/sync/chores/time-off-text';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { getPhotoUrl } from '@/lib/photo-urls';
 import { setRememberedOnThisBrowser } from './sign-in-timing';
 
@@ -42,6 +44,8 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
     const [parentSharedDevice, setParentSharedDevice] = useState(true);
     const { data: familyMembers, isLoading: isLoadingMembers, error: membersReadError } = useFamilyMembers();
     const membersError = membersReadError?.message ?? '';
+    const { today } = useFamilyDay();
+    const { data: timeOff } = useTimeOff({ enabled: isOpen });
 
     useEffect(() => {
         if (!isOpen) return;
@@ -132,24 +136,28 @@ export function LoginModal({ isOpen, onClose }: LoginModalProps) {
                     <div className="py-4">
                         {!selectedMemberId ? (
                             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-                                {familyMembers.map((member) => (
-                                    <button
-                                        key={member.id}
-                                        data-testid="person-option"
-                                        data-member-id={member.id}
-                                        onClick={() => handleMemberSelect(member.id)}
-                                        className="flex flex-col items-center rounded-lg p-4 transition-colors hover:bg-muted/50 focus:outline-none focus:ring-2 focus:ring-primary"
-                                    >
-                                        <Avatar className="mb-2 h-20 w-20 border-2 border-transparent hover:border-primary">
-                                            <AvatarImage src={getPhotoUrl(member.photoUrls ?? undefined, '320')} />
-                                            <AvatarFallback className="text-xl">{member.name.charAt(0)}</AvatarFallback>
-                                        </Avatar>
-                                        <span className="text-center text-sm font-medium">{member.name}</span>
-                                        <span className="mt-1 text-center text-xs text-muted-foreground">
-                                            {member.role === 'parent' ? 'Parent' : member.hasPin ? 'PIN required' : 'Tap to enter'}
-                                        </span>
-                                    </button>
-                                ))}
+                                {familyMembers.map((member) => {
+                                    const away = awayText(timeOff, member.id, today, today);
+                                    return (
+                                        <button
+                                            key={member.id}
+                                            data-testid="person-option"
+                                            data-member-id={member.id}
+                                            onClick={() => handleMemberSelect(member.id)}
+                                            className="flex flex-col items-center rounded-lg p-4 transition-colors hover:bg-muted/50 focus:outline-none focus:ring-2 focus:ring-primary"
+                                        >
+                                            <Avatar className="mb-2 h-20 w-20 border-2 border-transparent hover:border-primary">
+                                                <AvatarImage src={getPhotoUrl(member.photoUrls ?? undefined, '320')} />
+                                                <AvatarFallback className="text-xl">{member.name.charAt(0)}</AvatarFallback>
+                                            </Avatar>
+                                            <span className="text-center text-sm font-medium">{member.name}</span>
+                                            <span className="mt-1 text-center text-xs text-muted-foreground">
+                                                {member.role === 'parent' ? 'Parent' : member.hasPin ? 'PIN required' : 'Tap to enter'}
+                                            </span>
+                                            {away ? <span className="mt-0.5 text-center text-xs font-medium">{away}</span> : null}
+                                        </button>
+                                    );
+                                })}
                             </div>
                         ) : (
                             <div className="space-y-4">

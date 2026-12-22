@@ -1,10 +1,11 @@
 import 'server-only';
 
 import type { Selectable, Transaction } from 'kysely';
-import { toChores, toCompletion } from '@family-organizer/data/powersync/chore-rows';
+import { morningIn, toChores, toCompletion } from '@family-organizer/data/powersync/chore-rows';
 import type { AllowanceTerms, Payday } from '@family-organizer/data/chores/payday';
 import { readSettlementLedgerKey, type BasePart, type PeriodEvidence, type RewardPayment, type Settlement, type SettlementItem, type UnitAmounts } from '@family-organizer/data/chores/settlement';
 import type { Chore, Day } from '@family-organizer/data/chores/types';
+import { SETTING_DEFINITIONS } from '@family-organizer/data/settings/definitions';
 import type { AllowanceSettlementsTable, Database } from '@/db/types';
 
 // What a settlement of one member's allowance period is worked out from, read from Postgres in the transaction
@@ -21,11 +22,18 @@ function asDeviceRow<Row extends Record<string, unknown>>(row: Row): any {
 
 /** Every chore, with its versions and everyone's time off. */
 export async function readChoresForSettlement(trx: Trx): Promise<Chore[]> {
-    const chores = await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute();
+    const chores = (await trx.selectFrom('chores').selectAll().orderBy('sort_order').orderBy('id').execute()).map(asDeviceRow);
     const versions = await trx.selectFrom('chore_versions').selectAll().orderBy('effective_from').execute();
     const timeOff = await trx.selectFrom('time_off').selectAll().orderBy('id').execute();
     const jobs = await trx.selectFrom('time_off_jobs').selectAll().orderBy('time_off_id').orderBy('chore_id').execute();
-    return toChores({ chores: chores.map(asDeviceRow), versions: versions.map(asDeviceRow), timeOff: timeOff.map(asDeviceRow), timeOffJobs: jobs.map(asDeviceRow) });
+    const schedule = await trx.selectFrom('settings').select('value').where('name', '=', SETTING_DEFINITIONS.householdSchedule.name).executeTakeFirst();
+    return toChores({
+        chores,
+        versions: versions.map(asDeviceRow),
+        timeOff: timeOff.map(asDeviceRow),
+        timeOffJobs: jobs.map(asDeviceRow),
+        morning: morningIn(chores, schedule && JSON.stringify(schedule.value)),
+    });
 }
 
 /** Every version of the family's payday, and of one member's terms, or everyone's. */

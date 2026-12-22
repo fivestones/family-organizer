@@ -111,7 +111,7 @@ export const POLICY = {
         key: ['id'],
         columns: {
             id: uuid, family_member_id: uuid, first_day: day, return_day: day, every_chore: boolean, cover_by: uuid, owes_from: day,
-            created_by: uuid, created_at: instant,
+            repeat_weeks: integer, days_here: { kind: 'days' }, last_day: day, from_afternoon: boolean, created_by: uuid, created_at: instant,
         },
         ...parentsWrite,
     },

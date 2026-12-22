@@ -2,7 +2,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'; // <-- Import useEffect, useState, useCallback
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import TimeOff from '../chores/TimeOff';
+import TimeAway from '../chores/TimeAway';
+import { awayText } from '../chores/time-off-text';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { PlusCircle } from 'lucide-react';
@@ -34,8 +35,10 @@ import {
     useChoreBoard,
     useFamilyMembers,
     useSetting,
+    useTimeOff,
     useUnitDefinitions,
     xpForDay,
+    type Day,
     type FamilyMember,
     type FamilyMemberChanges,
     type UnitDefinition,
@@ -79,6 +82,8 @@ interface FamilyMembersListProps {
     membersXP?: { [memberId: string]: { current: number; possible: number } };
     // When true, the list is always in edit mode with no toggle (for settings page)
     alwaysEditMode?: boolean;
+    /** The day the page shows, which each person who is away on it is marked for. */
+    day?: Day;
 }
 
 const noopSetSelectedMember = () => {};
@@ -300,6 +305,7 @@ function FamilyMembersList({
     unitDefinitions: propUnitDefs,
     membersXP: propXP,
     alwaysEditMode = false,
+    day,
 }: FamilyMembersListProps) {
     const currentUser = useCurrentMember();
     const { data: familyMembers } = useFamilyMembers();
@@ -313,6 +319,7 @@ function FamilyMembersList({
     );
     const { data: fetchedUnitDefinitions } = useUnitDefinitions({ enabled: !propUnitDefs });
     const { data: familyPhotoUrls } = useSetting('familyPhoto');
+    const { data: timeOff } = useTimeOff({ enabled: day !== undefined });
     const unitDefinitions = propUnitDefs || fetchedUnitDefinitions;
 
 
@@ -1073,6 +1080,7 @@ function FamilyMembersList({
                                     handleDeleteMember={handleDeleteMember}
                                     currentUser={currentUser}
                                     xpData={membersXP?.[member.id]}
+                                    away={day ? awayText(timeOff, member.id, day, todayKey) : null}
                                     alwaysEditMode={alwaysEditMode}
                                 />
                             );
@@ -1232,8 +1240,8 @@ function FamilyMembersList({
                         </div>
                     ) : editingMember ? (
                         <div className="space-y-4">
-                            <TimeOff memberId={editingMember.id}/>
                             <h3 className="text-xl font-semibold">{isChildSelfEdit ? 'Update Profile' : `Edit ${editingMember.name}`}</h3>
+                            <TimeAway key={editingMember.id} memberId={editingMember.id} name={editingMember.name || 'This person'} />
                             <div className="grid gap-4 py-2">
                                 {isChildSelfEdit ? (
                                     <div className="flex justify-center py-2">

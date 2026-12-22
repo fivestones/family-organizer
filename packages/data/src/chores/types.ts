@@ -63,6 +63,14 @@ export interface TimeOff {
     firstDay: Day;
     /** The first day they are back. */
     returnDay: Day;
+    /** The days come round again every so many weeks, from one to four. `null` for once. */
+    repeatWeeks: number | null;
+    /** Days of the first cycle they are here after all: someone who visits is away for the rest of it. */
+    daysHere: readonly Day[];
+    /** The last day that can be off, for one that repeats. `null` while it goes on. */
+    lastDay: Day | null;
+    /** They leave and come back in the afternoon, so their morning chores go by the day before. */
+    fromAfternoon: boolean;
     /** It is from everything they do, and from any chore given to them later. */
     everyChore: boolean;
     /** Who does what only they do. Nobody, when it is skipped. */
@@ -78,6 +86,8 @@ export interface TimeOff {
 /** A time off as it is for one chore. */
 export interface ChoreTimeOff extends Omit<TimeOff, 'coverBy' | 'jobs'> {
     cover: TimeOffCover;
+    /** Each of its days off is a day later: it is a morning chore, and they change over in the afternoon. */
+    aDayLater: boolean;
     /** Days that do not go by the cover: whoever had already done it, or nobody for a day that was over. */
     days: Readonly<Record<Day, string | null>>;
 }

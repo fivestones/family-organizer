@@ -18,6 +18,7 @@ import { household, type Household } from '@/test/utils/data-area';
 import type { TestDevice } from '@/test/utils/device';
 import { DANA, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
+import { readChoresForSettlement } from '@/lib/server/allowance-evidence';
 
 // Time off, entered on a device and carried to the server by the real upload route. Dana, Eli and Fay take turns with
 // the pans from Monday, March 9, and only Eli feeds the cat.
@@ -212,4 +213,68 @@ it('is for parents to enter, for dates that follow one another', async () => {
     await expect(saveTimeOff(away({ everyChore: false }), MONDAY)).rejects.toThrow('at least one chore');
     await home.deviceFor({ type: 'kid', familyMemberId: ELI });
     await expect(saveTimeOff(away(), MONDAY)).rejects.toThrow();
+});
+
+describe('one that repeats', () => {
+    // Eli is away from Tuesday until Friday, every week.
+    const everyWeek = (overrides: Partial<TimeOffChange> = {}) => away({ repeatWeeks: 1, coverBy: null, ...overrides });
+
+    it('reads the same on the server and on a second device, and covers a chore given to them weeks later', async () => {
+        const phone = await home.deviceFor(parent);
+        const id = await saveTimeOff(everyWeek({ jobs: [{ choreId: cat, cover: { kind: 'person', memberId: FAY } }], lastDay: addDays(MONDAY, 22) }), MONDAY);
+        const bins = await addChore({ title: 'Bins', startDate: addDays(MONDAY, 14), rrule: 'FREQ=DAILY', weight: 1, assigneeIds: [ELI] });
+        expect(await home.sync(phone)).toEqual([{ ok: true }, { ok: true }]);
+        expect(await onServer('SELECT id, first_day::text, return_day::text, repeat_weeks, days_here::text[], last_day::text, from_afternoon FROM time_off')).toEqual([
+            { id, first_day: TUESDAY, return_day: FRIDAY, repeat_weeks: 1, days_here: [], last_day: addDays(MONDAY, 22), from_afternoon: false },
+        ]);
+        const tablet = await home.deviceFor(parent);
+        for (const device of [phone, tablet]) {
+            expect(await turns(device, cat, 28)).toBe('E F F F E E E E F F F E E E E F F F E E E E F E E E E E');
+            expect((await turns(device, bins, 28)).slice(28)).toBe('E . . . E E E E . E E E E E');
+            expect(await turns(device, pans, 14)).toBe('D F F D E F D E F D F F D E');
+        }
+        const chores = await server.db.transaction().execute((trx) => readChoresForSettlement(trx));
+        const onDevice = await readChore(tablet.device.db, cat);
+        expect(chores.find((chore) => chore.id === cat)).toEqual(onDevice);
+    });
+
+    it('of someone who visits is stored as entered, and is every day but those here', async () => {
+        const device = await home.deviceFor(parent);
+        const [here, night] = [MONDAY, FRIDAY];
+        await saveTimeOff(everyWeek({ firstDay: MONDAY, returnDay: addDays(MONDAY, 7), daysHere: [here, night] }), MONDAY);
+        expect(await turns(device, cat, 14)).toBe('E . . . E . . E . . . E . .');
+        await home.sync(device);
+        expect(await onServer('SELECT days_here::text[] FROM time_off')).toEqual([{ days_here: [here, night] }]);
+    });
+
+    it('goes by the day before for a morning chore, on the server too', async () => {
+        const device = await home.deviceFor(parent);
+        await updateChore(cat, { timing: { mode: 'before_time', time: '08:00' } }, MONDAY);
+        await saveTimeOff(everyWeek({ fromAfternoon: true, coverBy: FAY }), MONDAY);
+        // Tuesday's breakfast is his, before he goes, and Friday's is not, since he comes home after it.
+        expect(await turns(device, cat)).toBe('E E F F F E E');
+        expect(await turns(device, pans)).toBe('D F F D E F D');
+        await home.sync(device);
+        const chores = await server.db.transaction().execute((trx) => readChoresForSettlement(trx));
+        expect(chores.find((chore) => chore.id === cat)).toEqual(await readChore(device.device.db, cat));
+    });
+
+    it('can be stopped, which leaves what is over, or taken away', async () => {
+        const device = await home.deviceFor(parent, { now: `${addDays(MONDAY, 9)}T08:00:00.000Z` });
+        const id = await saveTimeOff(everyWeek({ coverBy: FAY }), MONDAY);
+        await cancelTimeOff(id, addDays(MONDAY, 9));
+        expect(await turns(device, cat, 21)).toBe('E F F F E E E E F E E E E E E E E E E E E');
+        await home.sync(device);
+        expect(await onServer('SELECT last_day::text FROM time_off')).toEqual([{ last_day: addDays(MONDAY, 8) }]);
+        await cancelTimeOff(id);
+        expect(await turns(device, cat, 9)).toBe('E E E E E E E E E');
+        await home.sync(device);
+        expect(await onServer('SELECT * FROM time_off')).toEqual([]);
+    });
+
+    it('is refused when they are never here, or when it ends before it begins', async () => {
+        await home.deviceFor(parent);
+        await expect(saveTimeOff(everyWeek({ returnDay: addDays(TUESDAY, 7) }), MONDAY)).rejects.toThrow('at least one day before it comes round again');
+        await expect(saveTimeOff(everyWeek({ lastDay: MONDAY }), MONDAY)).rejects.toThrow('last day');
+    });
 });

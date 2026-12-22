@@ -12,7 +12,7 @@ import { useLiveRead } from './live';
 import { ensureInsert, ensureUpdate, mutate } from './mutate';
 import type { ClientDatabase } from './schema';
 import { all, first, fromJson, run, sqlFor, type Reader, type Writer } from './sql';
-import { toChores, toCompletion, type RawChores } from './chore-rows';
+import { morningIn, toChores, toCompletion, type RawChores } from './chore-rows';
 
 export { toChores, toCompletion };
 
@@ -23,7 +23,7 @@ interface RawChoreDay extends RawChores {
 }
 
 /** The tables a chore is read from. */
-export const CHORE_TABLES = ['chores', 'chore_versions', 'time_off', 'time_off_jobs'] as const;
+export const CHORE_TABLES = ['chores', 'chore_versions', 'time_off', 'time_off_jobs', 'settings'] as const;
 
 /** Every chore with its versions and everyone's time off, in the family's order; or one. */
 export async function readChores(reader: Reader, choreId?: string): Promise<RawChores> {
@@ -35,12 +35,20 @@ export async function readChores(reader: Reader, choreId?: string): Promise<RawC
         versions = versions.where('chore_id', '=', choreId);
         timeOffJobs = timeOffJobs.where('chore_id', '=', choreId);
     }
+    const timeOff = await all(reader, sqlFor.selectFrom('time_off').selectAll().orderBy('id'));
     return {
         chores: await all(reader, chores),
         versions: await all(reader, versions),
-        timeOff: await all(reader, sqlFor.selectFrom('time_off').selectAll().orderBy('id')),
+        timeOff,
         timeOffJobs: await all(reader, timeOffJobs),
+        morning: timeOff.some((off) => off.from_afternoon) ? await readMorning(reader) : [],
     };
+}
+
+/** The chores that belong to the morning. It takes every chore to say, because one can be timed against another. */
+export async function readMorning(reader: Reader): Promise<string[]> {
+    const schedule = await first(reader, sqlFor.selectFrom('settings').select('value').where('id', '=', SETTING_DEFINITIONS.householdSchedule.name));
+    return morningIn(await all(reader, sqlFor.selectFrom('chores').selectAll()), schedule?.value);
 }
 
 /** One chore, or `null` when there is no such chore. */

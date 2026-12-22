@@ -1,4 +1,5 @@
 import { assignedWeights, upForGrabsClaims } from './allowance';
+import { hasDayOff } from './away';
 import { dayToDate } from './family-day';
 import { isDone } from './schedule';
 import type { Chore, ChoreCompletion, Day } from './types';
@@ -335,7 +336,7 @@ function causeOf(chore: Chore, { periodStart, periodEnd, createdAt }: Settlement
     const reaching = chore.versions.filter((version, index) => index === 0 || version.from <= periodEnd);
     const since = reaching.find((version) => isSince(version.changedAt));
     if (since) return { kind: 'changed', from: since.from };
-    const away = (chore.timeOff ?? []).filter((off) => off.firstDay <= periodEnd && off.returnDay > periodStart);
+    const away = (chore.timeOff ?? []).filter((off) => hasDayOff(off, periodStart, periodEnd));
     const entered = away.filter((off) => off.createdAt && isSince(off.createdAt));
     if (away.length > 0) return { kind: 'time-off', memberIds: Array.from(new Set((entered.length > 0 ? entered : away).map((off) => off.memberId))).sort() };
     // A change saved before the period was settled can reach here after it, from a device that had been offline.

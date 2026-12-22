@@ -44,7 +44,7 @@ export function changedFrom(chore: Chore, from: Day, changes: ChoreChanges, chan
 
 /** `memberId` away from the first day until they are back, with the next in the rotation taking any turns and the rest skipped. */
 export function aTimeOff(memberId: string, firstDay: Day, returnDay: Day, overrides: Partial<ChoreTimeOff> = {}): ChoreTimeOff {
-    return { id: `${memberId}-${firstDay}`, memberId, firstDay, returnDay, everyChore: true, cover: { kind: 'usual', memberId: null }, owesFrom: null, days: {}, createdAt: `${firstDay}T06:00:00.000Z`, ...overrides };
+    return { id: `${memberId}-${firstDay}`, memberId, firstDay, returnDay, repeatWeeks: null, daysHere: [], lastDay: null, fromAfternoon: false, aDayLater: false, everyChore: true, cover: { kind: 'usual', memberId: null }, owesFrom: null, days: {}, createdAt: `${firstDay}T06:00:00.000Z`, ...overrides };
 }
 
 let nextCompletion = 1;

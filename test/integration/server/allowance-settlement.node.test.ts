@@ -403,6 +403,14 @@ it('reviews only the change in weight after time off is added to a paid period a
     expect(await holds(ELI)).toEqual({GBP:6.38});
 });
 
+it('pays the same for a week on its own and one of a time off that repeats', async () => {
+    await elisWeek();
+    // Every other week from three before, whose Thursday off is November 5.
+    await rows("INSERT INTO time_off (id,family_member_id,first_day,return_day,every_chore,repeat_weeks) VALUES (gen_random_uuid(),$1,'2026-10-22','2026-10-23',true,2)",[ELI]);
+    await settle([{expected:{GBP:7}}]);
+    expect(await holds(ELI)).toEqual({GBP:7});
+});
+
 describe('a chore changed from a day', () => {
     /** Puts a version on a chore, as an edit saved from a day does. */
     const change = (choreId: string, from: string, set: Record<string, string>) =>
