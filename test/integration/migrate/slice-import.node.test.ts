@@ -2,12 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as choreTiming from '@/packages/shared-core/src/chore-timing';
 import { applyMigrations, listMigrations } from '@/db/migrate.mjs';
 import { describeImport, loadTables, readExport, unknownIn } from '@/scripts/migrate/import.mjs';
 import { buildRows } from '@/scripts/migrate/mapping.mjs';
 import { verifyImport } from '@/scripts/migrate/verify.mjs';
+import { createMigratedPostgres } from '@/test/utils/postgres';
 
 // The move from Instant to Postgres for the first tables: an export goes through the mapping into the schema, and the
 // verification, which shares no code with the mapping, agrees. Everything here is invented; no real data is used.
@@ -284,10 +285,13 @@ const failed = (result: { checks: Array<{ name: string; wrong: string[] }> }) =>
 const one = async (db: PGlite, sql: string, params: unknown[] = []) => (await db.query<Record<string, any>>(sql, params)).rows[0];
 
 let db: PGlite;
-beforeEach(async () => {
-    db = new PGlite();
-    await applyMigrations(db);
-});
+/** A fresh, migrated database for each test of a group. */
+const eachOnItsOwn = () => {
+    beforeEach(async () => {
+        db = await createMigratedPostgres();
+    });
+    afterEach(() => db.close());
+};
 
 describe('the migrations', () => {
     it('apply once, and are recorded so a second start applies nothing', async () => {
@@ -301,6 +305,8 @@ describe('the migrations', () => {
 });
 
 describe('importing an export', () => {
+    eachOnItsOwn();
+
     it('loads a family and passes a verification that shares no code with the mapping', async () => {
         const { rowsOf, report } = await importInto(db, family());
 
@@ -771,6 +777,8 @@ describe('importing an export', () => {
 });
 
 describe('what the new schema cannot hold', () => {
+    eachOnItsOwn();
+
     it('is held back with its reason and counted, never dropped', async () => {
         const rows = family();
         // A completion whose chore was deleted, one nobody is recorded against, and a second for a slot already taken.
@@ -821,6 +829,8 @@ describe('what the new schema cannot hold', () => {
 });
 
 describe('safety', () => {
+    eachOnItsOwn();
+
     it('refuses to import over rows that are already there, and leaves them untouched', async () => {
         await importInto(db, family());
         const smaller = family();
@@ -944,10 +954,27 @@ describe('the verification', () => {
         ['someone no longer affected by an event', `DELETE FROM history_event_members WHERE history_event_id = '${id(62)}'`, 'history_event_members: each event affected exactly the people it did'],
     ];
 
-    it.each(alterations)('catches %s', async (_what, sql, check) => {
-        const { rowsOf } = await importInto(db, family());
-        await db.exec(sql);
+    // One good import serves them all: each alteration is made, verified and taken back in a transaction of its own.
+    let rowsOf: Awaited<ReturnType<typeof importInto>>['rowsOf'];
+    beforeAll(async () => {
+        db = await createMigratedPostgres();
+        ({ rowsOf } = await importInto(db, family()));
+        expect(failed(await verifyImport(db, rowsOf, choreTiming))).toEqual([]);
+    });
+    afterAll(async () => {
+        // Nothing an alteration did was still there for the next one.
+        expect(failed(await verifyImport(db, rowsOf, choreTiming))).toEqual([]);
+        await db.close();
+    });
 
-        expect(failed(await verifyImport(db, rowsOf, choreTiming))).toContain(check);
+    it.each(alterations)('catches %s', async (_what, sql, check) => {
+        await db.exec('BEGIN');
+        try {
+            // A constraint that waits for the end of a transaction is held to here, as it would be if this one ended.
+            await db.exec(`${sql}; SET CONSTRAINTS ALL IMMEDIATE`);
+            expect(failed(await verifyImport(db, rowsOf, choreTiming))).toContain(check);
+        } finally {
+            await db.exec('ROLLBACK');
+        }
     });
 });

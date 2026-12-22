@@ -1,4 +1,4 @@
-import { PGlite } from '@electric-sql/pglite';
+import { PGlite, type PGliteOptions } from '@electric-sql/pglite';
 import { Kysely, PostgresDialect } from 'kysely';
 import { applyMigrations } from '@/db/migrate.mjs';
 import type { Database } from '@/db/types';
@@ -34,10 +34,16 @@ async function migratedDataDir(): Promise<Blob> {
     }
 }
 
-export async function createTestDatabase(): Promise<TestDatabase> {
+/** A fresh, fully migrated Postgres and nothing on top of it. */
+export async function createMigratedPostgres(options: PGliteOptions = {}): Promise<PGlite> {
     migrated ??= migratedDataDir();
-    const pglite = new PGlite({ parsers: POSTGRES_TYPE_PARSERS, loadDataDir: await migrated });
+    const pglite = new PGlite({ ...options, loadDataDir: await migrated });
     await pglite.waitReady;
+    return pglite;
+}
+
+export async function createTestDatabase(): Promise<TestDatabase> {
+    const pglite = await createMigratedPostgres({ parsers: POSTGRES_TYPE_PARSERS });
 
     let held: Promise<void> = Promise.resolve();
     // The same object every time: the query builder keeps what it knows about a connection by its identity.
