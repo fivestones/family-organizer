@@ -636,8 +636,24 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 
 *Left for David:*
 
-- **A routine step has no time of day.** Time away that ends in the afternoon covers the morning's jobs on the day of return. A step typed into the routine editor has no time, so "School morning" isn't known to be the morning's. Giving four steps a time took 20 form actions in the chore form, and nothing suggests doing it. A time of day beside "who" and "days" in the routine editor would settle it.
+- **A routine step has no time of day.** *(Built on December 23, 2026: see 7.7D.12 below.)* Time away that ends in the afternoon covers the morning's jobs on the day of return. A step typed into the routine editor has no time, so "School morning" isn't known to be the morning's. Giving four steps a time took 20 form actions in the chore form, and nothing suggests doing it. A time of day beside "who" and "days" in the routine editor would settle it.
 - **Repeating time away takes no exceptions.** For a holiday week, a visit has to be ended and entered again, 16 actions a child.
 - **When a login on a shared device ends, the day shows for about a sixth of a second as it was before that login.** The shared view's own copy doesn't sync while someone is logged in. With no network, it stays behind until the connection is back.
 
 *Checks.* Type check clean. 1,359 unit and contract tests, 506 screen tests, 178 data tests and 910 server tests passed. The full browser suite ran twice in Chromium, Firefox and WebKit side by side. The last run was on the finished build: Chromium and Firefox passed all 81, and WebKit passed 78 with its two expected offline skips and one failure, a page that never got an answer from the server. In the run before, one test in each browser failed within the same 17 seconds, waiting for something to be saved. None of these four could be made to fail again: the three passed 8 times and the fourth 10 times in every browser. What caused them is not known. The new test for step names fails on the old layout and passes on the new one, in all three browsers. Not checked: any of this on a real iPad or iPhone.
+
+**7.7D.12 · A time of day for routine steps** (December 23, 2026). The first of the three things section 11 left for David. He saw a mockup of the routine editor, and decided that a routine's countdown may start before its steps' time of day.
+
+*In the editor.* "Time of day" stands under "Who" and "Days" in New steps. It offers Anytime and the household's named windows, and starts on Anytime. Like the other two, it goes to every step typed there when the routine is saved, and leaves chores that were there already alone. An exact time is still set in the chore form. A step set for a window that ends by noon now counts as the morning's when somebody comes back in the afternoon.
+
+*In the countdown.* A step set for a named window, or between two times, can begin early when its routine is run. A school morning started at 6:45 used to find every step locked until 7:00. The deadline stays, so the countdown still warns when a step would finish after its window. This applies to steps that had such a time before, too.
+
+- A step timed "after" a time, a marker or a chore outside the routine still waits. That is how a parent says "not before", as for a dose at eight.
+- The same chore run by itself, from the day's own queue, still waits for its window.
+- Only the new app changed. The live app and the phone's countdown count with `shared-core`, which is as it was.
+
+*The mockup was wrong in one line.* It said the steps "show as late" after the window. A step folded into its routine has no Late mark in the day list. The countdown is what says so, and the line under the choices now says that.
+
+*Found on the way, fixed.* On a phone, typing one step made the whole routine editor wider than the screen, so its right edge was cut off, Create routine included. A typed step's buttons now take the next line there. On an iPad or a laptop the rows are as they were.
+
+*Checks.* Type check clean. 1,364 unit and contract tests, 507 screen tests, 179 data tests and 910 server tests passed. The routine, countdown and day-list browser specs passed in Chromium, Firefox and WebKit, 9 in each. The new one makes a school morning, checks that the editor fits 390 px, and has a child start it at 6:45. The full browser suite was not run again for this, and nor were the three families. Not checked: any of this on a real iPad or iPhone.

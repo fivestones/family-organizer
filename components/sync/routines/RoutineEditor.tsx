@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, FastForward, Hand, ListPlus, Plus, Search, Timer, X } from 'lucide-react';
+import { getTimeBucketOptions } from '@family-organizer/shared-core';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -18,6 +19,7 @@ import {
     createRoutineEditorState,
     createTypedStep,
     describeDays,
+    describeTimeWindow,
     moveStep,
     toRoutineDraft,
     type EditorStep,
@@ -66,6 +68,9 @@ function formatMinutes(secs: number | null | undefined): string | null {
     return `${Number.isInteger(minutes) ? minutes : minutes.toFixed(1)} min`;
 }
 
+const CHOICE = 'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors';
+const CHOSEN = 'border-slate-900 bg-slate-900 text-white';
+const NOT_CHOSEN = 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100';
 const SECTION = 'space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4';
 
 export default function RoutineEditor({ routine, chores, familyMembers, onSave, onCancel }: RoutineEditorProps) {
@@ -82,6 +87,7 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
     const choresById = useMemo(() => new Map(chores.map((chore) => [chore.id, chore])), [chores]);
     const memberNames = useMemo(() => new Map(familyMembers.map((member) => [member.id, member.name || 'Unknown'])), [familyMembers]);
     const { today, schedule } = useFamilyDay();
+    const timeWindows = useMemo(() => [{ value: null, label: 'Anytime' }, ...getTimeBucketOptions(schedule)], [schedule]);
     const alike = useMemo(() => sameTitleLines(chores, memberNames, today, schedule), [chores, memberNames, today, schedule]);
 
     const pickableChores = useMemo(() => {
@@ -163,7 +169,7 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                         {state.assigneeIds.length > 0
                             ? state.assigneeIds.map((memberId) => memberNames.get(memberId)).filter(Boolean).join(', ')
                             : 'nobody yet'}
-                        , {describeDays(state.days)}. You can change either later from the chore itself.
+                        , {describeDays(state.days)}. You can change any of these later from the chore itself.
                     </p>
                 </div>
 
@@ -178,10 +184,7 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                                     type="button"
                                     aria-pressed={chosen}
                                     onClick={() => toggleAssignee(member.id)}
-                                    className={cn(
-                                        'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
-                                        chosen ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
-                                    )}
+                                    className={cn(CHOICE, chosen ? CHOSEN : NOT_CHOSEN)}
                                 >
                                     {member.name}
                                 </button>
@@ -199,12 +202,7 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                                 type="button"
                                 aria-pressed={sameDays(state.days, preset.days)}
                                 onClick={() => update({ days: preset.days })}
-                                className={cn(
-                                    'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
-                                    sameDays(state.days, preset.days)
-                                        ? 'border-slate-900 bg-slate-900 text-white'
-                                        : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-100',
-                                )}
+                                className={cn(CHOICE, sameDays(state.days, preset.days) ? CHOSEN : NOT_CHOSEN)}
                             >
                                 {preset.label}
                             </button>
@@ -232,6 +230,27 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                         </div>
                     </div>
                 </div>
+
+                <div className="space-y-1.5">
+                    <Label>Time of day</Label>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Time of day for the new steps">
+                        {timeWindows.map((option) => {
+                            const chosen = state.timeWindow === option.value;
+                            return (
+                                <button
+                                    key={option.value ?? 'anytime'}
+                                    type="button"
+                                    aria-pressed={chosen}
+                                    onClick={() => update({ timeWindow: option.value })}
+                                    className={cn(CHOICE, chosen ? CHOSEN : NOT_CHOSEN)}
+                                >
+                                    {option.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    {state.timeWindow ? <p className="text-xs text-muted-foreground">{describeTimeWindow(state.timeWindow, schedule)}</p> : null}
+                </div>
             </section>
 
             {/* ---- Steps ---- */}
@@ -252,10 +271,14 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                             const assignees = (chore?.assigneeIds || []).map((assigneeId) => memberNames.get(assigneeId)).filter(Boolean);
                             const duration = formatMinutes(chore?.estimatedDurationSecs ?? (chore?.weight ? chore.weight * 60 : null));
                             return (
+                                // On a phone, a typed step's buttons don't fit beside its fields, so they have the next line.
                                 <li
                                     key={step.key}
                                     data-testid="routine-step"
-                                    className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm"
+                                    className={cn(
+                                        'flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm',
+                                        !chore && 'flex-wrap gap-y-2 sm:flex-nowrap',
+                                    )}
                                 >
                                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
                                         {index + 1}
@@ -269,7 +292,7 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                                             </div>
                                         </div>
                                     ) : (
-                                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                                        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
                                             <Input
                                                 aria-label={`Step ${index + 1} name`}
                                                 value={step.title}
@@ -287,60 +310,64 @@ export default function RoutineEditor({ routine, chores, familyMembers, onSave, 
                                                 placeholder="min"
                                                 className="h-9 w-20 shrink-0"
                                             />
-                                            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
-                                                New
-                                            </span>
                                         </div>
                                     )}
 
-                                    <button
-                                        type="button"
-                                        role="switch"
-                                        aria-checked={step.showInDayList}
-                                        aria-label={`Show ${step.title || `step ${index + 1}`} in the day list`}
-                                        title={step.showInDayList ? 'Listed by itself in the day list' : 'Folded into the routine in the day list'}
-                                        onClick={() => updateStep(step.key, { showInDayList: !step.showInDayList })}
-                                        className={cn(
-                                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors',
-                                            step.showInDayList ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'text-slate-400 hover:bg-slate-100',
+                                    <div className="ml-auto flex shrink-0 items-center gap-3">
+                                        {chore ? null : (
+                                            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+                                                New
+                                            </span>
                                         )}
-                                    >
-                                        {step.showInDayList ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                                    </button>
+                                        <button
+                                            type="button"
+                                            role="switch"
+                                            aria-checked={step.showInDayList}
+                                            aria-label={`Show ${step.title || `step ${index + 1}`} in the day list`}
+                                            title={step.showInDayList ? 'Listed by itself in the day list' : 'Folded into the routine in the day list'}
+                                            onClick={() => updateStep(step.key, { showInDayList: !step.showInDayList })}
+                                            className={cn(
+                                                'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors',
+                                                step.showInDayList ? 'bg-sky-100 text-sky-700 hover:bg-sky-200' : 'text-slate-400 hover:bg-slate-100',
+                                            )}
+                                        >
+                                            {step.showInDayList ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                                        </button>
 
-                                    <div className="flex shrink-0 items-center">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            disabled={index === 0}
-                                            aria-label={`Move ${step.title || `step ${index + 1}`} up`}
-                                            onClick={() => update({ steps: moveStep(state.steps, index, -1) })}
-                                        >
-                                            <ArrowUp className="h-4 w-4" />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            disabled={index === state.steps.length - 1}
-                                            aria-label={`Move ${step.title || `step ${index + 1}`} down`}
-                                            onClick={() => update({ steps: moveStep(state.steps, index, 1) })}
-                                        >
-                                            <ArrowDown className="h-4 w-4" />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8 text-slate-400 hover:text-destructive"
-                                            aria-label={`Remove ${step.title || `step ${index + 1}`}`}
-                                            onClick={() => update({ steps: state.steps.filter((entry) => entry.key !== step.key) })}
-                                        >
-                                            <X className="h-4 w-4" />
-                                        </Button>
+                                        <div className="flex shrink-0 items-center">
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8"
+                                                disabled={index === 0}
+                                                aria-label={`Move ${step.title || `step ${index + 1}`} up`}
+                                                onClick={() => update({ steps: moveStep(state.steps, index, -1) })}
+                                            >
+                                                <ArrowUp className="h-4 w-4" />
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8"
+                                                disabled={index === state.steps.length - 1}
+                                                aria-label={`Move ${step.title || `step ${index + 1}`} down`}
+                                                onClick={() => update({ steps: moveStep(state.steps, index, 1) })}
+                                            >
+                                                <ArrowDown className="h-4 w-4" />
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8 text-slate-400 hover:text-destructive"
+                                                aria-label={`Remove ${step.title || `step ${index + 1}`}`}
+                                                onClick={() => update({ steps: state.steps.filter((entry) => entry.key !== step.key) })}
+                                            >
+                                                <X className="h-4 w-4" />
+                                            </Button>
+                                        </div>
                                     </div>
                                 </li>
                             );

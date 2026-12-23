@@ -149,7 +149,7 @@ skip-and-resurface behaviour during implementation — blocking is the alternati
 
 **(built)** Skip-and-resurface is what shipped. Selection always starts from the top of the
 queue, so a gated step comes back on the first advance after it unlocks; nothing interrupts
-the step that is live. Three details the table does not cover:
+the step that is live. Four details the table does not cover:
 
 - **Queue order.** The ad-hoc day queue follows the day list's own order — late, then now,
   then upcoming, by deadline within each — so the countdown never disagrees with the list
@@ -157,6 +157,9 @@ the step that is live. Three details the table does not cover:
 - **`after_chore` with nothing to wait for.** A step that follows a chore not due today is
   not gated at all, since that chore can never be finished. A step whose anchor is due but
   undone waits for it, or for its fallback time if it has one.
+- **A routine doesn't wait for a part of the day.** In the new app, a step set for `named_window` or `between_times` may
+  begin early when its routine is run: starting a routine says it is time for it (David, December 23, 2026). Its deadline
+  stays. The `after_*` modes still wait, and so does the same chore in the day's own queue.
 - **Nothing left but gated steps.** The run ends rather than idling; the gated steps go back
   to being ordinary scheduled chores, exactly as decision 6 describes for a manual stop.
 

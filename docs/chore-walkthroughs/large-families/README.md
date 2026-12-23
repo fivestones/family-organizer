@@ -104,7 +104,7 @@ A second schedule, worked out apart from the app from what was entered, was comp
 | Undo was refused on a shared device with nobody logged in | Fixed |
 | In WebKit and Firefox, a second tab could go on showing someone who had logged out | Fixed |
 | On an iPad, a routine step's name was cut short beside four or more people | Fixed: the people take the next line when they don't fit |
-| A step typed into a routine has no time of day, so "comes back in the afternoon" can't tell that a school-morning step belongs to the morning. Bec gave four steps a time in 20 form actions, and nothing suggested it | Open, for David |
+| A step typed into a routine has no time of day, so "comes back in the afternoon" can't tell that a school-morning step belongs to the morning. Bec gave four steps a time in 20 form actions, and nothing suggested it | Built on December 23, 2026: the routine editor asks for a time of day beside who and days. The families have not been run again with it |
 | Repeating time away takes no exceptions. A holiday week meant ending Mia's and Ollie's visits and entering them again, about 16 actions a child | Open, for David |
 | The shared view's sixth of a second after a login ends | Open, small |
 

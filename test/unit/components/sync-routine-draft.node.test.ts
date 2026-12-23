@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getDefaultScheduleSettings } from '@family-organizer/shared-core';
 import {
     EVERY_DAY,
     SCHOOL_DAYS,
@@ -8,6 +9,7 @@ import {
     createRoutineEditorState,
     createTypedStep,
     describeDays,
+    describeTimeWindow,
     moveStep,
     sumRoutineDurationSecs,
     toRoutineDraft,
@@ -25,9 +27,9 @@ const ROUTINE = aRoutine({ id: 'morning', name: 'Morning', onStepOverrun: 'advan
 
 describe('routine editor draft', () => {
     describe('opening', () => {
-        it('starts a blank routine for nobody yet, every day, waiting at zero', () => {
+        it('starts a blank routine for nobody yet, every day, at any time, waiting at zero', () => {
             const state = createRoutineEditorState(null, CHORES);
-            expect(state).toMatchObject({ id: null, name: '', onStepOverrun: 'wait', steps: [], assigneeIds: [], days: EVERY_DAY });
+            expect(state).toMatchObject({ id: null, name: '', onStepOverrun: 'wait', steps: [], assigneeIds: [], days: EVERY_DAY, timeWindow: null });
         });
 
         it('loads an existing routine’s steps in order with each chore’s visibility', () => {
@@ -88,6 +90,26 @@ describe('routine editor draft', () => {
             expect(describeDays(SCHOOL_DAYS)).toBe('on weekdays');
             expect(describeDays(WEEKEND_DAYS)).toBe('on weekends');
             expect(describeDays(['MO', 'WE'])).toBe('on Mon, Wed');
+        });
+    });
+
+    describe('time of day', () => {
+        it('says when a window runs, and what the countdown does with it', () => {
+            expect(describeTimeWindow('morning', getDefaultScheduleSettings())).toBe(
+                '7:00 AM to 11:00 AM. The countdown can start these steps sooner, and warns when they would finish after 11:00 AM.',
+            );
+        });
+
+        it('goes by the household’s own hours', () => {
+            const schedule = getDefaultScheduleSettings();
+            const windows = schedule.timeBuckets.map((window) => (window.key === 'morning' ? { ...window, startMinute: 390, endMinute: 495 } : window));
+            expect(describeTimeWindow('morning', { ...schedule, timeBuckets: windows })).toMatch(/^6:30 AM to 8:15 AM\./);
+        });
+
+        it('is saved as the named window, or as any time', () => {
+            const state = createRoutineEditorState(null, CHORES);
+            expect(toRoutineDraft(state).newStepTiming).toEqual({ mode: 'anytime' });
+            expect(toRoutineDraft({ ...state, timeWindow: 'morning' }).newStepTiming).toEqual({ mode: 'named_window', windowKey: 'morning' });
         });
     });
 

@@ -27,7 +27,7 @@ afterEach(async () => {
 const onServer = async <Row = Record<string, any>>(text: string, params: unknown[] = []) => (await server.sql.query<Row>(text, params as any[])).rows;
 
 function draft(overrides: Partial<RoutineDraft> = {}): RoutineDraft {
-    return { name: 'Morning', onStepOverrun: 'wait', steps: [], newStepAssigneeIds: [], newStepRrule: 'RRULE:FREQ=DAILY', ...overrides };
+    return { name: 'Morning', onStepOverrun: 'wait', steps: [], newStepAssigneeIds: [], newStepRrule: 'RRULE:FREQ=DAILY', newStepTiming: { mode: 'anytime' }, ...overrides };
 }
 
 describe('a routine', () => {
@@ -81,6 +81,25 @@ describe('a routine', () => {
             { title: 'Vitamins', start_date: '2026-03-09', rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', estimated_duration_secs: null, hide_from_day_list: true, timing_mode: 'anytime', assignee_ids: [ELI, FAY] },
         ]);
         expect((await onServer(`SELECT chore_id FROM routine_steps ORDER BY position`)).map((row) => row.chore_id)).toEqual([createdChoreIds[0], DISHES, createdChoreIds[1]]);
+    });
+
+    it('gives the chores it makes the time of day chosen, and leaves a chore there already at its own', async () => {
+        const device = await home.deviceFor(parent);
+        const { createdChoreIds } = await saveRoutine(
+            draft({
+                steps: [
+                    { title: 'Brush teeth', hideFromDayList: true },
+                    { choreId: DISHES, hideFromDayList: false },
+                ],
+                newStepAssigneeIds: [ELI],
+                newStepTiming: { mode: 'named_window', windowKey: 'morning' },
+            })
+        );
+
+        expect(await home.sync(device)).toEqual([{ ok: true }]);
+        const timing = (id: string) => onServer(`SELECT timing_mode, timing_window_key FROM chores WHERE id = $1`, [id]);
+        expect(await timing(createdChoreIds[0]!)).toEqual([{ timing_mode: 'named_window', timing_window_key: 'morning' }]);
+        expect(await timing(DISHES)).toEqual([{ timing_mode: 'anytime', timing_window_key: null }]);
     });
 
     it('is changed in place: renamed, reordered, a step dropped, its chore kept', async () => {

@@ -18,6 +18,13 @@ const COUNTDOWN_RUN_NAMESPACE = '2f0c1d5e-7a64-4f0b-9d3c-5b8e61a4c7d2';
 /** Timings whose start is a floor the runner must not cross. */
 const GATED_MODES: ReadonlySet<TimingMode> = new Set<TimingMode>(['after_time', 'after_marker', 'after_chore', 'between_times', 'named_window']);
 
+/**
+ * Timings that name a part of the day rather than a moment to wait for. Starting a routine says it is time for it, so
+ * its steps don't wait for theirs: a school morning begun at 6:45 runs, though the morning opens at 7:00. A step timed
+ * "after" something still waits.
+ */
+const WINDOW_MODES: ReadonlySet<TimingMode> = new Set<TimingMode>(['between_times', 'named_window']);
+
 // ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
@@ -83,8 +90,8 @@ export interface RunnerStep {
 export interface RunnerQueueOptions {
     personId: string;
     /**
-     * A routine's chores in order. When given, only these chores are queued, in this order, and the order
-     * supersedes `after_chore` chaining between them.
+     * A routine's chores in order. When given, only these chores are queued, in this order. The order supersedes
+     * `after_chore` chaining between them, and a step may begin before the part of the day it is set for.
      */
     orderedChoreIds?: readonly string[] | null;
     /** Chores to leave out of the day's own queue: routine steps folded into their routine, which run from it. */
@@ -143,7 +150,7 @@ export function buildRunnerQueue(input: CountdownPlanInput, options: RunnerQueue
                 earliestStartMs = toTimestamp(timing.startOffset) ?? dayStartMs;
             }
             // An anchor that is not due today can never be finished, so it holds nothing back.
-        } else if (GATED_MODES.has(timingMode)) {
+        } else if (GATED_MODES.has(timingMode) && !(routineOrder && WINDOW_MODES.has(timingMode))) {
             earliestStartMs = toTimestamp(timing.startOffset) ?? dayStartMs;
         }
 

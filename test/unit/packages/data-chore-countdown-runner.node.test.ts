@@ -312,6 +312,39 @@ describe('the countdown runner', () => {
             expect(isRunnerStepLocked(sweep, at('10:00'))).toBe(false);
         });
 
+        it('lets a routine begin a step before the part of the day it is set for, with its deadline kept', () => {
+            const chores = [
+                makeChore({ id: 'teeth', timing: { mode: 'named_window', windowKey: 'morning' } }),
+                makeChore({ id: 'bag', timing: { mode: 'between_times', startTime: '07:15', endTime: '07:45' } }),
+            ];
+            const routine = queueFor(chores, '06:45', ['teeth', 'bag']);
+            expect(routine.map((step) => step.earliestStartMs)).toEqual([DAY_START, DAY_START]);
+            expect(routine.map((step) => step.deadlineMs)).toEqual([at('11:00'), at('07:45')]);
+            expect(selectNextRunnerStep(routine, at('06:45'))?.choreId).toBe('teeth');
+            // The forecast runs them back to back too, rather than waiting for 7:00.
+            expect(runnerStanding(routine, null, SETTINGS, at('06:45')).projection.map((entry) => entry.projectedStartMs)).toEqual([at('06:45'), at('06:55')]);
+
+            // By themselves, in the day's own queue, the same chores wait.
+            const day = queueFor(chores, '06:45');
+            expect(day.map((step) => [step.choreId, step.earliestStartMs])).toEqual([
+                ['teeth', at('07:00')],
+                ['bag', at('07:15')],
+            ]);
+            expect(selectNextRunnerStep(day, at('06:45'))).toBeNull();
+        });
+
+        it('still holds a routine’s step that is timed after something', () => {
+            const chores = [
+                after('pill', '08:00'),
+                makeChore({ id: 'tidy', timing: { mode: 'after_marker', markerKey: 'dinner', event: 'completed', fallbackTime: null } }),
+                afterChore('sweep', 'dishes'),
+                before('dishes', '14:00'),
+            ];
+            const routine = queueFor(chores, '06:45', ['pill', 'tidy', 'sweep']);
+            expect(routine.map((step) => step.earliestStartMs)).toEqual([at('08:00'), at('18:30'), null]);
+            expect(selectNextRunnerStep(routine, at('06:45'))).toBeNull();
+        });
+
         it('lets routine order supersede after_chore chaining inside the routine', () => {
             const queue = queueFor([before('dishes', '14:00'), afterChore('sweep', 'dishes')], '10:00', ['sweep', 'dishes']);
             expect(ids(queue)).toEqual(['sweep', 'dishes']);

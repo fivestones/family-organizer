@@ -1,3 +1,4 @@
+import { formatMinuteOfDay, getTimeBucketDefinition, type SharedScheduleSettings } from '@family-organizer/shared-core';
 import type { Chore, ChoreOnDay, Routine, RoutineDraft, RoutineOverrunPolicy } from '@/lib/data';
 
 // ---------------------------------------------------------------------------
@@ -39,6 +40,8 @@ export interface RoutineEditorState {
     assigneeIds: string[];
     /** Which days those chores repeat on. */
     days: WeekdayCode[];
+    /** Which of the household's named windows those chores are due in; `null` is any time of day. */
+    timeWindow: string | null;
 }
 
 let editorKeyCounter = 0;
@@ -77,6 +80,7 @@ export function createRoutineEditorState(
         // New steps start with whoever the routine already involves, and a new routine's with nobody: someone has to say.
         assigneeIds: Array.from(assigneeIds),
         days: EVERY_DAY,
+        timeWindow: null,
     };
 }
 
@@ -122,6 +126,13 @@ export function describeDays(days: WeekdayCode[]): string {
     return `on ${chosen.map((code) => WEEKDAYS.find((day) => day.code === code)!.label.slice(0, 3)).join(', ')}`;
 }
 
+/** What setting new steps for a named window means for them. */
+export function describeTimeWindow(windowKey: string, schedule: SharedScheduleSettings): string {
+    const { startMinute, endMinute } = getTimeBucketDefinition(windowKey, schedule);
+    const end = formatMinuteOfDay(endMinute);
+    return `${formatMinuteOfDay(startMinute)} to ${end}. The countdown can start these steps sooner, and warns when they would finish after ${end}.`;
+}
+
 function parseMinutes(value: string): number | null {
     const trimmed = value.trim();
     if (!trimmed) return null;
@@ -143,6 +154,7 @@ export function toRoutineDraft(state: RoutineEditorState): RoutineDraft {
         })),
         newStepAssigneeIds: state.assigneeIds,
         newStepRrule: buildWeekdayRrule(state.days),
+        newStepTiming: state.timeWindow ? { mode: 'named_window', windowKey: state.timeWindow } : { mode: 'anytime' },
     };
 }
 

@@ -133,9 +133,33 @@ describe('RoutineManager', () => {
             ],
             newStepAssigneeIds: ['kid-a', 'kid-b'],
             newStepRrule: 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+            newStepTiming: { mode: 'anytime' },
         });
         expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Routine created' }));
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('gives the new steps a time of day, from the household’s named windows', async () => {
+        render(<RoutineManager />);
+        fireEvent.click(screen.getAllByRole('button', { name: 'New routine' })[0]);
+        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sunrise Run' } });
+        fireEvent.click(within(screen.getByRole('group', { name: 'Who the new steps are for' })).getByRole('button', { name: 'Alex' }));
+        typeStep('Brush teeth');
+
+        const time = within(screen.getByRole('group', { name: 'Time of day for the new steps' }));
+        expect(time.getAllByRole('button').map((button) => button.textContent)).toEqual([
+            'Anytime', 'Middle of the night', 'Early morning', 'Morning', 'Mid-day', 'Afternoon', 'Evening', 'Night',
+        ]);
+        expect(time.getByRole('button', { pressed: true })).toHaveTextContent('Anytime');
+        expect(screen.queryByText(/The countdown can start these steps sooner/)).not.toBeInTheDocument();
+
+        fireEvent.click(time.getByRole('button', { name: 'Morning' }));
+        expect(time.getByRole('button', { pressed: true })).toHaveTextContent('Morning');
+        expect(screen.getByText(/^7:00 AM to 11:00 AM\. The countdown can start these steps sooner/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Create routine' }));
+        await waitFor(() => expect(mocks.saveRoutine).toHaveBeenCalledTimes(1));
+        expect(lastDraft().newStepTiming).toEqual({ mode: 'named_window', windowKey: 'morning' });
     });
 
     it('creates a routine by pointing at existing chores, leaving them in the day list', async () => {

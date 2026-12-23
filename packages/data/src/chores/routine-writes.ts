@@ -7,7 +7,7 @@ import { all, first, sqlFor } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
 import { readRoutines, toRoutines } from './board';
 import { writeNewChore } from './catalog';
-import type { Routine, RoutineOverrunPolicy } from './types';
+import type { ChoreTiming, Routine, RoutineOverrunPolicy } from './types';
 
 // The family's routines as the routine manager changes them: made, changed and removed, a parent's to do.
 //
@@ -44,6 +44,8 @@ export interface RoutineDraft {
     newStepAssigneeIds: string[];
     /** How the chores made for typed steps repeat; `null` means today only. */
     newStepRrule: string | null;
+    /** When in the day the chores made for typed steps are due. */
+    newStepTiming: ChoreTiming;
 }
 
 /** The first thing wrong with a draft, in words a parent can act on. */
@@ -111,6 +113,7 @@ export async function saveRoutine(draft: RoutineDraft): Promise<RoutineSaveResul
                     title: String(step.title).trim(),
                     startDate: getLocalDateKey(now),
                     rrule: draft.newStepRrule,
+                    timing: draft.newStepTiming,
                     estimatedDurationSecs: step.durationMins != null ? Math.round(step.durationMins * 60) : null,
                     hideFromDayList: step.hideFromDayList,
                     assigneeIds: draft.newStepAssigneeIds,
