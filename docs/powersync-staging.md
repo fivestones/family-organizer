@@ -7,7 +7,9 @@ This puts a second copy of the app beside the live one, running on Postgres and 
 
 What you get at the end is one address. Every page on it leads to `/sync`: a day's chores, ticked and un-ticked, and the currency and countdown settings, with sign-in, a sync badge and a list of changes that did not go through.
 
-**What has and has not been tried.** The Caddy rule below has been run for real: a Caddy with exactly that rule stood in front of the sync service, and the live sync tests passed through it both ways a device can hold its connection open, by WebSocket and by HTTP streaming. An earlier version of these steps was run end to end on a Mac from the built image with the real export, and Chromium, Firefox and WebKit each landed on `/sync` with the family's chores within three seconds. No real iPad, iPhone or Safari has opened it.
+**What has been tried.** The native iPhone app activated on staging and received the family, settings and units. After the [25 December 2026 upgrade](powersync-migration.md#implementation-log), clients using HTTP streaming and WebSockets both received the chore schedules through the staging proxy. The iPhone and iPad browser checks below remain open.
+
+**If the phone says Synced but shows no chores**, check the staging revision, applied migrations and deployed sync configuration together. The native chore day needs the schedules and assignments in `chore_versions` from migration 0021. An older stream can finish successfully without sending any of those rows. After upgrading the server and sync rules, reopen the app with its existing database so pending changes are preserved.
 
 ## What you need
 
