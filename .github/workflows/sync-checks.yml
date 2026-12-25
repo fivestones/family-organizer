@@ -1,0 +1,59 @@
+# The app on PowerSync against a real Postgres, sync service and file storage in Docker: devices without a browser,
+# then the browser tests in all three. Too long for every push, so it runs each night that something changed, and by hand.
+name: Sync checks
+
+on:
+    schedule:
+        - cron: '0 20 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+env:
+    NEXT_TELEMETRY_DISABLED: 1
+    # The build will not start without an app id. This one belongs to nothing.
+    NEXT_PUBLIC_INSTANT_APP_ID: 00000000-0000-4000-8000-000000000000
+
+jobs:
+    changed:
+        name: Anything new?
+        runs-on: ubuntu-latest
+        outputs:
+            run: ${{ steps.look.outputs.run }}
+        steps:
+            - uses: actions/checkout@v7
+            - id: look
+              run: |
+                  if [ "${{ github.event_name }}" = workflow_dispatch ] || [ -n "$(git log -1 --since='25 hours ago' --format=%h)" ]; then echo run=true >> "$GITHUB_OUTPUT"; fi
+
+    devices:
+        name: Devices
+        needs: changed
+        if: needs.changed.outputs.run == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with: { node-version: 24, cache: npm }
+            - run: npm ci
+            - run: npm run test:sync:live
+
+    browsers:
+        name: Browsers (${{ matrix.browser }})
+        needs: changed
+        if: needs.changed.outputs.run == 'true'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        strategy:
+            fail-fast: false
+            matrix: { browser: [chromium, firefox, webkit] }
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with: { node-version: 24, cache: npm }
+            - run: npm ci
+            - run: npx playwright install --with-deps ${{ matrix.browser }}
+            - run: npm run build
+            - run: npx playwright test --config playwright.sync.config.ts --project ${{ matrix.browser }}

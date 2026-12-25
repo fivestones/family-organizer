@@ -1,0 +1,58 @@
+# Types, lint, tests and a build, on every push and pull request. Anyone may open a pull request here, so this holds
+# no secrets and may only read.
+name: Checks
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: checks-${{ github.ref }}
+    cancel-in-progress: true
+
+env:
+    NEXT_TELEMETRY_DISABLED: 1
+    # The build will not start without an app id. This one belongs to nothing.
+    NEXT_PUBLIC_INSTANT_APP_ID: 00000000-0000-4000-8000-000000000000
+
+jobs:
+    types:
+        name: Types and lint
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with: { node-version: 24, cache: npm }
+            - run: npm ci
+            - run: npm run typecheck
+            - run: npm run lint -- --quiet
+
+    tests:
+        name: Tests (${{ matrix.shard }} of 2)
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix: { shard: [1, 2] }
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with: { node-version: 24, cache: npm }
+            - run: npm ci
+            - run: npm test -- --shard=${{ matrix.shard }}/2
+
+    build:
+        name: Build
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with: { node-version: 24, cache: npm }
+            - run: npm ci
+            - run: npm run build
