@@ -456,10 +456,14 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 - [~] The phone, screen by screen, on the same data layer.
   - Done on 25 December 2026: the tab bar and the Chores tab, as the old ones copied whole ([log](docs/powersync-migration.md#implementation-log)). The one screen from 7.2 is gone. Tested over a local database with React Native stood in for. David has it on the iPhone, where the first looks turned up missing icons and squashed text, since fixed.
   - Done on 25 December 2026: Today, which the phone opens on. On a phone its four cards are one column; on a wider screen they are the old grid. A declined checkoff is told on its chore on the web as well as the phone, and says whose it was.
-  - Left, in the order they are used: Tasks and the countdown, Calendar, Messages, Finance, More with its pages. Each says it has not moved.
+  - Done on 26 December 2026: Tasks with a series, a task and their history, and the countdown, whose logic is now one hook that the web's countdown is drawn from too ([log](docs/powersync-migration.md#implementation-log)). David looked at the round before this one and said that everything looks good.
+  - Left, in the order they are used: Calendar, Messages, Finance, More with its pages. Each says it has not moved.
   - [x] Keep a phone activated when the answer to its token refresh is lost. The server cancels the old device token once the new one is used, not before it answers ([log](docs/powersync-migration.md#implementation-log)).
-  - [ ] Show the later dates of a repeating event on Today and on the web's dashboards. Neither does now, and nor did the old app.
-  - **(you)** Look at Today on the iPhone, and at both tabs with nobody logged in, on another day, for another person, and on the iPad.
+  - [x] Show the later dates of a repeating event on Today and on the web's dashboards. The calendar page uses the same arithmetic, which fixed three faults in it.
+  - [ ] Put right the arithmetic of pulling a sitting forward, in the [data layer](packages/data/src/tasks/schedule.ts). Once a sitting is done the next is given as too far off, the last cannot be pulled forward, and the day after a pulled one is finished a sitting is skipped. The dashboards and a chore's details pass over a pulled sitting altogether. The live app has the same faults.
+  - [ ] Show Pull Forward on the web's My Task Series to parents only, as on the phone. The server refuses it from a kid.
+  - [ ] End a repeating event on the day picked for it, whatever the time zone. The event form writes the end as the last second of that day in UTC, so east of Greenwich it can take in an early event the day after, and to the west leave out a late one on the day itself.
+  - **(you)** On the iPhone: open Tasks, a series and a task, hand in a response with a picture, and run a countdown, both logged in and with nobody logged in. Look at Today, Chores, Tasks and the countdown on the iPad.
 - [~] Browsers: the service worker caching PowerSync's files, the storage-persistence request, a plain screen for a browser that cannot run the app, Firefox and WebKit added to Playwright, and the oldest supported browsers tried once. The app must keep working for anyone it works for today.
   - Done with the slice's web client: all but the last. Left: the oldest supported browsers, tried once.
 
