@@ -1,11 +1,13 @@
 'use server';
 
-import { S3Client, DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { S3Client, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { randomUUID, createHash } from 'crypto';
 import { DEVICE_AUTH_COOKIE_NAME } from '@/lib/device-auth';
+import { uploadableType } from '@/lib/file-types';
+import { listAllObjects } from '@/lib/s3-list-objects';
 import { finalizeUploadedAttachment, type AttachmentFinalizeInput } from '@/lib/attachment-finalizer';
 import { getInstantAdminDb, hashPinServer } from '@/lib/instant-admin';
 import { requireFamilyMemberToken } from '@/lib/request-family-member';
@@ -119,30 +121,6 @@ function sanitizeUploadFileName(value: string): string {
         .slice(0, 180);
 }
 
-function isAllowedUploadContentType(contentType: string): boolean {
-    if (
-        contentType.startsWith('image/')
-        || contentType.startsWith('video/')
-        || contentType.startsWith('audio/')
-    ) {
-        return contentType !== 'image/svg+xml';
-    }
-
-    return new Set([
-        'application/epub+zip',
-        'application/json',
-        'application/msword',
-        'application/octet-stream',
-        'application/pdf',
-        'application/vnd.ms-excel',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/zip',
-        'text/csv',
-        'text/plain',
-    ]).has(contentType);
-}
-
 async function createPresignedPostForKey(input: { key: string; contentType: string }) {
     const contentType = input.contentType.trim();
     if (!contentType || contentType.length > 255) {
@@ -186,39 +164,7 @@ export interface TaskUploadSweepResult {
 
 async function listTaskUploadObjects(s3Internal: S3Client, bucketName: string): Promise<TaskUploadObject[]> {
     const objects: TaskUploadObject[] = [];
-
-    for (const prefix of TASK_UPLOAD_OBJECT_PREFIXES) {
-        let continuationToken: string | undefined;
-        const seenTokens = new Set<string>();
-
-        do {
-            const page = await s3Internal.send(
-                new ListObjectsV2Command({
-                    Bucket: bucketName,
-                    Prefix: prefix,
-                    ...(continuationToken ? { ContinuationToken: continuationToken } : {}),
-                })
-            );
-
-            for (const object of page.Contents || []) {
-                if (!object.Key) continue;
-                objects.push({
-                    key: object.Key,
-                    lastModified: object.LastModified,
-                    size: object.Size || 0,
-                });
-            }
-
-            if (!page.IsTruncated) break;
-            const nextToken = page.NextContinuationToken;
-            if (!nextToken || seenTokens.has(nextToken)) {
-                throw new Error(`Could not finish listing task uploads under ${prefix}`);
-            }
-            seenTokens.add(nextToken);
-            continuationToken = nextToken;
-        } while (continuationToken);
-    }
-
+    for (const prefix of TASK_UPLOAD_OBJECT_PREFIXES) objects.push(...(await listAllObjects(s3Internal, bucketName, prefix)));
     return objects;
 }
 
@@ -273,32 +219,21 @@ async function deleteS3ObjectsWithClient(s3Internal: S3Client, bucketName: strin
     return deleted;
 }
 
-// 1. Get List of Files (SIMPLIFIED)
+// 1. Get List of Files
 export async function getFiles(instantAuthToken: string): Promise<S3File[]> {
     await requireActionFamilyMember(instantAuthToken, { requireParent: true });
 
+    let files;
     try {
         const { s3Internal, bucketName } = getS3Clients();
-        // Use s3Internal because this happens strictly on the server
-        const { Contents } = await s3Internal.send(
-            new ListObjectsV2Command({
-                Bucket: bucketName,
-            })
-        );
-
-        if (!Contents) return [];
-
-        // No signing needed! We just return the metadata.
-        // The frontend will construct the URL itself.
-        return Contents.map((file) => ({
-            key: file.Key!,
-            lastModified: file.LastModified!,
-            size: file.Size!,
-        }));
+        files = await listAllObjects(s3Internal, bucketName);
     } catch (error) {
+        // An empty list would say that the family has no files.
         console.error('Error fetching files:', error);
-        return [];
+        throw new Error('Failed to list files');
     }
+    // The page builds each file's address from its key.
+    return files.map((file) => ({ key: file.key, lastModified: file.lastModified!, size: file.size }));
 }
 
 // 2. Generate Upload Signature (UNCHANGED)
@@ -311,8 +246,8 @@ export async function getPresignedUploadUrl(
 ) {
     await requireActionFamilyMember(instantAuthToken);
 
-    const normalizedContentType = contentType.trim().toLowerCase();
-    if (!normalizedContentType || normalizedContentType.length > 255 || !isAllowedUploadContentType(normalizedContentType)) {
+    const normalizedContentType = uploadableType(contentType);
+    if (!normalizedContentType) {
         throw new Error('Invalid content type');
     }
     if (!fileName || fileName.length > 255) {

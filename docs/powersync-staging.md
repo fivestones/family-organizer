@@ -49,6 +49,9 @@ handle @family-organizer-staging {
     }
     # Files, with the path left as it is: a signed link covers it
     handle /media /media/* {
+        # A file is only ever itself: no browser guesses at its type, and no script in it runs as the app's own
+        header X-Content-Type-Options nosniff
+        header Content-Security-Policy "script-src 'none'"
         reverse_proxy 127.0.0.1:8450
     }
     handle {

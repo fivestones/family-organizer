@@ -5,6 +5,7 @@ import { encode } from 'blurhash';
 import { fileTypeFromBuffer } from 'file-type';
 import type { AppAttachment } from '@family-organizer/shared-core';
 import { getAttachmentKind } from '@family-organizer/shared-core';
+import { isUploadKey } from '@/lib/file-types';
 import { getS3ObjectBuffer, getS3ObjectHead } from '@/lib/s3-file-service';
 
 export interface AttachmentFinalizeInput {
@@ -68,6 +69,9 @@ export async function finalizeUploadedAttachment(input: AttachmentFinalizeInput)
     const key = String(input.objectKey || '').trim();
     if (!key) {
         throw new Error('Missing uploaded object key');
+    }
+    if (!isUploadKey(key)) {
+        throw new Error('Invalid uploaded object key');
     }
 
     const [head, buffer] = await Promise.all([getS3ObjectHead(key), getS3ObjectBuffer(key)]);

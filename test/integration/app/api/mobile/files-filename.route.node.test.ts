@@ -4,12 +4,15 @@ import { NextRequest } from 'next/server';
 const s3Mocks = vi.hoisted(() => ({
     S3Client: vi.fn(),
     GetObjectCommand: vi.fn(),
+    HeadObjectCommand: vi.fn(),
+    send: vi.fn(),
     getSignedUrl: vi.fn(),
 }));
 
 vi.mock('@aws-sdk/client-s3', () => ({
     S3Client: s3Mocks.S3Client,
     GetObjectCommand: s3Mocks.GetObjectCommand,
+    HeadObjectCommand: s3Mocks.HeadObjectCommand,
 }));
 
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
@@ -31,11 +34,13 @@ describe('GET /api/mobile/files/[filename]', () => {
         s3Mocks.S3Client.mockImplementation(function MockS3Client(this: any, config: any) {
             this.__type = 'S3Client';
             this.config = config;
+            this.send = s3Mocks.send;
         });
         s3Mocks.GetObjectCommand.mockImplementation(function MockGetObjectCommand(this: any, input: any) {
             this.__type = 'GetObjectCommand';
             this.input = input;
         });
+        s3Mocks.send.mockResolvedValue({ ContentType: 'image/png' });
         s3Mocks.getSignedUrl.mockResolvedValue('https://signed.example.test/photo.png?sig=abc');
     });
 

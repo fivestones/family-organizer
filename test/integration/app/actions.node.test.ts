@@ -198,6 +198,29 @@ describe('app/actions server auth + file actions', () => {
         expect(actionMocks.requireFamilyMemberToken).toHaveBeenCalledWith('parent-token', { requireParent: true });
     });
 
+    it('getFiles reads every page, and says so when the store cannot be read', async () => {
+        setDeviceCookie(EXPECTED_TOKEN);
+        const { getFiles } = await import('@/app/actions');
+
+        actionMocks.s3Send.mockImplementation(async ({ input }: { input: { ContinuationToken?: string } }) =>
+            input.ContinuationToken ? { Contents: [{ Key: 'last.png', Size: 1 }] } : { Contents: [{ Key: 'first.png', Size: 1 }], IsTruncated: true, NextContinuationToken: 'more' }
+        );
+        expect((await getFiles('parent-token')).map((file) => file.key)).toEqual(['first.png', 'last.png']);
+
+        actionMocks.s3Send.mockRejectedValue(new Error('the store is down'));
+        await expect(getFiles('parent-token')).rejects.toThrow('Failed to list files');
+    });
+
+    it('getPresignedUploadUrl refuses a file that could run as a page', async () => {
+        setDeviceCookie(EXPECTED_TOKEN);
+        const { getPresignedUploadUrl } = await import('@/app/actions');
+
+        for (const type of ['text/html', 'image/svg+xml', 'image/svg+xml;charset=utf-8']) {
+            await expect(getPresignedUploadUrl(type, 'page', 'member-token')).rejects.toThrow('Invalid content type');
+        }
+        expect(actionMocks.createPresignedPost).not.toHaveBeenCalled();
+    });
+
     it('refreshFiles revalidates the home route when authorized', async () => {
         setDeviceCookie(EXPECTED_TOKEN);
         const { refreshFiles } = await import('@/app/actions');

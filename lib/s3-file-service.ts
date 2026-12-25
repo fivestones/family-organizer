@@ -1,9 +1,11 @@
 import 'server-only';
 
-import { S3Client, ListObjectsV2Command, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
+import { opensInBrowser, uploadableType } from '@/lib/file-types';
+import { listAllObjects, type StoredObject } from '@/lib/s3-list-objects';
 
 function getRequiredEnv(name: string): string {
     const value = process.env[name];
@@ -42,26 +44,7 @@ function getS3SignerClient() {
     });
 }
 
-export interface ListedS3File {
-    key: string;
-    lastModified?: Date;
-    size: number;
-}
-
-export async function listS3Files(): Promise<ListedS3File[]> {
-    const client = getS3InternalClient();
-    const { Contents } = await client.send(
-        new ListObjectsV2Command({
-            Bucket: getBucketName(),
-        })
-    );
-
-    return (Contents || []).map((file) => ({
-        key: file.Key || '',
-        lastModified: file.LastModified,
-        size: file.Size || 0,
-    }));
-}
+export const listS3Files = (): Promise<StoredObject[]> => listAllObjects(getS3InternalClient(), getBucketName());
 
 type PresignScope = 'task-attachment' | 'file-manager' | 'profile-photo';
 
@@ -78,9 +61,9 @@ export async function createMobilePresignedUpload(params: {
     fileName: string;
     scope: PresignScope;
 }) {
-    const contentType = params.contentType.trim();
+    const contentType = uploadableType(params.contentType);
     const safeFileName = sanitizeFileName(params.fileName);
-    if (!contentType || contentType.length > 255) {
+    if (!contentType) {
         throw new Error('Invalid content type');
     }
     if (!safeFileName) {
@@ -94,7 +77,7 @@ export async function createMobilePresignedUpload(params: {
         Key: key,
         Conditions: [
             ['content-length-range', 0, 10485760],
-            ['starts-with', '$Content-Type', contentType],
+            ['eq', '$Content-Type', contentType],
         ],
         Fields: { 'Content-Type': contentType },
         Expires: 600,
@@ -109,11 +92,14 @@ export async function createMobilePresignedUpload(params: {
     };
 }
 
+/** A link that opens a file for an hour. A file no page should show is downloaded instead, which the link itself says. */
 export async function createSignedDownloadUrlForS3Object(key: string): Promise<string> {
+    const { ContentType } = await getS3ObjectHead(key);
     const signer = getS3SignerClient();
     const command = new GetObjectCommand({
         Bucket: getBucketName(),
         Key: key,
+        ...(opensInBrowser(ContentType) ? {} : { ResponseContentDisposition: 'attachment' }),
     });
     return getSignedUrl(signer, command, { expiresIn: 3600 });
 }

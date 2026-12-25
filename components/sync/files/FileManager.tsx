@@ -50,7 +50,7 @@ export default function FileManager({ initialFiles }: FileManagerProps) {
             setFiles(await getFiles(sessionToken()));
         } catch (error) {
             console.error('Failed to load files', error);
-            alert('Could not load files. Parent access is required.');
+            alert('Could not load the files. Check that you are logged in as a parent and are online, then try again.');
         } finally {
             setLoadingFiles(false);
         }

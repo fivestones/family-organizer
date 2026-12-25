@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { DeleteObjectsCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { describe, expect, it } from 'vitest';
 import { createMobilePresignedUpload, createSignedDownloadUrlForS3Object, getS3ObjectBuffer, getS3ObjectHead, listS3Files } from '@/lib/s3-file-service';
@@ -97,6 +97,31 @@ describe('file storage', () => {
         const sent = await postForm(upload.uploadUrl, upload.fields, new Blob(['<html></html>'], { type: 'text/html' }), { 'Content-Type': 'text/html' });
         expect(sent.status).toBeGreaterThanOrEqual(400);
         expect((await listS3Files()).map((file) => file.key)).not.toContain(upload.objectKey);
+    });
+
+    it('downloads a file no page should show, as its link says, and shows the rest', async () => {
+        const headers: Record<string, string | null> = {};
+        for (const [name, type] of [['data.json', 'application/json'], ['dot.png', 'image/png'], ['notes.txt', 'text/plain']]) {
+            const upload = await createMobilePresignedUpload({ contentType: type!, fileName: name!, scope: 'file-manager' });
+            expect((await postForm(upload.uploadUrl, upload.fields, new Blob(['{}'], { type }))).status).toBeLessThan(300);
+            const read = await fetch(await createSignedDownloadUrlForS3Object(upload.objectKey));
+            expect(read.status).toBe(200);
+            expect(await read.text()).toBe('{}');
+            headers[name!] = read.headers.get('content-disposition');
+            await deleteKeys([upload.objectKey]);
+        }
+        expect(headers).toEqual({ 'data.json': 'attachment', 'dot.png': null, 'notes.txt': null });
+    });
+
+    it('lists more files than the store gives at once', async () => {
+        const store = client(process.env.S3_ENDPOINT!);
+        const keys = Array.from({ length: 1005 }, (_, n) => `task-response/${crypto.randomUUID()}-${n}.txt`);
+        for (let start = 0; start < keys.length; start += 50) {
+            await Promise.all(keys.slice(start, start + 50).map((Key) => store.send(new PutObjectCommand({ Bucket: bucket(), Key, Body: 'x', ContentType: 'text/plain' }))));
+        }
+        const listed = new Set((await listS3Files()).map((file) => file.key));
+        expect(keys.filter((key) => !listed.has(key))).toEqual([]);
+        for (let start = 0; start < keys.length; start += 500) await deleteKeys(keys.slice(start, start + 500));
     });
 
     it('gives nothing to a link that is not signed, or whose signature has been changed', async () => {

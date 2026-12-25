@@ -2,6 +2,7 @@ import 'server-only';
 
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
+import { opensInBrowser } from '@/lib/file-types';
 import { getS3ObjectDownload } from '@/lib/s3-file-service';
 
 const DEFAULT_FILE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
@@ -40,11 +41,16 @@ export async function createS3FileResponse(key: string) {
 
     headers.set('Cache-Control', resolveCacheControl(object.CacheControl));
     headers.set('Content-Type', object.ContentType || 'application/octet-stream');
+    // A file is only ever itself: a browser does not guess at its type, and nothing in it runs as a page of the app.
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
 
     if (typeof object.ContentLength === 'number' && Number.isFinite(object.ContentLength)) {
         headers.set('Content-Length', String(object.ContentLength));
     }
-    if (object.ContentDisposition) {
+    if (!opensInBrowser(object.ContentType)) {
+        headers.set('Content-Disposition', 'attachment');
+    } else if (object.ContentDisposition) {
         headers.set('Content-Disposition', object.ContentDisposition);
     }
     if (object.ETag) {
