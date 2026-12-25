@@ -337,8 +337,6 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
     const composerLatestEntry = composerTask ? getLatestTaskUpdate(composerTask) : null;
     const composerHistoryEntries = composerTask ? sortUpdates(composerTask.updates.filter((entry) => !entry.isDraft)) : [];
 
-    if (!hasAnyVisibleContent || actionableCount === 0) return null;
-
     const scheduledIds = new Set(inPlaceScheduledTasks.map((t) => t.id));
 
     const toggleBucketSection = (state: TaskBucketState) => {
@@ -520,6 +518,9 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
             setComposerRestoreTiming(null);
         }
     }, [canRestoreFromComposer, composerRestoreTiming, composerTask]);
+
+    // After every hook, so that a day whose last task has just been dealt with can take the checklist away.
+    if (!hasAnyVisibleContent || actionableCount === 0) return null;
 
     const renderReferenceDetails = (task: Task) => {
         const hasNotes = !!task.notes?.trim();
