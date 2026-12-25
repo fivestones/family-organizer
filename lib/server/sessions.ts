@@ -55,16 +55,25 @@ export async function createSession(db: AppDatabase, principal: Principal, now =
 }
 
 /**
- * The session a token belongs to, if it can still do anything. An expired session, and a draining one whose time
- * has run out, are found to be ended here and recorded as such.
+ * The session a token belongs to, if it can still do anything. An expired session, a draining one whose time has run
+ * out, and one opened when its person was a parent and they no longer are, or the other way round, are found to be
+ * ended here and recorded as such. Everything done under a session comes through here, so a change of role is felt at
+ * the next request, whatever changed it.
  */
 export async function findSession(db: AppDatabase, token: string | null | undefined, now = new Date()): Promise<Session | null> {
     if (!token) return null;
-    const row = await db.selectFrom('auth_sessions').selectAll().where('token_hash', '=', hashToken(token)).executeTakeFirst();
+    const row = await db
+        .selectFrom('auth_sessions')
+        .leftJoin('family_members', 'family_members.id', 'auth_sessions.family_member_id')
+        .selectAll('auth_sessions')
+        .select('family_members.role')
+        .where('token_hash', '=', hashToken(token))
+        .executeTakeFirst();
     if (!row || row.state === 'ended') return null;
     const principal = toPrincipal(row);
     const deadline = row.state === 'draining' ? row.drain_until : row.expires_at;
-    if (!principal || !deadline || new Date(deadline).getTime() <= now.getTime()) {
+    const isStillTheirs = row.role === null || (row.role === 'parent') === (row.principal_type === 'parent');
+    if (!principal || !isStillTheirs || !deadline || new Date(deadline).getTime() <= now.getTime()) {
         await endSession(db, row.id, now);
         return null;
     }
@@ -90,7 +99,16 @@ export async function endSession(db: AppDatabase, sessionId: string, now = new D
     await db.updateTable('auth_sessions').set({ state: 'ended', ended_at: now }).where('id', '=', sessionId).where('state', '!=', 'ended').execute();
 }
 
-/** Ends every session a family member has, on every device: what a parent does when a device is lost. */
-export async function endSessionsOfMember(db: AppDatabase, familyMemberId: string, now = new Date()): Promise<void> {
-    await db.updateTable('auth_sessions').set({ state: 'ended', ended_at: now }).where('family_member_id', '=', familyMemberId).where('state', '!=', 'ended').execute();
+/**
+ * Ends every session a family member has, on every device: when a device is lost, and when their PIN is changed. A
+ * session to keep is the one that asked.
+ */
+export async function endSessionsOfMember(db: AppDatabase, familyMemberId: string, now = new Date(), options: { keep?: string } = {}): Promise<void> {
+    await db
+        .updateTable('auth_sessions')
+        .set({ state: 'ended', ended_at: now })
+        .where('family_member_id', '=', familyMemberId)
+        .where('state', '!=', 'ended')
+        .$if(options.keep !== undefined, (query) => query.where('id', '!=', options.keep!))
+        .execute();
 }

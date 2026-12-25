@@ -8,7 +8,8 @@ export const dynamic = 'force-dynamic';
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Signs a family member out of every device, at once: what a parent does when a device is lost. Changes that
+ * Signs a family member out of every device, at once: what a parent does when a device is lost. A parent who does it
+ * for themself stays signed in where they ask. Changes that
  * person had not yet sent stay on the devices that hold them, and go up when they next sign in there.
  */
 export async function DELETE(request: NextRequest, context: { params: Promise<{ memberId: string }> }) {
@@ -18,6 +19,6 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     const { memberId } = await context.params;
     if (!MEMBER_ID.test(memberId)) return jsonError(404, 'member_not_found', 'Family member not found');
 
-    await endSessionsOfMember(asked.db, memberId.toLowerCase());
+    await endSessionsOfMember(asked.db, memberId.toLowerCase(), new Date(), { keep: asked.session.id });
     return jsonOk({ ok: true });
 }

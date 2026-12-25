@@ -4,9 +4,9 @@ import { currentDevice } from '../powersync/current';
 import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
 import { askServer, waitUntilSent } from '../powersync/server';
-import { all, asRecord, fromJson, sqlFor } from '../powersync/sql';
+import { all, asRecord, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import { toFamilyMember } from '../powersync/family';
-import { isLastParentOnLogin } from './on-login';
+import { isLastParentOnLogin, isOnlyParent } from './on-login';
 import type { FamilyRole, MemberPhotoUrls } from './types';
 
 // Changes to who is in the family. Each is one local transaction: it shows on this device at once and is sent when
@@ -81,6 +81,8 @@ function toColumns(changes: FamilyMemberChanges): Row {
     return row;
 }
 
+const everyone = async (reader: Reader) => (await all(reader, sqlFor.selectFrom('family_members').selectAll())).map(toFamilyMember);
+
 /** Adds someone to the family, after everyone already in it. Answers with their id. */
 export async function addFamilyMember(input: NewFamilyMember): Promise<string> {
     const device = currentDevice();
@@ -105,7 +107,8 @@ export async function updateFamilyMember(memberId: string, changes: FamilyMember
     const device = currentDevice();
     const columns = toColumns(changes);
     return mutate(device, 'updateFamilyMember', async (writer) => {
-        if (changes.showOnLogin === false && isLastParentOnLogin(memberId, (await all(writer, sqlFor.selectFrom('family_members').selectAll())).map(toFamilyMember)))
+        if (changes.role === 'child' && isOnlyParent(memberId, await everyone(writer))) throw new Error('A family needs a parent. Make someone else a parent first.');
+        if (changes.showOnLogin === false && isLastParentOnLogin(memberId, await everyone(writer)))
             throw new Error('Keep one parent on the login screen, so that someone can log in to change this.');
         if ((await updateRow(device, writer, 'family_members', memberId, columns)) === null) throw new Error('That family member no longer exists.');
     });
@@ -131,6 +134,7 @@ export async function reorderFamilyMembers(orderedIds: readonly string[]): Promi
 export async function removeFamilyMember(memberId: string): Promise<void> {
     const device = currentDevice();
     return mutate(device, 'removeFamilyMember', async (writer) => {
+        if (isOnlyParent(memberId, await everyone(writer))) throw new Error('A family needs a parent. Make someone else a parent first.');
         if (!(await deleteRow(device, writer, 'family_members', memberId))) return;
         // A chore is no longer theirs on this device either, without waiting to hear so.
         const versions = await all(writer, sqlFor.selectFrom('chore_versions').selectAll().where('assignee_ids', 'like', `%${memberId}%`));
@@ -160,7 +164,7 @@ export async function setMemberPin(memberId: string, pin: string | null): Promis
     await askServer(device, '/api/auth/pin', { method: 'PUT', body: { familyMemberId: memberId, pin } });
 }
 
-/** Signs a member out of every device, at once: what a parent does when a device is lost. */
+/** Signs a member out of every device but the one that asks, at once: what a parent does when a device is lost. */
 export async function signOutEverywhere(memberId: string): Promise<void> {
     await askServer(currentDevice(), `/api/auth/members/${encodeURIComponent(memberId)}/sessions`, { method: 'DELETE' });
 }

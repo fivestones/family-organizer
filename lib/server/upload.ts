@@ -175,6 +175,14 @@ async function claim(trx: Trx, session: Session, upload: UploadedTransaction, ou
     return { outcome: earlier.outcome as UploadOutcome, replayed: true };
 }
 
+/** Whether a write could take a parent away from the family: a removal, or a change of role. */
+const mayTakeAParentAway = (operation: DeviceOperation) => operation?.table === 'family_members' && (operation.op === 'DELETE' || operation.data?.role !== undefined);
+
+/** The family's parents, held so that two devices cannot each take away the other's last one. */
+async function parentsForUpdate(trx: Trx): Promise<number> {
+    return (await trx.selectFrom('family_members').select('id').where('role', '=', 'parent').orderBy('id').forUpdate().execute()).length;
+}
+
 /**
  * Applies one uploaded transaction, or answers from the record if it has been applied before.
  * A refusal is not an error: it is the answer, it is recorded, and the person who made the write is told.
@@ -205,6 +213,7 @@ export async function applyUpload(db: AppDatabase, session: Session, upload: Upl
                 if (!undoneBy || !current?.completed_at || new Date(current.completed_at).getTime() !== Date.parse(expected.at) || current.marked_by !== undoneBy)
                     throw new Refused('conflict', 'chore_completions', row.id);
             }
+            const mustKeepAParent = upload.operations.some(mayTakeAParentAway) && (await parentsForUpdate(trx)) > 0;
             let last: CheckedOperation | null = null;
             for (const raw of upload.operations) {
                 const checked = checkOperation(raw);
@@ -218,6 +227,8 @@ export async function applyUpload(db: AppDatabase, session: Session, upload: Upl
                 }
                 last = checked.operation;
             }
+            // With no parent left, nobody could change anything again. A device asks this first, so here it is a race.
+            if (mustKeepAParent && (await parentsForUpdate(trx)) === 0) throw new Refused('conflict', 'family_members', last?.id ?? null);
             // Where two rows name each other, as a rule and its first version do, the database puts its check off
             // to the end of the transaction. It is made now, so that a failure is a refusal like any other and
             // not an error at commit that the device would retry for ever.

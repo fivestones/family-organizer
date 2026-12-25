@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addFamilyMember, removeFamilyMember, reorderFamilyMembers, setMemberPin, updateFamilyMember, type Principal } from '@family-organizer/data';
+import { addFamilyMember, removeFamilyMember, reorderFamilyMembers, setMemberPin, updateFamilyMember, type DeviceOperation, type Principal } from '@family-organizer/data';
 import { WriteRefusedError } from '@family-organizer/data/powersync/mutate';
 import { OfflineError, ServerRefusedError } from '@family-organizer/data/powersync/server';
+import { createSession } from '@/lib/server/sessions';
+import { applyUpload } from '@/lib/server/upload';
 import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
@@ -88,6 +90,24 @@ describe('changing someone', () => {
             { name: 'Fay', show_on_login: true },
             { name: 'Sam', show_on_login: true },
         ]);
+    });
+
+    it('keeps a parent in the family, whether by role or by leaving, on the device and between two of them', async () => {
+        const device = await home.deviceFor(parent);
+        await expect(updateFamilyMember(DANA, { role: 'child' })).rejects.toThrow('A family needs a parent');
+        await expect(removeFamilyMember(DANA)).rejects.toThrow('A family needs a parent');
+        expect(await device.takeUploads()).toEqual([]);
+
+        const sam = await addFamilyMember({ name: 'Sam', role: 'parent' });
+        await updateFamilyMember(DANA, { role: 'child' });
+        expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }]);
+        // Made on another device before it heard that Dana is no longer a parent.
+        const session = (await createSession(server.db, { type: 'parent', familyMemberId: sam })).session;
+        const late = (operations: DeviceOperation[], uploadId: string) => applyUpload(server.db, session, { uploadId, dataGeneration: 1, mutation: 'updateFamilyMember', operations });
+        const refused = { ok: false, reason: 'conflict', table: 'family_members', rowId: sam };
+        expect((await late([{ op: 'PATCH', table: 'family_members', id: sam, data: { role: 'child' } }], 'upload-last-parent-1')).outcome).toEqual(refused);
+        expect((await late([{ op: 'DELETE', table: 'family_members', id: sam }], 'upload-last-parent-2')).outcome).toEqual(refused);
+        expect(await onServer(`SELECT name FROM family_members WHERE role = 'parent'`)).toEqual([{ name: 'Sam' }]);
     });
 
     it('puts the family in a new order', async () => {

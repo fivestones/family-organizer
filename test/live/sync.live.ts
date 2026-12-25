@@ -13,6 +13,7 @@ import { readDataHealth } from '@/lib/server/health';
 import * as messaging from '@/lib/server/messaging';
 import { hashPinServer } from '@/lib/server/pin';
 import { createSession } from '@/lib/server/sessions';
+import { verifySignIn } from '@/lib/server/sign-in';
 import { applyUpload } from '@/lib/server/upload';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestPlatform, type TestPlatform } from '@/test/utils/session-platform';
@@ -510,6 +511,34 @@ describe('two uploads that reach the server at the same moment', () => {
         expect(results.map((result) => result.outcome)).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
         expect(results.filter((result) => !result.replayed)).toHaveLength(1);
         expect(await serverRows(`SELECT count(*)::int AS n FROM chore_completions`)).toEqual([{ n: 1 }]);
+    });
+});
+
+describe('a PIN tried by many at the same moment', () => {
+    it('is looked at three times, and not again until the wait is over', async () => {
+        const said = await Promise.all(Array.from({ length: 200 }, (_, n) => verifySignIn(db, DANA, String(3000 + n))));
+        const count = (reason: string) => said.filter((result) => !result.ok && result.reason === reason).length;
+
+        expect([count('incorrect_pin'), count('too_many_tries')]).toEqual([3, 197]);
+        expect(await verifySignIn(db, DANA, PINS[DANA])).toMatchObject({ ok: false, reason: 'too_many_tries' });
+        expect(await verifySignIn(db, FAY, PINS[FAY])).toMatchObject({ ok: true });
+    });
+});
+
+describe('two parents who each make the other a child', () => {
+    it('leave one of them a parent', async () => {
+        const SAM = '00000000-0000-4000-8000-000000000990';
+        for (let round = 0; round < 10; round += 1) {
+            await serverRows(`UPDATE family_members SET role = 'parent' WHERE id = '${DANA}'`);
+            await serverRows(`INSERT INTO family_members (id, name, role, sort_order) VALUES ('${SAM}', 'Dana', 'parent', 9) ON CONFLICT (id) DO UPDATE SET role = 'parent'`);
+            const [dana, sam] = await Promise.all([DANA, SAM].map(async (familyMemberId) => (await createSession(db, { type: 'parent', familyMemberId })).session));
+            const demoting = (who: string, by: typeof dana) =>
+                applyUpload(db, by!, { uploadId: `upload-demote-${round}-${who}`, dataGeneration: config.dataGeneration, mutation: 'updateFamilyMember', operations: [{ op: 'PATCH', table: 'family_members', id: who, data: { role: 'child' } }] });
+
+            const outcomes = (await Promise.all([demoting(SAM, dana), demoting(DANA, sam)])).map(({ outcome }) => outcome.ok);
+            expect(outcomes.sort()).toEqual([false, true]);
+            expect(await serverRows(`SELECT count(*)::int AS n FROM family_members WHERE role = 'parent'`)).toEqual([{ n: 1 }]);
+        }
     });
 });
 

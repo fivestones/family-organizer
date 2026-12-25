@@ -52,12 +52,42 @@ describe('a PIN', () => {
         expect((await putPin('no-such-session', { familyMemberId: ELI, pin: '4321' })).status).toBe(401);
         expect((await putPin(parent, { familyMemberId: ELI, pin: '   ' })).status).toBe(400);
         expect((await putPin(parent, { familyMemberId: ELI, pin: 4321 })).status).toBe(400);
+        for (const pin of ['1', '123', '1234567', '12a4', 'secret']) expect((await putPin(parent, { familyMemberId: ELI, pin })).status, pin).toBe(400);
         expect((await putPin(parent, { familyMemberId: 'eli', pin: '4321' })).status).toBe(400);
         expect((await putPin(parent, { familyMemberId: '00000000-0000-4000-8000-000000000999', pin: '4321' })).status).toBe(404);
         expect(await hasPin(ELI)).toBe(false);
 
         await database.sql.exec(`UPDATE installation SET writes_frozen = true`);
         expect((await putPin(parent, { familyMemberId: ELI, pin: '4321' })).status).toBe(503);
+    });
+});
+
+describe('changing a PIN', () => {
+    const works = async (sessionToken: string) => (await findSession(database.db, sessionToken)) !== null;
+
+    it('logs that person out everywhere but on the device it is changed from', async () => {
+        const [here, onPhone, fays, elis] = [await asParent(), await asParent(), await token({ type: 'kid', familyMemberId: FAY }), await token({ type: 'kid', familyMemberId: ELI })];
+
+        await putPin(here, { familyMemberId: DANA, pin: '8642' });
+        expect([await works(here), await works(onPhone), await works(fays)]).toEqual([true, false, true]);
+
+        await putPin(here, { familyMemberId: FAY, pin: null });
+        expect([await works(here), await works(fays), await works(elis)]).toEqual([true, false, true]);
+    });
+
+    it('lets them try the new one at once, however often the old one was wrong', async () => {
+        for (let n = 0; n < 3; n += 1) expect(await signInAs(FAY, '0000')).toBe(403);
+        expect(await signInAs(FAY, '0000')).toBe(429);
+        await putPin(await asParent(), { familyMemberId: FAY, pin: '975310' });
+        expect(await signInAs(FAY, '975310')).toBe(200);
+    });
+
+    it('is not what tidying an old hash does', async () => {
+        const { createHash } = await import('node:crypto');
+        await database.sql.query(`UPDATE family_members SET pin_hash = $1 WHERE id = $2`, [createHash('sha256').update('1357').digest('hex'), FAY]);
+        const onTablet = await token({ type: 'kid', familyMemberId: FAY });
+        expect(await signInAs(FAY, '1357')).toBe(200);
+        expect(await works(onTablet)).toBe(true);
     });
 });
 
@@ -75,6 +105,12 @@ describe('signing someone out of every device', () => {
         expect([await findSession(database.db, onTablet), await findSession(database.db, onPhone)]).toEqual([null, null]);
         expect(await findSession(database.db, elis)).not.toBeNull();
         expect(await findSession(database.db, parent)).not.toBeNull();
+    });
+
+    it('leaves a parent who does it for themself signed in where they ask', async () => {
+        const [here, lost] = [await asParent(), await asParent()];
+        expect((await everywhere(here, DANA)).status).toBe(200);
+        expect([await findSession(database.db, here) !== null, await findSession(database.db, lost) !== null]).toEqual([true, false]);
     });
 });
 

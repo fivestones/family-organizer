@@ -2,17 +2,20 @@ import { NextRequest } from 'next/server';
 import { isParent } from '@family-organizer/data/session/principal';
 import { hashPinServer } from '@/lib/server/pin';
 import { jsonError, jsonOk, requireSession } from '@/lib/server/request-session';
+import { endSessionsOfMember } from '@/lib/server/sessions';
+import { clearPinTries } from '@/lib/server/sign-in';
 
 export const dynamic = 'force-dynamic';
 
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_PIN_LENGTH = 32;
+const PIN = /^\d{4,6}$/;
 
 /**
  * Sets a family member's PIN, or with `pin: null` removes it. A parent does this, for anyone.
  *
  * A PIN never reaches a device and no device can write one: only its hash is kept, here, and what devices are
- * sent is whether there is one.
+ * sent is whether there is one. Whoever knew the old one is not left logged in with it: the change ends that person's
+ * sessions everywhere but on the device it is made from.
  */
 export async function PUT(request: NextRequest) {
     const context = await requireSession(request);
@@ -23,17 +26,20 @@ export async function PUT(request: NextRequest) {
     const body = (await request.json().catch(() => null)) as { familyMemberId?: unknown; pin?: unknown } | null;
     if (!body || typeof body.familyMemberId !== 'string' || !MEMBER_ID.test(body.familyMemberId)) return jsonError(400, 'invalid_member', 'familyMemberId is not valid');
     const pin = body.pin == null ? null : typeof body.pin === 'string' ? body.pin.trim() : '';
-    if (pin !== null && (pin.length === 0 || pin.length > MAX_PIN_LENGTH)) return jsonError(400, 'invalid_pin', 'A PIN is between 1 and 32 characters');
+    if (pin !== null && !PIN.test(pin)) return jsonError(400, 'invalid_pin', 'Choose a PIN with 4 to 6 digits.');
 
     const installation = await db.selectFrom('installation').select('writes_frozen').executeTakeFirstOrThrow();
     if (installation.writes_frozen) return jsonError(503, 'writes_frozen', 'Changes are paused for a moment. Try again shortly.', { 'Retry-After': '30' });
 
-    const changed = await db
-        .updateTable('family_members')
-        .set({ pin_hash: pin === null ? null : hashPinServer(pin) })
-        .where('id', '=', body.familyMemberId.toLowerCase())
-        .returning('id')
-        .executeTakeFirst();
+    const memberId = body.familyMemberId.toLowerCase();
+    const pinHash = pin === null ? null : hashPinServer(pin);
+    const changed = await db.transaction().execute(async (trx) => {
+        const member = await trx.updateTable('family_members').set({ pin_hash: pinHash }).where('id', '=', memberId).returning('id').executeTakeFirst();
+        if (!member) return false;
+        await endSessionsOfMember(trx, memberId, new Date(), { keep: session.id });
+        await clearPinTries(trx, memberId);
+        return true;
+    });
     if (!changed) return jsonError(404, 'member_not_found', 'Family member not found');
     return jsonOk({ ok: true, hasPin: pin !== null });
 }

@@ -50,6 +50,19 @@ describe('a session', () => {
         expect(await findSession(database.db, token, after(31 * 24 * HOUR))).toBeNull();
     });
 
+    it.each([['parent', DANA, 'child'], ['kid', ELI, 'parent']] as const)('ends for a %s whose role has changed since, draining or not', async (type, who, newRole) => {
+        const [here, leaving] = [await createSession(database.db, { type, familyMemberId: who }, START), await createSession(database.db, { type, familyMemberId: who }, START)];
+        await drainSession(database.db, leaving.session.id, START);
+        const shared = await createSession(database.db, { type: 'kid', familyMemberId: null }, START);
+        await database.sql.query(`UPDATE family_members SET role = $1 WHERE id = $2`, [newRole, who]);
+
+        expect([await findSession(database.db, here.token, after(HOUR)), await findSession(database.db, leaving.token, after(HOUR))]).toEqual([null, null]);
+        expect(await findSession(database.db, shared.token, after(HOUR))).not.toBeNull();
+        // Changing the role back does not bring it back.
+        await database.sql.query(`UPDATE family_members SET role = $1 WHERE id = $2`, [newRole === 'child' ? 'parent' : 'child', who]);
+        expect(await findSession(database.db, here.token, after(HOUR))).toBeNull();
+    });
+
     it('ends when it is ended', async () => {
         const { token, session } = await createSession(database.db, { type: 'kid', familyMemberId: ELI }, START);
         await endSession(database.db, session.id, after(HOUR));

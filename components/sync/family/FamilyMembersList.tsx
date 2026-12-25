@@ -29,10 +29,12 @@ import {
     clearSetting,
     ensureFirstEnvelope,
     isLastParentOnLogin,
+    isOnlyParent,
     removeFamilyMember,
     reorderFamilyMembers,
     saveSetting,
     setMemberPin,
+    signOutEverywhere,
     updateFamilyMember,
     useChoreBoard,
     useFamilyMembers,
@@ -364,6 +366,7 @@ function FamilyMembersList({
     const [isFamilyPhotoSaving, setIsFamilyPhotoSaving] = useState(false);
     const [isMemberSaving, setIsMemberSaving] = useState(false);
     const [isMemberDeleting, setIsMemberDeleting] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
     const [isDeleteMemberDialogOpen, setIsDeleteMemberDialogOpen] = useState(false);
     const [familyPhotoImageSrc, setFamilyPhotoImageSrc] = useState<string | null>(null);
     const [familyPhotoCrop, setFamilyPhotoCrop] = useState({ x: 0, y: 0 });
@@ -659,8 +662,15 @@ function FamilyMembersList({
         await ensureFirstEnvelope(memberId).catch(() => undefined);
     };
 
+    /** A PIN is 4 to 6 digits. Said before anything is saved, so that the rest is not saved without it. */
+    const isPinRight = (pin: string) => {
+        if (pin === '' || /^\d{4,6}$/.test(pin)) return true;
+        toast({ title: 'Check the PIN', description: 'A PIN has 4 to 6 digits.', variant: 'destructive' });
+        return false;
+    };
+
     const handleAddMember = async () => {
-        if (newMemberName) {
+        if (newMemberName && isPinRight(newMemberPin)) {
             let photoFile: File | null = null;
             if (imageSrc && croppedAreaPixels) {
                 try {
@@ -821,7 +831,7 @@ function FamilyMembersList({
     };
 
     const handleUpdateMember = async () => {
-        if (!editMemberName || !editingMember || isMemberSaving) return;
+        if (!editMemberName || !editingMember || isMemberSaving || !isPinRight(editMemberPin)) return;
 
         setIsMemberSaving(true);
         try {
@@ -916,6 +926,10 @@ function FamilyMembersList({
         // Fetch the family member to get the photo URLs
         const member = familyMembers.find((m) => m.id === memberId);
         const photoKeysToDelete = getPhotoKeys(member?.photoUrls);
+        if (isOnlyParent(memberId, familyMembers)) {
+            toast({ title: 'A family needs a parent', description: 'Make someone else a parent first.', variant: 'destructive' });
+            return;
+        }
         try {
             await removeFamilyMember(memberId);
         } catch (error) {
@@ -944,6 +958,21 @@ function FamilyMembersList({
         await cleanupS3Photos(photoKeysToDelete, `${member?.name || 'Member'} was removed, but photo cleanup failed.`);
     };
 
+    const handleLogOutEverywhere = async () => {
+        if (!editingMember || isLoggingOut) return;
+        setIsLoggingOut(true);
+        const isSelf = editingMember.id === currentUser?.id;
+        try {
+            await signOutEverywhere(editingMember.id);
+            toast({ title: 'Logged out', description: isSelf ? 'You are logged out on every other device.' : `${editingMember.name} is logged out on every device.` });
+        } catch (error) {
+            console.error('Error logging out everywhere:', error);
+            toast({ title: 'Not logged out', description: 'This needs a connection. Please try again.', variant: 'destructive' });
+        } finally {
+            setIsLoggingOut(false);
+        }
+    };
+
     const handleDeleteMemberFromDetail = () => {
         if (!editingMember || isMemberSaving || isMemberDeleting) return;
         setIsDeleteMemberDialogOpen(true);
@@ -963,7 +992,8 @@ function FamilyMembersList({
     // +++ Helper to detect if the logged-in child is editing themselves +++
     const isChildSelfEdit = currentUser?.role === 'child' && currentUser?.id === editingMember?.id;
     const isLastOnLogin = editingMember !== null && isLastParentOnLogin(editingMember.id, orderedMembers);
-    const canDeleteFromDetail = currentUser?.role === 'parent' && !!editingMember;
+    const isTheOnlyParent = editingMember !== null && isOnlyParent(editingMember.id, orderedMembers);
+    const canDeleteFromDetail = currentUser?.role === 'parent' && !!editingMember && !isTheOnlyParent;
 
     const activeMemberId = alwaysEditMode ? (isCreatingMember ? null : isEditingAll ? 'All' : editingMember?.id ?? null) : selectedMember;
 
@@ -1292,10 +1322,13 @@ function FamilyMembersList({
                                                 <Label htmlFor="role-parent-edit">Parent</Label>
                                             </div>
                                             <div className="flex items-center space-x-2">
-                                                <RadioGroupItem value="child" id="role-child-edit" />
+                                                <RadioGroupItem value="child" id="role-child-edit" disabled={isTheOnlyParent} />
                                                 <Label htmlFor="role-child-edit">Child</Label>
                                             </div>
                                         </RadioGroup>
+                                        {isTheOnlyParent && (
+                                            <p className="col-span-3 col-start-2 -mt-2 text-xs text-muted-foreground">A family needs a parent. Make someone else one first.</p>
+                                        )}
                                     </div>
                                 )}
 
@@ -1333,6 +1366,27 @@ function FamilyMembersList({
                                                 {isLastOnLogin
                                                     ? 'One parent always stays, so that someone can log in to change this.'
                                                     : 'Turn this off for someone with no chores and no money, such as a baby. They also leave the names for checking off chores.'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {currentUser?.role === 'parent' && (
+                                    <div className="grid grid-cols-4 items-start gap-4">
+                                        <span className="pt-2.5 text-right text-sm font-medium leading-none">Devices</span>
+                                        <div className="col-span-3 space-y-1">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={handleLogOutEverywhere}
+                                                disabled={isLoggingOut}
+                                                aria-describedby="log-out-everywhere-help"
+                                            >
+                                                {isLoggingOut ? 'Logging Out…' : editingMember.id === currentUser.id ? 'Log Out Everywhere Else' : 'Log Out Everywhere'}
+                                            </Button>
+                                            <p id="log-out-everywhere-help" className="text-xs text-muted-foreground">
+                                                For a lost device. A new PIN does this too.
                                             </p>
                                         </div>
                                     </div>

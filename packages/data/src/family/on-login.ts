@@ -14,6 +14,12 @@ export function membersOnLogin<Member extends Shown>(family: readonly Member[]):
     return family.filter((member) => member.showOnLogin || (!hasParent && member.role === 'parent'));
 }
 
+/** Whether this is the family's only parent, who can be neither removed nor made a child. */
+export function isOnlyParent(memberId: string, family: readonly Pick<FamilyMember, 'id' | 'role'>[]): boolean {
+    const parents = family.filter((member) => member.role === 'parent');
+    return parents.length === 1 && parents[0]!.id === memberId;
+}
+
 /** Whether this is the one parent the login screen shows, who cannot be turned off. */
 export function isLastParentOnLogin(memberId: string, family: readonly Shown[]): boolean {
     const parents = membersOnLogin(family).filter((member) => member.role === 'parent');
