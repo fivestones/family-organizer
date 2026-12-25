@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 /**
  * The app on PowerSync must not carry InstantDB (docs/powersync-migration.md, "How the app gets there").
  *
- * Its pages live under app/sync/ and components/sync/. This follows what they import, and what that imports, to
+ * Its pages live under app/sync/ and components/sync/, and the phone's under mobile/app/sync/ and
+ * mobile/src/powersync/. This follows what they import, and what that imports, to
  * the end, and fails if anything on the way is one of the files that reach InstantDB, or InstantDB itself. So the
  * new app can be built from shared pieces — a button, a date helper, the navigation — and never from an old
  * screen, and the day the old screens are deleted nothing of the new app goes with them.
@@ -58,14 +59,14 @@ function filesUnder(directory: string): string[] {
     return readdirSync(path.join(root, directory)).flatMap((entry) => {
         const relative = path.join(directory, entry);
         if (statSync(path.join(root, relative)).isDirectory()) return filesUnder(relative);
-        return /\.(ts|tsx)$/.test(entry) ? [relative] : [];
+        return /\.(ts|tsx|js)$/.test(entry) ? [relative] : [];
     });
 }
 
 describe('the app on PowerSync', () => {
     it('reaches nothing that reaches InstantDB, however far its imports are followed', () => {
         const reachedBy = new Map<string, string>();
-        const queue = [...filesUnder('app/sync'), ...filesUnder('components/sync')];
+        const queue = ['app/sync', 'components/sync', 'mobile/app/sync', 'mobile/src/powersync'].flatMap(filesUnder);
         for (const file of queue) reachedBy.set(file, file);
         const problems: string[] = [];
 

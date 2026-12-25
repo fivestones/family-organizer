@@ -9,6 +9,7 @@ import { ThemeProvider, useAppTheme } from '../src/theme/ThemeProvider';
 import { preloadServerConfig, preloadServerUrl, refreshServerConfig } from '../src/lib/server-url';
 import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
 import { PowerSyncHome } from '../src/powersync/PowerSyncHome';
+import { OLD_ROUTES } from '../src/powersync/old-routes';
 import { initInstantDb, resetInstantDb } from '../src/lib/instant-db';
 
 const BootstrapContext = createContext(null);
@@ -123,21 +124,38 @@ function RootNavigator() {
   const { config } = useBootstrap();
   const { activationRequired, isBootstrapping } = useDeviceSession();
 
+  const screenOptions = {
+    headerShown: false,
+    contentStyle: { backgroundColor: colors.bg },
+    animation: 'fade',
+  };
+
+  // Each app has its own pages and none of the other's, so an address kept from before the family moved leads nowhere
+  // but to the first page of the one it is on. A device is activated on the old page either way.
   if (config?.backend === 'powersync') {
     if (isBootstrapping) return <BootstrapSplash />;
-    if (!activationRequired) return <PowerSyncHome config={config} />;
+    if (!activationRequired) {
+      return (
+        <PowerSyncHome config={config}>
+          <Stack screenOptions={screenOptions}>
+            <Stack.Screen name="sync" />
+            <Stack.Protected guard={false}>
+              {OLD_ROUTES.map((name) => <Stack.Screen key={name} name={name} />)}
+            </Stack.Protected>
+          </Stack>
+        </PowerSyncHome>
+      );
+    }
   }
 
   return (
     <>
       <StatusBar style="dark" backgroundColor={colors.bg} />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
-          animation: 'fade',
-        }}
-      />
+      <Stack screenOptions={screenOptions}>
+        <Stack.Protected guard={false}>
+          <Stack.Screen name="sync" />
+        </Stack.Protected>
+      </Stack>
     </>
   );
 }

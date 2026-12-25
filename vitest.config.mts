@@ -1,8 +1,18 @@
 import { defineConfig } from 'vitest/config';
 import tsconfigPaths from 'vite-tsconfig-paths';
+import { transformWithOxc, type Plugin } from 'vite';
+
+/** The phone's screens are JSX in `.js` files, which Metro takes and Vite does not. */
+const phoneJsx: Plugin = {
+    name: 'phone-jsx',
+    enforce: 'pre',
+    transform: (code, id) => (/\/mobile\/(?:app|src)\/.*\.js$/.test(id) ? transformWithOxc(code, id, { lang: 'jsx' }) : null),
+};
 
 export default defineConfig({
-    plugins: [tsconfigPaths()],
+    plugins: [phoneJsx, tsconfigPaths()],
+    // The phone has a React of its own. A test draws its screens with the one the data layer's hooks use here.
+    resolve: { dedupe: ['react', 'react-dom'] },
     test: {
         // The suite now runs hundreds of database tests beside the browser ones, and with every core busy a
         // component test that takes a second alone has crossed the usual five and failed for no other reason.

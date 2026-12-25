@@ -453,7 +453,10 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - Done on 19 October 2026: the two dashboards Home stopped drawing in March, kept at `/preview-retired-dashboards` for David to borrow from; `/childwidget` deleted. **(you)** Look them over there and say which parts to bring back.
   - Done on 19 October 2026: Home, the old dashboard page with each person's own view and the family's freeform dashboard with all nine of its widgets, edit mode, catalog, widget settings and themes; the header's view pill and edit button; the Settings panel; and the mini calendar and child widget pages. Run in three browsers: a parent opens the family view and its layouts are set up and drawn; a kid sees them and turns to a person's own view. Every page of the web app is now built on PowerSync.
   - **(you)** On staging: open Home on the iPad and a phone, switch between the family and personal views, and as a parent enter edit mode, move and resize a widget, add one from the catalog, change a person card's member, copy a layout from another width and reset one; choose who the personal dashboard is for, and arrange someone's widgets in Settings.
-- [ ] The phone, screen by screen, on the same data layer.
+- [~] The phone, screen by screen, on the same data layer.
+  - Done on 25 December 2026: the tab bar and the Chores tab, as the old ones copied whole ([log](docs/powersync-migration.md#implementation-log)). The one screen from 7.2 is gone. Tested over a local database with React Native stood in for; not yet run on a simulator or a phone.
+  - Left, in the order they are used: Today, Tasks and the countdown, Calendar, Messages, Finance, More with its pages. Each says it has not moved.
+  - **(you)** On the iPhone, with a new build: look at Chores beside the old app. Mark a chore and undo it, pick a name with nobody logged in, change the day and the person, log in and out from the last tab.
 - [~] Browsers: the service worker caching PowerSync's files, the storage-persistence request, a plain screen for a browser that cannot run the app, Firefox and WebKit added to Playwright, and the oldest supported browsers tried once. The app must keep working for anyone it works for today.
   - Done with the slice's web client: all but the last. Left: the oldest supported browsers, tried once.
 

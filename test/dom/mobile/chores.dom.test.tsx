@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Principal } from '@family-organizer/data';
+import type { TestDevice } from '@/test/utils/device';
+import { openScreenDevice } from '@/test/utils/screen-device';
+import { Phone, phoneSession } from '@/test/utils/phone-session';
+import { Alert } from '@/test/utils/react-native';
+import { Chores } from '../../../mobile/src/powersync/Chores';
+
+// The phone's Chores tab over a real local database. React Native is stood in for, so this is what the screen says and
+// does, and not how it looks.
+
+const router = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn() }));
+vi.mock('react-native', () => import('@/test/utils/react-native'));
+vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View }));
+vi.mock('expo-router', () => ({ router }));
+vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
+vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
+vi.mock('../../../mobile/src/providers/NetworkStatusProvider', () => ({ useNetworkStatus: () => ({ isOnline: true, isOffline: false }) }));
+vi.mock('../../../mobile/src/providers/DeviceSessionProvider', () => ({ useDeviceSession: () => ({ clearDeviceSession: vi.fn() }) }));
+vi.mock('../../../mobile/src/lib/server-url', () => ({ getServerUrl: () => 'https://family.test' }));
+vi.mock('../../../mobile/src/theme/ThemeProvider', async () => {
+    const { getThemeColors } = await import('../../../mobile/src/theme/tokens');
+    return { useAppTheme: () => ({ colors: getThemeColors('classic'), themeName: 'classic' }) };
+});
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const [DANA, ELI, FAY] = [uuid(1), uuid(2), uuid(3)];
+const [DISHES, LAUNDRY, TEETH, HENS] = [uuid(11), uuid(12), uuid(13), uuid(14)];
+const [BEDTIME, SERIES] = [uuid(21), uuid(31)];
+const TODAY = '2027-03-10';
+const TOMORROW = '2027-03-11';
+const YESTERDAY = '2027-03-09';
+
+let device: TestDevice;
+async function open(principal: Principal, { frozen = false } = {}) {
+    device = await openScreenDevice(principal, { now: `${TODAY}T12:00:00` });
+    await device.receive('settings', [{ id: 'householdTimeZone', value: JSON.stringify(Intl.DateTimeFormat().resolvedOptions().timeZone) }]);
+    await device.receive('family_members', [[DANA, 'Dana', 'parent'], [ELI, 'Eli', 'child'], [FAY, 'Fay', 'child']].map(([id, name, role], index) => ({ id, name, role, sort_order: index })));
+    const chores: Array<[string, string, string[], Record<string, unknown>]> = [
+        [DISHES, 'Dishes', [ELI], { weight: 2 }],
+        [LAUNDRY, 'Laundry', [ELI, FAY], { is_up_for_grabs: 1 }],
+        [TEETH, 'Brush teeth', [ELI], { weight: 1 }],
+        [HENS, 'Feed the hens', [FAY], {}],
+    ];
+    await device.receive('chores', chores.map(([id, title], index) => ({ id, title, sort_order: index, exdates: '[]', hide_from_day_list: id === TEETH ? 1 : 0, created_at: '2027-03-01T00:00:00.000Z' })));
+    await device.receive('chore_versions', chores.map(([id, , people, more]) => ({
+        id: `${id}.2027-03-01`, chore_id: id, effective_from: '2027-03-01', start_date: '2027-03-01', rrule: 'FREQ=DAILY', is_ended: 0, assignee_ids: JSON.stringify(people), rotation_type: 'none', is_joint: 0, is_up_for_grabs: 0,
+        reward_type: 'weight', weight: 1, changed_at: '2027-03-01T00:00:00.000Z', ...more,
+    })));
+    await device.receive('routines', [{ id: BEDTIME, name: 'Bedtime', on_step_overrun: 'wait', sort_order: 0, created_at: '2027-03-01T00:00:00.000Z' }]);
+    await device.receive('routine_steps', [{ id: `${BEDTIME}.${TEETH}`, routine_id: BEDTIME, chore_id: TEETH, position: 0 }]);
+    await device.receive('task_series', [{ id: SERIES, name: 'Reading', chore_id: DISHES, created_at: '2027-03-01T00:00:00.000Z' }]);
+    render(<Phone manager={phoneSession(device, principal)} frozen={frozen}><Chores /></Phone>);
+    await screen.findByText(/scheduled •/);
+}
+const eli: Principal = { type: 'kid', familyMemberId: ELI };
+const dana: Principal = { type: 'parent', familyMemberId: DANA };
+const nobody: Principal = { type: 'kid', familyMemberId: null } as Principal;
+
+const mark = (chore: string, member: string) => screen.getByTestId(`chore-toggle-${chore}-${member}`);
+const press = (element: HTMLElement) => act(async () => void fireEvent.click(element));
+const completions = () => device.rows('SELECT chore_id, completed_by, marked_by, date_due, completed_at FROM chore_completions ORDER BY chore_id');
+/** Presses a button of what was last asked. */
+const answer = (label: string) => act(async () => Alert.alert.mock.calls.at(-1)![2].find((button: { text: string }) => button.text === label).onPress());
+async function goTo(day: string) {
+    await press(screen.getByTestId('chores-date-picker'));
+    await press(screen.getByTestId(`chores-date-chip-${day}`));
+    await screen.findByText(/scheduled •/);
+}
+async function view(name: string) {
+    await press(screen.getByTestId('chores-member-switcher'));
+    await press(screen.getByRole('button', { name: `View ${name}'s chores` }));
+}
+
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) }));
+afterEach(async () => {
+    cleanup();
+    vi.useRealTimers();
+    await device.close();
+});
+
+describe('the Chores tab on the phone', () => {
+    it('shows a kid their own day, with a routine’s steps folded into its row', async () => {
+        await open(eli);
+        expect(screen.getByText('Eli\'s chores')).toBeInTheDocument();
+        expect(screen.getByText('2 left · 0 done · 2 scheduled')).toBeInTheDocument();
+        expect(screen.getByText('Dishes')).toBeInTheDocument();
+        expect(screen.queryByText('Brush teeth')).toBeNull();
+        expect(screen.queryByText('Feed the hens')).toBeNull();
+        expect(screen.getByRole('button', { name: 'Bedtime, 0 of 1 done. Open the countdown.' })).toBeInTheDocument();
+        // Dishes, the laundry nobody has claimed, and the step folded away.
+        expect(screen.getByText('0/4')).toBeInTheDocument();
+        await press(screen.getByRole('button', { name: 'View tasks for Dishes' }));
+        expect(router.navigate).toHaveBeenCalledWith({ pathname: '/sync/tasks', params: { scrollToSeriesId: SERIES, memberId: ELI } });
+    });
+
+    it('marks a chore done, and not done again', async () => {
+        await open(eli);
+        await press(mark(DISHES, ELI));
+        await waitFor(() => expect(mark(DISHES, ELI)).toHaveTextContent('Done'));
+        expect(screen.getByText('1 left · 1 done · 2 scheduled')).toBeInTheDocument();
+        expect(await completions()).toMatchObject([{ chore_id: DISHES, completed_by: ELI, marked_by: null, date_due: TODAY }]);
+        await press(mark(DISHES, ELI));
+        await waitFor(() => expect(mark(DISHES, ELI)).toHaveTextContent('Mark'));
+        expect(await completions()).toMatchObject([{ chore_id: DISHES, completed_at: null }]);
+    });
+
+    it('says who recorded a chore for someone else, and who claimed one up for grabs', async () => {
+        await open(eli);
+        await press(mark(LAUNDRY, ELI));
+        await view('Fay');
+        expect(await screen.findByText('Completed today by Eli')).toBeInTheDocument();
+        expect(screen.getByText('Already claimed')).toBeInTheDocument();
+        await press(mark(LAUNDRY, FAY));
+        await press(mark(HENS, FAY));
+        expect(await screen.findByText(/^Done • .+ • Recorded by Eli$/)).toBeInTheDocument();
+        expect(await completions()).toMatchObject([{ chore_id: LAUNDRY, completed_by: ELI }, { chore_id: HENS, completed_by: FAY, marked_by: ELI }]);
+    });
+
+    it('asks before marking a chore for a day to come, and leaves a past day to a parent', async () => {
+        await open(eli);
+        await goTo(TOMORROW);
+        await press(mark(DISHES, ELI));
+        expect(Alert.alert).toHaveBeenLastCalledWith('Mark ahead of schedule?', expect.stringContaining('No payday covers this date yet.'), expect.anything(), expect.anything());
+        await answer('Cancel');
+        expect(await completions()).toEqual([]);
+        await press(mark(DISHES, ELI));
+        await answer('Mark early');
+        await waitFor(() => expect(mark(DISHES, ELI)).toHaveTextContent('Done'));
+        expect(await completions()).toMatchObject([{ chore_id: DISHES, date_due: TOMORROW }]);
+
+        await goTo(YESTERDAY);
+        expect(screen.getByText('Only a parent can change a past day.')).toBeInTheDocument();
+        await press(mark(DISHES, ELI));
+        expect(await completions()).toHaveLength(1);
+    });
+
+    it('lets a parent mark everything on a past day done at once', async () => {
+        await open(dana);
+        await view('Eli');
+        await goTo(YESTERDAY);
+        await press(screen.getByTestId('chores-mark-visible-done-button'));
+        await answer('Mark Done');
+        await waitFor(() => expect(screen.getByText('0 left · 2 done · 2 scheduled')).toBeInTheDocument());
+        expect(await completions()).toMatchObject([DISHES, LAUNDRY].map((chore_id) => ({ chore_id, completed_by: ELI, marked_by: DANA, date_due: YESTERDAY })));
+    });
+
+    it('asks for a name with nobody logged in, keeps it, and keeps the day and the person on the screen', async () => {
+        await open(nobody);
+        await view('Fay');
+        await press(mark(HENS, FAY));
+        const names = within(screen.getByRole('dialog'));
+        expect(names.getByText('Feed the hens is Fay’s chore.')).toBeInTheDocument();
+        await press(names.getByRole('button', { name: 'Eli' }));
+        expect(await screen.findByText(/Recorded by Eli$/)).toBeInTheDocument();
+        expect(screen.getByText('Fay\'s chores')).toBeInTheDocument();
+        expect(screen.getByText('Eli is checking off chores')).toBeInTheDocument();
+
+        await goTo(TOMORROW);
+        await press(mark(HENS, FAY));
+        expect(Alert.alert).toHaveBeenLastCalledWith('Login required', expect.any(String), expect.anything(), expect.anything());
+        await answer('Cancel');
+        await press(screen.getByTestId(`checking-off-${FAY}`));
+        expect(screen.getByRole('button', { name: /^Selected date: Thursday, March 11/ })).toBeInTheDocument();
+        expect(await completions()).toHaveLength(1);
+    });
+
+    it('keeps what happened to a change above the list, and changes nothing while the server takes no changes', async () => {
+        await open(eli, { frozen: true });
+        expect(screen.getByText('Changes are paused on the family server.')).toBeInTheDocument();
+        await press(mark(DISHES, ELI));
+        expect(await completions()).toEqual([]);
+        await act(() => device.receive('write_refusals', [{ id: uuid(41), reason: 'already_claimed', refused_at: `${TODAY}T11:00:00.000Z`, family_member_id: ELI }]));
+        expect(await screen.findByText('Change declined. Someone else claimed this chore first.')).toBeInTheDocument();
+    });
+
+    it('says when the day has been paid', async () => {
+        await open(dana);
+        await device.receive('allowance_settlements', [{ id: uuid(51), family_member_id: ELI, period_start: '2027-03-08', period_end: TODAY, revision: 1, outcome: 'paid' }]);
+        await view('Eli');
+        await press(mark(DISHES, ELI));
+        expect(await screen.findByText('Wednesday, March 10 is already paid. This will show as a correction at the next payday.')).toBeInTheDocument();
+    });
+
+    it('shows a chore that was called off, which only a parent can put back', async () => {
+        await open(dana);
+        await act(() => device.receive('chore_skips', [{ id: `${DISHES}.${TODAY}`, chore_id: DISHES, day: TODAY, entered_on: TODAY, reason: 'Birthday' }]));
+        await view('Eli');
+        await press(await screen.findByRole('button', { name: /Dishes is off today/ }));
+        expect(screen.getByText('Birthday')).toBeInTheDocument();
+        await press(screen.getByRole('button', { name: 'Put back Dishes' }));
+        await waitFor(() => expect(mark(DISHES, ELI)).toHaveTextContent('Mark'));
+        expect(await device.rows('SELECT id FROM chore_skips')).toEqual([]);
+    });
+
+    it('saves how a person likes their list', async () => {
+        await open(eli);
+        await press(screen.getByTestId('chores-view-settings-button'));
+        await press(screen.getByTestId('chores-view-toggle-descriptions'));
+        await waitFor(async () => expect(await device.rows('SELECT view_show_chore_descriptions FROM family_members WHERE id = ?', [ELI])).toEqual([{ view_show_chore_descriptions: 0 }]));
+    });
+});

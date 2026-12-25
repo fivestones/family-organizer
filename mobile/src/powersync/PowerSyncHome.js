@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { bindDevice } from '../../../packages/data/src/powersync';
 import { SessionManager } from '../../../packages/data/src/session/manager';
@@ -7,33 +7,22 @@ import { principalKey } from '../lib/data';
 import { getServerUrl } from '../lib/server-url';
 import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { useNetworkStatus } from '../providers/NetworkStatusProvider';
-import { useAppTheme } from '../theme/ThemeProvider';
+import { CheckingOffProvider } from './CheckingOff';
+import { Loading } from './Loading';
 import { nativePlatform } from './platform';
-import { ChoreDay } from './ChoreDay';
+import { SessionProvider } from './session';
 
-function Loading({ message, onRetry }) {
-  const { colors } = useAppTheme();
+/** Stopped, with a way to try again and a way back to choosing a server. */
+function CouldNotOpen({ message, onRetry }) {
   const { clearDeviceSession } = useDeviceSession();
-  return (
-    <View style={{ flex: 1, padding: 32, gap: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
-      {!onRetry && <ActivityIndicator color={colors.accentDashboard} />}
-      <Text style={{ color: colors.ink, textAlign: 'center' }}>{message}</Text>
-      {onRetry && <>
-        <Pressable accessibilityRole="button" onPress={onRetry} style={{ padding: 12 }}>
-          <Text style={{ color: colors.ink, fontWeight: '700' }}>Try again</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => clearDeviceSession()} style={{ padding: 12 }}>
-          <Text style={{ color: colors.inkMuted }}>Return to activation</Text>
-        </Pressable>
-      </>}
-    </View>
-  );
+  return <Loading message={message} stopped actions={[{ label: 'Try again', onPress: onRetry }, { label: 'Return to activation', onPress: () => clearDeviceSession() }]} />;
 }
 
 // Wait for the previous owner of the SQLite handles to close them before opening them again.
 let closing = Promise.resolve();
 
-export function PowerSyncHome({ config }) {
+/** The app on PowerSync around its screens: it opens the family's data on this device and says who is using it. */
+export function PowerSyncHome({ config, children }) {
   const { readDeviceToken } = useDeviceSession();
   const [manager, setManager] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -59,15 +48,15 @@ export function PowerSyncHome({ config }) {
     };
   }, [config, attempt, readDeviceToken]);
 
-  if (failed) return <Loading message="Could not open the family data on this device." onRetry={() => { setFailed(false); retry(n => n + 1); }} />;
+  if (failed) return <CouldNotOpen message="Could not open the family data on this device." onRetry={() => { setFailed(false); retry(n => n + 1); }} />;
   if (!manager) return <Loading message="Opening your family organizer…" />;
-  return <Session manager={manager} frozen={config.writesFrozen} />;
+  return <Session manager={manager} frozen={config.writesFrozen}>{children}</Session>;
 }
 
-function Session({ manager, frozen }) {
+function Session({ manager, frozen, children }) {
   const { isOnline } = useNetworkStatus();
   const snapshot = useSyncExternalStore(manager.subscribe, manager.getSnapshot);
-  const { device, ends, marker } = snapshot;
+  const { device, ends } = snapshot;
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const lastTouch = useRef(0);
@@ -111,18 +100,21 @@ function Session({ manager, frozen }) {
     };
   }, [device, manager, ends, checkIdle]);
 
-  // As on the web, remount every live read when the active database changes.
+  // As on the web, remount every live read when the active database changes. Picking a name does not change it, so the
+  // day and the person on the screen stay.
   const key = useMemo(() => {
     if (!device) return null;
     bindDevice(device);
     return principalKey(device.principal);
   }, [device]);
 
-  if (!device) return <Loading message={error || 'Loading the household…'} onRetry={error ? () => retry(n => n + 1) : undefined} />;
+  if (!device) return error ? <CouldNotOpen message={error} onRetry={() => retry(n => n + 1)} /> : <Loading message="Loading the household…" />;
   return (
     <View style={{ flex: 1 }} onStartShouldSetResponderCapture={recordTouch}>
       <StatusBar style="light" />
-      <ChoreDay key={marker || key} manager={manager} snapshot={snapshot} frozen={frozen} />
+      <SessionProvider key={key} manager={manager} snapshot={snapshot} frozen={frozen}>
+        <CheckingOffProvider>{children}</CheckingOffProvider>
+      </SessionProvider>
     </View>
   );
 }

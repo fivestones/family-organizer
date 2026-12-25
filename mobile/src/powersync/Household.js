@@ -5,16 +5,15 @@ import { membersOnLogin, useSetting, useUnitDefinitions } from '../lib/data';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { getServerUrl } from '../lib/server-url';
+import { memberName } from './names';
+import { useSession } from './session';
 
-export function memberName(members, id) {
-  const person = members.find(member => member.id === id);
-  if (!person) return 'Family member';
-  const name = person.name?.trim() || 'Family member';
-  const matches = members.filter(member => (member.name?.trim() || 'Family member') === name);
-  return matches.length === 1 ? name : name + ' ' + (matches.indexOf(person) + 1);
-}
-
-export function Household({ manager, members, active, picking, onClose, schedule, zone }) {
+/** The names to log in from, and what a household has set up. */
+export function Household({ onClose }) {
+  const { manager, principal, family: members } = useSession();
+  const active = principal.familyMemberId;
+  const { data: schedule } = useSetting('householdSchedule');
+  const { data: zone } = useSetting('householdTimeZone');
   const { colors } = useAppTheme();
   const { clearDeviceSession } = useDeviceSession();
   const [selected, select] = useState(null);
@@ -51,7 +50,7 @@ export function Household({ manager, members, active, picking, onClose, schedule
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.bg }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.row}>
-            <Text style={[title, styles.flex]}>{selected ? memberName(members, selected.id) : picking ? 'Who’s checking off?' : 'Household'}</Text>
+            <Text style={[title, styles.flex]}>{selected ? memberName(members, selected.id) : 'Household'}</Text>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => {
               if (!selected) return onClose();
               select(null);
@@ -71,36 +70,30 @@ export function Household({ manager, members, active, picking, onClose, schedule
             <View style={styles.row}>
               <View style={styles.flex}>
                 <Text style={label}>Remember me on this device</Text>
-                <Text style={detail}>Leave this off on a shared device to sign out after 15 minutes of inactivity.</Text>
+                <Text style={detail}>Leave this off on a shared device to be logged out after 15 minutes of inactivity.</Text>
               </View>
               <Switch accessibilityLabel="Remember me" value={remember} onValueChange={setRemember} />
             </View>
             <Pressable accessibilityRole="button" testID="sync-unlock" disabled={busy || (selected.hasPin && !pin)}
               onPress={() => change(selected)} style={[styles.card, { alignItems: 'center', backgroundColor: colors.canvas }]}>
-              <Text style={[styles.name, { color: colors.canvasText }]}>{busy ? 'Signing in…' : 'Sign in'}</Text>
+              <Text style={[styles.name, { color: colors.canvasText }]}>{busy ? 'Logging in…' : 'Log in'}</Text>
             </Pressable>
           </> : <>
-            <Text style={detail}>{picking ? 'Pick your name to record chores without signing in.' : active ? 'Switch profiles' : 'Choose your name to sign in.'}</Text>
+            <Text style={detail}>{active ? 'Switch profiles' : 'Choose your name to log in.'}</Text>
             {membersOnLogin(members).map(person => (
               <Pressable key={person.id} testID={'sync-member-' + person.id} accessibilityRole="button"
                 disabled={busy || person.id === active} onPress={() => {
                   setError('');
-                  if (picking) {
-                    manager.pick(person.id);
-                    onClose();
-                  } else {
-                    setRemember(manager.getSnapshot().restsOn?.familyMemberId === person.id);
-                    select(person);
-                  }
+                  setRemember(manager.getSnapshot().restsOn?.familyMemberId === person.id);
+                  select(person);
                 }} style={[styles.row, styles.card, { backgroundColor: colors.panel }]}>
                 <View style={[styles.dot, { backgroundColor: person.color || colors.accentChores }]} />
                 <Text style={[label, styles.flex]}>{memberName(members, person.id)}</Text>
-                <Text style={detail}>{picking ? 'Choose  ›' : person.id === active ? 'Signed in' : person.hasPin ? 'PIN required  ›' : 'Sign in  ›'}</Text>
+                <Text style={detail}>{person.id === active ? 'Logged in' : person.hasPin ? 'PIN required  ›' : 'Log in  ›'}</Text>
               </Pressable>
             ))}
-            {!picking && <>
             {active && <Pressable accessibilityRole="button" testID="sync-signout" onPress={() => change(null)} disabled={busy} style={styles.action}>
-              <Text style={[styles.name, { color: colors.danger }]}>Sign out</Text>
+              <Text style={[styles.name, { color: colors.danger }]}>Log out</Text>
             </Pressable>}
             <Text style={[label, { marginTop: 14 }]}>Family day</Text>
             <Text style={detail}>{boundary} · {zone || 'Device time zone'}</Text>
@@ -112,7 +105,6 @@ export function Household({ manager, members, active, picking, onClose, schedule
             {!active && <Pressable accessibilityRole="button" onPress={() => clearDeviceSession()} style={styles.action}>
               <Text style={label}>Change server</Text>
             </Pressable>}
-            </>}
           </>}
         </ScrollView>
       </KeyboardAvoidingView>

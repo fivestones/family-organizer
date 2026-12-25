@@ -1,0 +1,50 @@
+import React from 'react';
+import { vi } from 'vitest';
+
+// Enough of React Native to draw a phone screen in a browser test: its text, its buttons with their names and states,
+// and its sheets while they are open. Nothing is laid out, so what a screen looks like is not tested by this.
+
+type Props = Record<string, any>;
+
+const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilityState = {} }: Props) => ({
+    'data-testid': testID,
+    'aria-label': accessibilityLabel,
+    role: accessibilityRole,
+    'aria-selected': accessibilityState.selected,
+    'aria-expanded': accessibilityState.expanded,
+    'aria-busy': accessibilityState.busy,
+    'aria-disabled': accessibilityState.disabled,
+});
+const Box = ({ children, ...props }: Props) => <div {...named(props)}>{children}</div>;
+
+export const View = Box;
+export const ScrollView = Box;
+export const KeyboardAvoidingView = Box;
+export const ActivityIndicator = () => <div role="progressbar" />;
+export const Text = ({ children, ...props }: Props) => <span {...named(props)}>{children}</span>;
+export const Pressable = ({ children, onPress, disabled, ...props }: Props) => (
+    <div
+        {...named(props)}
+        onClick={(event) => {
+            event.stopPropagation();
+            if (!disabled) onPress?.();
+        }}
+    >
+        {typeof children === 'function' ? children({ pressed: false }) : children}
+    </div>
+);
+export const TextInput = ({ value, onChangeText, testID }: Props) => <input data-testid={testID} value={value} onChange={(event) => onChangeText(event.target.value)} />;
+export const Switch = ({ value, onValueChange, accessibilityLabel }: Props) => <input type="checkbox" aria-label={accessibilityLabel} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
+export function Modal({ visible = true, onDismiss, children }: Props) {
+    const wasVisible = React.useRef(visible);
+    React.useEffect(() => {
+        if (wasVisible.current && !visible) onDismiss?.();
+        wasVisible.current = visible;
+    });
+    return visible ? <div role="dialog">{children}</div> : null;
+}
+export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObject: {}, hairlineWidth: 1 };
+export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
+export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
+/** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
+export const Alert = { alert: vi.fn() };

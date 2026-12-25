@@ -26,7 +26,7 @@ const MONTH_LABELS: Record<string, RegExp> = {
 
 function filesUnder(directory: string): string[] {
     return readdirSync(path.join(ROOT, directory), { recursive: true, encoding: 'utf8' })
-        .filter((file) => /\.tsx?$/.test(file))
+        .filter((file) => /\.(?:tsx?|js)$/.test(file))
         .map((file) => path.join(directory, file));
 }
 
@@ -34,7 +34,7 @@ const ownWays = (source: string) => source.split('\n').flatMap((line, index) => 
 
 describe('a day on a new screen', () => {
     it('is written by the shared names, in every file', () => {
-        const files = [...filesUnder('components/sync'), ...filesUnder('app/sync')];
+        const files = [...filesUnder('components/sync'), ...filesUnder('app/sync'), ...filesUnder('mobile/src/powersync'), ...filesUnder('mobile/app/sync')];
         expect(files.length).toBeGreaterThan(150);
         const found = files.flatMap((file) => {
             const source = readFileSync(path.join(ROOT, file), 'utf8');

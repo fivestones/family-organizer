@@ -2,7 +2,7 @@
 
 This is the Expo / React Native client for Family Organizer.
 
-The Next.js server activates each device and selects the backend. An Instant deployment opens the existing tabs. A PowerSync deployment opens the [Scope 7.2](../roadmap.md#72-one-slice-end-to-end) chore day. Other native screens move in Scope 7.7.
+The Next.js server activates each device and selects the backend. An Instant deployment opens the existing tabs. A PowerSync deployment opens the pages under `app/sync/`, whose screens are in `src/powersync/`. Its tab bar and Chores are built. The other tabs say that they have not moved yet ([Scope 7.7](../roadmap.md#77-the-app-built-new-on-powersync)).
 
 ## PowerSync on iPhone and iPad
 
@@ -12,10 +12,10 @@ The app reads `/api/client-config` with the device token and caches the choice f
 
 To check a build on two devices, use a test household with a parent, two children, a daily job and an up-for-grabs job.
 
-1. Activate each device. Compare the family day, roster and chores. Open the account menu to check the day boundary, time zone and units.
-2. Pick a name without logging in, check off a job and finish. Sign in with and without a PIN. Remember a child on their own device, sign in as a parent without remembering them, then sign out. The child's view should return.
+1. Activate each device. Compare the family day, roster and chores. Open Log in, the last tab, to check the day boundary, time zone and units.
+2. Pick a name without logging in, check off a job and press Done. The day and the person on the screen should stay as they were. Log in with and without a PIN. Remember a child on their own device, log in as a parent without remembering them, then log out from the last tab. The child's view should return.
 3. Check off and undo a chore. Check the other device after each action. Check off a sibling's chore and verify both names.
-4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and a dismissible explanation on the other device.
+4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and a dismissible explanation on the other device, in view without scrolling.
 
 ## Instant features
 
