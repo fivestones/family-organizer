@@ -60,9 +60,8 @@ export default function TabsLayout() {
 
   return (
     <>
-      {/* It opens on Chores until Today has moved. */}
       <Tabs
-        initialRouteName="chores"
+        initialRouteName="dashboard"
         screenOptions={({ route }) => ({
           headerShown: false,
           tabBarHideOnKeyboard: true,

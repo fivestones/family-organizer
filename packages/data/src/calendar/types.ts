@@ -65,6 +65,12 @@ export interface CalendarItem {
     tags: CalendarTag[];
 }
 
+/** Whether an event brought in from another calendar has since been canceled or taken off it. A screen leaves it out. */
+export function isRemovedElsewhere(item: Pick<CalendarItem, 'sourceType' | 'sourceSyncStatus' | 'status'>): boolean {
+    if (item.sourceType !== 'apple-caldav') return false;
+    return (item.sourceSyncStatus !== null && item.sourceSyncStatus !== 'active') || item.status === 'cancelled';
+}
+
 /** What an event may be given or changed to. A save merges these onto what the event already has. */
 export type CalendarItemFields = Partial<Omit<CalendarItem, 'id' | 'pertainsTo' | 'tags'>>;
 

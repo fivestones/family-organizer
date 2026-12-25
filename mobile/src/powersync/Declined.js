@@ -1,7 +1,7 @@
 import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { dismissRefusal } from '../lib/data';
+import { dismissRefusal, familyDay, momentName } from '../lib/data';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
 
@@ -21,6 +21,15 @@ const REASONS = {
 export const declinedThing = (refusal) => (CHECKOFFS.has(refusal.mutation) ? 'checkoff' : 'change');
 
 export const declinedTitle = (refusal) => `${refusal.familyMemberId ? 'Your' : 'This'} ${declinedThing(refusal)} was declined`;
+
+/** Who has the chore of a declined claim, and when they did it. `clock` is what `useFamilyDay` gives. */
+export function claimOf({ checkoff }, nameOf, { today, schedule, timeZone }) {
+  if (!checkoff?.completedBy) return null;
+  const doneAt = new Date(checkoff.completedAt);
+  const isSameDay = familyDay(doneAt, schedule, timeZone) === checkoff.day;
+  const time = doneAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return { name: nameOf(checkoff.completedBy), when: isSameDay ? `at ${time}` : momentName(checkoff.completedAt, 'short', { today }) };
+}
 
 /** Why. `claim` is who has the chore and when they did it, in words, where this device knows. */
 export const declinedReason = (refusal, claim) =>
@@ -64,11 +73,11 @@ export function Declined({ refusals, claim, choreTitle, nodeRef, onLayout }) {
   );
 }
 
-/** Over the bottom of the list while a declined chore is out of sight: which one it is, and the way to it. */
-export function DeclinedPointer({ label, icon, onPress }) {
+/** Which chore was declined and the way to it, while it is out of sight. It floats over the bottom of a list, unless it is `inline`. */
+export function DeclinedPointer({ label, icon, onPress, inline = false }) {
   const { colors } = useAppTheme();
   return (
-    <View style={styles.pointerRow} pointerEvents="box-none">
+    <View style={inline ? styles.pointerInline : styles.pointerRow} pointerEvents="box-none">
       <Pressable
         testID="declined-pointer"
         accessibilityRole="button"
@@ -91,6 +100,7 @@ const styles = StyleSheet.create({
   reason: { fontSize: 12, lineHeight: 16 },
   dismiss: { fontSize: 13, fontWeight: '800' },
   pointerRow: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.md, alignItems: 'center' },
+  pointerInline: { alignItems: 'center', paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
   pointer: { ...shadows.card, flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%', borderWidth: 1, borderRadius: radii.pill, paddingHorizontal: 14, paddingVertical: 11 },
   pointerText: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
 });

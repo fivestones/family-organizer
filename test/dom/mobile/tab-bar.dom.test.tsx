@@ -68,9 +68,9 @@ afterEach(async () => {
 });
 
 describe('the phone’s tab bar', () => {
-    it('has the old tabs in their order, opens on Chores, and counts what is unread', async () => {
+    it('has the old tabs in their order, opens on Today, and counts what is unread', async () => {
         await open({ type: 'kid', familyMemberId: ELI });
-        expect(screen.getByRole('navigation')).toHaveAttribute('data-first', 'chores');
+        expect(screen.getByRole('navigation')).toHaveAttribute('data-first', 'dashboard');
         expect(screen.getAllByRole('button').map((tab) => tab.querySelector('[data-title]')!.textContent)).toEqual(['Today', 'Chores', 'Tasks', 'Calendar', 'Messages', 'Finance', 'More', 'Eli']);
         expect(await within(screen.getByTestId('tab-messages')).findByText('1')).toBeInTheDocument();
         expect(screen.getByTestId('tab-more').querySelector('sup')).toBeNull();

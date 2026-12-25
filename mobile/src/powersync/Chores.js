@@ -5,66 +5,41 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { AvatarPhotoImage } from '../components/AvatarPhotoImage';
 import {
-  addDays,
   assigneesOn,
   choresInRoutines,
-  completeChore,
   dayName,
-  daySpanName,
   dayToDate,
   familyDay,
-  firstCompletion,
-  isDone,
   isDoneBy,
   isHiddenFromDayList,
-  memberPeriods,
-  membersOnLogin,
   momentName,
-  monthDayName,
-  reopenChore,
-  settledOn,
   sortForDay,
   summarizeRoutinesForDay,
   updateFamilyMember,
   useChoreBoard,
   useChoreSeries,
   useRefusals,
-  usePaydayVersions,
-  weekdayName,
   xpForDay,
 } from '../lib/data';
 import { useAppTheme } from '../theme/ThemeProvider';
-import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
-import { CheckingOffStrip, useCheckingOff } from './CheckingOff';
-import { Declined, DeclinedPointer, declinedReason, declinedThing, declinedTitle } from './Declined';
+import { radii, spacing, withAlpha } from '../theme/tokens';
+import { CheckingOffStrip } from './CheckingOff';
+import { standingOf, useCheckoff } from './checkoff';
+import { claimOf, Declined, DeclinedPointer, declinedReason, declinedThing, declinedTitle } from './Declined';
 import { createInitials, memberName } from './names';
 import { Notices } from './Notices';
+import { createSheetStyles, DayPicker, MemberPicker } from './Pickers';
 import { useSession } from './session';
 import { SkippedChores } from './SkippedChores';
 import { SyncState } from './SyncState';
 import { useFamilyDay, useNow, useShownDay } from './time';
+import { membersToView, useViewedMember } from './viewed';
 
-// The old Chores tab, with its reads and writes on PowerSync. Who may change which day, and whom a change is recorded
-// for, is as on the web (components/sync/chores/ChoresTracker.tsx).
+// The old Chores tab, with its reads and writes on PowerSync.
 
 function formatPossessive(name) {
   if (!name) return 'Chores';
   return name.endsWith('s') ? `${name}' chores` : `${name}'s chores`;
-}
-
-/** Asks before doing something, and answers whether to. */
-function confirm(title, message, action) {
-  return new Promise((answer) => {
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: 'Cancel', style: 'cancel', onPress: () => answer(false) },
-        { text: action, onPress: () => answer(true) },
-      ],
-      { cancelable: true, onDismiss: () => answer(false) }
-    );
-  });
 }
 
 const NOTHING = [];
@@ -75,41 +50,37 @@ export function Chores() {
   // A name, the day's numbers and the date need more than a phone's width, so there they take two rows.
   const isNarrow = useWindowDimensions().width < 720;
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const { family, frozen, marker, member: currentUser } = useSession();
-  const { askWho, openHousehold } = useCheckingOff();
+  const { family, member: currentUser } = useSession();
   const familyDayState = useFamilyDay();
   const { today, schedule, timeZone } = familyDayState;
   const [day, chooseDay] = useShownDay(today);
   const now = useNow(60000);
-  const [chosenMemberId, setChosenMemberId] = useState('');
+  const [viewedMember, viewMember] = useViewedMember();
   const [memberDropdownVisible, setMemberDropdownVisible] = useState(false);
   const [dateDropdownVisible, setDateDropdownVisible] = useState(false);
   const [viewSettingsVisible, setViewSettingsVisible] = useState(false);
-  const [pendingChoreIds, setPendingChoreIds] = useState(() => new Set());
   const [isMarkingVisibleDone, setIsMarkingVisibleDone] = useState(false);
 
   const board = useChoreBoard(day);
   const { data: choreSeries } = useChoreSeries();
-  const { data: paydayVersions } = usePaydayVersions();
   const error = board.error || familyDayState.error;
   // Until the day just chosen has been read, the board is still the last one's.
   const isLoading = !error && (board.isLoading || board.data.day !== day || familyDayState.isLoading);
   const { chores, completions, routines, markers } = isLoading ? { chores: NOTHING, completions: NOTHING, routines: NOTHING, markers: NOTHING } : board.data;
 
   const date = useMemo(() => dayToDate(day), [day]);
-  const dateStrip = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(day, index - 3)), [day]);
   const nameOf = (memberId) => memberName(family, memberId);
 
-  const viewedMember = family.find((member) => member.id === chosenMemberId) || currentUser || marker || membersOnLogin(family)[0] || family[0] || null;
   const viewedMemberId = viewedMember?.id || '';
   const viewedMemberName = viewedMember ? nameOf(viewedMemberId) : 'Family member';
 
-  // Whoever is on the login screen, anyone else with a chore this day, and whoever is on the screen.
-  const listedMembers = useMemo(() => {
-    const listed = new Set(membersOnLogin(family).map((member) => member.id)).add(viewedMemberId);
-    for (const chore of chores) for (const memberId of assigneesOn(chore, date)) listed.add(memberId);
-    return family.filter((member) => listed.has(member.id));
-  }, [chores, date, family, viewedMemberId]);
+  const listedMembers = useMemo(() => membersToView(family, chores, date, viewedMemberId), [chores, date, family, viewedMemberId]);
+  const { isPastForThem, isReadOnly, markAllDone, notices, pendingChoreIds, toggle } = useCheckoff({
+    day,
+    today,
+    memberId: viewedMemberId,
+    onAsk: () => viewMember(viewedMemberId),
+  });
 
   const viewedXp = useMemo(
     () => xpForDay(chores, completions, [viewedMemberId], date)[viewedMemberId] || { current: 0, possible: 0 },
@@ -121,12 +92,10 @@ export function Chores() {
     const inRoutines = choresInRoutines(routines);
     const due = chores.filter((chore) => !isHiddenFromDayList(chore, inRoutines) && assigneesOn(chore, date).includes(viewedMemberId));
     const context = { date, now: new Date(now), markers, chores, completions, schedule };
-    return sortForDay(due, context, (chore) => isDoneBy(chore, completions, day, [viewedMemberId])).map(({ chore, timing }) => {
-      const completionsOnDate = completions.filter((entry) => entry.choreId === chore.id && isDone(entry));
-      const claimedBy = chore.isUpForGrabs ? firstCompletion(completionsOnDate)?.completedBy : null;
-      const completion = completionsOnDate.find((entry) => entry.completedBy === viewedMemberId) || null;
-      return { chore, timing, completionsOnDate, claimedBy, completion, blocked: Boolean(claimedBy && !completion) };
-    });
+    return sortForDay(due, context, (chore) => isDoneBy(chore, completions, day, [viewedMemberId])).map(({ chore, timing }) => ({
+      timing,
+      ...standingOf(chore, completions, viewedMemberId),
+    }));
   }, [chores, completions, date, day, markers, now, routines, schedule, viewedMemberId]);
 
   // One row per routine with steps due, carrying its own XP so the totals in
@@ -154,15 +123,6 @@ export function Chores() {
     }
     return found;
   }, [chores, day, isLoading, refusals, routines, viewedMemberId, visibleChores]);
-
-  /** Who has the chore of a declined claim, and when they did it. */
-  function claimOn({ checkoff }) {
-    if (!checkoff?.completedBy) return null;
-    const doneAt = new Date(checkoff.completedAt);
-    const isSameDay = familyDay(doneAt, schedule, timeZone) === checkoff.day;
-    const time = doneAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    return { name: nameOf(checkoff.completedBy), when: isSameDay ? `at ${time}` : momentName(checkoff.completedAt, 'short', { today }) };
-  }
 
   // Which of those messages are scrolled out of sight, and which way.
   const listRef = useRef(null);
@@ -214,7 +174,7 @@ export function Chores() {
       go() {
         if (choreId) return scrollToMessage(choreId);
         goingTo.current = nextAway.chore.id;
-        setChosenMemberId(nextAway.showsFor);
+        viewMember(nextAway.showsFor);
         chooseDay(refusal.checkoff.day);
       },
     };
@@ -231,9 +191,6 @@ export function Chores() {
       ? `No chores due for ${shortDay}.`
       : `${remainingChoreCount} left · ${completedChoreCount} done · ${visibleChores.length} scheduled`;
 
-  const isPastForThem = day < today && currentUser?.role !== 'parent';
-  const isReadOnly = frozen || isPastForThem;
-
   const defaultViewSetting = true;
   const showChoreDescriptions = currentUser?.viewShowChoreDescriptions ?? defaultViewSetting;
   const showTaskDetails = currentUser?.viewShowTaskDetails ?? defaultViewSetting;
@@ -246,79 +203,14 @@ export function Chores() {
     }
   }
 
-  // A change to a day that has been paid waits for the next payday, and says so where it is made.
-  const [paidDay, setPaidDay] = useState(null);
-  async function noticePaidDay(changed) {
-    const settled = await settledOn(day).catch(() => null);
-    const outcome = changed.some((chore) => chore.weight || chore.rewardType === 'fixed') ? settled?.get(viewedMemberId) : null;
-    setPaidDay(outcome ? { day, outcome } : null);
-  }
   const messages = [
     ...declined.cardless.map(({ refusal, chore }) => ({
       id: refusal.id,
       refusal,
-      text: `${chore?.title ? `${chore.title}: ${declinedTitle(refusal).replace(/^./, (first) => first.toLowerCase())}` : declinedTitle(refusal)}. ${declinedReason(refusal, claimOn(refusal))}`,
+      text: `${chore?.title ? `${chore.title}: ${declinedTitle(refusal).replace(/^./, (first) => first.toLowerCase())}` : declinedTitle(refusal)}. ${declinedReason(refusal, claimOf(refusal, nameOf, familyDayState))}`,
     })),
-    frozen && 'Changes are paused on the family server.',
-    paidDay?.day === day &&
-      (paidDay.outcome === 'paid'
-        ? `${fullDay} is already paid. This will show as a correction at the next payday.`
-        : `The allowance for ${fullDay} was skipped. This will only be paid if a parent opens that period again.`),
-  ].filter(Boolean);
-
-  /**
-   * Who is checking something off on the day in view, or `null`. With nobody logged in, today's chores need only a name
-   * and any other day's need whoever it is to log in.
-   */
-  async function whoChecksOff(title, ownerId) {
-    if (!currentUser && day !== today) {
-      if (await confirm('Login required', 'Log in to check off chores for another day.', 'Log in')) openHousehold();
-      return null;
-    }
-    // Whoever is picked, the list stays whose it was.
-    setChosenMemberId(viewedMemberId);
-    return askWho({ title, ownerId });
-  }
-
-  /** Where the credit goes for a chore marked before its day. */
-  function creditFor(memberId) {
-    const period = memberPeriods(memberId, paydayVersions, [], day, day)[0];
-    return period
-      ? `Credit goes to the allowance period ${daySpanName(period.periodStart, period.periodEnd, 'full', { today })}.`
-      : `Credit goes to ${fullDay}. No payday covers this date yet.`;
-  }
-
-  /** Marks one chore done or not done for whoever is in view. */
-  async function saveCompletion(chore, done, who) {
-    const input = { choreId: chore.id, memberId: viewedMemberId, day, markedBy: who.id };
-    const change = done ? await completeChore({ ...input, earlyFor: day > today ? day : undefined }) : await reopenChore(input);
-    if (change.status === 'claimed') {
-      Alert.alert('Already completed', `${chore.title || 'This chore'} was already completed by ${nameOf(change.claimedBy)}.`);
-    }
-  }
-
-  async function handleToggleCompletion({ chore, completion }) {
-    setPendingChoreIds((previous) => new Set(previous).add(chore.id));
-    try {
-      const title = chore.title || 'This chore';
-      const who = await whoChecksOff(title, chore.isUpForGrabs ? null : viewedMemberId);
-      if (!who) return;
-      if (!completion && day > today) {
-        const about = [`${title} · ${viewedMemberName} · Due ${fullDay}`, who.id !== viewedMemberId && `Recorded by ${nameOf(who.id)} for ${viewedMemberName}`, creditFor(viewedMemberId)];
-        if (!(await confirm('Mark ahead of schedule?', about.filter(Boolean).join('\n\n'), 'Mark early'))) return;
-      }
-      await saveCompletion(chore, !completion, who);
-      await noticePaidDay([chore]);
-    } catch (problem) {
-      Alert.alert('Unable to update chore', problem?.message || 'Please try again.');
-    } finally {
-      setPendingChoreIds((previous) => {
-        const next = new Set(previous);
-        next.delete(chore.id);
-        return next;
-      });
-    }
-  }
+    ...notices,
+  ];
 
   async function handleMarkVisibleDonePress() {
     const targets = visibleChores.filter((row) => !row.completion && !row.blocked && !pendingChoreIds.has(row.chore.id)).map((row) => row.chore);
@@ -326,21 +218,9 @@ export function Chores() {
       Alert.alert('Nothing to mark', 'All visible chores are already done or currently updating.');
       return;
     }
-
-    const count = `${targets.length} visible chore${targets.length === 1 ? '' : 's'}`;
     setIsMarkingVisibleDone(true);
-    try {
-      const who = await whoChecksOff(count, viewedMemberId);
-      if (!who) return;
-      const about = [`This will mark ${count} complete for ${fullDay}.`, day > today && creditFor(viewedMemberId)];
-      if (!(await confirm('Mark visible chores done?', about.filter(Boolean).join('\n\n'), 'Mark Done'))) return;
-      for (const chore of targets) await saveCompletion(chore, true, who);
-      await noticePaidDay(targets);
-    } catch (problem) {
-      Alert.alert('Unable to update chore', problem?.message || 'Please try again.');
-    } finally {
-      setIsMarkingVisibleDone(false);
-    }
+    await markAllDone(targets);
+    setIsMarkingVisibleDone(false);
   }
 
   /** What the row beside the button says. */
@@ -469,7 +349,7 @@ export function Chores() {
                 }}
                 scrollEventThrottle={100}
               >
-                <CheckingOffStrip onPick={(person) => setChosenMemberId(person.id)} />
+                <CheckingOffStrip onPick={(person) => viewMember(person.id)} />
 
                 {routineRows.length > 0 ? (
                   <View style={styles.panel}>
@@ -623,7 +503,7 @@ export function Chores() {
                               {declinedHere ? (
                                 <Declined
                                   refusals={declinedHere}
-                                  claim={claimOn(declinedHere[0])}
+                                  claim={claimOf(declinedHere[0], nameOf, familyDayState)}
                                   choreTitle={chore.title || 'this chore'}
                                   nodeRef={(node) => {
                                     if (node) messageNodes.current.set(chore.id, node);
@@ -670,7 +550,7 @@ export function Chores() {
                                     completion ? 'Mark not done' : 'Mark done'
                                   } for ${viewedMemberName} on ${chore.title || 'chore'}`}
                                   disabled={isBusy || blocked || isReadOnly}
-                                  onPress={() => handleToggleCompletion(row)}
+                                  onPress={() => toggle(row)}
                                   style={[
                                     styles.toggleButton,
                                     completion && styles.toggleButtonDone,
@@ -709,87 +589,33 @@ export function Chores() {
         </View>
       </SafeAreaView>
 
-      <Modal visible={memberDropdownVisible} transparent animationType="fade" onRequestClose={() => setMemberDropdownVisible(false)}>
-        <Pressable style={styles.dropdownOverlay} onPress={() => setMemberDropdownVisible(false)}>
-          <View style={styles.dropdownSheet}>
-            <Text style={styles.dropdownHeading}>View someone&apos;s chores</Text>
-            <ScrollView style={styles.dropdownMembers}>
-              {listedMembers.map((member) => {
-                const selected = member.id === viewedMemberId;
-                const name = nameOf(member.id);
-                return (
-                  <Pressable
-                    key={`chores-member-pick-${member.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View ${name}'s chores`}
-                    onPress={() => {
-                      setChosenMemberId(member.id);
-                      setMemberDropdownVisible(false);
-                    }}
-                    style={[styles.dropdownMemberRow, selected && styles.dropdownMemberRowSelected]}
-                  >
-                    <AvatarPhotoImage
-                      photoUrls={member.photoUrls}
-                      preferredSize="64"
-                      style={styles.dropdownMemberAvatar}
-                      fallback={
-                        <View style={styles.dropdownMemberAvatarFallback}>
-                          <Text style={styles.dropdownMemberAvatarFallbackText}>{createInitials(name)}</Text>
-                        </View>
-                      }
-                    />
-                    <Text style={[styles.dropdownMemberName, selected && styles.dropdownMemberNameSelected]}>
-                      {name}
-                    </Text>
-                    {selected ? <Ionicons name="checkmark-circle" size={18} color={colors.accentChores} /> : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
+      <MemberPicker
+        visible={memberDropdownVisible}
+        heading="View someone’s chores"
+        members={listedMembers}
+        selectedId={viewedMemberId}
+        labelFor={(name) => `View ${name}'s chores`}
+        accent={colors.accentChores}
+        onPick={viewMember}
+        onClose={() => setMemberDropdownVisible(false)}
+      />
 
-      <Modal visible={dateDropdownVisible} transparent animationType="fade" onRequestClose={() => setDateDropdownVisible(false)}>
-        <Pressable style={styles.dropdownOverlay} onPress={() => setDateDropdownVisible(false)}>
-          <View style={[styles.dropdownSheet, styles.dropdownSheetDate]}>
-            <Text style={styles.dropdownHeading}>Choose a date</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateCarouselContent}>
-              {dateStrip.map((dateKey) => {
-                const isSelected = dateKey === day;
-                const isToday = dateKey === today;
-                return (
-                  <Pressable
-                    key={dateKey}
-                    testID={`chores-date-chip-${dateKey}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`View chores for ${dayName(dateKey, 'full', { today })}`}
-                    style={[styles.dateCarouselPill, isSelected && styles.dateCarouselPillSelected]}
-                    onPress={() => {
-                      chooseDay(dateKey);
-                      setDateDropdownVisible(false);
-                    }}
-                  >
-                    <Text style={[styles.dateCarouselDay, isSelected && styles.dateCarouselTextSelected]}>
-                      {weekdayName(dateKey, 'short')}
-                    </Text>
-                    <Text style={[styles.dateCarouselDate, isSelected && styles.dateCarouselTextSelected]}>
-                      {monthDayName(dateKey)}
-                    </Text>
-                    {!isSelected && isToday ? <View style={styles.dateCarouselTodayDot} /> : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
+      <DayPicker
+        visible={dateDropdownVisible}
+        day={day}
+        today={today}
+        testID="chores-date-chip"
+        labelFor={(name) => `View chores for ${name}`}
+        accent={colors.accentChores}
+        onPick={chooseDay}
+        onClose={() => setDateDropdownVisible(false)}
+      />
 
       <Modal visible={viewSettingsVisible} transparent animationType="fade" onRequestClose={() => setViewSettingsVisible(false)}>
-        <Pressable style={styles.dropdownOverlay} onPress={() => setViewSettingsVisible(false)}>
-          <View style={styles.dropdownSheet}>
-            <Text style={styles.dropdownHeading}>Chores view settings</Text>
-            <Text style={styles.dropdownMetaText}>{currentUser ? 'Saved per signed-in member' : 'Login required'}</Text>
+        <Pressable style={styles.overlay} onPress={() => setViewSettingsVisible(false)}>
+          <View style={styles.sheet}>
+            <Text style={styles.heading}>Chores view settings</Text>
+            <Text style={styles.sheetMetaText}>{currentUser ? 'Saved per signed-in member' : 'Login required'}</Text>
             <View style={styles.viewOptionList}>
               <Pressable
                 testID="chores-view-toggle-descriptions"
@@ -1078,123 +904,11 @@ const createStyles = (colors, isDark) =>
     borderColor: withAlpha(colors.accentChores, 0.26),
     backgroundColor: colors.panelElevated,
   },
-  dropdownOverlay: {
-    flex: 1,
-    backgroundColor: withAlpha(colors.canvasStrong, 0.48),
-    justifyContent: 'flex-start',
-    paddingTop: 100,
-    paddingBottom: spacing.xl,
-    paddingHorizontal: spacing.lg,
-  },
-  dropdownSheet: {
-    flexShrink: 1,
-    backgroundColor: colors.panel,
-    borderRadius: 20,
-    padding: spacing.md,
-    gap: spacing.xs,
-    ...shadows.float,
-  },
-  dropdownSheetDate: {
-    paddingBottom: spacing.md,
-  },
-  dropdownHeading: {
-    color: colors.inkMuted,
-    fontSize: 12,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: spacing.xs,
-  },
-  dropdownMetaText: {
+  ...createSheetStyles(colors),
+  sheetMetaText: {
     color: colors.inkMuted,
     fontSize: 12,
     marginBottom: spacing.sm,
-  },
-  dropdownMembers: {
-    flexGrow: 0,
-    flexShrink: 1,
-  },
-  dropdownMemberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.md,
-  },
-  dropdownMemberRowSelected: {
-    backgroundColor: withAlpha(colors.accentChores, 0.08),
-  },
-  dropdownMemberAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-  },
-  dropdownMemberAvatarFallback: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: withAlpha(colors.canvasText, 0.1),
-  },
-  dropdownMemberAvatarFallbackText: {
-    color: colors.canvasText,
-    fontWeight: '800',
-    fontSize: 12,
-  },
-  dropdownMemberName: {
-    flex: 1,
-    color: colors.ink,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  dropdownMemberNameSelected: {
-    color: colors.accentChores,
-  },
-  dateCarouselContent: {
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  dateCarouselPill: {
-    minWidth: 76,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 18,
-    backgroundColor: withAlpha(colors.canvasText, 0.06),
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  dateCarouselPillSelected: {
-    backgroundColor: isDark ? colors.canvasText : colors.accentChores,
-    borderColor: isDark ? colors.canvasText : colors.accentChores,
-  },
-  dateCarouselDay: {
-    color: colors.inkMuted,
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    fontWeight: '800',
-  },
-  dateCarouselDate: {
-    color: colors.ink,
-    fontSize: 14,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  dateCarouselTextSelected: {
-    color: isDark ? colors.canvasStrong : colors.onAccent,
-  },
-  dateCarouselTodayDot: {
-    position: 'absolute',
-    bottom: 6,
-    width: 5,
-    height: 5,
-    borderRadius: radii.pill,
-    backgroundColor: colors.accentChores,
   },
   metaText: { color: colors.inkMuted, fontSize: 12 },
   markAllButton: {

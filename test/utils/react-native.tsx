@@ -17,6 +17,8 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
 });
 /** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`. Unset, it is at the top. */
 export const placed = new Map<string, [number, number]>();
+/** The device's screen, a phone's unless a test changes it. Every view is told it has all of it. */
+export const screen = { width: 393, height: 852 };
 /** What a list was told to scroll to. */
 export const scrollTo = vi.fn();
 
@@ -29,13 +31,14 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
             tell(0, top, 393, height);
         },
     }), [testID]);
-    React.useEffect(() => void onLayout?.(), []); // eslint-disable-line react-hooks/exhaustive-deps
+    React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
     return <div {...named(props)} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
 export const View = Box;
 export const ScrollView = Box;
 export const KeyboardAvoidingView = Box;
+export const Image = () => null;
 export const ActivityIndicator = () => <div role="progressbar" />;
 export const Text = ({ children, ...props }: Props) => <span {...named(props)}>{children}</span>;
 export const Pressable = ({ children, onPress, disabled, ...props }: Props) => (
@@ -61,7 +64,7 @@ export function Modal({ visible = true, onDismiss, children }: Props) {
 }
 export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObject: {}, hairlineWidth: 1 };
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
-export const useWindowDimensions = () => ({ width: 393, height: 852, scale: 3, fontScale: 1 });
+export const useWindowDimensions = () => ({ ...screen, scale: 3, fontScale: 1 });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
 export const Alert = { alert: vi.fn() };
