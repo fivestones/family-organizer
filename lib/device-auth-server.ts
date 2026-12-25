@@ -23,6 +23,8 @@ export type MobileDevicePlatform = 'ios' | 'android';
 
 export interface MobileDeviceSessionClaims {
     sid: string;
+    /** The session this one was given in exchange for, which ends when this one is first used. */
+    prev?: string;
     platform: MobileDevicePlatform;
     deviceName?: string;
     appVersion?: string;
@@ -121,6 +123,7 @@ function parseMobileDeviceSessionClaims(payload: unknown): MobileDeviceSessionCl
 
     return {
         sid: value.sid,
+        ...(typeof value.prev === 'string' && value.prev ? { prev: value.prev } : {}),
         platform: value.platform,
         deviceName: typeof value.deviceName === 'string' ? value.deviceName : undefined,
         appVersion: typeof value.appVersion === 'string' ? value.appVersion : undefined,
@@ -173,6 +176,8 @@ function verifyMobileDeviceSessionTokenInternal(
     if (existingRecord && !existingRecord.revokedAt) {
         existingRecord.lastSeenAt = Date.now();
     }
+    // The device has this token, so it is done with the one it exchanged for it.
+    if (claims.prev && !options.allowRevoked) revokeMobileDeviceSessionById(claims.prev);
 
     return { ok: true, claims };
 }
@@ -186,6 +191,7 @@ export function issueMobileDeviceSessionToken(input: {
     deviceName?: string;
     appVersion?: string;
     sessionId?: string;
+    previousSessionId?: string;
     ttlSeconds?: number;
 }) {
     const nowSeconds = Math.floor(Date.now() / 1000);
@@ -193,6 +199,7 @@ export function issueMobileDeviceSessionToken(input: {
     const sessionId = input.sessionId || randomUUID();
     const claims: MobileDeviceSessionClaims = {
         sid: sessionId,
+        ...(input.previousSessionId ? { prev: input.previousSessionId } : {}),
         platform: input.platform,
         iat: nowSeconds,
         exp: nowSeconds + ttlSeconds,
@@ -222,15 +229,18 @@ export function issueMobileDeviceSessionToken(input: {
     };
 }
 
+/**
+ * Exchanges a device's token for a new one. The old one goes on working until the new one is used: if this answer never
+ * reaches the device, the old token is all it has, and ending it here would leave the device to be activated again.
+ */
 export function refreshMobileDeviceSessionToken(token: string | null | undefined) {
     const verification = verifyMobileDeviceSessionToken(token);
     if (!verification.ok) {
         return verification as Extract<VerifyDeviceSessionResult, { ok: false }>;
     }
 
-    revokeMobileDeviceSessionById(verification.claims.sid);
-
     const next = issueMobileDeviceSessionToken({
+        previousSessionId: verification.claims.sid,
         platform: verification.claims.platform,
         deviceName: verification.claims.deviceName,
         appVersion: verification.claims.appVersion,
@@ -256,7 +266,7 @@ function revokeMobileDeviceSessionById(sessionId: string) {
     const store = getSessionStore();
     const existing = store.get(sessionId);
     if (existing) {
-        existing.revokedAt = Date.now();
+        existing.revokedAt ??= Date.now();
         return;
     }
 
