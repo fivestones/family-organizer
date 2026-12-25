@@ -25,6 +25,8 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Checked.** Component tests draw Today over a real local database. A [browser spec](../e2e-sync/declined.spec.ts) has two people claim one chore, one of them offline, in Chromium, Firefox and WebKit. Nothing here has been seen on a phone or an iPad yet.
 
+  **On staging.** Staging went from `dc10ff7` to `665a72d`: a new image, with no migration and no change to the sync rules, after a dump of its database. It was healthy again in 10 seconds, with the same number of chores, completions, messages and logins. There a token's answer was thrown away on purpose: the old token still got a new one, and stopped working once that was used. The same version is installed on David's iPhone.
+
 - **2026-12-25 — Phase 7, the phone's tab bar and Chores tab.** The iOS app on a PowerSync deployment now opens the old app's tab bar instead of the slice's single screen. [Chores](../mobile/src/powersync/Chores.js) is the old tab copied whole, with its reads and writes on the data layer. The other tabs and the countdown are there under their own names, and say that they have not moved yet. The slice's chore day, `ChoreDay.js`, is gone, and with it the view of everyone's chores at once, which the old phone app never had.
 
   **Two apps in one build.** The pages are under `mobile/app/sync/`, as on the web. The [root layout](../mobile/app/_layout.js) gives a device one app's pages and leaves the other's out, by a [list](../mobile/src/powersync/old-routes.js) that a contract test holds to the files there are. [PowerSyncHome](../mobile/src/powersync/PowerSyncHome.js) goes around the new pages and says who is on the device.
