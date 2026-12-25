@@ -82,11 +82,17 @@ export interface HistoryWindow {
     /** How many entries, at most. */
     limit: number;
     newestFirst: boolean;
+    /** Only what happened to one task, or to one series. */
+    taskId?: string;
+    taskSeriesId?: string;
 }
 
 export async function readHistory(reader: Reader, page: HistoryWindow): Promise<RawHistory> {
     const direction = page.newestFirst ? 'desc' : 'asc';
-    const events = await all<EventRow>(reader, sqlFor.selectFrom('history_events').selectAll().orderBy('occurred_at', direction).orderBy('id', direction).limit(page.limit));
+    let wanted = sqlFor.selectFrom('history_events').selectAll();
+    if (page.taskId !== undefined) wanted = wanted.where('task_id', '=', page.taskId);
+    if (page.taskSeriesId !== undefined) wanted = wanted.where('task_series_id', '=', page.taskSeriesId);
+    const events = await all<EventRow>(reader, wanted.orderBy('occurred_at', direction).orderBy('id', direction).limit(page.limit));
     const ids = events.map((event) => event.id);
     const messageIds = Array.from(new Set(events.map((event) => event.message_id).filter((id): id is string => !!id)));
     return {
@@ -176,5 +182,5 @@ export const HISTORY_TABLES = ['history_events', 'history_event_members', 'histo
 
 /** Live. A page of the family's history, newest or oldest first. */
 export function useHistory(page: HistoryWindow, options?: ReadOptions): QueryResult<HistoryEvent[]> {
-    return useLiveRead(currentDevice().db, HISTORY_TABLES, (reader) => readHistory(reader, page), toHistory, NO_HISTORY, [page.limit, page.newestFirst], options);
+    return useLiveRead(currentDevice().db, HISTORY_TABLES, (reader) => readHistory(reader, page), toHistory, NO_HISTORY, [page.limit, page.newestFirst, page.taskId, page.taskSeriesId], options);
 }

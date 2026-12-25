@@ -1,5 +1,1 @@
-import { NotMovedYet } from '../../../src/powersync/NotMovedYet';
-
-export default function Tasks() {
-  return <NotMovedYet title="Tasks" accent="accentTasks" isTab />;
-}
+export { Tasks as default } from '../../../src/powersync/tasks/Tasks';

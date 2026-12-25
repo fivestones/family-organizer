@@ -49,4 +49,21 @@ describe('the history', () => {
         expect(oldest).toMatchObject({ id: id(501), actor: { id: ELI }, metadata: { note: 'done early' }, attachments: [{ name: 'proof.jpg' }] });
         expect(oldest?.affectedFamilyMembers.map((member) => member.id)).toEqual([ELI, FAY]);
     });
+
+    it('reads what happened to one task, or to one series, and nothing else', async () => {
+        const [SERIES, TASK, OTHER] = [id(601), id(602), id(603)];
+        await server.sql.query(`INSERT INTO task_series (id, name) VALUES ($1, 'Reading')`, [SERIES]);
+        await server.sql.query(`INSERT INTO tasks (id, task_series_id, title, sort_order) VALUES ($1, $3, 'Page one', 0), ($2, $3, 'Page two', 1)`, [TASK, OTHER, SERIES]);
+        await server.sql.query(
+            `INSERT INTO history_events (id, occurred_at, domain, action_type, summary, source, actor_id, task_series_id, task_id, metadata) VALUES
+                ($1, '2026-03-09T11:00:00Z', 'tasks', 'task_progress_updated', 'Moved page one', 'manual', $3, $4, $5, '{}'),
+                ($2, '2026-03-09T12:00:00Z', 'tasks', 'task_progress_updated', 'Moved page two', 'manual', $3, $4, $6, '{}')`,
+            [id(611), id(612), ELI, SERIES, TASK, OTHER]
+        );
+        const { db } = (await home.deviceFor(parent)).device;
+        const page = { limit: 10, newestFirst: true };
+        expect(toHistory(await readHistory(db, { ...page, taskSeriesId: SERIES })).map((event) => event.id)).toEqual([id(612), id(611)]);
+        expect(toHistory(await readHistory(db, { ...page, taskId: TASK })).map((event) => event.id)).toEqual([id(611)]);
+        expect(toHistory(await readHistory(db, page))).toHaveLength(5);
+    });
 });

@@ -52,7 +52,9 @@ export const Pressable = ({ children, onPress, disabled, ...props }: Props) => (
         {typeof children === 'function' ? children({ pressed: false }) : children}
     </div>
 );
-export const TextInput = ({ value, onChangeText, testID }: Props) => <input data-testid={testID} value={value} onChange={(event) => onChangeText(event.target.value)} />;
+export const TextInput = ({ value, onChangeText, testID, accessibilityLabel, placeholder }: Props) => (
+    <input data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
+);
 export const Switch = ({ value, onValueChange, accessibilityLabel }: Props) => <input type="checkbox" aria-label={accessibilityLabel} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
 export function Modal({ visible = true, onDismiss, children }: Props) {
     const wasVisible = React.useRef(visible);
@@ -66,5 +68,6 @@ export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObjec
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
 export const useWindowDimensions = () => ({ ...screen, scale: 3, fontScale: 1 });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
+export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
 export const Alert = { alert: vi.fn() };

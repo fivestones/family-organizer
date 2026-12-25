@@ -148,7 +148,7 @@ describe('the Today tab on the phone', () => {
         expect(chosen()).toEqual({ pathname: '/sync/tasks', params: { scrollToSeriesId: READING, scrollToTaskId: PAGE_TWO, memberId: ELI } });
         // The finished series still leads to its feedback.
         await press(screen.getByRole('button', { name: '1 response with new feedback' }));
-        expect(chosen()).toEqual({ pathname: '/sync/tasks', params: { scrollToSeriesId: FINISHED, memberId: ELI } });
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/series', params: { seriesId: FINISHED, date: TODAY, memberId: ELI } });
     });
 
     it('lists what is coming up for them and for everyone', async () => {

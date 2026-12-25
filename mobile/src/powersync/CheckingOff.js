@@ -41,8 +41,8 @@ export function CheckingOffProvider({ children }) {
   useEffect(() => () => latest.current.asking?.answer(null), []);
 
   /**
-   * Who is doing this: `title` is what was tapped and `ownerId` whose it is. Answers at once with whoever is logged in
-   * or picked, and otherwise asks. The one picked stays picked. `null` if the names are closed with nobody picked.
+   * Who is doing this: `title` is what was tapped, `ownerId` whose it is, and `kind` what it is, a chore unless it says
+   * `task` or `countdown`. Answers at once with whoever is logged in or picked, and otherwise asks. The one picked stays picked. `null` if the names are closed with nobody picked.
    */
   const askWho = useCallback(async about => {
     const { member, manager, family } = latest.current.session;
@@ -92,13 +92,13 @@ function WhoIsIt({ asking, onPick }) {
   const { family } = useSession();
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { title, ownerId } = asking;
+  const { title, ownerId, kind = 'chore' } = asking;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={() => onPick(null)}>
       <Pressable style={styles.overlay} accessibilityLabel="Close" onPress={() => onPick(null)}>
         <View style={styles.sheet} onStartShouldSetResponder={() => true}>
-          <Text style={styles.sheetHeading}>Who’s checking this off?</Text>
-          <Text style={styles.sheetMeta}>{ownerId ? `${title} is ${memberName(family, ownerId)}’s chore.` : title}</Text>
+          <Text style={styles.sheetHeading}>{kind === 'countdown' ? 'Who’s starting this?' : 'Who’s checking this off?'}</Text>
+          <Text style={styles.sheetMeta}>{ownerId ? `${title} is ${memberName(family, ownerId)}’s ${kind}.` : title}</Text>
           <ScrollView style={styles.sheetList}>
             {membersOnLogin(family).map(person => {
               const name = memberName(family, person.id);

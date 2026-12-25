@@ -35,12 +35,27 @@ export function standingOf(chore, completions, memberId) {
 }
 
 /**
- * Checks chores off for `memberId` on `day`. `onAsk` is called before a name is asked for, so that a screen can keep
- * showing the same person whoever is picked.
+ * Asks who is checking something off on `day`, and answers `null` if nobody does. With nobody logged in, today needs
+ * only a name and any other day needs whoever it is to log in. `onAsk` is called before a name is asked for, so that a
+ * screen can keep showing the same person whoever is picked.
  */
+export function useWhoChecksOff({ day, today, onAsk }) {
+  const { member } = useSession();
+  const { askWho, openHousehold } = useCheckingOff();
+  return async (about) => {
+    if (!member && day !== today) {
+      if (await confirm('Login required', `Log in to check off ${about.kind === 'task' ? 'tasks' : 'chores'} for another day.`, 'Log in')) openHousehold();
+      return null;
+    }
+    onAsk?.();
+    return askWho(about);
+  };
+}
+
+/** Checks chores off for `memberId` on `day`. `onAsk` is as in `useWhoChecksOff`. */
 export function useCheckoff({ day, today, memberId, onAsk }) {
   const { family, frozen, member: currentUser } = useSession();
-  const { askWho, openHousehold } = useCheckingOff();
+  const whoChecksOff = useWhoChecksOff({ day, today, onAsk });
   const { data: paydayVersions } = usePaydayVersions();
   const [pendingChoreIds, setPendingChoreIds] = useState(() => new Set());
   const [paidDay, setPaidDay] = useState(null);
@@ -54,19 +69,6 @@ export function useCheckoff({ day, today, memberId, onAsk }) {
     const settled = await settledOn(day).catch(() => null);
     const outcome = changed.some((chore) => chore.weight || chore.rewardType === 'fixed') ? settled?.get(memberId) : null;
     setPaidDay(outcome ? { day, outcome } : null);
-  }
-
-  /**
-   * Who is checking something off on this day, or `null`. With nobody logged in, today's chores need only a name and any
-   * other day's need whoever it is to log in.
-   */
-  async function whoChecksOff(title, ownerId) {
-    if (!currentUser && day !== today) {
-      if (await confirm('Login required', 'Log in to check off chores for another day.', 'Log in')) openHousehold();
-      return null;
-    }
-    onAsk();
-    return askWho({ title, ownerId });
   }
 
   /** Where the credit goes for a chore marked before its day. */
@@ -91,7 +93,7 @@ export function useCheckoff({ day, today, memberId, onAsk }) {
     setPendingChoreIds((previous) => new Set(previous).add(chore.id));
     try {
       const title = chore.title || 'This chore';
-      const who = await whoChecksOff(title, chore.isUpForGrabs ? null : memberId);
+      const who = await whoChecksOff({ title, ownerId: chore.isUpForGrabs ? null : memberId });
       if (!who) return;
       if (!completion && day > today) {
         const about = [`${title} · ${nameOf(memberId)} · Due ${fullDay}`, who.id !== memberId && `Recorded by ${nameOf(who.id)} for ${nameOf(memberId)}`, creditForEarly()];
@@ -114,7 +116,7 @@ export function useCheckoff({ day, today, memberId, onAsk }) {
   async function markAllDone(chores) {
     const count = `${chores.length} visible chore${chores.length === 1 ? '' : 's'}`;
     try {
-      const who = await whoChecksOff(count, memberId);
+      const who = await whoChecksOff({ title: count, ownerId: memberId });
       if (!who) return;
       const about = [`This will mark ${count} complete for ${fullDay}.`, day > today && creditForEarly()];
       if (!(await confirm('Mark visible chores done?', about.filter(Boolean).join('\n\n'), 'Mark Done'))) return;

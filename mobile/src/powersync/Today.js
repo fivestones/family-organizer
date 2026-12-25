@@ -33,6 +33,7 @@ import { DayPicker, MemberPicker } from './Pickers';
 import { useSession } from './session';
 import { SyncState } from './SyncState';
 import { useFamilyDay, useShownDay } from './time';
+import { openSeries } from './tasks/open';
 import { choreRows, taskCards, totalHeld, unreadThreads, upcomingEvents } from './today-data';
 import { cardHeights, GAP, planHeights, splitWidth } from './today-grid';
 import { membersToView, useViewedMember } from './viewed';
@@ -123,7 +124,7 @@ export function Today() {
     pill('checkmark-circle-outline', colors.accentChores, `${counted(choresLeft, 'chore')} left`, choresLeft, goToChores),
     currentUser && pill('chatbubble-ellipses-outline', colors.accentDashboard, `${counted(unread.length, 'unread message')}`, unread.length, () => goToMessages()),
     tasksLeft > 0 && pill('list-outline', colors.accentCalendar, `${counted(tasksLeft, 'task')} to do`, tasksLeft, () => goToTasks()),
-    feedback > 0 && pill('chatbox-outline', colors.accentMore, `${counted(feedback, 'response')} with new feedback`, feedback, () => goToTasks({ scrollToSeriesId: feedbackSeriesId })),
+    feedback > 0 && pill('chatbox-outline', colors.accentMore, `${counted(feedback, 'response')} with new feedback`, feedback, () => openSeries({ seriesId: feedbackSeriesId, date: day, memberId })),
   ];
 
   const financeChip = (
