@@ -20,6 +20,8 @@ vi.mock('@/lib/data', async () => {
     return {
         ...actual,
         useTaskSeriesWithTasks: () => result(taskBinsMocks.series),
+        // The household's settings as they are before a parent has changed one: the family's day ends at three in the morning.
+        useSetting: (name: keyof typeof actual.SETTING_DEFINITIONS) => ({ data: actual.SETTING_DEFINITIONS[name].decode(null), isLoading: false, error: undefined }),
         useChores: () => result([]),
         useFamilyMembers: () => result([
             { id: 'parent-1', name: 'Parent', role: 'parent', sortOrder: 0 },

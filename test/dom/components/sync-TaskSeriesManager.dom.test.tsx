@@ -20,6 +20,8 @@ vi.mock('@/lib/data', async () => {
     return {
         ...actual,
         useTaskSeriesWithTasks: () => ({ data: state.series, isLoading: false, error: state.error }),
+        // The household's settings as they are before a parent has changed one: the family's day ends at three in the morning.
+        useSetting: (name: keyof typeof actual.SETTING_DEFINITIONS) => ({ data: actual.SETTING_DEFINITIONS[name].decode(null), isLoading: false, error: undefined }),
         useChores: () => ({ data: state.chores, isLoading: false, error: undefined }),
         useFamilyMembers: () => ({ data: state.members, isLoading: false, error: undefined }),
         useGradeTypes: () => ({ data: [], isLoading: false, error: undefined }),
@@ -229,9 +231,9 @@ describe('TaskSeriesManager', () => {
         expect(screen.getByRole('heading', { name: 'Cycle B' }).parentElement).toHaveTextContent('In Progress');
     });
 
-    it('refreshes date-based status after local midnight without a reload', () => {
+    it('moves on when the family’s day does, at three in the morning, without a reload', () => {
         vi.useFakeTimers();
-        vi.setSystemTime(new Date(2026, 3, 10, 23, 59, 30));
+        vi.setSystemTime(new Date(2026, 3, 11, 2, 59, 30));
 
         renderManagerWithSeries([
             { id: 'midnight-series', name: 'Starts Tomorrow', startDate: '2026-04-11', member: { id: 'kid-a', name: 'Alex' }, chore: { id: 'chore-a', title: 'A', startDate: '2000-04-01' }, tasks: [{ id: 'task-a' }] },
