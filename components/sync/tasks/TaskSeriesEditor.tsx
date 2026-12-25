@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/use-toast';
 import { useCurrentMember } from '@/components/sync/session';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import TaskItemExtension, { TaskDateContext } from './editor/TaskItem';
 import { TaskDetailsPopover } from './editor/TaskDetailsPopover';
 import { ResponseFieldEditor } from './editor/ResponseFieldEditor';
@@ -775,6 +776,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
     }, [seriesData]);
 
     // --- 3. Date Calculation Logic (RRule) ---
+    const { today } = useFamilyDay();
     // Ref pattern to handle closure staleness in useEditor's onUpdate
     const calculateDatesRef = useRef<(json: JSONContent) => void>(() => {});
 
@@ -796,7 +798,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
                 if (useRRule && chore) {
                     const schedulerTasks = schedulerTasksFromDocument(json, seriesTasksRef.current);
                     const previewByTaskId = taskSchedulePreview(
-                        { chore, seriesStartDate: startDate ? format(startDate, 'yyyy-MM-dd') : null },
+                        { chore, seriesStartDate: startDate ? format(startDate, 'yyyy-MM-dd') : null, today },
                         schedulerTasks,
                         Number(seriesDataRef.current?.pullForwardCount || 0)
                     );
@@ -881,7 +883,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
                 setTaskDateMap({});
             }
         },
-        [startDate, scheduledActivityId, choresResult.data]
+        [startDate, scheduledActivityId, choresResult.data, today]
     );
 
     // Keep the ref updated with the latest callback

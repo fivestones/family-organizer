@@ -82,7 +82,7 @@ export function Today() {
   const people = useMemo(() => membersToView(family, chores, dayToDate(day), memberId), [chores, day, family, memberId]);
   const xp = useMemo(() => xpForDay(chores, completions, [memberId], dayToDate(day))[memberId] || { current: 0, possible: 0 }, [chores, completions, day, memberId]);
   const { open, done } = useMemo(() => choreRows(chores, completions, day, memberId), [chores, completions, day, memberId]);
-  const { cards, feedback, feedbackSeriesId } = useMemo(() => taskCards(chores, series.data, day, memberId), [chores, day, memberId, series.data]);
+  const { cards, feedback, feedbackSeriesId } = useMemo(() => taskCards(chores, series.data, day, memberId, today), [chores, day, memberId, series.data, today]);
   const events = useMemo(() => upcomingEvents(calendar.data.items, day, memberId, today), [calendar.data.items, day, memberId, today]);
   const unread = useMemo(() => unreadThreads(threads, family, memberId), [family, memberId, threads]);
   const held = Object.entries(totalHeld(envelopes, currencies.main)).map(([code, amount]) => formatBalances({ [code]: amount }, units)).join(' · ') || 'Empty';

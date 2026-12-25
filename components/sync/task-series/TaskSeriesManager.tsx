@@ -1,7 +1,7 @@
 // components/task-series/TaskSeriesManager.tsx
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -48,7 +48,7 @@ import {
     type TaskSeries,
 } from '@/lib/data';
 import { formatGradeDisplay } from '@/lib/grade-utils';
-import { getTodayKey } from '@family-organizer/shared-core';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 
 type Status = 'draft' | 'pending' | 'in_progress' | 'archived';
 
@@ -92,22 +92,7 @@ const TaskSeriesManager: React.FC = () => {
             return bTime - aTime;
         });
     }, [seriesQuery.data, choreQuery.data, memberQuery.data]);
-    const [todayKey, setTodayKey] = useState(() => getTodayKey());
-    useEffect(() => {
-        const refreshToday = () => {
-            const nextKey = getTodayKey();
-            setTodayKey((currentKey) => (currentKey === nextKey ? currentKey : nextKey));
-        };
-        const intervalId = window.setInterval(refreshToday, 60_000);
-        const handleVisibilityChange = () => {
-            if (document.visibilityState === 'visible') refreshToday();
-        };
-        document.addEventListener('visibilitychange', handleVisibilityChange);
-        return () => {
-            window.clearInterval(intervalId);
-            document.removeEventListener('visibilitychange', handleVisibilityChange);
-        };
-    }, []);
+    const { today: todayKey } = useFamilyDay();
     const today = useMemo(() => new Date(`${todayKey}T00:00:00Z`), [todayKey]);
 
     const enrichedSeries = useMemo(() => {
@@ -251,7 +236,7 @@ const TaskSeriesManager: React.FC = () => {
             let drift: ScheduleDrift = { status: 'on_target', days: 0, label: 'On target' };
             const activity = s.scheduledActivity;
             if (activity && repeats(activity)) {
-                const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate };
+                const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate, today: todayKey };
                 const plannedEnd = s.plannedEndDate ?? plannedEndDate(schedule, totalBlocks);
                 const liveEnd = liveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount);
                 drift = scheduleDrift(plannedEnd, liveEnd, schedule);
@@ -274,7 +259,7 @@ const TaskSeriesManager: React.FC = () => {
                 seriesGrade,
             };
         });
-    }, [seriesList, today, gradeTypes]);
+    }, [seriesList, today, todayKey, gradeTypes]);
 
     const filteredSeries = statusFilter === 'all' ? enrichedSeries : enrichedSeries.filter((s) => s.status === statusFilter);
 
@@ -367,7 +352,7 @@ const TaskSeriesManager: React.FC = () => {
         const activity = s.scheduledActivity;
         if (!activity || !repeats(activity)) return;
 
-        const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate };
+        const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate, today: todayKey };
 
         const liveEnd = liveProjectedEndDate(schedule, item.totalBlocks, item.completedBlocks, item.pullForwardCount);
         if (!liveEnd) return;

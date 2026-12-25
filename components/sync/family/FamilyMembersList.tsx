@@ -48,7 +48,7 @@ import {
     type UnitDefinition,
 } from '@/lib/data';
 import { sessionHeaders, sessionToken } from '@/lib/powersync/session-token';
-import { getTodayKey } from '@family-organizer/shared-core';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { cn } from '@/lib/utils';
 import {
     AlertDialog,
@@ -318,7 +318,7 @@ function FamilyMembersList({
     const { data: familyMembers } = useFamilyMembers();
 
     // Each member's XP for today, worked out here when the page gives none, as the list always has.
-    const todayKey = getTodayKey();
+    const { today: todayKey } = useFamilyDay();
     const { data: todayBoard } = useChoreBoard(todayKey, { enabled: !propXP });
     const membersXP = useMemo(
         () => propXP ?? xpForDay(todayBoard.chores, todayBoard.completions, familyMembers.map((member) => member.id), new Date(`${todayKey}T00:00:00Z`)),

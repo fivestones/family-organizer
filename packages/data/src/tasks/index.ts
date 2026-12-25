@@ -14,7 +14,7 @@ export type {
 } from './types';
 export { TASK_ACTIVE_STATES, TASK_BUCKET_STATES, TASK_WORKFLOW_STATES } from './types';
 export { readChoreSeries, readTaskSeries, toChoreSeries, toSeriesWithTasks, useChoreSeries, useTaskSeriesWithTasks, TASK_TABLES, type RawTaskSeries } from './reads';
-export { isSeriesActiveForDate, tasksForDate } from './scheduler';
+export { isSeriesActiveForDate, tasksForDate, type SeriesQueue } from './scheduler';
 export {
     bucketedTasks,
     childProgressPercent,

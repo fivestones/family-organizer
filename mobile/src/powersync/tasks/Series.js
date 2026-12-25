@@ -57,7 +57,7 @@ export function Series() {
   const isLoading = !error && (allSeries.isLoading || chores.isLoading || clock.isLoading);
   const entry = allSeries.data.find(({ series }) => series.id === seriesId);
   const chore = (entry && chores.data.find((candidate) => candidate.id === entry.series.choreId)) || null;
-  const item = useMemo(() => (entry && !isLoading ? seriesOnDay(entry, chore, day) : null), [chore, day, entry, isLoading]);
+  const item = useMemo(() => (entry && !isLoading ? seriesOnDay(entry, chore, day, today) : null), [chore, day, entry, isLoading, today]);
   const { busyTaskId, move, why } = useTaskSteps({ day, today, series: entry?.series, chore });
 
   if (error) return <TaskPageMessage title="Task Series">{error.message || 'Failed to load this series.'}</TaskPageMessage>;

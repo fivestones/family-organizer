@@ -57,7 +57,7 @@ export function Tasks() {
   const chores = useChores();
   const error = allSeries.error || chores.error || clock.error;
   const isLoading = !error && (allSeries.isLoading || chores.isLoading || clock.isLoading);
-  const items = useMemo(() => (isLoading ? [] : memberSeries(allSeries.data, chores.data, memberId, day)), [allSeries.data, chores.data, day, isLoading, memberId]);
+  const items = useMemo(() => (isLoading ? [] : memberSeries(allSeries.data, chores.data, memberId, day, today)), [allSeries.data, chores.data, day, isLoading, memberId, today]);
   const shown = filter === 'all' ? items : items.filter((item) => item.status === filter);
   const active = items.filter((item) => item.status === 'active_now');
   const due = active.reduce((sum, item) => sum + item.scheduled.length, 0);

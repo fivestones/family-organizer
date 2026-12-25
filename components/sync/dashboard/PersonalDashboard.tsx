@@ -588,7 +588,7 @@ export default function PersonalDashboard() {
                 const allTasks = [...tasks].sort((left, right) => left.sortOrder - right.sortOrder);
                 if (allTasks.length === 0) return;
 
-                const scheduledTasks = tasksForDate(allTasks, chore, selectedDateUtc, series.startDate || null);
+                const scheduledTasks = tasksForDate(allTasks, chore, selectedDateUtc, { today: todayKey, seriesStartDate: series.startDate });
 
                 if (scheduledTasks.length === 0) return;
 
@@ -629,7 +629,7 @@ export default function PersonalDashboard() {
 
             return result;
         }, []);
-    }, [activeMemberId, board, seriesQuery.data, selectedDateUtc]);
+    }, [activeMemberId, board, seriesQuery.data, selectedDateUtc, todayKey]);
 
     const taskCount = useMemo(
         () => taskGroups.reduce((sum, group) => sum + group.tasks.length, 0),

@@ -155,6 +155,14 @@ afterEach(async () => {
 });
 
 describe('the Tasks tab on the phone', () => {
+    it('still shows today’s tasks past midnight, until the family’s day ends', async () => {
+        // The household's day ends at three in the morning unless a parent says otherwise.
+        vi.setSystemTime(new Date('2027-03-11T01:30:00'));
+        await open(Tasks, eli);
+        expect(screen.getByTestId('tasks-date-picker')).toHaveAccessibleName(/March 10/);
+        expect(inSeries(`tasks-series-${READING}`).getByText('Page one')).toBeInTheDocument();
+    });
+
     const cards = () => screen.getAllByTestId(/^tasks-series-/).map((card) => card.getAttribute('data-testid')!.replace('tasks-series-', ''));
 
     it('shows a kid the series they are on, and the others when asked', async () => {

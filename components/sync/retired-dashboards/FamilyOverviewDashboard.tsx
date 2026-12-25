@@ -198,7 +198,7 @@ export default function FamilyOverviewDashboard() {
 
                     if (dayDiff(todayUtc, dueDate) < 0 || dayDiff(todayUtc, dueDate) > TASK_SERIES_LOOKAHEAD_DAYS) return;
 
-                    const scheduledTasks = tasksForDate(allTasks, chore, dueDate, series.startDate || null);
+                    const scheduledTasks = tasksForDate(allTasks, chore, dueDate, { today: todayKey, seriesStartDate: series.startDate });
                     if (!scheduledTasks.length) return;
 
                     const scheduledIds = new Set(scheduledTasks.map((task) => task.id));

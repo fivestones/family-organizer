@@ -36,6 +36,7 @@ import { formatReward } from '@/lib/money';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
 import TimeOff from './TimeOff';
 import { useIsParent } from '../session';
+import { useFamilyDay } from '../useFamilyDay';
 
 interface ChoreDetailDialogProps {
     /** As it is on the day in view. */
@@ -177,6 +178,7 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, onDuplicate, selectedDate, selectedMember }: ChoreDetailDialogProps) {
+    const { today } = useFamilyDay();
     const { data: units } = useUnitDefinitions();
     const isParent = useIsParent();
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
@@ -260,7 +262,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                     return null;
                 }
 
-                const scheduledTasks = tasksForDate(tasks, chore, selectedDate, series.startDate);
+                const scheduledTasks = tasksForDate(tasks, chore, selectedDate, { today, seriesStartDate: series.startDate });
 
                 return {
                     id: series.id,
@@ -291,7 +293,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                 choreId: chore.id,
             }).toString()}#chore-${chore.id}`,
         };
-    }, [versions, chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember]);
+    }, [versions, chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember, today]);
 
     if (!chore || !detailState) return null;
 

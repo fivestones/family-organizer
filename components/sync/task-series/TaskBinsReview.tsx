@@ -40,6 +40,7 @@ import {
     SortAsc,
 } from 'lucide-react';
 import {
+    addDays,
     buildTaskBinEntries,
     clearTaskNote,
     groupByAttention,
@@ -67,7 +68,8 @@ import { getDefaultGradeType, getQuickGradeOptions, type QuickGradeOption } from
 import { UpdateHistory } from '@/components/sync/tasks/UpdateHistory';
 import { TaskLookupProvider, useTaskLookup } from '@/components/sync/tasks/lookup';
 import { AttachmentThumbnailRow } from '@/components/attachments/AttachmentThumbnail';
-import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
+import { getLocalDateKey } from '@family-organizer/shared-core';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 
 // ---------------------------------------------------------------------------
 // Status styles
@@ -125,6 +127,7 @@ export const TaskBinsReview: React.FC = () => {
 
     // Initialize filters from URL search params (e.g. ?seriesId=abc)
     const initialSeriesId = searchParams!.get('seriesId');
+    const { today } = useFamilyDay();
     const [filters, setFilters] = useState<TaskBinFilters>(() => ({
         status: 'all',
         showNoted: false,
@@ -171,16 +174,16 @@ export const TaskBinsReview: React.FC = () => {
         [filters, view]
     );
     const entries = useMemo(
-        () => buildTaskBinEntries(sources, effectiveFilters),
-        [sources, effectiveFilters]
+        () => buildTaskBinEntries(sources, effectiveFilters, today),
+        [sources, effectiveFilters, today]
     );
     const sorted = useMemo(() => sortTaskBinEntries(entries, sort), [entries, sort]);
     const { needsAttention, all } = useMemo(() => groupByAttention(sorted), [sorted]);
     // The review queue ignores the status filter: it is its own status, and it
     // should say how much is waiting whichever view is open.
     const reviewQueue = useMemo(
-        () => getReviewQueue(buildTaskBinEntries(sources, { ...filters, status: 'all', showNoted: true })),
-        [sources, filters]
+        () => getReviewQueue(buildTaskBinEntries(sources, { ...filters, status: 'all', showNoted: true }, today)),
+        [sources, filters, today]
     );
 
     const visibleEntries = view === 'review' ? reviewQueue : view === 'attention' ? needsAttention : all;
@@ -213,7 +216,7 @@ export const TaskBinsReview: React.FC = () => {
             await updateTaskProgress({
                 taskId,
                 nextState: submission.nextState,
-                day: getTodayKey(),
+                day: today,
                 note: submission.note,
                 affectedMemberId: affectedId,
                 responseValues: submission.responseFieldValues,
@@ -229,7 +232,7 @@ export const TaskBinsReview: React.FC = () => {
                 description: `Moved to ${getTaskStatusLabel(submission.nextState)}`,
             });
         },
-        [currentUser, sources, allSeries, toast]
+        [currentUser, sources, allSeries, today, toast]
     );
 
     const handleNote = useCallback(
@@ -237,7 +240,7 @@ export const TaskBinsReview: React.FC = () => {
             if (mode === 'clear') {
                 await clearTaskNote(taskId);
             } else {
-                await noteTask(taskId, mode === 'indefinite' ? 'indefinitely' : { day: untilDate ?? getTodayKey() });
+                await noteTask(taskId, mode === 'indefinite' ? 'indefinitely' : { day: untilDate ?? today });
             }
             toast({
                 title: mode === 'clear' ? 'Note cleared' : 'Task noted',
@@ -249,7 +252,7 @@ export const TaskBinsReview: React.FC = () => {
                           : `Hidden until ${untilDate}.`,
             });
         },
-        [toast]
+        [today, toast]
     );
 
     // ---- Render ----
@@ -817,14 +820,13 @@ interface NotedSplitButtonProps {
 }
 
 const NotedSplitButton: React.FC<NotedSplitButtonProps> = ({ onNote }) => {
+    const { today } = useFamilyDay();
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
 
     const handleDefaultNote = () => {
         // "Noted" = note until next day
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        onNote('date', getLocalDateKey(tomorrow));
+        onNote('date', addDays(today, 1));
     };
 
     const handleDateSelect = (date: Date | undefined) => {
@@ -886,7 +888,7 @@ const NotedSplitButton: React.FC<NotedSplitButtonProps> = ({ onNote }) => {
                         mode="single"
                         selected={selectedDate}
                         onSelect={handleDateSelect}
-                        disabled={(date) => getLocalDateKey(date) < getTodayKey()}
+                        disabled={(date) => getLocalDateKey(date) < today}
                         initialFocus
                     />
                 </PopoverContent>

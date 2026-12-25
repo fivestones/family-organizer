@@ -31,13 +31,13 @@ const isFinished = ({ tasks }) => {
  * A series on a day, against its chore's calendar: the tasks it shows, how far along it is, how far ahead or behind, and
  * the day its next sitting could be brought forward from. A series with no chore has no days, and shows no tasks.
  */
-export function seriesOnDay({ series, tasks }, chore, day) {
+export function seriesOnDay({ series, tasks }, chore, day, today) {
   const { startDate, pullForwardCount } = series;
-  const schedule = chore ? { chore, seriesStartDate: startDate } : null;
+  const schedule = chore ? { chore, seriesStartDate: startDate, today } : null;
   const doable = tasks.filter((task) => isActionableTask(task, tasks));
   const totalBlocks = countTaskDayBlocks(tasks);
   const completedBlocks = countCompletedTaskDayBlocks(tasks);
-  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), startDate, pullForwardCount) : [];
+  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), { today, seriesStartDate: startDate, pullForwardCount }) : [];
   const plannedEnd = series.plannedEndDate || (schedule && plannedEndDate(schedule, totalBlocks));
   const liveEnd = schedule && liveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount);
   const nextPullDate = schedule && canPullForward(series.workAheadAllowed, tasks, pullForwardCount) ? nextPullableDate(schedule, tasks, pullForwardCount) : null;
@@ -68,7 +68,7 @@ const shareDone = ({ completedTasks, totalTasks }) => completedTasks / Math.max(
  * One person's series on a day: those going on, then those to come, then those finished, the furthest along first. A
  * series nobody has been given is theirs on the days its chore is, as it is on the Today tab.
  */
-export function memberSeries(allSeries, chores, memberId, day) {
+export function memberSeries(allSeries, chores, memberId, day, today) {
   const choresById = new Map(chores.map((chore) => [chore.id, chore]));
   const finishedIds = new Set(allSeries.filter(isFinished).map(({ series }) => series.id));
   const date = dayToDate(day);
@@ -84,7 +84,7 @@ export function memberSeries(allSeries, chores, memberId, day) {
       const starts = series.startDate || (chore && choreStart(chore));
       const waits = Boolean(series.dependsOnSeriesId) && !finishedIds.has(series.dependsOnSeriesId);
       const status = finishedIds.has(series.id) ? 'finished' : waits || (starts && starts > day) ? 'future' : 'active_now';
-      return { ...seriesOnDay(entry, chore, day), status };
+      return { ...seriesOnDay(entry, chore, day, today), status };
     })
     .sort((left, right) => STATUS_ORDER[left.status] - STATUS_ORDER[right.status] || shareDone(right) - shareDone(left));
 }

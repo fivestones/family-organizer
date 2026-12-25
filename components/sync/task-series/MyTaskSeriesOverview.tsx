@@ -37,7 +37,7 @@ import {
     type Task,
     type TaskSeries,
 } from '@/lib/data';
-import { getTodayKey } from '@family-organizer/shared-core';
+import { useFamilyDay } from '@/components/sync/useFamilyDay';
 
 type SeriesFilter = 'active_now' | 'future' | 'finished' | 'all';
 type SeriesStatus = 'active_now' | 'future' | 'finished';
@@ -90,7 +90,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
         return member?.name || null;
     }, [selectedMemberId, memberQuery.data, currentUser?.id]);
 
-    const todayKey = useMemo(() => getTodayKey(), []);
+    const { today: todayKey } = useFamilyDay();
     const today = useMemo(() => new Date(`${todayKey}T00:00:00Z`), [todayKey]);
 
     const enrichedSeries = useMemo<EnrichedSeries[]>(() => {
@@ -126,7 +126,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
 
                 const pullForwardCount = s.pullForwardCount || 0;
 
-                const schedule: SeriesSchedule | null = activity ? { chore: activity, seriesStartDate: s.startDate } : null;
+                const schedule: SeriesSchedule | null = activity ? { chore: activity, seriesStartDate: s.startDate, today: todayKey } : null;
 
                 const plannedEnd = s.plannedEndDate
                     ? s.plannedEndDate
@@ -148,7 +148,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                 const nextPullDate = _canPull && schedule ? getNextPullableDate(schedule, tasks, pullForwardCount) : null;
 
                 // Get today's tasks for this series
-                const todayTasks = schedule ? tasksForDate(tasks, schedule.chore, today, schedule.seriesStartDate, pullForwardCount) : [];
+                const todayTasks = schedule ? tasksForDate(tasks, schedule.chore, today, { today: todayKey, seriesStartDate: schedule.seriesStartDate, pullForwardCount }) : [];
 
                 const todayFinished = areTodayTasksFinished(todayTasks);
 
@@ -189,7 +189,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                 const order = { active_now: 0, future: 1, finished: 2 };
                 return order[a.status] - order[b.status];
             });
-    }, [seriesQuery.data, choreQuery.data, memberQuery.data, selectedMemberId, today]);
+    }, [seriesQuery.data, choreQuery.data, memberQuery.data, selectedMemberId, today, todayKey]);
 
     const filteredSeries = filter === 'all' ? enrichedSeries : enrichedSeries.filter((s) => s.status === filter);
 

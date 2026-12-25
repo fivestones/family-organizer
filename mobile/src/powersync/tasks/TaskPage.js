@@ -49,7 +49,7 @@ export function TaskPage() {
   const { series, tasks } = entry;
   const title = task.title || 'Task';
   const ownerName = series.familyMemberId ? memberName(family, series.familyMemberId) : null;
-  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), series.startDate, series.pullForwardCount) : [];
+  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), { today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount }) : [];
   const latest = latestUpdate(task);
   const facts = [
     ['Current State', taskStatusLabel(task.workflowState)],

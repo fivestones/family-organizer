@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { ListTodo } from 'lucide-react';
-import { assigneesOn, hasScheduledChildren, tasksForDate, useChores, useTaskSeriesWithTasks } from '@/lib/data';
+import { assigneesOn, dateToDay, hasScheduledChildren, tasksForDate, useChores, useTaskSeriesWithTasks } from '@/lib/data';
 import type { WidgetProps } from './types';
 import { registerWidget } from './widget-store';
 import WidgetShell from './WidgetShell';
@@ -47,7 +47,7 @@ function TodaysTasksWidget({ memberId, todayUtc }: WidgetProps) {
                 if (ownerId && !assignedIds.has(ownerId)) return;
                 if (ownerId && ownerId !== memberId) return;
 
-                const scheduledTasks = tasksForDate(allTasks, chore, todayUtc, series.startDate || null);
+                const scheduledTasks = tasksForDate(allTasks, chore, todayUtc, { today: dateToDay(todayUtc), seriesStartDate: series.startDate });
                 if (!scheduledTasks.length) return;
 
                 const scheduledIds = new Set(scheduledTasks.map((t) => t.id));

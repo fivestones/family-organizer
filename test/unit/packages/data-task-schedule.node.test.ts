@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
     areTodayTasksFinished,
     canPullForward,
@@ -18,15 +18,11 @@ import { aChore } from '../../utils/chores';
 // The same cases the old suite holds for a series against its chore's calendar, and for what deleting a task
 // loses, over the data layer's own tasks.
 
-const daily = (seriesStartDate: string | null = null) => ({ chore: aChore({ startDate: '2026-01-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate });
-
-afterEach(() => vi.useRealTimers());
+const daily = (seriesStartDate: string | null = null, today = '2026-03-10') => ({ chore: aChore({ startDate: '2026-01-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate, today });
 
 describe('a series against its chore’s days', () => {
     it('separates the plan from where the rolling queue now puts each task', () => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date('2026-04-03T12:00:00Z'));
-        const schedule = { chore: aChore({ startDate: '2026-04-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate: '2026-04-01' };
+        const schedule = { chore: aChore({ startDate: '2026-04-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate: '2026-04-01', today: '2026-04-03' };
         const tasks = [doneTask('done', 0, '2026-04-01'), dayBreak('break-1', 1), aTask({ id: 'current', sortOrder: 2, workflowState: 'in_progress' }), dayBreak('break-2', 3), aTask({ id: 'next', sortOrder: 4 })];
         const preview = taskSchedulePreview(schedule, tasks);
         expect(preview.done).toEqual({ plannedDateKey: '2026-04-01', projectedDateKey: null, completedDateKey: '2026-04-01' });
@@ -70,9 +66,7 @@ describe('a series against its chore’s days', () => {
         expect(scheduleDrift('2026-01-10', '2026-01-15', daily())).toMatchObject({ status: 'behind', days: 5, label: '5 days behind' });
     });
 
-    it('plans the end as the day the last sitting falls on from today', () => {
-        vi.useFakeTimers();
-        vi.setSystemTime(new Date('2026-03-10T12:00:00Z'));
+    it('plans the end as the day the last sitting falls on from the family’s today, whatever the device’s', () => {
         expect(plannedEndDate(daily(), 3)).toBe('2026-03-12');
         expect(plannedEndDate(daily('2026-03-20'), 1)).toBe('2026-03-20');
         expect(plannedEndDate(daily(), 0)).toBeNull();

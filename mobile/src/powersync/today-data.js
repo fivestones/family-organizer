@@ -41,7 +41,7 @@ function hasNewFeedback(task) {
  * said about them, in any series due that day, so that a finished series can still say so; `feedbackSeriesId` is the
  * first of those.
  */
-export function taskCards(chores, allSeries, day, memberId) {
+export function taskCards(chores, allSeries, day, memberId, today) {
   const date = dayToDate(day);
   const found = { cards: [], feedback: 0, feedbackSeriesId: null };
   for (const chore of [...chores].sort((left, right) => byTitle({ chore: left }, { chore: right }))) {
@@ -52,7 +52,7 @@ export function taskCards(chores, allSeries, day, memberId) {
       found.feedback += answered;
       if (answered) found.feedbackSeriesId ??= series.id;
 
-      const scheduled = tasksForDate(tasks, chore, date, series.startDate, series.pullForwardCount);
+      const scheduled = tasksForDate(tasks, chore, date, { today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount });
       if (!hasVisibleTaskSeriesContent(scheduled, tasks)) continue;
       const tasksById = new Map(tasks.map((task) => [task.id, task]));
       const headed = new Set();

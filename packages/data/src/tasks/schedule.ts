@@ -1,4 +1,4 @@
-import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
+import { getLocalDateKey } from '@family-organizer/shared-core';
 import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
@@ -9,10 +9,11 @@ import type { Task } from './types';
 // A series against its chore's calendar: the days its sittings were planned for, the days they now fall on, how far
 // ahead or behind that leaves it, and whether another sitting may be brought forward.
 
-/** The chore's days, and the day the series starts. */
+/** The chore's days, the day the series starts, and the family's today, which what is left of it is counted from. */
 export interface SeriesSchedule {
     chore: Scheduled;
     seriesStartDate: Day | null;
+    today: Day;
 }
 
 export interface TaskDayBlock {
@@ -40,8 +41,8 @@ export function currentTaskDayBlockIndex(tasks: readonly Task[]): number {
 const dayOf = (date: Date) => toUtcDay(date).toISOString().slice(0, 10);
 
 /** Today, or the series' start day when that is later: where its queue rolls from. */
-function anchorDate(seriesStartDate: Day | null): Date {
-    const today = toUtcDay(new Date());
+function anchorDate({ seriesStartDate, today: todayKey }: SeriesSchedule): Date {
+    const today = toUtcDay(todayKey);
     if (seriesStartDate) {
         const start = toUtcDay(seriesStartDate);
         if (start.getTime() > today.getTime()) return start;
@@ -52,7 +53,7 @@ function anchorDate(seriesStartDate: Day | null): Date {
 /** The chore's `n`th day from the anchor, counting from nought. */
 function nthOccurrence(schedule: SeriesSchedule, n: number): Date | null {
     if (!repeats(schedule.chore) || n < 0) return null;
-    const anchor = anchorDate(schedule.seriesStartDate);
+    const anchor = anchorDate(schedule);
     const far = new Date(anchor.getTime());
     far.setFullYear(far.getFullYear() + 5);
     const occurrence = occurrencesBetween(schedule.chore, anchor, far)[n];
@@ -148,9 +149,7 @@ export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Ta
         }
     });
 
-    const today = toUtcDay(`${getTodayKey()}T00:00:00Z`);
-    const seriesStart = schedule.seriesStartDate ? toUtcDay(schedule.seriesStartDate) : null;
-    const liveAnchor = seriesStart && seriesStart.getTime() > today.getTime() ? seriesStart : today;
+    const liveAnchor = anchorDate(schedule);
     const liveFar = new Date(liveAnchor.getTime());
     liveFar.setUTCFullYear(liveFar.getUTCFullYear() + 5);
     const candidates = new Map<string, Date>();
@@ -160,7 +159,7 @@ export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Ta
         if (candidates.size >= blocks.length + Math.max(0, pullForwardCount) + 8) break;
     }
     for (const candidate of Array.from(candidates.values())) {
-        for (const task of tasksForDate(tasks, schedule.chore, candidate, schedule.seriesStartDate, pullForwardCount)) {
+        for (const task of tasksForDate(tasks, schedule.chore, candidate, { today: schedule.today, seriesStartDate: schedule.seriesStartDate, pullForwardCount })) {
             const entry = result[task.id];
             if (entry && !entry.projectedDateKey) entry.projectedDateKey = dayOf(candidate);
         }

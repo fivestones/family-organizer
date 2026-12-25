@@ -1,4 +1,4 @@
-import { getLocalDateKey, getTodayKey } from '@family-organizer/shared-core';
+import { getLocalDateKey } from '@family-organizer/shared-core';
 import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
@@ -156,9 +156,8 @@ function lateness(task: Task, context: SeriesTaskContext, today: Day): TaskLaten
         : { kind: 'overdue', days, label: `${days} ${unit} overdue`, scheduledDate, referenceDate };
 }
 
-/** Every task of the series given, as a bin entry, with the filters applied. */
-export function buildTaskBinEntries(sources: readonly TaskBinSource[], filters: TaskBinFilters = {}, todayKey?: Day): TaskBinEntry[] {
-    const today = todayKey || getTodayKey();
+/** Every task of the series given, as a bin entry on the family's `today`, with the filters applied. */
+export function buildTaskBinEntries(sources: readonly TaskBinSource[], filters: TaskBinFilters, today: Day): TaskBinEntry[] {
     const entries: TaskBinEntry[] = [];
     for (const source of sources) {
         const { series } = source;

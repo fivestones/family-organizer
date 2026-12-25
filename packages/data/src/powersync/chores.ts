@@ -93,6 +93,14 @@ async function recordInHistory(device: Device, writer: Writer, input: ChoreCompl
     await run(writer, sqlFor.insertInto('history_event_members').values({ id: `${eventId}.${input.memberId}`, ...affected }));
 }
 
+/** The family's day at an instant, by the household's settings as the device holds them. */
+export async function familyDayAt(reader: Reader, instant: Date): Promise<Day> {
+    const { householdSchedule, householdTimeZone } = SETTING_DEFINITIONS;
+    const settings = await all(reader, sqlFor.selectFrom('settings').selectAll().where('id', 'in', [householdSchedule.name, householdTimeZone.name]));
+    const stored = (name: string) => fromJson(settings.find(row => row.id === name)?.value ?? null);
+    return familyDay(instant, householdSchedule.decode(stored(householdSchedule.name)), householdTimeZone.decode(stored(householdTimeZone.name)));
+}
+
 function changeCompletion(device: Device, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
     return mutate(device, done ? 'completeChore' : input.undo ? 'undoChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
 }
@@ -101,10 +109,7 @@ function changeCompletion(device: Device, input: ChoreCompletionInput, done: boo
 export async function writeCompletion(device: Device, writer: Writer, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
     const instant = device.now();
     if (!isDay(input.day)) throw new Error('Choose a valid day.');
-    const { householdSchedule, householdTimeZone } = SETTING_DEFINITIONS;
-    const settings = await all(writer, sqlFor.selectFrom('settings').selectAll().where('id', 'in', [householdSchedule.name, householdTimeZone.name]));
-    const stored = (name: string) => fromJson(settings.find(row => row.id === name)?.value ?? null);
-    const today = familyDay(instant, householdSchedule.decode(stored(householdSchedule.name)), householdTimeZone.decode(stored(householdTimeZone.name)));
+    const today = await familyDayAt(writer, instant);
     if (input.day < today && device.principal.type !== 'parent') throw new Error('Only a parent can change work on a past day.');
     if (done && input.day > today && input.earlyFor !== input.day) throw new Error('Confirm the due day before marking early.');
     if (input.earlyFor && (input.earlyFor !== input.day || input.day <= today)) throw new Error('The day changed. Check the date again.');

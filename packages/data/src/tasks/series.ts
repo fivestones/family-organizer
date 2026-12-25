@@ -2,7 +2,7 @@ import type { Day } from '../chores/types';
 import { repeats } from '../chores/versions';
 import { toServerForm } from '../policy';
 import { currentDevice } from '../powersync/current';
-import { readChore } from '../powersync/chores';
+import { familyDayAt, readChore } from '../powersync/chores';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
 import { deleteRow, insertRow, updateRow } from '../powersync/rows';
@@ -163,7 +163,7 @@ export async function saveTaskSeries(seriesId: string, input: TaskSeriesDetails,
                 const totalBlocks = countTaskDayBlocks(tasks);
                 const baseline = series?.baseline_day_break_count ?? null;
                 if (totalBlocks > 0 && (baseline === null || (totalBlocks !== baseline && series?.planned_end_date))) {
-                    const end = plannedEndDate({ chore, seriesStartDate: details.startDate }, totalBlocks);
+                    const end = plannedEndDate({ chore, seriesStartDate: details.startDate, today: await familyDayAt(writer, device.now()) }, totalBlocks);
                     if (end) await updateRow(device, writer, 'task_series', seriesId, { planned_end_date: end, baseline_day_break_count: totalBlocks });
                 }
             }

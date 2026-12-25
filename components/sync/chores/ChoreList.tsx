@@ -302,7 +302,9 @@ function ChoreList({
     };
 
     // The family's today, from the board, which reads it by the household's day boundary and time zone.
-    const localToday = new Date(`${todayDateKey || familyDay(new Date(), scheduleSettings)}T00:00:00Z`);
+    const today = todayDateKey || familyDay(new Date(), scheduleSettings);
+    const localToday = new Date(`${today}T00:00:00Z`);
+    const queueOf = (series: { startDate: string | null; pullForwardCount: number }) => ({ today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount });
     const isToday = isSameDay(safeSelectedDate, localToday);
     const isPastDate = safeSelectedDate.getTime() < localToday.getTime();
     const canBackfillTaskProgress = isPastDate && canEditChores;
@@ -823,7 +825,7 @@ function ChoreList({
 
                         if (targetSeries) {
                             allTasks = targetSeries.tasks;
-                            visibleTasks = tasksForDate(allTasks, chore, safeSelectedDate, targetSeries.series.startDate, targetSeries.series.pullForwardCount || 0);
+                            visibleTasks = tasksForDate(allTasks, chore, safeSelectedDate, queueOf(targetSeries.series));
                         }
 
                         const taskSeriesProgressValue = taskSeriesProgress(visibleTasks, allTasks);
@@ -945,7 +947,7 @@ function ChoreList({
                         }
 
                         // 3. Time Activity Check
-                        const isActive = isSeriesActiveForDate(tasks, chore, safeSelectedDate, series.startDate || null, series.pullForwardCount || 0);
+                        const isActive = isSeriesActiveForDate(tasks, chore, safeSelectedDate, queueOf(series));
 
                         if (isActive) {
                             return (
@@ -1002,8 +1004,7 @@ function ChoreList({
                         return null;
                     }
 
-                    const seriesPullForwardCount = series.pullForwardCount || 0;
-                    const tasks = tasksForDate(allTasks, chore, safeSelectedDate, series.startDate, seriesPullForwardCount);
+                    const tasks = tasksForDate(allTasks, chore, safeSelectedDate, queueOf(series));
                     const hasVisibleContent = hasVisibleTaskSeriesContent(tasks, allTasks);
                     const isUpForGrabsDisabled = chore.isUpForGrabs && upForGrabsCompletedByOther && ownerId && ownerId !== completerIdActual;
 
