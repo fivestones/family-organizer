@@ -21,6 +21,7 @@ import {
     isDay,
     isDone,
     tasksForDate,
+    comingUp,
     useCalendar,
     useChoreBoard,
     useFamilyMembers,
@@ -638,7 +639,7 @@ export default function PersonalDashboard() {
     const upcomingEvents = useMemo(() => {
         if (!activeMemberId) return [] as EventRow[];
 
-        return calendarQuery.data.items
+        return comingUp(calendarQuery.data.items, selectedDateKey)
             .map((item) => {
                 const memberIds = (item.pertainsTo || []).map((member) => member.id).filter(Boolean) as string[];
                 const isFamilyWide = memberIds.length === 0;
@@ -646,13 +647,10 @@ export default function PersonalDashboard() {
                     return null;
                 }
 
-                const { startsAt, endsAt, day, lastDay, label } = buildCalendarLabel(item);
-                if (item.isAllDay ? lastDay < selectedDateKey : endsAt.getTime() < selectedDateLocal.getTime()) {
-                    return null;
-                }
+                const { startsAt, day, label } = buildCalendarLabel(item);
 
                 return {
-                    id: item.id,
+                    id: item.occurrenceKey,
                     title: item.title || 'Untitled event',
                     timeLabel: label,
                     dayLabel: formatEventDayLabel(day, selectedDateKey, nextSelectedDateKey),
@@ -662,8 +660,7 @@ export default function PersonalDashboard() {
                     startsAt,
                 } satisfies EventRow;
             })
-            .filter((item): item is EventRow => item !== null)
-            .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime());
+            .filter((item): item is EventRow => item !== null);
     }, [activeMemberId, calendarQuery.data.items, nextSelectedDateKey, selectedDateKey, selectedDateLocal]);
 
     const outstandingFeedbackCount = useMemo(() => {

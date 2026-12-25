@@ -44,7 +44,7 @@ function FamilyAgendaWidget({ width, height, todayUtc }: FreeformWidgetProps) {
                 <div className="flex flex-col" style={{ gap: s(4) }}>
                     {previews.map((item) => (
                         <div
-                            key={item.id}
+                            key={item.key}
                             className="flex items-start rounded-lg transition-colors hover:bg-[var(--fd-surface-muted)]"
                             style={{ gap: s(8), padding: `${s(6)}px ${s(8)}px`, minHeight: ITEM_HEIGHT - s(4) }}
                         >

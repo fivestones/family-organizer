@@ -28,7 +28,7 @@ function CalendarEventsWidget({ memberId, todayUtc }: WidgetProps) {
             ) : (
                 <ul className="space-y-1.5">
                     {calendarPreviews.map((item) => (
-                        <li key={item.id} className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
+                        <li key={item.key} className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
                             <div className="min-w-0">
                                 <p className="truncate text-sm font-medium text-slate-900">{item.title}</p>
                                 <p className="text-[11px] text-slate-600">{item.timeLabel}</p>

@@ -10,6 +10,7 @@ import {
     assigneesOn,
     isDone,
     sortForDay,
+    comingUp,
     useCalendar,
     useChoreBoard,
     useEnvelopes,
@@ -28,6 +29,8 @@ import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
 import { buildMemberColorMap, hexToRgbaString } from '@/lib/family-member-colors';
 
 
+type DetailEvent = React.ComponentProps<typeof CalendarEventDetailDialog>['event'];
+
 type ColorAccentStyle = 'border' | 'glow' | 'combo';
 const ACCENT_STYLES: ColorAccentStyle[] = ['border', 'glow', 'combo'];
 const ACCENT_LABELS: Record<ColorAccentStyle, string> = { border: 'Border', glow: 'Glow', combo: 'Both' };
@@ -37,7 +40,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
     const accentStyle = (config.colorAccent as ColorAccentStyle | undefined) ?? 'combo';
 
     const [detailOpen, setDetailOpen] = useState(false);
-    const [detailEventId, setDetailEventId] = useState<string | null>(null);
+    const [detailKey, setDetailKey] = useState<string | null>(null);
 
     const todayKey = formatDateKeyUTC(todayUtc);
     const { data: members } = useFamilyMembers();
@@ -138,12 +141,12 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
     }, [member, boardLoading, board, calendar.items, seriesWithTasks, envelopes, todayKey, todayUtc, scheduleSettings, unitDefs, main]);
 
     const detailEvent = useMemo(() => {
-        if (!detailEventId) return null;
-        return (calendar.items as any[]).find((item) => item.id === detailEventId) ?? null;
-    }, [detailEventId, calendar.items]);
+        if (!detailKey) return null;
+        return comingUp(calendar.items, todayKey).find((item) => item.occurrenceKey === detailKey) ?? null;
+    }, [detailKey, calendar.items, todayKey]);
 
-    const handleCalendarDoubleClick = useCallback((eventId: string) => {
-        setDetailEventId(eventId);
+    const handleCalendarDoubleClick = useCallback((key: string) => {
+        setDetailKey(key);
         setDetailOpen(true);
     }, []);
 
@@ -240,7 +243,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
                         <div
                             className="cursor-pointer rounded-lg transition-colors"
                             style={{ padding: `${s(6)}px ${s(8)}px`, backgroundColor: 'var(--fd-surface-accent)' }}
-                            onDoubleClick={() => handleCalendarDoubleClick(stats.nextCalendarItem!.id)}
+                            onDoubleClick={() => handleCalendarDoubleClick(stats.nextCalendarItem!.key)}
                         >
                             <div className="truncate font-medium" style={{ fontSize: sv(12), color: 'var(--fd-accent-text)' }}>{stats.nextCalendarItem.title}</div>
                             <div style={{ fontSize: sv(10), color: 'var(--fd-accent)' }}>{stats.nextCalendarItem.relativeLabel}</div>
@@ -251,7 +254,7 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
             )}
 
             <CalendarEventDetailDialog
-                event={detailEvent}
+                event={detailEvent as DetailEvent}
                 open={detailOpen}
                 onOpenChange={setDetailOpen}
                 onEdit={() => setDetailOpen(false)}

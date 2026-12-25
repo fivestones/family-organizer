@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CalendarItem } from '@/lib/data';
 import { buildCalendarLabel, buildCalendarPreviews, buildRelativeTimeLabel } from '@/components/sync/dashboard/dashboard-utils';
 
 // What the dashboard says an event's day is. One that lasts all day belongs to a date, wherever the device is.
@@ -9,7 +10,7 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-const allDay = (startDate: string, endDate: string) => ({ id: 'camp', title: 'Camp', isAllDay: true, startDate, endDate, pertainsTo: [] }) as unknown as Parameters<typeof buildCalendarLabel>[0];
+const allDay = (startDate: string, endDate: string) => ({ id: 'camp', title: 'Camp', isAllDay: true, startDate, endDate, pertainsTo: [] }) as unknown as CalendarItem;
 
 describe('an all-day event', () => {
     for (const zone of ['America/Chicago', 'UTC', 'Asia/Kathmandu']) {
@@ -37,5 +38,18 @@ describe('an event with a time', () => {
         const starts = new Date('2026-11-07T03:30:00Z');
         expect(buildRelativeTimeLabel(starts, false).relativeLabel.replace(/\s/g, ' ')).toBe('today at 9:30 PM');
         expect(buildRelativeTimeLabel(starts, false).dateLabel).toBe('Fri, Nov 6');
+    });
+});
+
+describe('a repeating event', () => {
+    const lesson = (more: Partial<CalendarItem> = {}) =>
+        ({ id: 'lesson', title: 'Piano', isAllDay: false, startDate: '2026-10-06T21:00:00Z', endDate: '2026-10-06T22:00:00Z', timeZone: 'America/Chicago', rrule: 'FREQ=WEEKLY', rdates: [], exdates: [], pertainsTo: [], ...more }) as unknown as CalendarItem;
+
+    it('is coming up on each of its dates, each a row of its own', () => {
+        process.env.TZ = 'America/Chicago';
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 10, 6, 12) });
+        const rows = buildCalendarPreviews([lesson()], new Date('2026-11-06T00:00:00Z'), null, 3);
+        expect(rows.map((row) => row.timeLabel.replace(/\s/g, ' '))).toEqual(['Tue, Nov 10, 4:00 PM', 'Tue, Nov 17, 4:00 PM', 'Tue, Nov 24, 4:00 PM']);
+        expect(new Set(rows.map((row) => row.key)).size).toBe(3);
     });
 });

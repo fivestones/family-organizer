@@ -2,11 +2,11 @@ import { getThreadDisplayName, getThreadPreviewText } from '../../../lib/message
 import {
   addDays,
   assigneesOn,
+  comingUp,
   daySpanName,
   dayToDate,
   hasFeedbackContent,
   hasVisibleTaskSeriesContent,
-  isRemovedElsewhere,
   isTaskDone,
   mainFirst,
   momentName,
@@ -69,33 +69,25 @@ export function taskCards(chores, allSeries, day, memberId) {
   return found;
 }
 
-/** What is coming up on the calendar for them or for everyone, from a day to the end of the month after it: the first six. */
+/**
+ * What is coming up on the calendar for them or for everyone, from a day to the end of the month after it: the first
+ * six, with each date a repeating event has.
+ */
 export function upcomingEvents(items, day, memberId, today) {
-  const dayStart = new Date(`${day}T00:00:00`);
   const [year, month] = day.split('-').map(Number);
   const until = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
-  return items
-    .filter((item) => !isRemovedElsewhere(item) && (item.pertainsTo.length === 0 || item.pertainsTo.some((person) => person.id === memberId)))
+  return comingUp(items, day)
+    .filter((item) => item.pertainsTo.length === 0 || item.pertainsTo.some((person) => person.id === memberId))
     .map((item) => {
-      const isFamilyWide = item.pertainsTo.length === 0;
+      const event = { key: item.occurrenceKey, title: item.title, isFamilyWide: item.pertainsTo.length === 0 };
       if (item.isAllDay) {
         // The day it ends on is the day after its last.
         const last = [item.startDate, addDays(item.endDate, -1)].sort()[1];
-        return {
-          id: item.id,
-          title: item.title,
-          isFamilyWide,
-          firstDay: item.startDate,
-          startsAt: new Date(`${item.startDate}T00:00:00`),
-          isOver: last < day,
-          timeLabel: `${daySpanName(item.startDate, last, 'short', { today })} · All day`,
-        };
+        return { ...event, firstDay: item.startDate, timeLabel: `${daySpanName(item.startDate, last, 'short', { today })} · All day` };
       }
-      const startsAt = new Date(item.startDate);
-      return { id: item.id, title: item.title, isFamilyWide, firstDay: wallClock(startsAt).day, startsAt, isOver: new Date(item.endDate) < dayStart, timeLabel: momentName(startsAt, 'short', { today }) };
+      return { ...event, firstDay: wallClock(new Date(item.startDate)).day, timeLabel: momentName(item.startDate, 'short', { today }) };
     })
-    .filter((event) => !event.isOver && event.firstDay < until)
-    .sort((left, right) => left.startsAt - right.startsAt)
+    .filter((event) => event.firstDay < until)
     .slice(0, 6);
 }
 

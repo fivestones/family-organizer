@@ -20,7 +20,6 @@ import {
     startOfWeek,
 } from 'date-fns';
 import NepaliDate from 'nepali-date-converter';
-import { RRule } from 'rrule';
 import AddEventForm, { type CalendarDraftSelection } from './AddEvent';
 import CalendarEventDetailDialog from '@/components/CalendarEventDetailDialog';
 import ChoreDetailDialog from '@/components/sync/chores/ChoreDetailDialog';
@@ -48,7 +47,7 @@ import { DraggableCalendarEvent, CalendarItem } from '@/components/DraggableCale
 import { RecurrenceScopeDialog, type RecurrenceEditScope, type RecurrenceSeriesScopeMode } from '@/components/RecurrenceScopeDialog';
 import { useSession } from '@/components/sync/session';
 import { buildCalendarHistoryMetadata, buildCalendarHistorySnapshot } from '@/lib/calendar-history';
-import { assigneesOn, changeCalendar, choreOn, dayKey, termsOn, newId, useCalendar, useChores, useFamilyMembers, type CalendarChange, type CalendarHistory, type Chore } from '@/lib/data';
+import { assigneesOn, changeCalendar, choreOn, dayKey, termsOn, newId, occurrencesOf, replacedDates, useCalendar, useChores, useFamilyMembers, type CalendarChange, type CalendarHistory, type Chore } from '@/lib/data';
 import { useDashboardTheme } from '@/lib/freeform-dashboard/useDashboardTheme';
 import { useActiveDashboardTheme } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { cn } from '@/lib/utils';
@@ -5033,6 +5032,12 @@ const Calendar = ({
         });
     }, [data, isLoading, error]);
 
+    /** The dates of each repeating event that have an event of their own, or that were called off on the calendar it came from. */
+    const replacedOccurrences = useMemo(
+        () => replacedDates([...calendarItems, ...((data?.calendarItems || []) as CalendarItem[]).filter(shouldHideImportedCalendarItem)]),
+        [calendarItems, data?.calendarItems]
+    );
+
     const decorateLiveSearchItem = useCallback(
         (item: CalendarItem) => {
             if (!searchState.isOpen || !normalizedLiveSearchQuery) {
@@ -5057,7 +5062,6 @@ const Calendar = ({
         const rangeEndTime = activeRangeEnd.getTime();
         const rangeStartDay = toDayStart(activeRangeStart);
         const rangeEndDay = toDayStart(activeRangeEnd);
-        const recurrenceOverrideDayKeysByMasterId = new Map<string, Set<string>>();
         const selectedMemberIdSet = new Set(effectiveSelectedMemberIds);
         const selectedChoreIdSet = new Set(effectiveSelectedChoreIds);
 
@@ -5185,129 +5189,14 @@ const Calendar = ({
             itemsForDayView.push(item);
         };
 
-        for (const item of calendarItemsForView) {
-            const masterId = typeof item.recurringEventId === 'string' ? item.recurringEventId.trim() : '';
-            if (!masterId) continue;
-            if (normalizeRruleString(String(item.rrule || ''))) continue;
-
-            const recurrenceReference = typeof item.recurrenceId === 'string' ? item.recurrenceId.trim() : '';
-            if (!recurrenceReference) continue;
-            const referenceDate = parseRecurrenceDateToken(recurrenceReference);
-            if (!referenceDate || Number.isNaN(referenceDate.getTime())) continue;
-
-            const dayKey = format(referenceDate, 'yyyy-MM-dd');
-            const existing = recurrenceOverrideDayKeysByMasterId.get(masterId);
-            if (existing) {
-                existing.add(dayKey);
-            } else {
-                recurrenceOverrideDayKeysByMasterId.set(masterId, new Set([dayKey]));
-            }
-        }
-
-        const expandRecurringItemForRange = (item: CalendarItem): CalendarItem[] => {
-            if (!item.rrule) {
-                return [item];
-            }
-
-            const start = parseISO(item.startDate);
-            const exclusiveEnd = parseISO(item.endDate);
-            if (Number.isNaN(start.getTime()) || Number.isNaN(exclusiveEnd.getTime()) || exclusiveEnd.getTime() <= start.getTime()) {
-                return [item];
-            }
-
-            const normalizedRule = normalizeRruleString(item.rrule);
-            if (!normalizedRule) {
-                return [item];
-            }
-
-            try {
-                const ruleOptions = RRule.parseString(normalizedRule);
-                const recurrenceDtStart = item.isAllDay
-                    ? new Date(
-                          Date.UTC(
-                              start.getFullYear(),
-                              start.getMonth(),
-                              start.getDate(),
-                              start.getHours(),
-                              start.getMinutes(),
-                              start.getSeconds(),
-                              start.getMilliseconds()
-                          )
-                      )
-                    : start;
-                const recurrenceRule = new RRule({
-                    ...ruleOptions,
-                    dtstart: recurrenceDtStart,
-                });
-
-                const durationMs = Math.max(0, exclusiveEnd.getTime() - start.getTime());
-                const allDaySpanDays = item.isAllDay ? Math.max(1, differenceInDays(exclusiveEnd, start)) : 1;
-                const searchStart =
-                    item.isAllDay && allDaySpanDays > 1 ? addDays(activeRangeStart, -(allDaySpanDays - 1)) : activeRangeStart;
-
-                const generatedStarts = recurrenceRule.between(searchStart, activeRangeEnd, true);
-                const rdateTokens = [...splitDateTokens(item.rdates), ...collectRecurrenceLineTokens(item.recurrenceLines, 'RDATE')];
-                const rdateStarts = rdateTokens.map((token) => parseRecurrenceDateToken(token)).filter(Boolean) as Date[];
-
-                const exdateTokens = [...splitDateTokens(item.exdates), ...collectRecurrenceLineTokens(item.recurrenceLines, 'EXDATE')];
-                const excludedDayKeys = new Set<string>();
-                const excludedExactTimes = new Set<number>();
-                for (const token of exdateTokens) {
-                    const parsed = parseRecurrenceDateToken(token);
-                    if (!parsed) continue;
-                    excludedDayKeys.add(format(parsed, 'yyyy-MM-dd'));
-                    excludedExactTimes.add(parsed.getTime());
-                }
-
-                const sourceExternalId = typeof item.sourceExternalId === 'string' ? item.sourceExternalId.trim() : '';
-                const overrideDayKeys = recurrenceOverrideDayKeysByMasterId.get(item.id) || (sourceExternalId ? recurrenceOverrideDayKeysByMasterId.get(sourceExternalId) : undefined);
-                const seenOccurrenceKeys = new Set<string>();
-                const uniqueStartsByKey = new Map<string, Date>();
-                for (const rawStart of [start, ...generatedStarts, ...rdateStarts]) {
-                    if (Number.isNaN(rawStart.getTime())) continue;
-                    const normalizedStart = item.isAllDay ? parseISO(format(rawStart, 'yyyy-MM-dd')) : rawStart;
-                    if (Number.isNaN(normalizedStart.getTime())) continue;
-                    const startKey = item.isAllDay ? format(normalizedStart, 'yyyy-MM-dd') : normalizedStart.toISOString();
-                    if (!uniqueStartsByKey.has(startKey)) {
-                        uniqueStartsByKey.set(startKey, normalizedStart);
-                    }
-                }
-                const starts = Array.from(uniqueStartsByKey.values()).sort((left, right) => left.getTime() - right.getTime());
-
-                const occurrenceItems: CalendarItem[] = [];
-                for (const occurrenceStart of starts) {
-                    const occurrenceEnd = new Date(occurrenceStart.getTime() + durationMs);
-                    const dayKey = format(occurrenceStart, 'yyyy-MM-dd');
-                    const dedupeKey = item.isAllDay ? dayKey : occurrenceStart.toISOString();
-                    if (seenOccurrenceKeys.has(dedupeKey)) continue;
-                    seenOccurrenceKeys.add(dedupeKey);
-
-                    if (item.isAllDay) {
-                        const overlapsRange = occurrenceEnd.getTime() > rangeStartTime && occurrenceStart.getTime() <= rangeEndTime;
-                        if (!overlapsRange) continue;
-                        if (excludedDayKeys.has(dayKey)) continue;
-                    } else {
-                        const startsInRange = occurrenceStart.getTime() >= rangeStartTime && occurrenceStart.getTime() <= rangeEndTime;
-                        if (!startsInRange) continue;
-                        if (excludedExactTimes.has(occurrenceStart.getTime()) || excludedDayKeys.has(dayKey)) continue;
-                    }
-
-                    if (overrideDayKeys?.has(dayKey)) continue;
-
-                    occurrenceItems.push({
-                        ...item,
-                        startDate: item.isAllDay ? format(occurrenceStart, 'yyyy-MM-dd') : occurrenceStart.toISOString(),
-                        endDate: item.isAllDay ? format(occurrenceEnd, 'yyyy-MM-dd') : occurrenceEnd.toISOString(),
-                        __masterEvent: item,
-                        __isRecurrenceInstance: occurrenceStart.getTime() !== start.getTime(),
-                    });
-                }
-
-                return occurrenceItems;
-            } catch (error) {
-                return [item];
-            }
-        };
+        const expandRecurringItemForRange = (item: CalendarItem): CalendarItem[] =>
+            item.rrule
+                ? occurrencesOf(item, replacedOccurrences, activeRangeStart, activeRangeEnd).map((occurrence) => ({
+                      ...occurrence,
+                      __masterEvent: item,
+                      __isRecurrenceInstance: new Date(occurrence.startDate).getTime() !== new Date(item.startDate).getTime(),
+                  }))
+                : [item];
 
         for (const baseItem of calendarItemsForView) {
             const masterId = typeof baseItem.recurringEventId === 'string' ? baseItem.recurringEventId.trim() : '';
@@ -5451,6 +5340,7 @@ const Calendar = ({
         days,
         decorateLiveSearchItem,
         memberColorsById,
+        replacedOccurrences,
     ]);
 
     const buildAgendaLikeCollections = useCallback(
@@ -5458,13 +5348,10 @@ const Calendar = ({
             const denseByDate = new Map<string, CalendarItem[]>();
             const rangeStart = rangeWindow.start;
             const rangeEnd = rangeWindow.end;
-            const rangeStartTime = rangeStart.getTime();
-            const rangeEndTime = rangeEnd.getTime();
             const rangeStartDay = toDayStart(rangeStart);
             const rangeEndDay = toDayStart(rangeEnd);
             const selectedMemberIdSet = new Set(effectiveSelectedMemberIds);
             const selectedChoreIdSet = new Set(effectiveSelectedChoreIds);
-            const recurrenceOverrideDayKeysByMasterId = new Map<string, Set<string>>();
             const rangeDays: Date[] = [];
             let dayCursor = rangeStartDay;
             while (dayCursor.getTime() <= rangeEndDay.getTime()) {
@@ -5532,123 +5419,14 @@ const Calendar = ({
                     .map((item) => [String(item.sourceExternalId).trim(), item] as const)
             );
 
-            for (const item of calendarItemsForView) {
-                const masterId = typeof item.recurringEventId === 'string' ? item.recurringEventId.trim() : '';
-                if (!masterId) continue;
-                if (normalizeRruleString(String(item.rrule || ''))) continue;
-
-                const recurrenceReference = typeof item.recurrenceId === 'string' ? item.recurrenceId.trim() : '';
-                if (!recurrenceReference) continue;
-                const referenceDate = parseRecurrenceDateToken(recurrenceReference);
-                if (!referenceDate || Number.isNaN(referenceDate.getTime())) continue;
-
-                const dayKey = format(referenceDate, 'yyyy-MM-dd');
-                const existing = recurrenceOverrideDayKeysByMasterId.get(masterId);
-                if (existing) {
-                    existing.add(dayKey);
-                } else {
-                    recurrenceOverrideDayKeysByMasterId.set(masterId, new Set([dayKey]));
-                }
-            }
-
-            const expandRecurringItemForRange = (item: CalendarItem): CalendarItem[] => {
-                if (!item.rrule) return [item];
-
-                const start = parseISO(item.startDate);
-                const exclusiveEnd = parseISO(item.endDate);
-                if (Number.isNaN(start.getTime()) || Number.isNaN(exclusiveEnd.getTime()) || exclusiveEnd.getTime() <= start.getTime()) {
-                    return [item];
-                }
-
-                const normalizedRule = normalizeRruleString(item.rrule);
-                if (!normalizedRule) return [item];
-
-                try {
-                    const ruleOptions = RRule.parseString(normalizedRule);
-                    const recurrenceDtStart = item.isAllDay
-                        ? new Date(
-                              Date.UTC(
-                                  start.getFullYear(),
-                                  start.getMonth(),
-                                  start.getDate(),
-                                  start.getHours(),
-                                  start.getMinutes(),
-                                  start.getSeconds(),
-                                  start.getMilliseconds()
-                              )
-                          )
-                        : start;
-                    const recurrenceRule = new RRule({
-                        ...ruleOptions,
-                        dtstart: recurrenceDtStart,
-                    });
-
-                    const durationMs = Math.max(0, exclusiveEnd.getTime() - start.getTime());
-                    const allDaySpanDays = item.isAllDay ? Math.max(1, differenceInDays(exclusiveEnd, start)) : 1;
-                    const searchStart =
-                        item.isAllDay && allDaySpanDays > 1 ? addDays(rangeStart, -(allDaySpanDays - 1)) : rangeStart;
-                    const generatedStarts = recurrenceRule.between(searchStart, rangeEnd, true);
-                    const rdateTokens = [...splitDateTokens(item.rdates), ...collectRecurrenceLineTokens(item.recurrenceLines, 'RDATE')];
-                    const rdateStarts = rdateTokens.map((token) => parseRecurrenceDateToken(token)).filter(Boolean) as Date[];
-                    const exdateTokens = [...splitDateTokens(item.exdates), ...collectRecurrenceLineTokens(item.recurrenceLines, 'EXDATE')];
-                    const excludedDayKeys = new Set<string>();
-                    const excludedExactTimes = new Set<number>();
-                    for (const token of exdateTokens) {
-                        const parsed = parseRecurrenceDateToken(token);
-                        if (!parsed) continue;
-                        excludedDayKeys.add(format(parsed, 'yyyy-MM-dd'));
-                        excludedExactTimes.add(parsed.getTime());
-                    }
-
-                    const sourceExternalId = typeof item.sourceExternalId === 'string' ? item.sourceExternalId.trim() : '';
-                    const overrideDayKeys =
-                        recurrenceOverrideDayKeysByMasterId.get(item.id) ||
-                        (sourceExternalId ? recurrenceOverrideDayKeysByMasterId.get(sourceExternalId) : undefined);
-                    const seenOccurrenceKeys = new Set<string>();
-                    const uniqueStartsByKey = new Map<string, Date>();
-                    for (const rawStart of [start, ...generatedStarts, ...rdateStarts]) {
-                        if (Number.isNaN(rawStart.getTime())) continue;
-                        const normalizedStart = item.isAllDay ? parseISO(format(rawStart, 'yyyy-MM-dd')) : rawStart;
-                        if (Number.isNaN(normalizedStart.getTime())) continue;
-                        const startKey = item.isAllDay ? format(normalizedStart, 'yyyy-MM-dd') : normalizedStart.toISOString();
-                        if (!uniqueStartsByKey.has(startKey)) {
-                            uniqueStartsByKey.set(startKey, normalizedStart);
-                        }
-                    }
-
-                    return Array.from(uniqueStartsByKey.values())
-                        .sort((left, right) => left.getTime() - right.getTime())
-                        .reduce<CalendarItem[]>((occurrenceItems, occurrenceStart) => {
-                            const occurrenceEnd = new Date(occurrenceStart.getTime() + durationMs);
-                            const dayKey = format(occurrenceStart, 'yyyy-MM-dd');
-                            const dedupeKey = item.isAllDay ? dayKey : occurrenceStart.toISOString();
-                            if (seenOccurrenceKeys.has(dedupeKey)) return occurrenceItems;
-                            seenOccurrenceKeys.add(dedupeKey);
-
-                            if (item.isAllDay) {
-                                const overlapsRange = occurrenceEnd.getTime() > rangeStartTime && occurrenceStart.getTime() <= rangeEndTime;
-                                if (!overlapsRange || excludedDayKeys.has(dayKey)) return occurrenceItems;
-                            } else {
-                                const startsInRange = occurrenceStart.getTime() >= rangeStartTime && occurrenceStart.getTime() <= rangeEndTime;
-                                if (!startsInRange || excludedExactTimes.has(occurrenceStart.getTime()) || excludedDayKeys.has(dayKey)) {
-                                    return occurrenceItems;
-                                }
-                            }
-
-                            if (overrideDayKeys?.has(dayKey)) return occurrenceItems;
-                            occurrenceItems.push({
-                                ...item,
-                                startDate: item.isAllDay ? format(occurrenceStart, 'yyyy-MM-dd') : occurrenceStart.toISOString(),
-                                endDate: item.isAllDay ? format(occurrenceEnd, 'yyyy-MM-dd') : occurrenceEnd.toISOString(),
-                                __masterEvent: item,
-                                __isRecurrenceInstance: occurrenceStart.getTime() !== start.getTime(),
-                            });
-                            return occurrenceItems;
-                        }, []);
-                } catch (_error) {
-                    return [item];
-                }
-            };
+            const expandRecurringItemForRange = (item: CalendarItem): CalendarItem[] =>
+                item.rrule
+                    ? occurrencesOf(item, replacedOccurrences, rangeStart, rangeEnd).map((occurrence) => ({
+                          ...occurrence,
+                          __masterEvent: item,
+                          __isRecurrenceInstance: new Date(occurrence.startDate).getTime() !== new Date(item.startDate).getTime(),
+                      }))
+                    : [item];
 
             for (const baseItem of calendarItemsForView) {
                 const masterId = typeof baseItem.recurringEventId === 'string' ? baseItem.recurringEventId.trim() : '';
@@ -5736,6 +5514,7 @@ const Calendar = ({
             calendarItems,
             chores,
             decorateLiveSearchItem,
+            replacedOccurrences,
             effectiveChoreFilterConfigured,
             effectiveEveryoneSelected,
             effectiveMemberFilterConfigured,

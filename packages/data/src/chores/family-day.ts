@@ -164,7 +164,7 @@ function clockIn(timeZone: string): Intl.DateTimeFormat {
 
 /** The date and minute of the day an instant shows on a clock in a zone, or on this device's clock. */
 export function wallClock(instant: Date, timeZone?: string | null): { day: Day; minute: number } {
-    if (!timeZone || !isTimeZone(timeZone)) {
+    if (!timeZone || !(clocks.has(timeZone) || isTimeZone(timeZone))) {
         const day = `${instant.getFullYear()}-${String(instant.getMonth() + 1).padStart(2, '0')}-${String(instant.getDate()).padStart(2, '0')}`;
         return { day, minute: instant.getHours() * 60 + instant.getMinutes() };
     }

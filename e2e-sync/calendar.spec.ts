@@ -67,3 +67,27 @@ test('a kid sees the family\'s events, on the days they fall', async ({ page }) 
     await openAs(page, 'Eli');
     await expect(event(page, 'Swimming')).toBeVisible();
 });
+
+// West of UTC the calendar drew each date of a repeating all-day event a day early, and Home knew only its first.
+test.describe('in Chicago', () => {
+    test.use({ timezoneId: 'America/Chicago' });
+
+    test('a repeating event is on each of its dates, on the calendar and coming up on Home', async ({ page }) => {
+        // Tuesday, November 10. The lesson is at 4 PM, which was 21:00 in UTC until the clocks went back on November 1.
+        await page.clock.setFixedTime(new Date('2026-11-10T18:00:00Z'));
+        await query(`INSERT INTO calendar_items (id, title, start_date, end_date, rrule) VALUES (gen_random_uuid(), 'Trash day', '2026-10-05', '2026-10-06', 'FREQ=WEEKLY;BYDAY=MO')`);
+        await query(`INSERT INTO calendar_items (id, title, starts_at, ends_at, time_zone, rrule, exdates)
+            VALUES (gen_random_uuid(), 'Piano', '2026-10-08T21:00:00Z', '2026-10-08T22:00:00Z', 'America/Chicago', 'FREQ=WEEKLY', ARRAY['2026-11-19T16:00:00'])`);
+
+        await openAs(page, 'Eli');
+        const on = (day: string) => page.locator(`[data-calendar-cell-date="${day}"]`);
+        await expect(on('2026-11-16').getByText('Trash day', { exact: true })).toBeVisible();
+        await expect(on('2026-11-15').getByText('Trash day', { exact: true })).toHaveCount(0);
+        await expect(on('2026-11-12').getByText('Piano', { exact: true })).toBeVisible();
+        await expect(on('2026-11-19').getByText('Piano', { exact: true })).toHaveCount(0);
+
+        await page.goto('/');
+        await expect(page.getByText('Thu, Nov 12, 4:00 PM')).toBeVisible();
+        await expect(page.getByText('Mon, Nov 16 · All day')).toBeVisible();
+    });
+});

@@ -90,6 +90,8 @@ async function open(principal: Principal) {
         event(64, 'Fay’s recital', { start_date: '2027-03-12', end_date: '2027-03-13' }),
         event(65, 'Taken off the other calendar', { start_date: '2027-03-12', end_date: '2027-03-13', source_type: 'apple-caldav', source_sync_status: 'deleted-remote' }),
         event(66, 'Far off', { start_date: '2027-05-01', end_date: '2027-05-02' }),
+        // Every Thursday since January, until the end of March, less one.
+        event(67, 'Choir', { starts_at: at('2027-01-07', '17:00:00'), ends_at: at('2027-01-07', '18:00:00'), rrule: 'FREQ=WEEKLY;UNTIL=20270326', exdates: JSON.stringify([at('2027-03-18', '17:00:00')]) }),
     ]) await device.receive('calendar_items', [row]);
     await device.receive('calendar_item_members', [{ id: `${uuid(64)}.${FAY}`, calendar_item_id: uuid(64), family_member_id: FAY }, { id: `${uuid(61)}.${ELI}`, calendar_item_id: uuid(61), family_member_id: ELI }]);
 
@@ -152,9 +154,12 @@ describe('the Today tab on the phone', () => {
     it('lists what is coming up for them and for everyone', async () => {
         await open(eli);
         const calendar = card('calendar');
-        expect(calendar.getByText('2 events')).toBeInTheDocument();
+        expect(calendar.getByText('4 events')).toBeInTheDocument();
         expect(calendar.getByText('Mon, Mar 8 to Thu, Mar 11 · All day · Family')).toBeInTheDocument();
         expect(calendar.getByText(/^Thu, Mar 11, 3:00/)).toBeInTheDocument();
+        expect(calendar.getAllByText('Choir')).toHaveLength(2);
+        expect(calendar.getByText(/^Thu, Mar 11, 5:00/)).toBeInTheDocument();
+        expect(calendar.getByText(/^Thu, Mar 25, 5:00/)).toBeInTheDocument();
         for (const missing of ['Book fair', 'Fay’s recital', 'Taken off the other calendar', 'Far off']) expect(calendar.queryByText(missing)).toBeNull();
     });
 

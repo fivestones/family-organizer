@@ -2,7 +2,7 @@ import { mainFirst } from '@family-organizer/data/finance/currencies';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import { filterActiveAllowanceEnvelopes } from '@/lib/allowance-envelopes';
 import { localDateToUTC } from '@family-organizer/shared-core';
-import { addDays, dateToDay, dayName, daySpanName, momentDayName, momentName, wallClock, weekdayName, type Day } from '@/lib/data';
+import { addDays, comingUp, dateToDay, dayName, daySpanName, momentDayName, momentName, wallClock, weekdayName, type CalendarItem, type Day } from '@/lib/data';
 
 export type EnvelopeLike = {
     archivedAt?: string | null;
@@ -36,7 +36,8 @@ export type DashboardCalendarItem = {
 };
 
 export type CalendarPreview = {
-    id: string;
+    /** Names this one date of the event. */
+    key: string;
     title: string;
     description?: string | null;
     startsAt: Date;
@@ -170,14 +171,15 @@ export function buildRelativeTimeLabel(startsAt: Date, isAllDay: boolean): { rel
     return { relativeLabel: `${weekday} at ${timeStr}`, dateLabel };
 }
 
+/** What is coming up on the calendar from a day on, with each date a repeating event has. */
 export function buildCalendarPreviews(
-    calendarItems: DashboardCalendarItem[],
+    calendarItems: readonly CalendarItem[],
     todayUtc: Date,
     memberId?: string | null,
     maxItems = 8,
     excludeFamilyWide = false
 ): CalendarPreview[] {
-    return calendarItems
+    return comingUp(calendarItems, dateToDay(todayUtc))
         .map((item) => {
             const { startsAt, endsAt, label } = buildCalendarLabel(item);
             const memberIds = (item.pertainsTo || []).map((m) => m.id).filter(Boolean);
@@ -191,7 +193,7 @@ export function buildCalendarPreviews(
             const { relativeLabel, dateLabel } = buildRelativeTimeLabel(startsAt, item.isAllDay);
 
             return {
-                id: item.id,
+                key: item.occurrenceKey,
                 title: item.title,
                 description: item.description || null,
                 startsAt,
@@ -203,8 +205,7 @@ export function buildCalendarPreviews(
                 isFamilyWide,
             } satisfies CalendarPreview;
         })
-        .filter((item): item is NonNullable<typeof item> => item !== null && item.endsAt.getTime() > todayUtc.getTime())
-        .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
+        .filter((item): item is NonNullable<typeof item> => item !== null)
         .slice(0, maxItems);
 }
 

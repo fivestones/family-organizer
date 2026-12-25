@@ -28,7 +28,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { formatDateKeyUTC, localDateToUTC } from '@family-organizer/shared-core';
 import {
     addUtcDays,
-    buildCalendarLabel,
+    buildCalendarPreviews,
     buildDueLabel,
     buildMemberBalanceLabel,
         dayDiff,
@@ -73,16 +73,6 @@ type TaskSeriesPreview = {
     dueLabel: string;
     openCount: number;
     previewTasks: string[];
-};
-
-type CalendarPreview = {
-    id: string;
-    title: string;
-    description?: string | null;
-    startsAt: Date;
-    endsAt: Date;
-    isAllDay: boolean;
-    timeLabel: string;
 };
 
 type MemberSnapshot = {
@@ -246,22 +236,7 @@ export default function FamilyOverviewDashboard() {
             });
         });
 
-        const calendarPreview = calendarItems
-            .map((item) => {
-                const { startsAt, endsAt, label } = buildCalendarLabel(item);
-                return {
-                    id: item.id,
-                    title: item.title,
-                    description: item.description || null,
-                    startsAt,
-                    endsAt,
-                    isAllDay: item.isAllDay,
-                    timeLabel: label,
-                } satisfies CalendarPreview;
-            })
-            .filter((item) => item.endsAt.getTime() >= todayUtc.getTime())
-            .sort((left, right) => left.startsAt.getTime() - right.startsAt.getTime())
-            .slice(0, 8);
+        const calendarPreview = buildCalendarPreviews(calendarItems, todayUtc);
 
         const memberSnapshots: MemberSnapshot[] = familyMembers.map((member) => {
             const memberStats = memberStatMap.get(member.id)!;
@@ -448,7 +423,7 @@ export default function FamilyOverviewDashboard() {
                         ) : (
                             <ul className="mt-2 space-y-1.5">
                                 {snapshot.calendarPreview.slice(0, 4).map((item) => (
-                                    <li key={`global-calendar-${item.id}`} className="rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1.5">
+                                    <li key={`global-calendar-${item.key}`} className="rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1.5">
                                         <p className="truncate text-xs font-semibold text-slate-900">{item.title}</p>
                                         <p className="text-[11px] text-slate-600">{item.timeLabel}</p>
                                     </li>

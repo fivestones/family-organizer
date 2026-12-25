@@ -280,7 +280,7 @@ export function Today() {
         : calendar.isLoading ? empty('Loading…')
         : events.length === 0 ? empty('No events coming up')
         : events.map((event, index) => (
-          <Pressable key={event.id} accessibilityRole="button" onPress={goToCalendar} style={[styles.qRow, index > 0 && styles.qRowBorder]}>
+          <Pressable key={event.key} accessibilityRole="button" onPress={goToCalendar} style={[styles.qRow, index > 0 && styles.qRowBorder]}>
             <View style={styles.qRowCopy}>
               <Text style={styles.qRowTitle} numberOfLines={isNarrow ? 2 : 1}>{event.title}</Text>
               <Text style={styles.qRowMeta}>{event.timeLabel}{event.isFamilyWide ? ' · Family' : ''}</Text>

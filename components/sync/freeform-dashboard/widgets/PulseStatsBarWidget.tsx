@@ -2,11 +2,10 @@
 
 import React, { useMemo } from 'react';
 import { Activity } from 'lucide-react';
-import { assigneesOn, isDone, useCalendar, useChoreBoard, useMessageThreads } from '@/lib/data';
+import { assigneesOn, eventsOn, isDone, useCalendar, useChoreBoard, useMessageThreads, wallClock } from '@/lib/data';
 import { registerFreeformWidget } from '@/lib/freeform-dashboard/freeform-widget-registry';
 import type { FreeformWidgetProps } from '@/lib/freeform-dashboard/types';
 import { formatDateKeyUTC } from '@family-organizer/shared-core';
-import { addUtcDays } from '@/components/sync/dashboard/dashboard-utils';
 import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
 
 function PulseStatsBarWidget({ width, height, todayUtc }: FreeformWidgetProps) {
@@ -17,7 +16,6 @@ function PulseStatsBarWidget({ width, height, todayUtc }: FreeformWidgetProps) {
 
     const stats = useMemo(() => {
         const chores = board.chores;
-        const calendarItems = calendar.items;
 
         let totalChores = 0;
         let completedChores = 0;
@@ -33,12 +31,10 @@ function PulseStatsBarWidget({ width, height, todayUtc }: FreeformWidgetProps) {
             }
         }
 
-        // Calendar events today
-        const todayEnd = addUtcDays(todayUtc, 1);
-        const eventsToday = calendarItems.filter((item) => {
-            const start = new Date(item.startDate);
-            return start >= todayUtc && start < todayEnd;
-        }).length;
+        // Calendar events that start today, a repeating one on each of its days
+        const eventsToday = eventsOn(calendar.items, todayKey).filter(
+            (item) => (item.isAllDay ? item.startDate : wallClock(new Date(item.startDate)).day) === todayKey
+        ).length;
 
         // Unread messages (simplified: count threads with recent messages)
         const unreadThreads = threads.filter((t) => t.threadKey === 'family' && t.latestMessageAt).length;
