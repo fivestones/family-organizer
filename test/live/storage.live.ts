@@ -75,14 +75,17 @@ describe('file storage', () => {
         expect(sent.status, await sent.clone().text()).toBeLessThan(300);
 
         expect((await listS3Files()).map((file) => file.key)).toContain(key);
-        const read = await fetch(await createSignedDownloadUrlForS3Object(key));
+        const link = await createSignedDownloadUrlForS3Object(key);
+        const read = await fetch(link);
         expect(read.status).toBe(200);
         expect(read.headers.get('content-type')).toBe('application/pdf');
         expect(await read.text()).toBe('%PDF-1.4 a document');
 
         await deleteKeys([key]);
         expect((await listS3Files()).map((file) => file.key)).not.toContain(key);
-        expect((await fetch(await createSignedDownloadUrlForS3Object(key))).status).toBe(404);
+        // A link made before it went opens nothing, and no link is made for it now.
+        expect((await fetch(link)).status).toBe(404);
+        await expect(createSignedDownloadUrlForS3Object(key)).rejects.toThrow();
     });
 
     it('refuses an upload larger than the form allows', async () => {
