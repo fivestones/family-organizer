@@ -278,7 +278,7 @@ export default function FileManager({ initialFiles }: FileManagerProps) {
             {/* Modal Viewer */}
             {selectedFile && (
                 <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
-                    <button onClick={() => setSelectedFile(null)} className="absolute top-6 right-6 text-white/70 hover:text-white transition-colors">
+                    <button onClick={() => setSelectedFile(null)} aria-label="Close" className="absolute top-6 right-6 text-white/70 hover:text-white transition-colors">
                         <X size={36} />
                     </button>
 

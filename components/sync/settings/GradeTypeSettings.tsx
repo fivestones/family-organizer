@@ -137,6 +137,7 @@ function GradeTypeForm({
                                 <button
                                     type="button"
                                     className="text-gray-300 hover:text-red-500"
+                                    aria-label={`Delete ${step.label || 'step'}`}
                                     onClick={() => setSteps(steps.filter((_, i) => i !== idx))}
                                 >
                                     <Trash2 className="h-3 w-3" />
@@ -270,10 +271,10 @@ export default function GradeTypeSettings() {
                                         Set Default
                                     </Button>
                                 )}
-                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingId(gt.id)}>
+                                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${gt.name}`} onClick={() => setEditingId(gt.id)}>
                                     <Pencil className="h-3 w-3" />
                                 </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-gray-400 hover:text-red-500" onClick={() => handleDelete(gt.id)}>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-gray-400 hover:text-red-500" aria-label={`Delete ${gt.name}`} onClick={() => handleDelete(gt.id)}>
                                     <Trash2 className="h-3 w-3" />
                                 </Button>
                             </div>

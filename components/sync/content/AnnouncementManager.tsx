@@ -110,6 +110,7 @@ export function AnnouncementManager() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => openEdit(ann)}
+                                    aria-label={`Edit ${ann.title}`}
                                 >
                                     <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -118,6 +119,7 @@ export function AnnouncementManager() {
                                     size="sm"
                                     className="text-red-500 hover:text-red-700"
                                     onClick={() => deleteAnnouncement(ann.id)}
+                                    aria-label={`Delete ${ann.title}`}
                                 >
                                     <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -200,6 +202,7 @@ export function AnnouncementManager() {
                                                 variant="ghost"
                                                 size="sm"
                                                 onClick={() => openEdit(ann)}
+                                                aria-label={`Edit ${ann.title}`}
                                             >
                                                 <Pencil className="h-3.5 w-3.5" />
                                             </Button>
@@ -210,6 +213,7 @@ export function AnnouncementManager() {
                                                 onClick={() =>
                                                     deleteAnnouncement(ann.id)
                                                 }
+                                                aria-label={`Delete ${ann.title}`}
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
                                             </Button>

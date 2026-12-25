@@ -38,6 +38,7 @@ export const StarRating: React.FC<Props> = ({
                     <button
                         key={starValue}
                         type="button"
+                        aria-label={`${starValue} of ${maxStars} stars`}
                         disabled={!interactive}
                         onClick={() => onChange?.(starValue)}
                         onMouseEnter={() => interactive && setHoverValue(starValue)}

@@ -585,6 +585,7 @@ const TaskSeriesManager: React.FC = () => {
                                         <Button
                                             size="sm"
                                             variant="ghost"
+                                            aria-label={`Delete ${s.name}`}
                                             onClick={(e) => promptDeleteSingle(s.id, e)}
                                             className="text-muted-foreground hover:text-destructive"
                                         >

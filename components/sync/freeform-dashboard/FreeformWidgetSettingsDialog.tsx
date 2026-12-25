@@ -344,6 +344,7 @@ export default function FreeformWidgetSettingsDialog({
                     <h2 className="select-none text-lg font-semibold text-slate-900">{meta.label} Settings</h2>
                     <button
                         className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                        aria-label="Close"
                         onClick={onClose}
                         onPointerDown={(e) => e.stopPropagation()}
                     >

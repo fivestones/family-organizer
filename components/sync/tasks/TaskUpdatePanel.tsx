@@ -731,6 +731,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
                                     </span>
                                     <button
                                         type="button"
+                                        aria-label="Previous response"
                                         disabled={selectedSubmissionIndex <= 0}
                                         onClick={() => setSelectedSubmissionIndex((i) => i - 1)}
                                         className="rounded p-0.5 text-slate-400 transition-colors hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-30"
@@ -739,6 +740,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
                                     </button>
                                     <button
                                         type="button"
+                                        aria-label="Next response"
                                         disabled={selectedSubmissionIndex >= submissions.length - 1}
                                         onClick={() => setSelectedSubmissionIndex((i) => i + 1)}
                                         className="rounded p-0.5 text-slate-400 transition-colors hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-30"
@@ -856,6 +858,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
                             </div>
                             <button
                                 type="button"
+                                aria-label="Remove grade"
                                 onClick={() => {
                                     setShowGrade(false);
                                     setGradeValue('');
@@ -1114,6 +1117,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
                         </div>
                         <button
                             type="button"
+                            aria-label="Remove note"
                             onClick={() => {
                                 setShowNote(false);
                                 setNote('');
@@ -1143,6 +1147,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
                         </div>
                         <button
                             type="button"
+                            aria-label="Remove grade"
                             onClick={() => {
                                 setShowGrade(false);
                                 setGradeValue('');

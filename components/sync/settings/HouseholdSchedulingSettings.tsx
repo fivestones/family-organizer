@@ -485,7 +485,7 @@ export default function HouseholdSchedulingSettings() {
                                         />
                                     </div>
                                     <div className="flex items-end">
-                                        <Button type="button" variant="ghost" size="icon" onClick={() => requestDeleteNamedWindow(window.key)}>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${window.label || 'time window'}`} onClick={() => requestDeleteNamedWindow(window.key)}>
                                             <Trash2 className="h-4 w-4" />
                                         </Button>
                                     </div>
@@ -538,7 +538,7 @@ export default function HouseholdSchedulingSettings() {
                                         />
                                     </div>
                                     <div className="flex items-end">
-                                        <Button type="button" variant="ghost" size="icon" onClick={() => deleteRoutineMarker(marker.key)}>
+                                        <Button type="button" variant="ghost" size="icon" aria-label={`Delete ${marker.label || 'routine marker'}`} onClick={() => deleteRoutineMarker(marker.key)}>
                                             <Trash2 className="h-4 w-4" />
                                         </Button>
                                     </div>

@@ -308,7 +308,7 @@ describe('TaskSeriesManager', () => {
 
         expect(screen.getByText(/3 selected/i)).toBeInTheDocument();
 
-        await user.click(screen.getByRole('button', { name: /delete/i }));
+        await user.click(screen.getByRole('button', { name: /delete$/i }));
         expect(screen.getByRole('heading', { name: /are you sure/i })).toBeInTheDocument();
         expect(screen.getByText(/permanently delete 3 task series/i)).toBeInTheDocument();
 
@@ -327,7 +327,7 @@ describe('TaskSeriesManager', () => {
             { id: 's2', name: 'Second Series' },
         ]);
 
-        const deleteButtons = screen.getAllByRole('button', { name: /trash2/i });
+        const deleteButtons = screen.getAllByRole('button', { name: /^Delete ./ });
         await user.click(deleteButtons[0]!);
         expect(screen.getByText(/permanently delete "first series"/i)).toBeInTheDocument();
 

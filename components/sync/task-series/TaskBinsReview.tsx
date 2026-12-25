@@ -854,6 +854,7 @@ const NotedSplitButton: React.FC<NotedSplitButtonProps> = ({ onNote }) => {
                         variant="outline"
                         size="sm"
                         className="rounded-l-none border-l border-l-slate-200 px-1.5"
+                        aria-label="More ways to note this"
                     >
                         <ChevronDown className="h-3.5 w-3.5" />
                     </Button>

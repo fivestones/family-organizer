@@ -182,6 +182,7 @@ const TaskItemComponent = (props: any) => {
                 <button
                     ref={dragHandleRef}
                     className="mt-1 mr-1 text-gray-400 opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing transition-opacity"
+                    aria-label="Drag to move"
                     contentEditable={false}
                     data-drag-handle
                 >

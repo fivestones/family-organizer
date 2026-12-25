@@ -219,6 +219,7 @@ export function ContentCategoryManager() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => openEditCategory(cat)}
+                                    aria-label={`Edit ${cat.name}`}
                                 >
                                     <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -227,6 +228,7 @@ export function ContentCategoryManager() {
                                     size="sm"
                                     className="text-red-500 hover:text-red-700"
                                     onClick={() => deleteCategory(cat.id)}
+                                    aria-label={`Delete ${cat.name}`}
                                 >
                                     <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -379,6 +381,7 @@ export function ContentCategoryManager() {
                                                             item,
                                                         )
                                                     }
+                                                    aria-label={`Edit ${item.title}`}
                                                 >
                                                     <Pencil className="h-3 w-3" />
                                                 </Button>
@@ -389,6 +392,7 @@ export function ContentCategoryManager() {
                                                     onClick={() =>
                                                         deleteItem(item.id)
                                                     }
+                                                    aria-label={`Delete ${item.title}`}
                                                 >
                                                     <Trash2 className="h-3 w-3" />
                                                 </Button>
@@ -439,6 +443,7 @@ export function ContentCategoryManager() {
                                                                 item,
                                                             )
                                                         }
+                                                        aria-label={`Edit ${item.title}`}
                                                     >
                                                         <Pencil className="h-3 w-3" />
                                                     </Button>

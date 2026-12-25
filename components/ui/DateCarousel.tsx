@@ -113,7 +113,7 @@ const DateCarousel: React.FC<DateCarouselProps> = ({ onDateSelect, initialDate }
 
     return (
         <div ref={containerRef} className="flex items-center justify-center gap-2 p-3 w-full overflow-hidden">
-            <Button variant="outline" size="icon" className="shrink-0" onClick={() => handleNavigate('prev')}>
+            <Button variant="outline" size="icon" className="shrink-0" aria-label="Previous day" onClick={() => handleNavigate('prev')}>
                 <ChevronLeft className="h-4 w-4" />
             </Button>
             <div>
@@ -153,7 +153,7 @@ const DateCarousel: React.FC<DateCarouselProps> = ({ onDateSelect, initialDate }
                     })}
                 </div>
             </div>
-            <Button variant="outline" size="icon" className="shrink-0" onClick={() => handleNavigate('next')}>
+            <Button variant="outline" size="icon" className="shrink-0" aria-label="Next day" onClick={() => handleNavigate('next')}>
                 <ChevronRight className="h-4 w-4" />
             </Button>
         </div>
