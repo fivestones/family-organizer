@@ -34,6 +34,7 @@ Current behavior:
 - Web device activation is cookie-based.
 - `POST /api/device-activate` validates `DEVICE_ACCESS_KEY` and sets an HttpOnly `activation_token` bound to a SHA-256 digest of the current access key. `DEVICE_AUTH_COOKIE_DOMAIN` can explicitly share it across sibling subdomains; localhost and LAN-IP deployments use a host-only cookie.
 - An activation link, `/?activate=<key>`, is handed by the gate (`proxy.ts`) to `GET /api/device-activate`. After ten wrong keys, however they were given, none is looked at for a minute, then longer, up to 15 minutes (`lib/server/activation.ts`).
+- With Postgres, each browser gets a `device_token` cookie of its own beside it, when it is activated or, for one from before, when it first checks in. `lib/device-auth-server.ts` decides who is let in, and Settings lists the devices for a parent to name or remove. A removed one is refused even if it still holds the shared cookie, which stops working 90 days after migration 0030 or when a parent ends it.
 - The `/activate` route redirects home if the cookie is already valid.
 - After activation, the web app bootstraps an Instant session through `InstantFamilySessionProvider`.
 - The provider prefers a cached parent principal only when parent mode was already unlocked and a cached token exists.
@@ -95,7 +96,8 @@ Relevant files:
 Current behavior:
 
 - iPhone activation is bearer-token based, not cookie-based.
-- `POST /api/mobile/device-activate` validates the access key and issues a signed device session token.
+- `POST /api/mobile/device-activate` validates the access key and issues a device session token: with Postgres one kept in its list of devices, without it a signed one.
+- The app checks in with the server as it opens, on return to the front and every minute, and shows a bar when changes are paused or the app has to be updated (`mobile/src/components/AppNotice.js`).
 - `DeviceSessionProvider` loads the token from device storage, refreshes it on launch and on foreground resume, and clears it when the server rejects it.
 - `mobile/app/_layout.js` fetches server config first, then initializes Instant with the app id and optional API/WebSocket URIs.
 - The lock screen is the family-member selector and PIN gate for mobile.

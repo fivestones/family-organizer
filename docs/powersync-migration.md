@@ -11,6 +11,25 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-26 — Phase 8, the readiness build.** What [the cutover protocol](#the-cutover-protocol) asks of every copy of the app is built, on InstantDB and on PowerSync, on the web and on the phone. None of it is live. The live server needs Postgres first, for this alone.
+
+  **Each device has a token of its own.** Until now every browser held the same cookie, so no device could be told from another or turned away by itself. A device is now given its own when it is activated, and one from before is given one the first time it checks in, with nothing for anybody to do. Only a token's hash is stored. What every device used to share goes on working for 90 days after migration 0030, or until a parent ends it in Settings. A deployment without Postgres works as before.
+
+  **Checking in.** A device reports its build, its backend, who is logged in, and how many changes it has not sent and since when: as it opens, when it comes back to the front, and every minute on screen. Every answer from the server's routes also says what the installation says, so a page that is asking for anything else hears of a change at once. The phone hears within the minute.
+
+  **Settings has a list of devices** for parents, in the old app and the new: what each is, when it was last seen, whether it is up to date, and what it has not sent. A device can be named or removed.
+
+  **Pausing.** [One script](../scripts/powersync/installation.mjs) pauses changes, lets one person make them, resumes them, sets the backend, requires a build and starts a new generation. The server refuses every change while they are paused. So does the app itself, with a bar that says why. The plan had this as one check in the data layer. The old screens hand InstantDB a transaction from about fifty places, so there the check is on InstantDB's own client, which all of them go through.
+
+  **Starting again.** When the backend or the generation changes, or a build is required, a page discards what it kept for starting offline and reloads. It does so once for each reason and never under someone who is typing; after that there is a button. The phone starts itself again on the server's new answer. It cannot install a new build, so it says that it needs one.
+
+  **The journal.** Each change made on InstantDB is written down on the device until InstantDB confirms it: who made it, when, and what it was in the words of the family's history, never a PIN. What was refused after the screen had said it was kept is shown so that it can be made again. So is whatever was still waiting when the family moves, on the app on PowerSync. It hooks into the insides of InstantDB's client, whose version is pinned, and [a test](../test/contracts/instant-journal.contract.dom.test.ts) runs it on the real client.
+
+  **Checked.** The unit, integration and component suites, with the server's part on a real Postgres in process. In Chromium, Firefox and WebKit, against the real sync service: a device that joins the list, is named and is shut out; changes paused and resumed; the data replaced while a device holds an unsent change; and a required build. The phone's app bundles, and its part is tested with React Native stood in for.
+
+  **Not seen or tried.** Nobody has looked at the Settings list, the bars or the phone's part on a real device. The journal has run on InstantDB's client with no connection, and not against InstantDB itself. That is for the rehearsal.
+
+  **Limits.** InstantDB does not know the household's devices, so until the move a removed device is stopped by the app, which shuts it out and ends its login, and not by InstantDB. Removing a device does not erase the copy of the family's data it already holds. Until the shared cookie ends, someone who deletes a removed browser's own cookies one by one could come back in with it. A device activated after this version needs activating again if the app goes back to an older one, or if the list of devices is lost.
 - **2026-12-26 — Phase 7, the phone's Tasks tab and countdown, and every date of a repeating event.** David looked at the round below on staging and the iPhone and said that everything looks good.
 
   **Repeating events.** Today on the phone and the web's dashboards listed a repeating event only on the date it is stored under. [The data layer](../packages/data/src/calendar/occurrences.ts) now works out an event's dates, and the calendar page, which had two copies of this arithmetic, uses the same one. That fixed three faults in the calendar: an event kept in another time zone moved an hour when that zone's clocks changed and showed dates that had been skipped; a weekly event early in the morning could land a day late; and west of UTC a repeating all-day event was drawn a day early. The live app still has all three. Compared on staging's 58 repeating events and 688 dates, old and new differ on 3 dates in Kathmandu and 14 in Chicago, and in each the old one was wrong.
@@ -903,7 +922,7 @@ PowerSync supports all three ([supported platforms](https://docs.powersync.com/r
 
 - `@powersync/react-native` 2.x uses `@op-engineering/op-sqlite` (17.1 or later, below 19) directly. The app already ships native builds, so no capability is lost.
 - **One database per person** applies exactly as on the web. The phone has no tabs and its storage is the phone's own, so none of the browser questions arise.
-- **The development build carries both backends.** It starts on the server configuration it cached, refreshes that configuration on launch and remounts the providers if it changes. The server URL scopes the Keychain session and database files. The manager also checks the installation and data generation. A PowerSync server opens the pages under `mobile/app/sync/`, of which Today, Chores, Tasks and the countdown are built. An Instant server opens the old app. The other tabs and the [cutover protocol](#the-cutover-protocol), including unconfirmed Instant writes, are still ahead.
+- **The development build carries both backends.** It starts on the server configuration it cached, refreshes that configuration on launch and remounts the providers if it changes. The server URL scopes the Keychain session and database files. The manager also checks the installation and data generation. A PowerSync server opens the pages under `mobile/app/sync/`, of which Today, Chores, Tasks and the countdown are built. An Instant server opens the old app. It follows [the cutover protocol](#the-cutover-protocol), including the journal of unconfirmed Instant writes. The other tabs are still ahead.
 - **The Expo upgrade in [Scope 0](../roadmap.md#scope-0--dependency-maintenance)** stays separate from the change of sync library, either before the slice's phone work or after cutover. [S2](#implementation-log) showed Expo 54 can run the native SDK on both simulators.
 
 ## Infrastructure
@@ -961,7 +980,7 @@ The scripts and the mapping are documented in the README for other people runnin
 
 On cutover day every copy of the app has to stop writing to Instant, and none may be left behind still doing so. The copies are not all within reach: a tab left open since last week, a build held in a service worker's cache, a phone in a drawer, a device that is offline with changes it has not sent. Changing a setting on the server does not reach them. This is what does.
 
-**What the server says.** One row in Postgres, `installation`, holds four things. Both clients read `/api/client-config`. The phone also reads `/api/mobile/config` for Instant credentials on an Instant deployment. The cutover build must also send these values in a header on every API response.
+**What the server says.** One row in Postgres, `installation`, holds four things. Both clients read `/api/client-config`. The phone also reads `/api/mobile/config` for Instant credentials on an Instant deployment. The server also sends these values in a header, `x-family-installation`, with every answer from its routes. [One script](../scripts/powersync/installation.mjs) sets them.
 
 - the **backend** in use, `instant` or `powersync`;
 - the **data generation**, which changes whenever the data under the app is replaced: at cutover, and after any restore;
@@ -970,11 +989,11 @@ On cutover day every copy of the app has to stop writing to Instant, and none ma
 
 **What a client does with it.** It asks at startup, whenever it returns to the foreground, and every minute while it is on screen; and it learns from the header at its next request in any case.
 
-- *Writes are frozen:* mutations refuse, under a banner saying the app is being moved and will be back shortly. This is one check in the data layer, not one per screen. The server's own routes refuse writes too.
+- *Writes are frozen:* mutations refuse, under a banner saying the app is being moved and will be back shortly. This is one check in the data layer, and one on InstantDB's client for the old screens, not one per screen. The server's own routes refuse writes too.
 - *A newer build is required:* the web app discards its cached files and reloads; the phone says an update is needed.
 - *The backend or the generation has changed:* the client stops, deals with what it has not sent, and restarts on what the server now says. A local database made under another generation is never opened.
 
-**Every device reports in.** With each check a device tells the server which build it runs, which backend it is on, who is signed in, how many writes it has not sent, and how old the oldest is. A parent-only page lists every device seen in the last month. "Every device is online and synced" stops being something assumed on the day and becomes a list that is either clear or is not.
+**Every device reports in.** With each check a device tells the server which build it runs, which backend it is on, who is signed in, how many writes it has not sent, and how old the oldest is. Settings lists every device seen in the last month, for parents. "Every device is online and synced" stops being something assumed on the day and becomes a list that is either clear or is not.
 
 On Instant the count comes from a journal the data layer's Instant implementation keeps: a line for each write, removed when Instant confirms it. Instant holds unsent writes itself but offers no way to count or list them. On PowerSync the count is the upload queue.
 
@@ -1132,7 +1151,9 @@ Done when staging runs every page of the app on an imported copy of the live dat
 
 ### Phase 8 — Rehearsal and cutover
 
-**The readiness build**, on Instant, deployed weeks ahead ([the cutover protocol](#the-cutover-protocol)): the configuration checks, the freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends. Production gains Postgres at this point, holding only the `installation` row and the check-ins.
+**The readiness build**, on Instant, deployed weeks ahead ([the cutover protocol](#the-cutover-protocol)): the configuration checks, the freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends. Production gains Postgres at this point, holding only the `installation` row, the devices and the check-ins. **Built on 26 December 2026; not deployed.**
+
+- **(you)** Deploy it, with Postgres beside the live app.
 
 - **(you)** Install that phone build on every phone.
 
@@ -1145,11 +1166,11 @@ Done when staging runs every page of the app on an imported copy of the live dat
 **Cutover**, on a quiet day:
 
 1. The list of devices is clear: each on the readiness build, none holding unsent writes.
-2. Freeze writes. Then turn on read-only mode for the app in the Instant dashboard — the stop for anything that did not hear the freeze — and wait 30 seconds.
+2. Freeze writes (`installation.mjs freeze`). Then turn on read-only mode for the app in the Instant dashboard — the stop for anything that did not hear the freeze — and wait 30 seconds.
 3. Export, import, verify.
-4. Set the backend to `powersync` and advance the data generation. Open clients restart on it, and phones at their next check. The server has a setting of its own, `DATA_BACKEND=powersync`, for which pages it shows: set it and restart the app in the same step. Then open `/api/health` on an activated device: if the two do not agree, `data.attention` says so.
-5. Read-only checks on each kind of device; then write checks from David's session alone, on a member and a chore made for the purpose and deleted after. **Until a real write lands, going back is free** — turn read-only off and set the backend back.
-6. Lift the freeze. After that, fix forward: going back would discard everything written since.
+4. Set the backend to `powersync` (`installation.mjs backend powersync`) and advance the data generation (`installation.mjs new-generation`). Open clients restart on it, and phones at their next check. The server has a setting of its own, `DATA_BACKEND=powersync`, for which pages it shows: set it and restart the app in the same step. Then open `/api/health` on an activated device: if the two do not agree, `data.attention` says so.
+5. Read-only checks on each kind of device; then write checks from David's session alone (`installation.mjs open-for <his member id>`), on a member and a chore made for the purpose and deleted after. **Until a real write lands, going back is free** — turn read-only off and set the backend back.
+6. Lift the freeze (`installation.mjs thaw`). After that, fix forward: going back would discard everything written since.
 7. Each person logs in once on their own devices with "Remember me" checked. Leave shared devices logged out, so they show everyone's name for checking off chores ([7.7D.9](chore-walkthroughs/large-families/implementation-plan.md#9-checking-off-chores-with-nobody-logged-in)). **(you)**
 
 Keep the Instant app read-only and untouched until the August deadline, and download a final backup. **(you)**

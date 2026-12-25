@@ -79,8 +79,10 @@ This is a **Next.js 16 + InstantDB** family management app. InstantDB is the sol
 ### Auth / device access model
 
 Two-layer auth:
-1. **Device auth** (`lib/device-auth.ts`): A `DEVICE_ACCESS_KEY` cookie gates the entire app. `proxy.ts` enforces this — unauthenticated devices are redirected to `/activate`. The `/api/device-activate` endpoint validates a shared secret from the environment and sets the cookie.
+1. **Device auth** (`lib/device-auth.ts`, `lib/device-auth-server.ts`): `proxy.ts` gates the entire app — unauthenticated devices are redirected to `/activate`. The `/api/device-activate` endpoint validates `DEVICE_ACCESS_KEY` and sets a cookie. With Postgres (`DATABASE_URL`), each browser and phone has a token of its own (`lib/server/devices.ts`), so a parent can see and remove one in Settings; without it, every browser holds the same cookie. Always ask with `getDeviceAuthContextFromNextRequest` or `recognizeBrowser`, never by reading a cookie.
 2. **Principal/role** (`lib/instant-principal-types.ts`, `lib/parent-mode.ts`): Within the app, family members log in by PIN. Principals are `kid` | `parent` | `unknown`. Wrong PINs are counted per person, before the PIN is looked at, by `lib/pin-tries.ts` (in Postgres for the app on PowerSync); parent elevation goes through it and mints short-lived tokens via `/api/instant-auth-parent-token`. `components/auth/ParentGate.tsx` is the component-level guard for parent-only pages and `components/auth/LoginModal.tsx` handles PIN entry and family member selection.
+
+**What the server tells every device** ([the cutover protocol](docs/powersync-migration.md#the-cutover-protocol)): the `installation` row says which backend to use, whether changes are paused, the oldest build allowed and the data generation. `node scripts/powersync/installation.mjs` shows and sets it. Devices check in at `POST /api/devices/check-in` as they open, on return to the front and every minute (`packages/data/src/session/watch.ts`; drawn by `components/devices/AppNotice.tsx` and `mobile/src/components/AppNotice.js`). While changes are paused `proxy.ts` refuses every non-GET API request: a new route that changes nothing but uses POST goes on the list in `isServedWhileFrozen` (`lib/device-auth.ts`), and a server action that changes something starts with `requireActionChange`. On InstantDB, `lib/db.ts` and `mobile/src/lib/instant-db.js` attach a journal of unconfirmed changes to the client; it is written against the pinned version of `@instantdb/core`. Raise `CLIENT_BUILD` in `packages/data/src/session/check-in.ts` when the server must be able to require a new build.
 
 ### Web app pages and features
 
@@ -110,6 +112,7 @@ Two-layer auth:
 
 **Server API routes:**
 - `POST /api/device-activate` — sets device auth cookie
+- `/api/devices` — the household's devices for a parent (list, name, remove, end shared access), and `POST /api/devices/check-in` for each device's own report
 - `/api/instant-auth-*` — mint kid/parent InstantDB principal tokens after server-side verification
 - `POST /api/finance/mutations` — performs authenticated ledger mutations with fresh server reads and invariant checks
 - `/api/messages/*` — bootstraps threads and performs message, reaction, acknowledgement, read-state, watch, and preference mutations
@@ -188,7 +191,7 @@ When mocking InstantDB in jsdom tests, mock `@/lib/db` to avoid booting the real
 | `NEXT_PUBLIC_ENABLE_TIME_MACHINE` | Explicitly enable the debug Date patch in production (normally unset) |
 | `S3_ENDPOINT` / `NEXT_PUBLIC_S3_ENDPOINT` | MinIO/S3 endpoints (internal/public) |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_BUCKET_NAME` | S3 credentials |
-| `DATABASE_URL` | Postgres for the part of the app that runs on PowerSync. Unset on every InstantDB-only deployment |
+| `DATABASE_URL` | Postgres, for the part of the app that runs on PowerSync, and on a deployment still on InstantDB for its list of devices and the pause on changes. Unset, neither exists |
 | `DATA_BACKEND` | `powersync` sends every page to `/sync`, the part of the app that runs on it. Read at run time |
 | `POWERSYNC_JWT_PRIVATE_KEY` / `POWERSYNC_JWT_KID` / `POWERSYNC_JWK_N` / `POWERSYNC_JWK_E` | The key the app signs sync tokens with, and its public half for the sync service. `node scripts/powersync/setup-env.mjs` prints all of these |
 | `POSTGRES_PASSWORD` / `POWERSYNC_DB_PASSWORD` | For the Postgres and PowerSync services in `docker-compose.yml`'s `powersync` profile |

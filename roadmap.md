@@ -275,7 +275,7 @@ The ninth group, "Bugs, correctness issues, and behavior gaps", is gone: its thr
 
 It gets there on `main`, with the live app untouched ([how](docs/powersync-migration.md#how-the-app-gets-there)). **David decided on 13 October 2026 that the screens are built new, beside the old ones**: each page gets a second version straight on PowerSync, shown only on a PowerSync deployment, and the old screens are frozen until they are deleted in 7.9. The data layer is written once, on PowerSync. The server is done on Postgres (7.4, 7.6). What is left is the pages (7.7), the cutover (7.8) and the cleanup (7.9).
 
-**The plan was revised on 12 October 2026, after a review** ([log](docs/powersync-migration.md#implementation-log)). A device keeps [one database per person](docs/powersync-migration.md#one-database-per-person). [The upload route](docs/powersync-migration.md#writes-the-upload-endpoint) judges a write by what the server holds and records every upload once. [Money is written only by the server](docs/powersync-migration.md#money-is-written-only-by-the-server). [Cutover has a protocol](docs/powersync-migration.md#the-cutover-protocol) for clients that are stale, offline or holding unsent writes. None of that revision is built yet.
+**The plan was revised on 12 October 2026, after a review** ([log](docs/powersync-migration.md#implementation-log)). A device keeps [one database per person](docs/powersync-migration.md#one-database-per-person). [The upload route](docs/powersync-migration.md#writes-the-upload-endpoint) judges a write by what the server holds and records every upload once. [Money is written only by the server](docs/powersync-migration.md#money-is-written-only-by-the-server). [Cutover has a protocol](docs/powersync-migration.md#the-cutover-protocol) for clients that are stale, offline or holding unsent writes. All of it is built.
 
 **If the rehearsal in 7.8 has not passed by 31 May 2027, self-host Instant first** — a small project of its own, most of which the rehearsal will already have done — so the deadline cannot be missed ([why](docs/powersync-migration.md#why-and-by-when)).
 
@@ -471,14 +471,16 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 
 [Phase 8](docs/powersync-migration.md#phase-8--rehearsal-and-cutover), following [the cutover protocol](docs/powersync-migration.md#the-cutover-protocol).
 
-- [ ] The readiness build, on Instant, deployed weeks ahead: the configuration checks, the write freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends. Production gains Postgres here.
+- [x] The readiness build, on Instant: the configuration checks, the write freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends.
+  - Built on December 26, 2026, on the web and the phone ([what it does, what was checked and its limits](docs/powersync-migration.md#implementation-log)). Each device now has a token of its own, so one can be removed in Settings without locking out the others.
+- [ ] **(you)** Deploy it weeks ahead, with Postgres beside the live app. Postgres holds only the list of devices and what the server tells them until the move.
 - [ ] **(you)** Install that phone build on every phone.
 - [ ] A staging deployment against a self-hosted Instant loaded from a backup of the live app, and the whole cutover rehearsed on it, timed, with a stale tab, a device offline through the freeze, and a device holding unsent writes.
 - [ ] A restore of the nightly Postgres dump into an empty database, with PowerSync and devices holding older local databases.
 - [ ] **(you)** Use staging on the family's real devices for a few days — chores, a countdown run, a message thread, an allowance payout, offline and back.
 - [ ] **(you)** Cutover day, following [the runbook](docs/powersync-migration.md#phase-8--rehearsal-and-cutover): the list of devices clear, writes frozen, Instant set read-only, export, import, verify, the backend switched, read-only checks on each device, write checks from your session alone, then the freeze lifted.
 - [ ] **(you)** Download a final Instant backup and leave the Instant app read-only until the deadline.
-- [ ] The files: copy the live MinIO bucket into VersityGW as was done for staging (rclone, checked by size and type), add the `/media/` rule to the live address's proxy, then retire MinIO and `esthree.dat.im`. The live bucket was public until December 25, 2026, when it was made private at David's request: an unsigned listing and an unsigned photo now return 403, and a signed link still opens the photo. `docker-compose.yml` no longer makes it public when it starts. The new one is private too.
+- [ ] The files: copy the live MinIO bucket into VersityGW as was done for staging (rclone, checked by size and type), add the `/media/` rule to the live address's proxy, then retire MinIO and `esthree.dat.im`. MinIO's images can no longer be downloaded: Docker Hub and Quay both refused `minio/minio` and `minio/mc` on December 26, 2026. So a server that has them must keep them, and a new installation of the app on InstantDB cannot start its file store from `docker-compose.yml` as it is. The live bucket was public until December 25, 2026, when it was made private at David's request: an unsigned listing and an unsigned photo now return 403, and a signed link still opens the photo. `docker-compose.yml` no longer makes it public when it starts. The new one is private too.
 
 ### 7.9 Cleanup
 

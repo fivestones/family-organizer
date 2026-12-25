@@ -10,6 +10,8 @@ Use a native build with the pods from this checkout. After installing npm depend
 
 The app reads `/api/client-config` with the device token and caches the choice for offline launches. The [platform binding](src/powersync/platform.ts) opens a separate SQLite file for each server, installation, generation and person. The [shared session manager](../packages/data/src/session/manager.ts) keeps member sessions in the Keychain through Expo SecureStore.
 
+On either backend the app checks in with the server as it opens, when it comes back to the front, and every minute ([AppNotice](src/components/AppNotice.js)). It pauses changes when the server says so, starts itself again when the family has moved, and says when it needs a new build. On InstantDB it also keeps a journal of changes that are not confirmed yet ([device-journal](src/lib/device-journal.js)).
+
 To check a build on two devices, use a test household with a parent, two children, a daily job and an up-for-grabs job.
 
 1. Activate each device. Compare the family day, roster and chores. Open Log in, the last tab, to check the day boundary, time zone and units.
