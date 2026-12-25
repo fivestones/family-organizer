@@ -65,6 +65,7 @@ import { useCheckingOff, type AskAbout } from '@/components/sync/auth/CheckingOf
 import { groupByPerson } from './by-person';
 import { mostUrgent } from './countdown-pill';
 import CountdownPill from './CountdownPill';
+import { DeclinedCheckoff, useDeclinedChanges } from '../declined';
 
 export const TASK_SERIES_EXPANSION_STORAGE_KEY = 'family-organizer:task-series-expansion:v1';
 
@@ -433,6 +434,23 @@ function ChoreList({
               marker?.id
           )
         : [];
+
+    // A declined checkoff is told on the chore's row. Under each of its people a shared chore has a row, and one of them
+    // tells it: that of whoever checked it off, or else the first.
+    const { refusals, wanted } = useDeclinedChanges();
+    const declinedHere = refusals.filter(({ checkoff }) => checkoff?.day === formattedSelectedDate);
+    const tellsDeclined = (chore: ChoreOnDay, inView: string) => {
+        const declined = declinedHere.find(({ checkoff }) => checkoff!.choreId === chore.id);
+        if (!declined || !isGrouped || chore.isUpForGrabs) return Boolean(declined);
+        const people = assigneesOn(chore, safeSelectedDate);
+        const teller = people.find((id) => id === declined.familyMemberId) ?? peopleGroups.find(({ member }) => member && people.includes(member.id))?.member?.id;
+        return inView === teller;
+    };
+    // Someone else's claim puts the chore away under Done, so that is opened for it.
+    const putAway = peopleGroups.flatMap(({ member, done }) => (done.some(({ chore }) => tellsDeclined(chore, member?.id ?? 'All')) ? [member?.id ?? 'All'] : [])).join(' ');
+    useEffect(() => {
+        if (putAway) setOpenDone((before) => new Set(Array.from(before).concat(putAway.split(' '))));
+    }, [putAway, wanted]);
 
     const buildTasksHref = (choreId: string) => {
         const params = new URLSearchParams();
@@ -1225,6 +1243,10 @@ function ChoreList({
                         </div>
                     </div>
                 )}
+
+                {pageMode === 'chores' && tellsDeclined(chore, inView) ? (
+                    <DeclinedCheckoff choreId={chore.id} day={formattedSelectedDate} className="mt-2" />
+                ) : null}
 
                 {/* --- Task Series (Shared across views, just rendered below) --- */}
                 {!isGrouped && canEditChores && currentUser && chore.isJoint && !chore.isUpForGrabs && !hasTaskSeries &&

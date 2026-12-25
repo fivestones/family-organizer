@@ -3,11 +3,13 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, EyeOff, ListChecks, Play } from 'lucide-react';
-import type { RoutineDaySummary } from '@/lib/data';
+import type { Day, RoutineDaySummary } from '@/lib/data';
+import { DeclinedCheckoff } from '../declined';
 import { cn } from '@/lib/utils';
 
 interface RoutineDayRowsProps {
     routines: RoutineDaySummary[];
+    day: Day;
     /** Routines can only be run for today; other dates show progress alone. */
     canRun: boolean;
     /** Whether more than one person is in view, so each step names who it is for. */
@@ -20,7 +22,7 @@ interface RoutineDayRowsProps {
  * The day list's stand-in for a routine's steps: one collapsed row per routine
  * with its progress and its own XP, opening to the steps it folds away.
  */
-export default function RoutineDayRows({ routines, canRun, showMembers, onToggleStep }: RoutineDayRowsProps) {
+export default function RoutineDayRows({ routines, day, canRun, showMembers, onToggleStep }: RoutineDayRowsProps) {
     const [openId, setOpenId] = useState<string | null>(null);
     if (routines.length === 0) return null;
 
@@ -97,6 +99,11 @@ export default function RoutineDayRows({ routines, canRun, showMembers, onToggle
                                 </Link>
                             )}
                         </div>
+
+                        {/* A step listed by itself as well tells it on its own row. */}
+                        {routine.steps.filter((step) => step.hidden).map((step) => (
+                            <DeclinedCheckoff key={step.choreId} choreId={step.choreId} day={day} title={step.title} className="px-4 pb-3" />
+                        ))}
 
                         {isOpen && (
                             <div id={`routine-steps-${routine.id}`} className="border-t border-slate-200/80 bg-slate-50/60 px-4 py-3">

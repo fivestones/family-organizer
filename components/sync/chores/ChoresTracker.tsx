@@ -40,6 +40,7 @@ import SkippedToday from './SkippedToday';
 import { useCurrentMember, useIsParent, useSession } from '@/components/sync/session';
 import { useCheckingOff, type AskAbout } from '@/components/sync/auth/CheckingOff';
 import { CheckingOffStrip } from '@/components/sync/auth/CheckingOffStrip';
+import { useDeclinedChanges } from '@/components/sync/declined';
 import { RestrictedButton } from '@/components/ui/RestrictedButton';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -193,6 +194,18 @@ function ChoresTracker({
     const allEnvelopes = envelopesResult.data;
     const scheduleSettings = familyDayState.schedule;
     const countdownSettings = countdownSetting.data;
+
+    // Someone asked for the chore whose checkoff was declined: its day, and whoever is in view if it is theirs too.
+    const { wanted, found } = useDeclinedChanges();
+    React.useEffect(() => {
+        if (!wanted?.checkoff || isLoading || pageMode !== 'chores' || viewScope === 'all') return;
+        const { choreId, day } = wanted.checkoff;
+        const chore = chores.find((candidate) => candidate.id === choreId);
+        const people = chore ? assigneesOn(chore, dayToDate(day)) : [];
+        setSelectedMember((current) => [current, wanted.familyMemberId].find((id) => id === 'All' || (id && people.includes(id))) ?? 'All');
+        chooseDayRef.current(day);
+        found();
+    }, [chores, found, isLoading, pageMode, viewScope, wanted]);
 
     // --- Compute Balances (existing logic) ---
     const membersBalances = useMemo(() => {
@@ -1102,6 +1115,7 @@ function ChoresTracker({
                         })()}
                         <RoutineDayRows
                             routines={routineRows}
+                            day={selectedDateKey}
                             canRun={selectedDateKey === todayDateKey}
                             showMembers={selectedMember === 'All'}
                             // Today is anyone's to check off; another day's steps are a parent's to backfill.

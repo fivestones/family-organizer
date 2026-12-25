@@ -2,7 +2,7 @@
 
 This is the Expo / React Native client for Family Organizer.
 
-The Next.js server activates each device and selects the backend. An Instant deployment opens the existing tabs. A PowerSync deployment opens the pages under `app/sync/`, whose screens are in `src/powersync/`. Its tab bar and Chores are built. The other tabs say that they have not moved yet ([Scope 7.7](../roadmap.md#77-the-app-built-new-on-powersync)).
+The Next.js server activates each device and selects the backend. An Instant deployment opens the existing tabs. A PowerSync deployment opens the pages under `app/sync/`, whose screens are in `src/powersync/`. Its tab bar, Today and Chores are built. The other tabs say that they have not moved yet ([Scope 7.7](../roadmap.md#77-the-app-built-new-on-powersync)).
 
 ## PowerSync on iPhone and iPad
 

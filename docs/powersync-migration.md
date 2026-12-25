@@ -11,6 +11,20 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-25 — Phase 7, the phone's Today tab, and declined changes on the web.** The phone opens on [Today](../mobile/src/powersync/Today.js), the old tab copied with its reads and writes on the data layer. Checking off, the pickers for a person and a day, and whose day is shown are now shared by Today and Chores.
+
+  **On a phone it is one column.** The old tab puts four cards on one screen, two by two, and on a phone that leaves each about half its width. Where the screen is narrower than 720 points the cards are now full width, one under another. A wider screen keeps the grid, with room at its sides. The sums that size its cards were rewritten; on 200,000 made-up days they agree with the old tab's.
+
+  **Different from the old tab.** A chore someone else has claimed is not counted as left, as Chores already had it. A finished task series is no longer listed for good as "No scheduled tasks", though new feedback in it still counts. Days pulled forward are respected. An all-day event goes after its last day and not a day later, and an event removed from Apple Calendar is left out. With nobody logged in, messages are not on the device, so the card asks for a login.
+
+  **Not carried.** Repeating events show only the date they are stored under, on Today as in the old app and on the web's dashboards. The count of new feedback leads to Tasks, until a series has its own page on the phone.
+
+  **The web tells a declined change on its chore too.** The message is on the chore's row, in a routine's row for a step folded into it, and under one person where the list is grouped. Until that row has been on the screen, and on every other page, the message is above the page, names the chore and its day, and leads there. A "Done" fold that hides the chore is opened for it. [Its words](../packages/data/src/sync/words.ts) are the same on the web and the phone, and say whose change it was: the phone told a parent that a child's declined checkoff was "yours".
+
+  **A phone keeps its activation when an answer is lost.** The server canceled the old device token before it answered a request for a new one, so a dropped connection at that moment lost both. It now cancels the old one when the new one is first used.
+
+  **Checked.** Component tests draw Today over a real local database. A [browser spec](../e2e-sync/declined.spec.ts) has two people claim one chore, one of them offline, in Chromium, Firefox and WebKit. Nothing here has been seen on a phone or an iPad yet.
+
 - **2026-12-25 — Phase 7, the phone's tab bar and Chores tab.** The iOS app on a PowerSync deployment now opens the old app's tab bar instead of the slice's single screen. [Chores](../mobile/src/powersync/Chores.js) is the old tab copied whole, with its reads and writes on the data layer. The other tabs and the countdown are there under their own names, and say that they have not moved yet. The slice's chore day, `ChoreDay.js`, is gone, and with it the view of everyone's chores at once, which the old phone app never had.
 
   **Two apps in one build.** The pages are under `mobile/app/sync/`, as on the web. The [root layout](../mobile/app/_layout.js) gives a device one app's pages and leaves the other's out, by a [list](../mobile/src/powersync/old-routes.js) that a contract test holds to the files there are. [PowerSyncHome](../mobile/src/powersync/PowerSyncHome.js) goes around the new pages and says who is on the device.
@@ -27,7 +41,7 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **The rest of the phone checks, on this build.** David ran them on the iPhone against staging, and staging's records agree with each. The morning's declined claim was told on its card and Dismiss reached the server. With the app in the background for half a minute, a chore was marked done on the web under another name; the phone reconnected when it was reopened and had the change within a second. A child logged in with Remember me, a parent logged in without it and logged out, and the phone went back to the child by itself. A long sleep, hours or overnight, was not tried.
 
-  **A phone can lose its activation.** Back on the family's network after hours away, the iPhone asked for the device key again. The app trades its device token for a new one each time it opens or resumes, and the server cancels the old token before it answers. If the answer never arrives, the phone is left with a canceled token and drops its activation. That is what the code allows and the likeliest cause here; the reason the server gave was not seen. It is not fixed ([7.7](../roadmap.md#77-the-app-built-new-on-powersync)).
+  **A phone can lose its activation.** Back on the family's network after hours away, the iPhone asked for the device key again. The app trades its device token for a new one each time it opens or resumes, and the server cancels the old token before it answers. If the answer never arrives, the phone is left with a canceled token and drops its activation. That is what the code allows and the likeliest cause here; the reason the server gave was not seen. Fixed the same day, in the entry above.
 
   **Not carried.** Choosing who covers a job nobody has, and calling a chore off, are still only on the web.
 

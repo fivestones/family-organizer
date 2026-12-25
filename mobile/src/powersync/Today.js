@@ -26,7 +26,7 @@ import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
 import { CheckingOffStrip } from './CheckingOff';
 import { useCheckoff } from './checkoff';
-import { claimOf, Declined, DeclinedPointer, declinedTitle } from './Declined';
+import { Declined, DeclinedPointer, useDeclinedWords } from './Declined';
 import { createInitials, memberName } from './names';
 import { Notices } from './Notices';
 import { DayPicker, MemberPicker } from './Pickers';
@@ -59,8 +59,7 @@ export function Today() {
   const [grid, setGrid] = useState(null);
 
   const memberId = viewedMember?.id || '';
-  const nameOf = (id) => memberName(family, id);
-  const viewedName = viewedMember ? nameOf(memberId) : 'Family member';
+  const viewedName = viewedMember ? memberName(family, memberId) : 'Family member';
   const photoUri = usePhotoUri(getPhotoKey(viewedMember?.photoUrls, '1200'));
 
   const board = useChoreBoard(day);
@@ -68,6 +67,7 @@ export function Today() {
   const calendar = useCalendar();
   const { data: threads } = useMessageThreads({ enabled: Boolean(currentUser) });
   const { data: refusals } = useRefusals();
+  const { titleOf } = useDeclinedWords();
   const { data: envelopes } = useEnvelopes(memberId || null);
   const { data: units } = useUnitDefinitions();
   const { data: currencies } = useCurrencies();
@@ -182,7 +182,7 @@ export function Today() {
         </View>
         {declined.length > 0 ? (
           <View style={styles.qDeclined}>
-            <Declined refusals={declined} claim={claimOf(declined[0], nameOf, clock)} choreTitle={title} />
+            <Declined refusals={declined} choreTitle={title} />
           </View>
         ) : null}
       </View>
@@ -341,7 +341,7 @@ export function Today() {
           {declinedElsewhere.length > 0 ? (
             <DeclinedPointer
               inline
-              label={declinedElsewhere.length === 1 ? declinedTitle(declinedElsewhere[0]) : `${declinedElsewhere.length} changes were declined`}
+              label={declinedElsewhere.length === 1 ? titleOf(declinedElsewhere[0]) : `${declinedElsewhere.length} changes were declined`}
               icon="arrow-forward"
               onPress={goToChores}
             />

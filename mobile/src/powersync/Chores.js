@@ -9,6 +9,7 @@ import {
   choresInRoutines,
   dayName,
   dayToDate,
+  declinedThing,
   familyDay,
   isDoneBy,
   isHiddenFromDayList,
@@ -25,7 +26,7 @@ import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../theme/tokens';
 import { CheckingOffStrip } from './CheckingOff';
 import { standingOf, useCheckoff } from './checkoff';
-import { claimOf, Declined, DeclinedPointer, declinedReason, declinedThing, declinedTitle } from './Declined';
+import { Declined, DeclinedPointer, useDeclinedWords } from './Declined';
 import { createInitials, memberName } from './names';
 import { Notices } from './Notices';
 import { createSheetStyles, DayPicker, MemberPicker } from './Pickers';
@@ -108,6 +109,7 @@ export function Chores() {
   // A declined change is told on the card of the chore it was to. Where that card is on another day or in someone else's
   // list, `showsFor` is whose to open. Without a card anywhere, it is told above the list, by the chore's name if known.
   const { data: refusals } = useRefusals();
+  const { titleOf, reasonOf } = useDeclinedWords();
   const declined = useMemo(() => {
     const found = { onCards: new Map(), elsewhere: [], cardless: [] };
     if (isLoading) return found;
@@ -119,7 +121,7 @@ export function Chores() {
       const people = chore && !isHiddenFromDayList(chore, inRoutines) ? assigneesOn(chore, dayToDate(dueOn)) : [];
       if (dueOn === day && shown.has(choreId)) found.onCards.set(choreId, [...(found.onCards.get(choreId) || []), refusal]);
       else if (people.length > 0) found.elsewhere.push({ refusal, chore, showsFor: [refusal.familyMemberId, viewedMemberId].find((id) => people.includes(id)) || people[0] });
-      else found.cardless.push({ refusal, chore });
+      else found.cardless.push(refusal);
     }
     return found;
   }, [chores, day, isLoading, refusals, routines, viewedMemberId, visibleChores]);
@@ -204,10 +206,10 @@ export function Chores() {
   }
 
   const messages = [
-    ...declined.cardless.map(({ refusal, chore }) => ({
+    ...declined.cardless.map((refusal) => ({
       id: refusal.id,
       refusal,
-      text: `${chore?.title ? `${chore.title}: ${declinedTitle(refusal).replace(/^./, (first) => first.toLowerCase())}` : declinedTitle(refusal)}. ${declinedReason(refusal, claimOf(refusal, nameOf, familyDayState))}`,
+      text: `${refusal.checkoff?.title ? `${refusal.checkoff.title}: ` : ''}${titleOf(refusal)}. ${reasonOf(refusal)}`,
     })),
     ...notices,
   ];
@@ -503,7 +505,6 @@ export function Chores() {
                               {declinedHere ? (
                                 <Declined
                                   refusals={declinedHere}
-                                  claim={claimOf(declinedHere[0], nameOf, familyDayState)}
                                   choreTitle={chore.title || 'this chore'}
                                   nodeRef={(node) => {
                                     if (node) messageNodes.current.set(chore.id, node);

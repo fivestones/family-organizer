@@ -1,39 +1,23 @@
 import React from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { dismissRefusal, familyDay, momentName } from '../lib/data';
+import { declinedByPerson, declinedReason, declinedTitle, dismissRefusal } from '../lib/data';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
+import { memberName } from './names';
+import { useSession } from './session';
+import { useFamilyDay } from './time';
 
-const CHECKOFFS = new Set(['completeChore', 'completeJointChore', 'finishCountdownStep']);
-const REASONS = {
-  already_claimed: 'Someone else claimed it first.',
-  marked_not_done: 'A parent had marked it not done.',
-  conflict: 'It had already changed on another device.',
-  not_yours: 'It belongs to someone else.',
-  not_allowed: 'Only a parent can make that change.',
-  column_not_allowed: 'Only a parent can change that detail.',
-  invalid: 'It could not be saved.',
-  too_large: 'It was too large to save at once.',
-};
-
-/** What the server declined: a checkoff, or some other change. */
-export const declinedThing = (refusal) => (CHECKOFFS.has(refusal.mutation) ? 'checkoff' : 'change');
-
-export const declinedTitle = (refusal) => `${refusal.familyMemberId ? 'Your' : 'This'} ${declinedThing(refusal)} was declined`;
-
-/** Who has the chore of a declined claim, and when they did it. `clock` is what `useFamilyDay` gives. */
-export function claimOf({ checkoff }, nameOf, { today, schedule, timeZone }) {
-  if (!checkoff?.completedBy) return null;
-  const doneAt = new Date(checkoff.completedAt);
-  const isSameDay = familyDay(doneAt, schedule, timeZone) === checkoff.day;
-  const time = doneAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return { name: nameOf(checkoff.completedBy), when: isSameDay ? `at ${time}` : momentName(checkoff.completedAt, 'short', { today }) };
+/** How to tell a declined change to whoever is logged in. */
+export function useDeclinedWords() {
+  const { family, member } = useSession();
+  const clock = useFamilyDay();
+  const nameOf = (id) => memberName(family, id);
+  return {
+    titleOf: (refusal) => declinedTitle(refusal, member?.id || null, nameOf),
+    reasonOf: (refusal) => declinedReason(refusal, nameOf, clock),
+  };
 }
-
-/** Why. `claim` is who has the chore and when they did it, in words, where this device knows. */
-export const declinedReason = (refusal, claim) =>
-  refusal.reason === 'already_claimed' && claim ? `${claim.name} claimed it first, ${claim.when}.` : REASONS[refusal.reason];
 
 export async function dismissDeclined(refusals) {
   try {
@@ -44,31 +28,32 @@ export async function dismissDeclined(refusals) {
 }
 
 /** On a chore's own card: what became of a change to it that the server declined, until it is dismissed. */
-export function Declined({ refusals, claim, choreTitle, nodeRef, onLayout }) {
+export function Declined({ refusals, choreTitle, nodeRef, onLayout }) {
   const { colors } = useAppTheme();
-  const [latest] = refusals;
+  const { titleOf, reasonOf } = useDeclinedWords();
   return (
-    <View
-      ref={nodeRef}
-      onLayout={onLayout}
-      collapsable={false}
-      testID={`declined-${latest.checkoff.choreId}`}
-      style={[styles.strip, { borderColor: withAlpha(colors.danger, 0.28), backgroundColor: withAlpha(colors.danger, 0.08) }]}
-    >
-      <Ionicons name="alert-circle" size={20} color={colors.danger} />
-      <View style={styles.copy} accessibilityRole="alert">
-        <Text style={[styles.title, { color: colors.ink }]}>{declinedTitle(latest)}</Text>
-        <Text style={[styles.reason, { color: colors.inkMuted }]}>{declinedReason(latest, claim)}</Text>
-      </View>
-      <Pressable
-        testID={`dismiss-${latest.id}`}
-        accessibilityRole="button"
-        accessibilityLabel={`Dismiss the message about ${choreTitle}`}
-        hitSlop={10}
-        onPress={() => dismissDeclined(refusals)}
-      >
-        <Text style={[styles.dismiss, { color: colors.danger }]}>Dismiss</Text>
-      </Pressable>
+    <View ref={nodeRef} onLayout={onLayout} collapsable={false} testID={`declined-${refusals[0].checkoff.choreId}`} style={styles.strips}>
+      {declinedByPerson(refusals).map((theirs) => {
+        const [latest] = theirs;
+        return (
+          <View key={latest.id} style={[styles.strip, { borderColor: withAlpha(colors.danger, 0.28), backgroundColor: withAlpha(colors.danger, 0.08) }]}>
+            <Ionicons name="alert-circle" size={20} color={colors.danger} />
+            <View style={styles.copy} accessibilityRole="alert">
+              <Text style={[styles.title, { color: colors.ink }]}>{titleOf(latest)}</Text>
+              <Text style={[styles.reason, { color: colors.inkMuted }]}>{reasonOf(latest)}</Text>
+            </View>
+            <Pressable
+              testID={`dismiss-${latest.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Dismiss the message about ${choreTitle}`}
+              hitSlop={10}
+              onPress={() => dismissDeclined(theirs)}
+            >
+              <Text style={[styles.dismiss, { color: colors.danger }]}>Dismiss</Text>
+            </Pressable>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -94,6 +79,7 @@ export function DeclinedPointer({ label, icon, onPress, inline = false }) {
 }
 
 const styles = StyleSheet.create({
+  strips: { gap: spacing.sm },
   strip: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderRadius: radii.sm, paddingHorizontal: 10, paddingVertical: 10 },
   copy: { flex: 1, gap: 2 },
   title: { fontSize: 13, fontWeight: '800' },

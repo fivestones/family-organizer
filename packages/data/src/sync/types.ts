@@ -14,9 +14,9 @@ export interface Refusal {
     rowId: string | null;
     /**
      * For a change to a checkoff, which chore and day it was, and who has done the chore since, if anyone. `null` for any
-     * other change, and where this device has no record of the checkoff.
+     * other change, and where this device has no record of the checkoff. `title` is `null` for a chore since removed.
      */
-    checkoff: { choreId: string; day: Day; completedBy: string | null; completedAt: string | null } | null;
+    checkoff: { choreId: string; title: string | null; day: Day; completedBy: string | null; completedAt: string | null } | null;
     /** ISO 8601. */
     refusedAt: string;
 }

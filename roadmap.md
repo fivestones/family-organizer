@@ -455,9 +455,11 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - **(you)** On staging: open Home on the iPad and a phone, switch between the family and personal views, and as a parent enter edit mode, move and resize a widget, add one from the catalog, change a person card's member, copy a layout from another width and reset one; choose who the personal dashboard is for, and arrange someone's widgets in Settings.
 - [~] The phone, screen by screen, on the same data layer.
   - Done on 25 December 2026: the tab bar and the Chores tab, as the old ones copied whole ([log](docs/powersync-migration.md#implementation-log)). The one screen from 7.2 is gone. Tested over a local database with React Native stood in for. David has it on the iPhone, where the first looks turned up missing icons and squashed text, since fixed.
-  - Left, in the order they are used: Today, Tasks and the countdown, Calendar, Messages, Finance, More with its pages. Each says it has not moved.
-  - [ ] Keep a phone activated when the answer to its token refresh is lost. The server cancels the old device token before it answers, so a dropped connection at that moment leaves the phone asking for the device key. It likely happened to David's iPhone on 25 December ([log](docs/powersync-migration.md#implementation-log)). Do this before the family's phones move.
-  - **(you)** Still to look at in the phone's Chores tab: picking a name with nobody logged in, another day and another person, and the layout on the iPad.
+  - Done on 25 December 2026: Today, which the phone opens on. On a phone its four cards are one column; on a wider screen they are the old grid. A declined checkoff is told on its chore on the web as well as the phone, and says whose it was.
+  - Left, in the order they are used: Tasks and the countdown, Calendar, Messages, Finance, More with its pages. Each says it has not moved.
+  - [x] Keep a phone activated when the answer to its token refresh is lost. The server cancels the old device token once the new one is used, not before it answers ([log](docs/powersync-migration.md#implementation-log)).
+  - [ ] Show the later dates of a repeating event on Today and on the web's dashboards. Neither does now, and nor did the old app.
+  - **(you)** Look at Today on the iPhone, and at both tabs with nobody logged in, on another day, for another person, and on the iPad.
 - [~] Browsers: the service worker caching PowerSync's files, the storage-persistence request, a plain screen for a browser that cannot run the app, Firefox and WebKit added to Playwright, and the oldest supported browsers tried once. The app must keep working for anyone it works for today.
   - Done with the slice's web client: all but the last. Left: the oldest supported browsers, tried once.
 

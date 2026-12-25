@@ -25,6 +25,7 @@ import { CheckingOffProvider } from './auth/CheckingOff';
 import { FirstParentSetup } from './auth/FirstParentSetup';
 import { useIdle } from './auth/useIdle';
 import { UserMenu } from './auth/UserMenu';
+import { DeclinedProvider } from './declined';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
@@ -212,9 +213,11 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
     return (
         <SessionProvider manager={manager} snapshot={snapshot}>
             <CheckingOffProvider>
-                {principal.familyMemberId ? app : (
-                    <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
-                )}
+                <DeclinedProvider>
+                    {principal.familyMemberId ? app : (
+                        <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
+                    )}
+                </DeclinedProvider>
             </CheckingOffProvider>
         </SessionProvider>
     );
