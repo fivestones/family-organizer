@@ -680,20 +680,35 @@ export async function verifyImport(db, rowsOf, timing) {
     const rawSeats = rowsOf('messageThreadMembers');
     const threadRows = new Map((await table('message_threads')).map((row) => [row.id, row]));
     const thread = check('message_threads: every thread, field by field');
+    const messageThread = linked(rawThreads, 'messages', rawMessages, 'thread');
+    const messageAuthor = linked(rawMembers, 'authoredMessages', rawMessages, 'author');
+    const rawMessageFiles = rowsOf('messageAttachments');
+    const fileMessage = linked(rawMessages, 'attachments', rawMessageFiles, 'message');
+    const threadOfMessage = (raw) => messageThread.get(raw.id) ?? raw.threadId;
+    // What a thread shows is as exported, unless its newest message was removed or reworded: then the newest that stands.
+    const latestOf = (raw) => {
+        const said = rawMessages.filter((item) => threadOfMessage(item) === raw.id).map((item) => ({ item, at: instantOf(item.createdAt) }));
+        const newest = said.reduce((best, each) => (!best || each.at > best.at ? each : best), null);
+        if (!newest || (blank(newest.item.deletedAt) && blank(newest.item.editedAt))) return { at: instantOf(raw.latestMessageAt), by: memberOrNone(raw.latestMessageAuthorId), says: raw.latestMessagePreview };
+        const standing = said.filter((each) => blank(each.item.deletedAt)).reduce((best, each) => (!best || each.at > best.at ? each : best), null);
+        if (!standing) return { at: null, by: null, says: null };
+        const names = rawMessageFiles.filter((file) => fileMessage.get(file.id) === standing.item.id).map((file) => String(file.name ?? '').trim());
+        const words = String(standing.item.body ?? '').split(/\s+/).filter(Boolean).join(' ');
+        const about = names.length === 1 ? `Attachment: ${names[0]}` : names.length ? `${names.length} attachments` : 'New message';
+        return { at: standing.at, by: memberOrNone(messageAuthor.get(standing.item.id) ?? standing.item.authorFamilyMemberId), says: words.slice(0, 160) || about };
+    };
     for (const raw of rawThreads) {
         const row = threadRows.get(raw.id);
+        const latest = latestOf(raw);
         thread(raw.id, Boolean(row) && row.thread_type === raw.threadType && row.visibility === raw.visibility && row.thread_key === raw.threadKey && row.title === raw.title
             && same(row.linked_domain, raw.linkedDomain) && same(row.linked_entity_id, textOf(raw.linkedEntityId)) && row.is_closed === (raw.isClosed === true)
-            && same(row.created_by, memberOrNone(raw.createdByFamilyMemberId)) && instantOf(row.latest_message_at) === instantOf(raw.latestMessageAt)
-            && same(row.latest_message_author_id, memberOrNone(raw.latestMessageAuthorId)) && same(row.latest_message_preview, raw.latestMessagePreview) && instantOf(row.created_at) === instantOf(raw.createdAt));
+            && same(row.created_by, memberOrNone(raw.createdByFamilyMemberId)) && instantOf(row.latest_message_at) === latest.at
+            && same(row.latest_message_author_id, latest.by) && same(row.latest_message_preview, latest.says) && instantOf(row.created_at) === instantOf(raw.createdAt));
     }
     check('message_threads: as many as were exported')('count', threadRows.size === rawThreads.length);
 
-    const messageThread = linked(rawThreads, 'messages', rawMessages, 'thread');
-    const messageAuthor = linked(rawMembers, 'authoredMessages', rawMessages, 'author');
     const messageReply = linked([], '', rawMessages, 'replyTo');
     const messageRows = new Map((await table('messages')).map((row) => [row.id, row]));
-    const threadOfMessage = (raw) => messageThread.get(raw.id) ?? raw.threadId;
     const wholeMessages = rawMessages.filter((raw) => threadRows.has(threadOfMessage(raw)));
     const message = check('messages: every message of a thread, word for word, by whom and in answer to what');
     // One person's word for a message is kept by the first message in a thread to carry it.
@@ -742,8 +757,8 @@ export async function verifyImport(db, rowsOf, timing) {
         perPerson(raw.id, rawSeats.filter((seat) => (seatPerson.get(seat.id) ?? seat.familyMemberId) === raw.id && threadRows.has(seatThread.get(seat.id) ?? seat.threadId)).length === seatRows.filter((row) => row.family_member_id === raw.id).length);
     }
 
-    const rawMessageFiles = rowsOf('messageAttachments');
-    await attachmentsOf('message_attachments', 'message_id', rawMessageFiles, linked(rawMessages, 'attachments', rawMessageFiles, 'message'), messageRows);
+    // A removed message's files are left behind with what it said.
+    await attachmentsOf('message_attachments', 'message_id', rawMessageFiles, fileMessage, new Map([...messageRows].filter(([, row]) => row.deleted_at === null)));
 
     const rawReactions = rowsOf('messageReactions');
     const rawAcks = rowsOf('messageAcknowledgements');

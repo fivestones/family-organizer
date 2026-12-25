@@ -154,7 +154,14 @@ export function MessageNotificationBridge() {
             seenThreadActivityRef.current[thread.id] = latestMessageAt;
 
             if (!previousLatest) continue;
-            if (previousLatest === latestMessageAt) continue;
+            if (latestMessageAt === previousLatest) continue;
+            if (latestMessageAt < previousLatest) {
+                // The newest message was removed, which is not news. Nor is what it said still to be shown in a digest.
+                const queue = readQueue(currentUser.id);
+                const standing = queue.filter((item) => item.threadId !== thread.id || item.occurredAt <= latestMessageAt);
+                if (standing.length < queue.length) writeQueue(currentUser.id, standing);
+                continue;
+            }
             if (thread.latestMessageAuthorId === currentUser.id) continue;
 
             const body = thread.latestMessagePreview || 'New message';

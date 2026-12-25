@@ -715,6 +715,30 @@ describe('messages asked for by several at the same moment', () => {
         expect(await serverRows(`SELECT count(*)::int AS n FROM messages`)).toEqual([{ n: 13 }]);
         expect(await serverRows(`SELECT (SELECT max(created_at) FROM messages) = latest_message_at AS newest FROM message_threads WHERE id = '${threadId}'`)).toEqual([{ newest: true }]);
     });
+
+    it('put two kids who open a discussion together in it, and remove a message while others answer it', async () => {
+        const [dana, eli, fay] = [
+            await messaging.messagingActor(db, { type: 'parent', familyMemberId: DANA }),
+            await messaging.messagingActor(db, { type: 'kid', familyMemberId: ELI }),
+            await messaging.messagingActor(db, { type: 'kid', familyMemberId: FAY }),
+        ];
+        const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: 'chores-board' };
+        const opened = await Promise.all(Array.from({ length: 9 }, (_, turn) => messaging.createThread(db, [dana, eli, fay][turn % 3], about)));
+        const threadId = opened[0].threadId;
+        expect(new Set(opened.map((thread) => thread.threadId)).size).toBe(1);
+        expect(await serverRows(`SELECT count(*)::int AS n FROM message_thread_members WHERE thread_id = '${threadId}'`)).toEqual([{ n: 3 }]);
+
+        // Taking a message back and answering it each need the thread and the message. Neither waits on the other for ever.
+        for (let round = 0; round < 5; round += 1) {
+            const { messageId } = await messaging.sendMessage(db, eli, { threadId, body: `Round ${round}` });
+            await Promise.all([
+                ...Array.from({ length: 6 }, (_, turn) => messaging.sendMessage(db, fay, { threadId, body: `Answer ${round}.${turn}`, replyToMessageId: messageId })),
+                messaging.removeMessage(db, dana, { messageId }),
+            ]);
+        }
+        expect(await serverRows(`SELECT count(*)::int AS n FROM messages WHERE deleted_at IS NULL`)).toEqual([{ n: 30 }]);
+        expect(await serverRows(`SELECT latest_message_preview LIKE 'Answer 4.%' AS newest FROM message_threads WHERE id = '${threadId}'`)).toEqual([{ newest: true }]);
+    });
 });
 
 describe('the calendar import asked to run twice at the same moment', () => {

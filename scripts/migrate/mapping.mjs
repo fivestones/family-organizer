@@ -1008,6 +1008,29 @@ function content(rowsOf, out) {
     }
 }
 
+/**
+ * A thread shows its newest message. The old app left it showing one that had been removed or reworded since, so
+ * such a thread shows what the newest message still standing says, as the server's own `showLatest` has it.
+ */
+function showLatestMessages(out) {
+    for (const thread of out.tables.message_threads) {
+        const said = out.tables.messages.filter((message) => message.thread_id === thread.id)
+            .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || (a.id < b.id ? 1 : -1));
+        if (!said[0] || (said[0].deleted_at === null && said[0].edited_at === null)) continue;
+        const latest = said.find((message) => message.deleted_at === null) ?? null;
+        const files = out.tables.message_attachments.filter((file) => file.message_id === latest?.id);
+        const words = latest ? latest.body.trim().replace(/\s+/g, ' ').slice(0, 160) : '';
+        const shown = {
+            latest_message_at: latest?.created_at ?? null,
+            latest_message_author_id: latest?.author_id ?? null,
+            latest_message_preview: !latest ? null : words || (files.length === 1 ? `Attachment: ${files[0].name}` : files.length ? `${files.length} attachments` : 'New message'),
+        };
+        if (shown.latest_message_preview === thread.latest_message_preview && Date.parse(shown.latest_message_at) === Date.parse(thread.latest_message_at)) continue;
+        Object.assign(thread, shown);
+        count(out.notes, 'messageThreads: showed a message removed or reworded since, now shows its newest');
+    }
+}
+
 // ---- Messages ----
 
 function messaging(rowsOf, out) {
@@ -1119,11 +1142,16 @@ function messaging(rowsOf, out) {
     }
 
     const fileMessage = new Map(pairs(rowsOf, ['messageAttachments', 'message'], ['messages', 'attachments']));
+    const removed = new Set(out.tables.messages.filter((message) => message.deleted_at !== null).map((message) => message.id));
     for (const row of rowsOf('messageAttachments')) {
         if (!threadOf.has(fileMessage.get(row.id))) { hold(out, 'messageAttachments', row, 'Its message no longer exists.'); continue; }
+        // Whoever removed the message meant its files as well.
+        if (removed.has(fileMessage.get(row.id))) { count(out.notes, 'messageAttachments: of a message that was removed, left behind'); continue; }
         if (!trimmed(row.url)) { hold(out, 'messageAttachments', row, 'It names no file.'); continue; }
         out.tables.message_attachments.push({ id: row.id, message_id: fileMessage.get(row.id), ...attachmentColumns(row, out.notes, 'messageAttachments') });
     }
+
+    showLatestMessages(out);
 
     const reactionMessage = new Map(pairs(rowsOf, ['messageReactions', 'message'], ['messages', 'reactions']));
     const reactionPerson = new Map(pairs(rowsOf, ['messageReactions', 'familyMember'], ['familyMembers', 'messageReactions']));

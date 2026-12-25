@@ -83,6 +83,26 @@ describe('message notifications', () => {
         expect(mocks.notifications).toEqual([]);
     });
 
+    it('do not come when the newest message is removed, and what it said is not kept for the digest', () => {
+        const queued = () => JSON.parse(window.localStorage.getItem('family_organizer_message_digest_queue:kid-a') || '[]').map((item: any) => item.body);
+        mocks.member = { ...mocks.member, messageDigestMode: 'digest', messageDigestWindowMinutes: 30 };
+        mocks.threads = [thread('t1', '2026-03-09T12:00:00Z')];
+        const view = render(<MessageNotificationBridge />);
+        const now = (at: string, says: string) => {
+            mocks.threads = [thread('t1', at, { latestMessagePreview: says })];
+            view.rerender(<MessageNotificationBridge />);
+        };
+        now('2026-03-09T12:05:00Z', 'Want to play?');
+        now('2026-03-09T12:06:00Z', 'Something unkind');
+        expect(queued()).toEqual(['Want to play?', 'Something unkind']);
+        // The second is removed, so the thread shows the one before it again.
+        now('2026-03-09T12:05:00Z', 'Want to play?');
+        expect(queued()).toEqual(['Want to play?']);
+        expect(mocks.notifications).toEqual([]);
+        now('2026-03-09T12:07:00Z', 'Outside?');
+        expect(queued()).toEqual(['Want to play?', 'Outside?']);
+    });
+
     it('wait for the digest when the person asked for one', () => {
         mocks.member = { ...mocks.member, messageDigestMode: 'digest', messageDigestWindowMinutes: 30 };
         mocks.threads = [thread('t1', '2026-03-09T12:00:00Z')];

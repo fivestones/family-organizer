@@ -660,6 +660,28 @@ describe('importing an export', () => {
         expect(await one(db, `SELECT (SELECT count(*) FROM messages)::int AS messages, (SELECT count(*) FROM message_attachments)::int AS files, (SELECT count(*) FROM message_reactions)::int AS reactions`)).toEqual({ messages: 0, files: 0, reactions: 0 });
     });
 
+    it('brings nothing of a removed message: a thread shows its newest message still there, and the files are left behind', async () => {
+        const rows = family();
+        const [family400] = rows.messageThreads as any[];
+        // As the old app left it when Ada removed what Cal had said: the thread still says it, and its file is still there.
+        Object.assign(family400, { latestMessageAt: '2026-01-05T12:10:00.000Z', latestMessageAuthorId: CAL, latestMessagePreview: 'What Cal said' });
+        rows.messageAttachments.push({ ...rows.messageAttachments[0], id: id(431), url: 'messages/cal.jpg' });
+        (rows.messages[2] as any).attachments = [id(431)];
+
+        const { built, rowsOf } = await importInto(db, rows);
+        expect(built.notes).toMatchObject({
+            'messageAttachments: of a message that was removed, left behind': 1,
+            'messageThreads: showed a message removed or reworded since, now shows its newest': 1,
+        });
+        expect(await one(db, `SELECT latest_message_at AS at, latest_message_author_id AS by, latest_message_preview AS says FROM message_threads WHERE id = $1`, [id(400)])).toEqual({ at: new Date('2026-01-05T12:05:00.000Z'), by: BEN, says: 'On my way' });
+        expect((await db.query(`SELECT id FROM message_attachments`)).rows).toEqual([{ id: id(430) }]);
+        expect(failed(await verifyImport(db, rowsOf, choreTiming))).toEqual([]);
+
+        // The verification works it out for itself, and notices one that still says it.
+        await db.query(`UPDATE message_threads SET latest_message_preview = 'What Cal said' WHERE id = $1`, [id(400)]);
+        expect(failed(await verifyImport(db, rowsOf, choreTiming)).length).toBeGreaterThan(0);
+    });
+
     it('settles what messages left loose: a place in the wrong thread, a pin with no time, and what belongs to nobody or nothing', async () => {
         const rows = family();
         // Ada's place in the piano thread names a message of the family thread, and Ben pinned his without a time.

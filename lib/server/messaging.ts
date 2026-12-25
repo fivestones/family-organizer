@@ -103,7 +103,8 @@ export async function ensureStandingThreads(db: AppDatabase): Promise<{ familyTh
 
 /**
  * Opens a conversation: the one there already is for these people or this thing, or a new one. Two people have
- * one direct thread between them and a chore has one discussion, however many times either is asked for.
+ * one direct thread between them and a chore has one discussion, however many times either is asked for. Whoever
+ * opens a discussion is in it from then on, with all that was said before.
  */
 export async function createThread(db: AppDatabase, actor: MessagingActor, input: CreateThreadRequest): Promise<{ threadId: string; created: boolean }> {
     const type = input?.threadType;
@@ -134,7 +135,8 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
             linkedDomain = input.linkedDomain!;
             // A discussion opened by one person alone is with the parents.
             if (participants.length < 2) participants = Array.from(new Set([actor.id, ...family.filter((member) => member.role === 'parent').map((member) => member.id)]));
-            if (participants.length < 2) refuse(400, 'Group conversations require at least two participants');
+            // The only parent may start one alone. The kids join it as they open it.
+            if (participants.length < 2 && !actor.isParent) refuse(400, 'Group conversations require at least two participants');
             threadKey = `linked:${linkedDomain}:${linkedEntityId}`;
             title ||= 'Discussion';
         } else {
@@ -152,6 +154,7 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
             .executeTakeFirst();
         if (!made) {
             const existing = await trx.selectFrom('message_threads').select('id').where('thread_key', '=', threadKey).executeTakeFirstOrThrow();
+            if (type === 'linked') await joinDiscussion(trx, existing.id, actor);
             return { threadId: existing.id, created: false };
         }
         await trx
@@ -160,6 +163,20 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
             .execute();
         return { threadId, created: true };
     });
+}
+
+/** Puts someone in a discussion they have opened. A parent who was only looking in is now part of it. */
+async function joinDiscussion(trx: Trx, threadId: string, actor: MessagingActor) {
+    await trx
+        .insertInto('message_thread_members')
+        .values({ thread_id: threadId, family_member_id: actor.id, member_role: 'member' })
+        .onConflict((conflict) =>
+            conflict
+                .columns(['thread_id', 'family_member_id'])
+                .doUpdateSet({ member_role: 'member', notification_level: 'all', is_archived: false })
+                .where('message_thread_members.member_role', '=', 'watcher')
+        )
+        .execute();
 }
 
 async function threadOr404(trx: Trx, threadId: unknown, lock = false) {
@@ -193,7 +210,7 @@ function checkedAttachments(value: unknown): UploadedMessageAttachment[] {
     });
 }
 
-function previewOf(body: string, attachments: readonly UploadedMessageAttachment[]): string {
+function previewOf(body: string, attachments: ReadonlyArray<{ name: string }>): string {
     const said = oneLine(body);
     if (said) return said.slice(0, 160);
     if (attachments.length === 1) return `Attachment: ${attachments[0].name}`;
@@ -316,31 +333,72 @@ async function messageOr404(trx: Trx, messageId: unknown) {
     return message!;
 }
 
+/**
+ * A message that is about to be changed, with its thread held first, as someone sending to the thread holds it. In
+ * the other order, a change and an answer to the same message could each wait for the other.
+ */
+async function messageToChange(trx: Trx, messageId: unknown) {
+    const id = idOr404(messageId, 'Message not found');
+    const found = await trx.selectFrom('messages').select('thread_id').where('id', '=', id).executeTakeFirst();
+    if (!found) refuse(404, 'Message not found');
+    await threadOr404(trx, found!.thread_id, true);
+    return messageOr404(trx, id);
+}
+
+/** Makes a thread show the newest message still standing in it, or none. The thread is already held. */
+async function showLatest(trx: Trx, threadId: string) {
+    const latest = await trx
+        .selectFrom('messages')
+        .select(['id', 'author_id', 'body', 'created_at'])
+        .where('thread_id', '=', threadId)
+        .where('deleted_at', 'is', null)
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+    const files = latest ? await trx.selectFrom('message_attachments').select('name').where('message_id', '=', latest.id).execute() : [];
+    await trx
+        .updateTable('message_threads')
+        .set({
+            latest_message_at: latest?.created_at ?? null,
+            latest_message_author_id: latest?.author_id ?? null,
+            latest_message_preview: latest ? previewOf(latest.body, files) : null,
+        })
+        .where('id', '=', threadId)
+        .execute();
+}
+
 const stillEditable = (message: { editable_until: string | null }, now: Date) => message.editable_until !== null && now.getTime() <= new Date(message.editable_until).getTime();
 
 /** Rewords a message, which its author may do for a few minutes after sending it. */
 export async function editMessage(db: AppDatabase, actor: MessagingActor, input: EditMessageRequest, now: Date = new Date()): Promise<{ messageId: string }> {
     return db.transaction().execute(async (trx) => {
-        const message = await messageOr404(trx, input?.messageId);
+        const message = await messageToChange(trx, input?.messageId);
         if (message.author_id !== actor.id) refuse(403, 'Only the author can edit this message');
         if (message.deleted_at !== null || !stillEditable(message, now)) refuse(409, 'This message can no longer be edited');
         const body = typeof input.body === 'string' ? input.body.trim() : '';
         if (!body) refuse(400, 'Message body is required');
         if (body.length > MAX_BODY) refuse(400, 'That message is too long');
         await trx.updateTable('messages').set({ body, edited_at: now, updated_at: now }).where('id', '=', message.id).execute();
+        await showLatest(trx, message.thread_id);
         return { messageId: message.id };
     });
 }
 
-/** Takes a message back: its author for a few minutes, a parent at any time. Its place in the thread stays. */
+/**
+ * Takes a message back: its author for a few minutes, a parent at any time. Its place in the thread stays, and
+ * nothing of what it said or carried does.
+ */
 export async function removeMessage(db: AppDatabase, actor: MessagingActor, input: { messageId: string; reason?: string | null }, now: Date = new Date()): Promise<{ messageId: string }> {
     return db.transaction().execute(async (trx) => {
-        const message = await messageOr404(trx, input?.messageId);
+        const message = await messageToChange(trx, input?.messageId);
         if (message.author_id !== actor.id && !actor.isParent) refuse(403, 'You cannot remove this message');
         if (!actor.isParent && !stillEditable(message, now)) refuse(409, 'This message can no longer be removed');
         if (message.deleted_at !== null) return { messageId: message.id };
         const reason = oneLine(input.reason).slice(0, 200) || (actor.isParent ? 'Removed by parent' : 'Deleted by author');
         await trx.updateTable('messages').set({ body: '', deleted_at: now, removed_by: actor.id, removed_reason: reason, updated_at: now }).where('id', '=', message.id).execute();
+        await trx.deleteFrom('message_attachments').where('message_id', '=', message.id).execute();
+        await showLatest(trx, message.thread_id);
         return { messageId: message.id };
     });
 }

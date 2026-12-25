@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import { POST as postBootstrap } from '@/app/api/messages/bootstrap/route';
@@ -122,7 +123,54 @@ describe('opening a conversation', () => {
         expect(await rows(`SELECT thread_key, title, linked_domain, linked_entity_id FROM message_threads WHERE id = $1`, [first.threadId])).toEqual([
             { thread_key: `linked:chores:${id(10)}`, title: 'Discussion', linked_domain: 'chores', linked_entity_id: id(10) },
         ]);
-        expect(await peopleIn(first.threadId)).toEqual(['Dana', 'Eli']);
+    });
+
+    it('puts whoever opens a discussion in it, with a voice, and leaves the rest as they were', async () => {
+        await database.sql.query(`INSERT INTO family_members (id, name, role, sort_order) VALUES ($1, 'Gus', 'child', 3)`, [GUS]);
+        const gus = await messaging.messagingActor(database.db, { type: 'kid', familyMemberId: GUS });
+        const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: 'chores-board' };
+        const { threadId } = await messaging.createThread(database.db, eli, about);
+        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli']);
+        await say(eli, threadId, 'Who has the vacuum?');
+        await messaging.updateThreadPreferences(database.db, eli, { threadId, notificationLevel: 'mentions', isPinned: true });
+
+        for (const who of [fay, gus, eli]) await messaging.createThread(database.db, who, about);
+        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli', 'Fay', 'Gus']);
+        await say(fay, threadId, 'I do');
+        // Opening it again changes nothing about how someone keeps it.
+        expect(await rows(`SELECT notification_level, pinned_at IS NOT NULL AS pinned FROM message_thread_members WHERE thread_id = $1 AND family_member_id = $2`, [threadId, ELI])).toEqual([{ notification_level: 'mentions', pinned: true }]);
+    });
+
+    it('lets an only parent start a discussion alone, and a parent who was looking in take part', async () => {
+        const about = { threadType: 'linked' as const, linkedDomain: 'calendar' as const, linkedEntityId: 'calendar-board' };
+        const started = await messaging.createThread(database.db, dana, about);
+        expect(started.created).toBe(true);
+        expect(await peopleIn(started.threadId)).toEqual(['Dana']);
+        await messaging.createThread(database.db, fay, about);
+        expect(await peopleIn(started.threadId)).toEqual(['Dana', 'Fay']);
+
+        await database.sql.query(`INSERT INTO family_members (id, name, role, sort_order) VALUES ($1, 'Gus', 'parent', 3)`, [GUS]);
+        const gus = await messaging.messagingActor(database.db, { type: 'parent', familyMemberId: GUS });
+        await messaging.watchThread(database.db, gus, { threadId: started.threadId });
+        await messaging.createThread(database.db, gus, about);
+        expect(await rows(`SELECT member_role, notification_level FROM message_thread_members WHERE thread_id = $1 AND family_member_id = $2`, [started.threadId, GUS])).toEqual([{ member_role: 'member', notification_level: 'all' }]);
+    });
+
+    it('adds nobody to a direct thread, a group or the parents\' thread, whatever is asked for', async () => {
+        const direct = await messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [DANA] });
+        const group = await messaging.createThread(database.db, dana, { threadType: 'group', participantIds: [ELI] });
+        const people = async () => [await peopleIn(direct.threadId), await peopleIn(group.threadId), await peopleIn(parents)];
+        const before = await people();
+
+        for (const threadId of [direct.threadId, group.threadId, parents]) {
+            const key = (await rows(`SELECT thread_key FROM message_threads WHERE id = $1`, [threadId]))[0].thread_key;
+            for (const linkedEntityId of [threadId, key]) {
+                const opened = await messaging.createThread(database.db, fay, { threadType: 'linked', linkedDomain: 'chores', linkedEntityId });
+                expect(opened.threadId).not.toBe(threadId);
+            }
+            await refused(messaging.createThread(database.db, fay, { threadType: 'linked', linkedDomain: 'group' as any, linkedEntityId: key }), 400);
+        }
+        expect(await people()).toEqual(before);
     });
 
     it('is refused when it is not a conversation anyone could have', async () => {
@@ -222,6 +270,55 @@ describe('a message, once sent', () => {
             { body: '', deleted_at: minutesLater(30).toISOString(), removed_by: DANA, removed_reason: 'Not kind' },
         ]);
         expect(await refused(messaging.editMessage(database.db, eli, { messageId: mine.messageId, body: 'Back again' }, minutesLater(3)), 409)).toBe('This message can no longer be edited');
+    });
+
+    describe('leaves nothing of itself behind', () => {
+        const shown = async () => (await rows(`SELECT latest_message_at AS at, latest_message_author_id AS by, latest_message_preview AS says FROM message_threads WHERE id = $1`, [family]))[0];
+        const photo = (n: number) => ({ id: id(n), name: `photo-${n}.jpg`, type: 'image/jpeg', url: `messages/photo-${n}.jpg` });
+        const remove = (sent: { messageId: string }) => messaging.removeMessage(database.db, dana, { messageId: sent.messageId }, minutesLater(20));
+
+        it('when it is removed: the thread shows the newest message still there, or none', async () => {
+            const first = await say(eli, family, 'First');
+            const pictures = await say(fay, family, '', { attachments: [photo(430), photo(431)] }, minutesLater(1));
+            const last = await say(eli, family, 'Last', { attachments: [photo(432)] }, minutesLater(2));
+
+            // An earlier one goes. The thread still shows the last.
+            await remove(first);
+            expect(await shown()).toEqual({ at: minutesLater(2).toISOString(), by: ELI, says: 'Last' });
+            await remove(last);
+            expect(await shown()).toEqual({ at: minutesLater(1).toISOString(), by: FAY, says: '2 attachments' });
+            expect(await rows(`SELECT id FROM message_attachments ORDER BY id`)).toEqual([{ id: id(430) }, { id: id(431) }]);
+            await remove(pictures);
+            expect(await shown()).toEqual({ at: null, by: null, says: null });
+            expect(await rows(`SELECT id FROM message_attachments`)).toEqual([]);
+        });
+
+        it('when it is reworded: the thread shows the new words, if it is the newest', async () => {
+            const first = await say(eli, family, 'Diner at six');
+            await messaging.editMessage(database.db, eli, { messageId: first.messageId, body: 'Dinner at six' }, minutesLater(1));
+            expect(await shown()).toEqual({ at: NOON.toISOString(), by: ELI, says: 'Dinner at six' });
+
+            await say(fay, family, 'Coming', {}, minutesLater(2));
+            await messaging.editMessage(database.db, eli, { messageId: first.messageId, body: 'Dinner at seven' }, minutesLater(3));
+            expect(await shown()).toEqual({ at: minutesLater(2).toISOString(), by: FAY, says: 'Coming' });
+        });
+
+        it('in what was kept before the server saw to it, once the migration has run', async () => {
+            const { threadId: other } = await messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [FAY] });
+            await say(eli, other, 'Untouched');
+            await say(fay, family, 'Still   here', {}, minutesLater(1));
+            const gone = await say(eli, family, 'Gone', { attachments: [photo(430)] }, minutesLater(2));
+            // As the old app left it: emptied, and the rest still there.
+            await database.sql.query(`UPDATE messages SET body = '', deleted_at = $2 WHERE id = $1`, [gone.messageId, minutesLater(3)]);
+            await database.sql.query(`UPDATE message_threads SET latest_message_preview = 'As it was' WHERE id = $1`, [other]);
+            expect((await shown()).says).toBe('Gone');
+
+            await database.sql.exec(readFileSync('db/migrations/0028_removed_messages.sql', 'utf8'));
+            expect(await shown()).toEqual({ at: minutesLater(1).toISOString(), by: FAY, says: 'Still here' });
+            expect(await rows(`SELECT id FROM message_attachments`)).toEqual([]);
+            // One whose newest message nobody touched is left as it is.
+            expect(await rows(`SELECT latest_message_preview AS says FROM message_threads WHERE id = $1`, [other])).toEqual([{ says: 'As it was' }]);
+        });
     });
 
     it('takes an emoji from each person once, and gives it back when asked again', async () => {
