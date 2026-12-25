@@ -14,6 +14,7 @@ import {
     getDefaultSyncWindowPastDays,
 } from '@/lib/apple-caldav/config';
 import { decryptCalendarCredential, encryptCalendarCredential } from '@/lib/apple-caldav/crypto';
+import { describeCalendarFailures, describeRunFailure, type CalendarFailure } from '@/lib/apple-caldav/failures';
 import { parseCalendarResource } from '@/lib/apple-caldav/ics';
 import { buildInstantCalendarItemPayload } from '@/lib/apple-caldav/mapper';
 import { getAppleCalendarSyncPollPlan } from '@/lib/apple-caldav/polling';
@@ -373,8 +374,10 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
         let eventsUnchanged = 0;
         let eventsCancelled = 0;
         let eventsMarkedDeleted = 0;
+        const failures: CalendarFailure[] = [];
+        const importable = calendars.filter((entry: any) => entry.isEnabled && entry.remoteUrl && !isIgnoredAppleCalendarDisplayName(entry.displayName));
 
-        for (const calendar of calendars.filter((entry: any) => entry.isEnabled && entry.remoteUrl && !isIgnoredAppleCalendarDisplayName(entry.displayName))) {
+        for (const calendar of importable) {
             try {
                 const forceRepair = shouldForceRepair(calendar, account, input.trigger, now);
 
@@ -482,13 +485,17 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
                 calendar.lastCtag = collectionMetadata?.ctag || calendar.lastCtag || '';
                 calendar.updatedAt = nowIso;
             } catch (error: any) {
-                const detail = [
-                    `Apple calendar "${calendar.displayName || calendar.remoteCalendarId}"`,
-                    `(${calendar.remoteCalendarId})`,
-                ].join(' ');
-                throw new Error(`Failed syncing ${detail}: ${error?.message || 'Unknown error'}`);
+                const failure = { name: calendar.displayName || calendar.remoteCalendarId, reason: error?.message || 'Unknown error', status: error?.status };
+                failures.push(failure);
+                // One calendar can be broken by itself, and the others go on. A password is all of theirs.
+                if (failure.status === 401 || failures.length === importable.length) {
+                    throw Object.assign(new Error(describeCalendarFailures(failures)), { status: failure.status ?? failures[0].status });
+                }
             }
         }
+        const status = failures.length > 0 ? 'partial' : 'success';
+        const errorCode = failures.length > 0 ? String(failures[0].status || 'sync_failed') : '';
+        const errorMessage = failures.length > 0 ? describeCalendarFailures(failures) : '';
 
         await replaceCalendarSyncCalendars(account.id, persistableCalendarRows(calendars));
 
@@ -503,24 +510,25 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
             eventsUpdated,
             finishedAt: finishedAtIso,
             remoteEventsFetched,
-            status: 'success',
+            status,
+            ...(errorMessage ? { errorCode, errorMessage } : {}),
         });
         await upsertCalendarSyncAccount({
             ...account,
             appleCalendarHomeUrl: discovery.calendarHomeUrl || account.appleCalendarHomeUrl || '',
             applePrincipalUrl: discovery.principalUrl || account.applePrincipalUrl || '',
             lastAttemptedSyncAt: finishedAtIso,
-            lastErrorAt: '',
-            lastErrorCode: '',
-            lastErrorMessage: '',
-            lastSuccessfulSyncAt: finishedAtIso,
+            lastErrorAt: errorMessage ? finishedAtIso : '',
+            lastErrorCode: errorCode,
+            lastErrorMessage: errorMessage,
+            ...(errorMessage ? {} : { lastSuccessfulSyncAt: finishedAtIso }),
             updatedAt: finishedAtIso,
         });
 
         const nextPollPlan = getAppleCalendarSyncPollPlan({
             trigger: 'cron',
             recentRuns: [{
-                status: 'success',
+                status,
                 startedAt: startedAt.toISOString(),
                 finishedAt: finishedAtIso,
                 eventsCreated,
@@ -536,7 +544,9 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
             runId,
             startedAt: startedAt.toISOString(),
             finishedAt: finishedAtIso,
-            status: 'success',
+            status,
+            errorCode,
+            errorMessage,
             calendarsProcessed: calendars.filter((entry: any) => entry.isEnabled).length,
             remoteEventsFetched,
             eventsCreated,
@@ -554,7 +564,7 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
         await updateSyncRun(runId, {
             durationMs: Date.now() - startedAt.getTime(),
             errorCode: String(error?.status || 'sync_failed'),
-            errorMessage: String(error?.message || 'Sync failed'),
+            errorMessage: describeRunFailure(error),
             finishedAt: finishedAtIso,
             status: 'failed',
         });
@@ -565,7 +575,7 @@ export async function runAppleCalendarSync(input: { accountId?: string; trigger?
             lastAttemptedSyncAt: finishedAtIso,
             lastErrorAt: finishedAtIso,
             lastErrorCode: String(error?.status || 'sync_failed'),
-            lastErrorMessage: String(error?.message || 'Sync failed'),
+            lastErrorMessage: describeRunFailure(error),
             updatedAt: finishedAtIso,
         });
         throw error;

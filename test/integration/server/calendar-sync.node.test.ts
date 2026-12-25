@@ -39,12 +39,15 @@ function pretendAccount() {
         answer: { mode: 'full' as 'full' | 'incremental', events: [] as Array<{ href: string; etag: string; ics: string }>, deletedHrefs: [] as string[], nextSyncToken: 't2' },
         metadata: { ctag: 'c1', syncToken: 't1' },
         fails: null as Error | null,
+        /** Fails for one calendar alone, by its address. */
+        failsFor: {} as Record<string, Error>,
     };
     const client: CalDavClient = {
         discover: (async () => ({ principalUrl: 'https://caldav.example/1/principal/', calendarHomeUrl: 'https://caldav.example/1/calendars/', calendars: account.calendars })) as any,
-        fetchEvents: (async (input: { syncToken?: string }) => {
+        fetchEvents: (async (input: { syncToken?: string; calendarUrl: string }) => {
             asked.push({ syncToken: input.syncToken });
             if (account.fails) throw account.fails;
+            if (account.failsFor[input.calendarUrl]) throw account.failsFor[input.calendarUrl];
             return account.answer;
         }) as any,
         fetchMetadata: (async () => account.metadata) as any,
@@ -225,15 +228,74 @@ describe('a run', () => {
         await run('manual', later(10));
         apple.account.fails = Object.assign(new Error('The account is not answering'), { status: 503 });
 
-        await expect(run('repair', later(20))).rejects.toThrow('Failed syncing Apple calendar "Home" (home): The account is not answering');
+        await expect(run('repair', later(20))).rejects.toThrow('"Home" could not be imported: Apple is not answering just now (503).');
 
-        expect(await rows(`SELECT status, error_code, error_message FROM calendar_sync_runs ORDER BY started_at DESC LIMIT 1`)).toEqual([{ status: 'failed', error_code: '503', error_message: 'Failed syncing Apple calendar "Home" (home): The account is not answering' }]);
+        expect(await rows(`SELECT status, error_code, error_message FROM calendar_sync_runs ORDER BY started_at DESC LIMIT 1`)).toEqual([{ status: 'failed', error_code: '503', error_message: '"Home" could not be imported: Apple is not answering just now (503).' }]);
         expect(await rows(`SELECT last_error_code, last_successful_sync_at FROM calendar_sync_accounts`)).toEqual([{ last_error_code: '503', last_successful_sync_at: later(10).toISOString() }]);
         expect((await items()).map((item) => item.title)).toEqual(['Dentist']);
 
         apple.account.fails = null;
         expect(await run('manual', later(30))).toMatchObject({ skipped: false, status: 'success' });
         expect(await rows(`SELECT last_error_code FROM calendar_sync_accounts`)).toEqual([{ last_error_code: null }]);
+    });
+});
+
+describe('a calendar that cannot be read', () => {
+    const WORK = 'https://caldav.example/1/calendars/work/';
+    const CLUB = 'https://caldav.example/1/calendars/club/';
+    const answered = (status: number) => Object.assign(new Error(`CalDAV request failed (${status})`), { status });
+    const lastRun = async () => (await rows(`SELECT status, calendars_processed AS processed, events_created AS created, error_code AS code, error_message AS message FROM calendar_sync_runs ORDER BY started_at DESC LIMIT 1`))[0];
+    const onAccount = async () => (await rows(`SELECT last_successful_sync_at AS at, last_error_code AS code, last_error_message AS message FROM calendar_sync_accounts`))[0];
+    const readAt = async () => Object.fromEntries((await rows(`SELECT remote_calendar_id AS id, last_successful_sync_at AS at FROM calendar_sync_calendars`)).map((row) => [row.id, row.at]));
+
+    beforeEach(async () => {
+        apple.account.calendars.push({ ...apple.account.calendars[1], remoteCalendarId: 'club', remoteUrl: CLUB, displayName: 'Club' });
+        await connectCalendarAccount(database.db, { username: 'dana@example.com', appSpecificPassword: 'abcd-efgh-ijkl-mnop' }, { client: apple.client, now: NOON });
+        await updateCalendarSyncSettings(database.db, { accountId, selectedCalendarIds: ['home', 'work', 'club'], enabled: true }, NOON);
+    });
+
+    it('does not keep the others out: they are brought in, and it is named', async () => {
+        // "Club" is asked first of the three.
+        apple.account.failsFor = { [CLUB]: answered(404) };
+        apple.account.answer.events = [dentist()];
+        const message = '"Club" could not be imported: it is no longer in the Apple account.';
+
+        expect(await run('manual', later(10))).toMatchObject({ skipped: false, status: 'partial', calendarsProcessed: 2, errorCode: '404', errorMessage: message });
+        expect(await lastRun()).toEqual({ status: 'partial', processed: 2, created: 2, code: '404', message });
+        expect(await onAccount()).toEqual({ at: null, code: '404', message });
+        expect(await readAt()).toEqual({ home: later(10).toISOString(), work: later(10).toISOString(), club: null });
+        expect(await getCalendarSyncStatus(database.db, later(10))).toMatchObject({ account: { lastErrorCode: '404', lastErrorMessage: message }, lastRun: { status: 'partial', errorMessage: message } });
+
+        // It is looked at again before long, and forgotten once every calendar has been read.
+        expect(await run('cron', new Date(later(10).getTime() + 10_000))).toMatchObject({ skipped: true, reason: 'not_due', pollReason: 'error_backoff' });
+        apple.account.failsFor = {};
+        expect(await run('cron', later(11))).toMatchObject({ skipped: false, status: 'success', calendarsProcessed: 3, errorMessage: null });
+        expect(await onAccount()).toEqual({ at: later(11).toISOString(), code: null, message: null });
+    });
+
+    it('is a failed run when none of them can be, each named', async () => {
+        apple.account.failsFor = { [CLUB]: answered(404), [HOME]: answered(503), [WORK]: new Error('fetch failed') };
+        const message = '"Club" could not be imported: it is no longer in the Apple account. "Home" could not be imported: Apple is not answering just now (503). "Work" could not be imported: fetch failed.';
+        await expect(run('manual', later(10))).rejects.toThrow(message);
+        expect(await lastRun()).toMatchObject({ status: 'failed', message });
+    });
+
+    it('stops the run when it is the password that is refused, which is the same for them all', async () => {
+        const message = 'Apple did not accept the app-specific password. Make a new one in your Apple account and enter it here.';
+        apple.account.fails = answered(401);
+        const before = apple.account.asked.length;
+        await expect(run('manual', later(10))).rejects.toThrow(message);
+        expect(apple.account.asked.length).toBe(before + 1);
+        expect(await lastRun()).toMatchObject({ status: 'failed', code: '401', message });
+        expect(await onAccount()).toMatchObject({ code: '401', message });
+
+        // The same, when it is refused before any calendar has been asked.
+        apple.client.discover = (async () => { throw answered(401); }) as any;
+        apple.account.asked.length = 0;
+        await database.sql.query(`UPDATE calendar_sync_accounts SET apple_calendar_home_url = NULL`);
+        await expect(run('manual', later(20))).rejects.toThrow(message);
+        expect(apple.account.asked).toEqual([]);
+        expect(await onAccount()).toMatchObject({ code: '401', message });
     });
 });
 
@@ -244,11 +306,11 @@ describe('the log of runs', () => {
             `INSERT INTO calendar_sync_runs (id, account_id, provider, trigger, status, started_at, events_created, events_updated) VALUES
                 ($1, $7, 'apple-caldav', 'cron', 'success', $8, 0, 0), ($2, $7, 'apple-caldav', 'cron', 'success', $9, 0, 0),
                 ($3, $7, 'apple-caldav', 'cron', 'success', $8, 0, 2), ($4, $7, 'apple-caldav', 'cron', 'failed', $8, NULL, NULL),
-                ($5, $7, 'apple-caldav', 'cron', 'success', $8, NULL, NULL), ($6, $7, 'apple-caldav', 'cron', 'success', $9, 1, 0)`,
-            [id(701), id(702), id(703), id(704), id(705), id(706), accountId, at(31), at(29)]
+                ($5, $7, 'apple-caldav', 'cron', 'success', $8, NULL, NULL), ($10, $7, 'apple-caldav', 'cron', 'partial', $8, 0, 0), ($6, $7, 'apple-caldav', 'cron', 'success', $9, 1, 0)`,
+            [id(701), id(702), id(703), id(704), id(705), id(706), accountId, at(31), at(29), id(707)]
         );
 
-        expect(await pruneSyncRuns(database.db, NOON)).toBe(2);
+        expect(await pruneSyncRuns(database.db, NOON)).toBe(3);
         expect((await rows(`SELECT id FROM calendar_sync_runs ORDER BY id`)).map((row) => row.id)).toEqual([id(702), id(703), id(704), id(706)]);
     });
 });

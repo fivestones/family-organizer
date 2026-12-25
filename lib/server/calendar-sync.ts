@@ -15,6 +15,7 @@ import {
     getDefaultSyncWindowPastDays,
 } from '@/lib/apple-caldav/config';
 import { decryptCalendarCredential, encryptCalendarCredential } from '@/lib/apple-caldav/crypto';
+import { describeCalendarFailures, describeRunFailure, type CalendarFailure } from '@/lib/apple-caldav/failures';
 import { parseCalendarResource } from '@/lib/apple-caldav/ics';
 import { getAppleCalendarSyncPollPlan } from '@/lib/apple-caldav/polling';
 import { calendarItemIntersectsWindow } from '@/lib/apple-caldav/window';
@@ -508,7 +509,8 @@ async function fetchFrom(client: CalDavClient, account: Account, calendar: Calen
 
 /**
  * Runs the import for the family's account, unless it is switched off, not yet due, or already running.
- * A failure is recorded on the run and on the account, and thrown.
+ * A calendar that cannot be read is named on the run and on the account, and the rest are brought in all the same.
+ * When none can be, or the password is refused, the run has failed, and that is thrown.
  */
 export async function runCalendarSync(pool: AppDatabase, input: { accountId?: string; trigger?: string }, options: Options = {}) {
     const client = options.client ?? REAL_CLIENT;
@@ -565,6 +567,7 @@ export async function runCalendarSync(pool: AppDatabase, input: { accountId?: st
 
                 const total: Tally & { remoteEventsFetched: number } = { remoteEventsFetched: 0, eventsCreated: 0, eventsUpdated: 0, eventsUnchanged: 0, eventsCancelled: 0, eventsMarkedDeleted: 0 };
                 const enabled = calendars.filter((calendar) => calendar.is_enabled && calendar.remote_url);
+                const failures: CalendarFailure[] = [];
                 for (const calendar of enabled) {
                     try {
                         const { answer, metadata } = await fetchFrom(client, account, calendar, password, window, repairIsDue(calendar, account, trigger, now));
@@ -590,23 +593,36 @@ export async function runCalendarSync(pool: AppDatabase, input: { accountId?: st
                             .where('id', '=', calendar.id)
                             .execute();
                     } catch (error) {
-                        throw Object.assign(new Error(`Failed syncing Apple calendar "${calendar.display_name}" (${calendar.remote_calendar_id}): ${(error as Error)?.message || 'Unknown error'}`), { status: (error as { status?: unknown })?.status });
+                        const failure = { name: calendar.display_name, reason: (error as Error)?.message || 'Unknown error', status: (error as { status?: unknown })?.status };
+                        failures.push(failure);
+                        // One calendar can be broken by itself, and the others go on. A password is all of theirs.
+                        if (failure.status === 401 || failures.length === enabled.length) throw Object.assign(new Error(describeCalendarFailures(failures)), { status: failure.status ?? failures[0].status });
                     }
                 }
 
-                const counts = { calendars_processed: enabled.length, remote_events_fetched: total.remoteEventsFetched, events_created: total.eventsCreated, events_updated: total.eventsUpdated, events_unchanged: total.eventsUnchanged, events_cancelled: total.eventsCancelled, events_marked_deleted: total.eventsMarkedDeleted };
+                const processed = enabled.length - failures.length;
+                const counts = { calendars_processed: processed, remote_events_fetched: total.remoteEventsFetched, events_created: total.eventsCreated, events_updated: total.eventsUpdated, events_unchanged: total.eventsUnchanged, events_cancelled: total.eventsCancelled, events_marked_deleted: total.eventsMarkedDeleted };
+                const status = failures.length > 0 ? ('partial' as const) : ('success' as const);
+                const trouble = failures.length > 0 ? { code: String(failures[0].status || 'sync_failed'), message: describeCalendarFailures(failures) } : null;
                 const finishedAt = await finish(
-                    { status: 'success', ...counts },
-                    { apple_principal_url: found.principalUrl, apple_calendar_home_url: found.calendarHomeUrl, last_successful_sync_at: clock(), last_error_at: null, last_error_code: null, last_error_message: null }
+                    { status, ...counts, error_code: trouble?.code ?? null, error_message: trouble?.message ?? null },
+                    {
+                        apple_principal_url: found.principalUrl,
+                        apple_calendar_home_url: found.calendarHomeUrl,
+                        // Each calendar has its own time. The account's is when all of them were last read.
+                        ...(trouble ? { last_error_at: clock() } : { last_successful_sync_at: clock(), last_error_at: null }),
+                        last_error_code: trouble?.code ?? null,
+                        last_error_message: trouble?.message ?? null,
+                    }
                 );
                 pruneSyncRunsOccasionally(pool, finishedAt);
-                const next = getAppleCalendarSyncPollPlan({ trigger: 'cron', recentRuns: [{ status: 'success', startedAt: startedAt.toISOString(), finishedAt: finishedAt.toISOString(), ...total }, ...earlier], now: finishedAt });
-                return { skipped: false as const, runId, startedAt: startedAt.toISOString(), finishedAt: finishedAt.toISOString(), status: 'success' as const, calendarsProcessed: enabled.length, ...total, nextPollAt: next.nextPollAt, nextPollInMs: next.nextPollInMs, pollIntervalMs: next.intervalMs, pollReason: next.reason };
+                const next = getAppleCalendarSyncPollPlan({ trigger: 'cron', recentRuns: [{ status, startedAt: startedAt.toISOString(), finishedAt: finishedAt.toISOString(), ...total }, ...earlier], now: finishedAt });
+                return { skipped: false as const, runId, startedAt: startedAt.toISOString(), finishedAt: finishedAt.toISOString(), status, errorCode: trouble?.code ?? null, errorMessage: trouble?.message ?? null, calendarsProcessed: processed, ...total, nextPollAt: next.nextPollAt, nextPollInMs: next.nextPollInMs, pollIntervalMs: next.intervalMs, pollReason: next.reason };
             } catch (error) {
                 const code = String((error as { status?: unknown })?.status || 'sync_failed');
-                const message = String((error as Error)?.message || 'Sync failed');
+                const message = describeRunFailure(error);
                 await finish({ status: 'failed', error_code: code, error_message: message }, { last_error_at: clock(), last_error_code: code, last_error_message: message });
-                throw error;
+                throw Object.assign(new Error(message, { cause: error }), { status: (error as { status?: unknown })?.status });
             }
         } finally {
             await sql`SELECT pg_advisory_unlock(${LOCK_CLASS}, hashtext(${account.id}))`.execute(db);
@@ -616,12 +632,15 @@ export async function runCalendarSync(pool: AppDatabase, input: { accountId?: st
 
 // ---- The log ----
 
-/** Removes the log of runs older than a month in which nothing happened. Returns how many went. */
+/**
+ * Removes the log of runs older than a month in which nothing happened. Returns how many went. A calendar that stays
+ * unreadable makes a `partial` run every few minutes, so those go too; a run that failed altogether is kept.
+ */
 export async function pruneSyncRuns(db: AppDatabase, now: Date = new Date()): Promise<number> {
     const result = await db
         .deleteFrom('calendar_sync_runs')
         .where('started_at', '<', new Date(now.getTime() - SYNC_RUN_LOG_DAYS * DAY_MS).toISOString())
-        .where('status', '=', 'success')
+        .where('status', 'in', ['success', 'partial'])
         .where(sql<boolean>`COALESCE(events_created, 0) + COALESCE(events_updated, 0) + COALESCE(events_cancelled, 0) + COALESCE(events_marked_deleted, 0) = 0`)
         .executeTakeFirst();
     return Number(result.numDeletedRows ?? 0);

@@ -28,6 +28,8 @@ interface SyncStatus {
         lastAttemptedSyncAt?: string;
         lastSuccessfulSyncAt?: string;
         lastErrorAt?: string;
+        /** What Apple's server answered with, as `401` for a password it did not accept. */
+        lastErrorCode?: string;
         lastErrorMessage?: string;
     };
     calendars: SyncCalendarRow[];
@@ -302,6 +304,13 @@ export default function AppleCalendarSyncSettings() {
                 body: 'The server is currently processing Apple calendar changes.',
             };
         }
+        if (status?.account?.lastErrorCode === '401') {
+            return {
+                tone: 'bg-rose-100 text-rose-700',
+                label: 'Apple password needs updating',
+                body: status.account.lastErrorMessage || 'Apple did not accept the app-specific password.',
+            };
+        }
         if (status?.lastRun?.status === 'failed' || status?.account?.lastErrorMessage) {
             return {
                 tone: 'bg-rose-100 text-rose-700',
@@ -337,6 +346,7 @@ export default function AppleCalendarSyncSettings() {
         };
     }, [
         isPending,
+        status?.account?.lastErrorCode,
         status?.account?.lastErrorMessage,
         status?.configured,
         status?.lastRun?.errorMessage,
@@ -486,6 +496,8 @@ export default function AppleCalendarSyncSettings() {
                         clientReceivedMs: Date.now(),
                     });
                 }
+                // Some calendars came in and others could not be read.
+                const trouble: string = (!result?.skipped && result?.errorMessage) || '';
                 setStatus((current) => {
                     if (!current?.account) return current;
                     return {
@@ -494,16 +506,17 @@ export default function AppleCalendarSyncSettings() {
                         account: {
                             ...current.account,
                             lastAttemptedSyncAt: completedAtIso,
-                            lastSuccessfulSyncAt: result?.skipped ? current.account.lastSuccessfulSyncAt : completedAtIso,
-                            lastErrorAt: result?.skipped ? current.account.lastErrorAt : '',
-                            lastErrorMessage: result?.skipped ? current.account.lastErrorMessage : '',
+                            lastSuccessfulSyncAt: result?.skipped || trouble ? current.account.lastSuccessfulSyncAt : completedAtIso,
+                            lastErrorAt: result?.skipped ? current.account.lastErrorAt : trouble ? completedAtIso : '',
+                            lastErrorCode: result?.skipped ? current.account.lastErrorCode : result?.errorCode || '',
+                            lastErrorMessage: result?.skipped ? current.account.lastErrorMessage : trouble,
                         },
                         lastRun: result?.skipped
                             ? current.lastRun
                             : {
                                 ...(current.lastRun || {}),
-                                status: 'success',
-                                errorMessage: '',
+                                status: trouble ? 'partial' : 'success',
+                                errorMessage: trouble,
                                 finishedAt: completedAtIso,
                                 startedAt: completedAtIso,
                             },
@@ -534,7 +547,8 @@ export default function AppleCalendarSyncSettings() {
                         : trigger === 'repair'
                             ? 'Apple Calendar rewrite finished'
                             : 'Apple Calendar sync finished',
-                    description: summary,
+                    description: trouble ? `${summary}. ${trouble}` : summary,
+                    variant: trouble ? 'destructive' : 'default',
                 });
             } catch (error: any) {
                 toast({
@@ -684,14 +698,14 @@ export default function AppleCalendarSyncSettings() {
                                 {status.lastRun.finishedAt ? ` • ${formatDateWithRelative(status.lastRun.finishedAt, referenceNowMs)}` : ''}
                             </p>
                             <p className="mt-1 text-xs text-slate-500">
-                                {status.lastRun.status === 'success' ? 'Finished successfully' : status.lastRun.status || 'Unknown status'}
+                                {status.lastRun.status === 'success' ? 'Finished successfully' : status.lastRun.status === 'partial' ? 'Finished, but not for every calendar' : status.lastRun.status || 'Unknown status'}
                             </p>
                             {status?.account?.lastErrorAt ? (
                                 <p className="mt-1 text-xs text-slate-500">Last error seen {formatDateWithRelative(status.account.lastErrorAt, referenceNowMs)}</p>
                             ) : null}
                         </div>
                     ) : null}
-                    {status?.lastRun?.errorMessage ? (
+                    {status?.lastRun?.errorMessage && status.lastRun.errorMessage !== syncSummary.body ? (
                         <p className="mt-3 text-sm font-medium text-rose-600">{status.lastRun.errorMessage}</p>
                     ) : null}
                     <p className="mt-3 text-xs text-slate-500">
