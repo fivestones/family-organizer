@@ -4,7 +4,7 @@ import { readArrived } from '@family-organizer/data/finance/awaited';
 import { readCurrencyUses, readEnvelopes, readLedger, toEnvelopes } from '@family-organizer/data/finance/reads';
 import { OfflineError, ServerRefusedError } from '@family-organizer/data/powersync/server';
 import type { TestDevice } from '@/test/utils/device';
-import { household, type Household } from '@/test/utils/data-area';
+import { household, realServer, type Household } from '@/test/utils/data-area';
 import { DANA, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
@@ -151,6 +151,60 @@ describe('asking the server about money', () => {
 
         await home.deviceFor(eli, { online: true });
         await expect(requestFinance({ operation: 'archive', envelopeId: savings, transferToEnvelopeId: savings })).rejects.toMatchObject({ status: 403, message: 'Parent access required.' });
+    });
+});
+
+describe('an answer that never came', () => {
+    /** A parent's device whose first answers are lost: the server does what it is asked, and the device never hears. */
+    async function losing(answers: number, how: 'dropped' | 'cut off' | 'broken' = 'dropped') {
+        const real = realServer(() => server, parent);
+        const lost = { left: answers };
+        const device = await home.deviceFor(parent, {
+            server: async (path, init) => {
+                const answer = await real(path, init);
+                if (lost.left <= 0) return answer;
+                lost.left -= 1;
+                if (how === 'dropped') throw new Error('The network went away');
+                return how === 'broken' ? { status: 502, body: { error: 'Bad gateway' } } : { status: 200, body: null };
+            },
+        });
+        return { device, lost };
+    }
+    const holds = async (envelopeId: string) => (await onServer(`SELECT amount FROM envelope_balances WHERE envelope_id = $1`, [envelopeId]))[0]?.amount ?? 0;
+
+    it.each(['dropped', 'cut off', 'broken'] as const)('is asked for again without the money moving twice: %s', async (how) => {
+        const { lost } = await losing(0, how);
+        const savings = await ensureFirstEnvelope(ELI);
+        const deposit = { operation: 'deposit', envelopeId: savings, amount: 5, currency: 'USD' } as const;
+
+        lost.left = 2;
+        await expect(requestFinance({ ...deposit })).rejects.toThrow();
+        await expect(requestFinance({ ...deposit })).rejects.toThrow();
+        const row = await requestFinance<string>({ ...deposit });
+        expect(await holds(savings)).toBe(5);
+        expect(await onServer(`SELECT id FROM allowance_transactions WHERE transaction_type = 'deposit'`)).toEqual([{ id: row }]);
+
+        // It has been answered. Asked for once more, it is a second deposit of the same amount.
+        await requestFinance({ ...deposit });
+        expect(await holds(savings)).toBe(10);
+    });
+
+    it('is not taken for the answer to a different change', async () => {
+        const { lost } = await losing(0);
+        const savings = await ensureFirstEnvelope(ELI);
+        lost.left = 1;
+        await expect(requestFinance({ operation: 'deposit', envelopeId: savings, amount: 5, currency: 'USD' })).rejects.toBeInstanceOf(OfflineError);
+        await requestFinance({ operation: 'deposit', envelopeId: savings, amount: 6, currency: 'USD' });
+        expect(await holds(savings)).toBe(11);
+    });
+
+    it('is counted once when it was asked for twice in one breath', async () => {
+        await losing(0);
+        const savings = await ensureFirstEnvelope(ELI);
+        const deposit = { operation: 'deposit', envelopeId: savings, amount: 5, currency: 'USD' } as const;
+        const [one, other] = await Promise.all([requestFinance(deposit), requestFinance(deposit)]);
+        expect(one).toBe(other);
+        expect(await holds(savings)).toBe(5);
     });
 });
 

@@ -32,10 +32,18 @@ export interface AllowanceScheduleInput {
     delayDays: number;
 }
 
+/**
+ * The id a request to move money is asked under. Asked again under the same one, because the answer never came, it is
+ * answered as the first time and nothing more is done. `requestFinance` gives it.
+ */
+interface AskedOnce {
+    requestId?: string;
+}
+
 export type FinanceRequest =
     /** A member's first envelope. Answers with the one they have, if they have one. */
     | { operation: 'create-initial'; familyMemberId: string }
-    | {
+    | (AskedOnce & {
           operation: 'create-envelope';
           familyMemberId: string;
           name: string;
@@ -43,15 +51,15 @@ export type FinanceRequest =
           isDefault: boolean;
           goalAmount?: number | null;
           goalCurrency?: string | null;
-      }
-    | { operation: 'deposit'; envelopeId: string; amount: number; currency: string; description?: string }
-    | { operation: 'withdraw'; envelopeId: string; amount: number; currency: string; description?: string }
+      })
+    | (AskedOnce & { operation: 'deposit'; envelopeId: string; amount: number; currency: string; description?: string })
+    | (AskedOnce & { operation: 'withdraw'; envelopeId: string; amount: number; currency: string; description?: string })
     /** Between two envelopes of one member. */
-    | { operation: 'transfer'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string }
+    | (AskedOnce & { operation: 'transfer'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string })
     /** To an envelope of anyone's. */
-    | { operation: 'transfer-person'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string; description?: string }
+    | (AskedOnce & { operation: 'transfer-person'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string; description?: string })
     /** Everything in the envelope moves to another of the same member's, and the envelope is put away. */
-    | { operation: 'archive'; envelopeId: string; transferToEnvelopeId: string; newDefaultEnvelopeId?: string | null }
+    | (AskedOnce & { operation: 'archive'; envelopeId: string; transferToEnvelopeId: string; newDefaultEnvelopeId?: string | null })
     /** Settles a member's periods together, or none of them. Sent again with the same `requestId`, it is answered as before. */
     | { operation: 'allowance-settle'; memberId: string; requestId: string; periods: AllowanceSettlementPeriod[] }
     /** Records that a deposit already paid a fixed reward, so that no settlement pays it again. */

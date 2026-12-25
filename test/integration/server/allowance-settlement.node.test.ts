@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AllowanceSettlementPeriod, AllowanceSettlementResult, FinanceRequest } from '@family-organizer/data/finance/types';
 import type { Principal } from '@family-organizer/data';
@@ -43,7 +44,7 @@ beforeEach(async () => {
 });
 afterEach(() => database.close());
 
-const ask = <Result = unknown>(principal: Principal, request: FinanceRequest, at = TUESDAY_AFTER) => executeFinanceRequest(database.db, principal, request, at) as Promise<Result>;
+const ask = <Result = unknown>(principal: Principal, request: FinanceRequest, at = TUESDAY_AFTER) => executeFinanceRequest(database.db, principal, { requestId: randomUUID(), ...request } as FinanceRequest, at) as Promise<Result>;
 const rows = async <T = Record<string, any>>(text: string, params: unknown[] = []) => (await database.sql.query<T>(text, params as any[])).rows;
 
 async function done(choreId: string, by: string, day: string, at = `${day}T08:00:00.000Z`): Promise<string> {
@@ -177,6 +178,19 @@ describe('settling a period', () => {
         await settle([{ basis: 0, expected: { GBP: -0.63 }, confirmDebit: true }]);
         expect(await holds(ELI)).toEqual({ GBP: 0.75 });
         expect((await ledgerOf(ELI)).at(-1)).toMatchObject({ type: 'allowance-withdrawal', amount: -0.63, description: 'Allowance correction for period ending 2026-11-08' });
+    });
+
+    it('pays into an envelope that owes money, and only refuses to put it further into debt', async () => {
+        await elisWeek();
+        const envelope = await ask<string>(PARENT, { operation: 'create-initial', familyMemberId: ELI });
+        // A debt brought over from the old app, bigger than the week's pay.
+        await database.sql.query(`INSERT INTO allowance_transactions (id, envelope_id, transaction_type, amount, currency, description, created_at) VALUES ($1, $2, 'withdrawal', -10, 'GBP', 'Before the move', now())`, [id(830), envelope]);
+        await database.sql.query(`INSERT INTO envelope_balances (envelope_id, currency, amount) VALUES ($1, 'GBP', -10)`, [envelope]);
+        await settle([{ expected: { GBP: 6.38 } }]);
+        expect(await holds(ELI)).toEqual({ GBP: -3.62 });
+
+        await database.sql.query(`UPDATE chore_completions SET completed_at = NULL WHERE chore_id = $1 AND date_due = '2026-11-08'`, [CAT]);
+        await refused(() => settle([{ basis: 0, expected: { GBP: -0.63 }, confirmDebit: true }]), 400, 'Insufficient funds. Available: -3.62 GBP.');
     });
 
     it("keeps a parent's own amount, and puts it right afterwards by the change in the work alone", async () => {

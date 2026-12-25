@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { sql, type Transaction } from 'kysely';
 import type { AllowanceSettlementResult, AllowanceVersionResult, FinanceRequest, FinanceResult, ReconcileResult } from '@family-organizer/data/finance/types';
 import { allowanceRule, upForGrabsClaims } from '@family-organizer/data/chores/allowance';
@@ -106,6 +106,11 @@ function actorOf(principal: Principal): Actor {
 
 function mustBeParent(actor: Actor) {
     if (!actor.isParent) throw new FinanceError('Parent access required.', 403);
+}
+
+/** A deposit is money from outside, such as a birthday gift, and a parent is who says that it has come in. */
+function mayDeposit(actor: Actor) {
+    if (!actor.isParent) throw new FinanceError('Only a parent can deposit money.', 403);
 }
 
 function mustActFor(actor: Actor, memberId: string) {
@@ -356,6 +361,7 @@ async function createNamed(trx: Trx, actor: Actor, at: Date, request: Extract<Fi
 
 async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'deposit' | 'withdraw' }>): Promise<string> {
     const isDeposit = request.operation === 'deposit';
+    if (isDeposit) mayDeposit(actor);
     const envelopeId = id(request.envelopeId, 'Envelope ID');
     const asked = positive(request.amount, isDeposit ? 'Deposit' : 'Withdrawal');
     const currency = currencyCode(request.currency);
@@ -695,7 +701,8 @@ async function settleAllowance(trx: Trx, actor: Actor, at: Date, request: Extrac
         }
         for (const [currency, total] of Object.entries(moving)) {
             const held = await balanceOf(trx, envelope.id, currency);
-            if (held + total < -TOLERANCE) throw new FinanceError(`Insufficient funds. Available: ${held} ${currency}.`);
+            // Being paid always helps, even where it does not clear a debt. Only taking back needs the money to be there.
+            if (total < 0 && held + total < -TOLERANCE) throw new FinanceError(`Insufficient funds. Available: ${held} ${currency}.`);
         }
     }
 
@@ -1024,6 +1031,42 @@ function carryOut(trx: Trx, actor: Actor, at: Date, request: FinanceRequest): Pr
     }
 }
 
+/** What would be done twice if it were asked twice. The other requests know a repeat by themselves, or change nothing. */
+const ONCE: ReadonlySet<string> = new Set(['create-envelope', 'deposit', 'withdraw', 'transfer', 'transfer-person', 'archive']);
+
+/** What a request asks for, in whatever order its details came, apart from the id it was asked under. */
+function fingerprintOf(request: FinanceRequest): string {
+    const details = Object.entries(request)
+        .filter(([name, value]) => name !== 'requestId' && value !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : 1));
+    return createHash('sha256').update(JSON.stringify(details)).digest('hex');
+}
+
+/**
+ * Carries a request out the first time it is asked, and answers a repeat as it answered then. The id is put on record
+ * in the same transaction as the money, so either both are there or neither is, and of two that arrive together the
+ * second waits here for the first.
+ */
+async function carryOutOnce(trx: Trx, actor: Actor, at: Date, request: FinanceRequest): Promise<FinanceResult> {
+    if (!ONCE.has(request.operation)) return carryOut(trx, actor, at, request);
+    const requestId = id((request as { requestId?: string }).requestId, 'Request ID');
+    const fingerprint = fingerprintOf(request);
+    const isFirst = await trx
+        .insertInto('finance_requests')
+        .values({ request_id: requestId, asked_by: actor.memberId, fingerprint, received_at: at })
+        .onConflict((conflict) => conflict.column('request_id').doNothing())
+        .returning('request_id')
+        .executeTakeFirst();
+    if (!isFirst) {
+        const earlier = await trx.selectFrom('finance_requests').selectAll().where('request_id', '=', requestId).executeTakeFirstOrThrow();
+        if (earlier.asked_by !== actor.memberId || earlier.fingerprint !== fingerprint) throw new FinanceError('That request was already used for a different change. Try again.', 409, 'request_reused');
+        return earlier.result as FinanceResult;
+    }
+    const result = await carryOut(trx, actor, at, request);
+    await trx.updateTable('finance_requests').set({ result: jsonb(result) }).where('request_id', '=', requestId).execute();
+    return result;
+}
+
 /** Postgres stopped one of two transactions that were waiting on each other. Nothing was written; it can be run again. */
 const stoppedToLetAnotherThrough = (error: unknown) =>
     typeof error === 'object' && error !== null && 'code' in error && ['40P01', '40001'].includes(String((error as { code: unknown }).code));
@@ -1040,7 +1083,7 @@ export async function executeFinanceRequest(db: AppDatabase, principal: Principa
 
     for (let attempt = 1; ; attempt += 1) {
         try {
-            return await db.transaction().execute((trx) => carryOut(trx, actor, now, request));
+            return await db.transaction().execute((trx) => carryOutOnce(trx, actor, now, request));
         } catch (error) {
             if (attempt >= 3 || !stoppedToLetAnotherThrough(error)) throw error;
         }

@@ -710,6 +710,8 @@ From cutover:
 | Envelopes | Change the name, description and goal, and choose which is the default — a parent for anyone, a kid for their own | Create, archive |
 | Balances | Read | Write, in the same transaction as the ledger row |
 
+**One request is carried out once** (December 25, 2026). A deposit, a withdrawal, a transfer, and making or archiving an envelope each carry an id the device gives them. The server records the id with its answer in `finance_requests`, in the same transaction as the money, and answers a repeat as it did the first time. The device keeps the id while the same change goes unanswered, for up to ten minutes, so a second tap after a lost answer is the same request. A deposit is money from outside the app, and only a parent can make one, as every screen already had it. A payment into an envelope that is below zero is always taken.
+
 Four places in the app write these from a device today, and each moves:
 
 - **A new member's first envelope** is created with the member, in `FamilyMembersList`. The device still creates the member. The envelope is made by the server's existing `create-initial` operation, which the form calls once the member has uploaded, and which the allowance page already calls for any member who has none.

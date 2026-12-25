@@ -888,6 +888,15 @@ export interface PinTriesTable {
     blocked_until: Instant | null;
 }
 
+/** What was answered to a request to move money, so that one asked again is not carried out again. */
+export interface FinanceRequestsTable {
+    request_id: string;
+    asked_by: string;
+    fingerprint: string;
+    result: Json;
+    received_at: Instant;
+}
+
 export interface SyncUploadsTable {
     upload_id: string;
     session_id: string | null;
@@ -982,6 +991,7 @@ export interface Database {
     installation: InstallationTable;
     auth_sessions: AuthSessionsTable;
     pin_tries: PinTriesTable;
+    finance_requests: FinanceRequestsTable;
     sync_uploads: SyncUploadsTable;
     write_refusals: WriteRefusalsTable;
     maintenance_runs: MaintenanceRunsTable;
@@ -1190,6 +1200,7 @@ export const DATABASE_COLUMNS = {
         expires_at: true, drain_until: true, ended_at: true,
     },
     pin_tries: { family_member_id: true, count: true, last_try_at: true, blocked_until: true },
+    finance_requests: { request_id: true, asked_by: true, fingerprint: true, result: true, received_at: true },
     sync_uploads: { upload_id: true, session_id: true, principal: true, mutation: true, outcome: true, received_at: true },
     write_refusals: {
         id: true, family_member_id: true, principal_type: true, mutation: true, reason: true, table_name: true, row_id: true, refused_at: true,

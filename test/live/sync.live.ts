@@ -598,7 +598,8 @@ describe('two parents who each make the other a child', () => {
 
 describe('money asked for by several at the same moment', () => {
     const parent = { type: 'parent' as const, familyMemberId: DANA };
-    const ask = (request: Parameters<typeof executeFinanceRequest>[2]) => executeFinanceRequest(db, parent, request);
+    type Request = Parameters<typeof executeFinanceRequest>[2];
+    const ask = (request: Request) => executeFinanceRequest(db, parent, { requestId: crypto.randomUUID(), ...request } as Request);
     /** Whether each went through. One that did not must have been turned down for a reason, never broken. */
     const settled = async (requests: Promise<unknown>[]) =>
         (await Promise.allSettled(requests)).map((result) => {
@@ -619,6 +620,18 @@ describe('money asked for by several at the same moment', () => {
         expect(went.filter(Boolean)).toHaveLength(10);
         expect(await held(savings)).toBe(0);
         expect(await serverRows(`SELECT count(*)::int AS n FROM allowance_transactions WHERE transaction_type = 'withdrawal'`)).toEqual([{ n: 10 }]);
+        await everyBalanceMatchesItsLedger();
+    });
+
+    it('moves money once for one request, however many times it arrives at the same moment', async () => {
+        const savings = (await ask({ operation: 'create-initial', familyMemberId: ELI })) as string;
+        const deposit = { operation: 'deposit', requestId: crypto.randomUUID(), envelopeId: savings, amount: 10, currency: 'USD' } as const;
+
+        const answers = await Promise.all(Array.from({ length: 10 }, () => ask(deposit)));
+
+        expect(new Set(answers).size).toBe(1);
+        expect(await held(savings)).toBe(10);
+        expect(await serverRows(`SELECT count(*)::int AS n FROM allowance_transactions WHERE transaction_type = 'deposit'`)).toEqual([{ n: 1 }]);
         await everyBalanceMatchesItsLedger();
     });
 

@@ -2,7 +2,8 @@ import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
 import { readRow, updateRow } from '../powersync/rows';
-import { askServer, waitUntilSent } from '../powersync/server';
+import type { Device } from '../powersync/device';
+import { askServer, OfflineError, ServerRefusedError, waitUntilSent } from '../powersync/server';
 import { first, sqlFor } from '../powersync/sql';
 import { awaitBalances } from './awaited';
 import type { ExchangeRate, FinanceRequest, FinanceResult } from './types';
@@ -10,10 +11,40 @@ import type { ExchangeRate, FinanceRequest, FinanceResult } from './types';
 // Money is changed by asking the server, as the signed-in person. It needs a connection; what it changes arrives
 // on this device, and every other, by sync.
 
+// A request whose answer never came may have been carried out all the same. Whoever made it sees that it failed and
+// asks again, meaning the one change they meant before. So a request with the same details keeps the id of the one that
+// was not answered, and the server knows it for the same one. This is kept here and not by each form, so it holds when
+// a form is closed and opened again. After a while the same details are taken to be a new wish.
+const UNANSWERED_MS = 10 * 60_000;
+const unanswered = new WeakMap<Device, Map<string, { requestId: string; askedAt: number }>>();
+
+/** The request with the id it is to be asked under, and what to do once the server has said yes or no. */
+function identify(device: Device, request: FinanceRequest): { body: FinanceRequest; answered: () => void } {
+    const held = unanswered.get(device) ?? new Map<string, { requestId: string; askedAt: number }>();
+    unanswered.set(device, held);
+    const now = device.now().getTime();
+    for (const [details, asked] of Array.from(held)) if (now - asked.askedAt > UNANSWERED_MS) held.delete(details);
+    const details = JSON.stringify(Object.entries(request).filter(([, value]) => value !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const requestId = held.get(details)?.requestId ?? device.createId();
+    held.set(details, { requestId, askedAt: now });
+    return { body: { requestId, ...request } as FinanceRequest, answered: () => void held.delete(details) };
+}
+
 /** Asks the server to carry out one change to money. Rejects with its reason when it will not, or when it cannot be reached. */
 export async function requestFinance<Result extends FinanceResult = FinanceResult>(request: FinanceRequest): Promise<Result> {
     const device = currentDevice();
-    const answer = await askServer<{ result: Result }>(device, '/api/finance/mutations', { method: 'POST', body: request });
+    const { body, answered } = identify(device, request);
+    let answer: { result: Result } | null;
+    try {
+        answer = await askServer<{ result: Result } | null>(device, '/api/finance/mutations', { method: 'POST', body });
+    } catch (error) {
+        // The server said no, so nothing was done. Anything else, a fault of its own included, leaves it unknown.
+        if (error instanceof ServerRefusedError && error.status < 500) answered();
+        throw error;
+    }
+    // Cut off on its way back.
+    if (!answer || !('result' in answer)) throw new OfflineError();
+    answered();
     awaitBalances(device, request, answer.result);
     return answer.result;
 }

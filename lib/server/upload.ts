@@ -44,9 +44,10 @@ export interface UploadResult {
 export const UPLOAD_RECORD_DAYS = 90;
 const DAY_MS = 86_400_000;
 
-/** Removes the records of uploads too old to be retried. Returns how many went. */
+/** Removes the records of uploads, and of requests to move money, too old to be sent again. Returns how many uploads went. */
 export async function pruneUploads(db: AppDatabase, now: Date = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - UPLOAD_RECORD_DAYS * DAY_MS).toISOString();
+    await db.deleteFrom('finance_requests').where('received_at', '<', cutoff).execute();
     const result = await db.deleteFrom('sync_uploads').where('received_at', '<', cutoff).executeTakeFirst();
     return Number(result.numDeletedRows ?? 0);
 }

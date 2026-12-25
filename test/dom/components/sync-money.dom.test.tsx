@@ -119,7 +119,7 @@ describe('the deposit form', () => {
         await user.type(screen.getByLabelText('Amount'), '25');
         await pick(user, 'Into', 'Clothes');
         await user.click(screen.getByRole('button', { name: 'Deposit Funds' }));
-        await waitFor(() => expect(asked).toEqual([{ operation: 'deposit', envelopeId: CLOTHES, amount: 25, currency: 'GBP', description: 'Deposit to Eli' }]));
+        await waitFor(() => expect(asked).toEqual([{ requestId: expect.any(String), operation: 'deposit', envelopeId: CLOTHES, amount: 25, currency: 'GBP', description: 'Deposit to Eli' }]));
         await waitFor(() => expect(screen.getByLabelText('Into')).toHaveTextContent('Spend (default)'));
         expect(screen.getByLabelText('Amount')).toHaveValue(null);
     });
@@ -173,7 +173,7 @@ describe('taking money out', () => {
         expect(reason(dialog)).toBe('Choose where it goes');
         await pick(user, 'To', /Save/);
         await user.click(within(dialog).getByRole('button', { name: 'Confirm Transfer' }));
-        await waitFor(() => expect(asked).toEqual([{ operation: 'transfer', sourceEnvelopeId: SPEND, destinationEnvelopeId: SAVE, amount: 4, currency: 'GBP' }]));
+        await waitFor(() => expect(asked).toEqual([{ requestId: expect.any(String), operation: 'transfer', sourceEnvelopeId: SPEND, destinationEnvelopeId: SAVE, amount: 4, currency: 'GBP' }]));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
         await user.click(screen.getByRole('button', { name: 'Transfer funds from Clothes envelope' }));

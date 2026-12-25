@@ -1,10 +1,11 @@
+import { randomUUID } from 'crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FinanceRequest } from '@family-organizer/data/finance/types';
 import type { Principal } from '@family-organizer/data';
 import { POST } from '@/app/api/finance/mutations/route';
 import { executeFinanceRequest, FinanceError } from '@/lib/server/finance';
 import { createSession, drainSession } from '@/lib/server/sessions';
-import { applyUpload } from '@/lib/server/upload';
+import { applyUpload, pruneUploads } from '@/lib/server/upload';
 import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
@@ -25,7 +26,8 @@ beforeEach(async () => {
 });
 afterEach(() => database.close());
 
-const ask = (principal: Principal, request: FinanceRequest) => executeFinanceRequest(database.db, principal, request, NOW);
+/** Asks as a device does: under an id of its own, unless the test gives one. */
+const ask = (principal: Principal, request: FinanceRequest) => executeFinanceRequest(database.db, principal, { requestId: randomUUID(), ...request } as FinanceRequest, NOW);
 const rows = async <T = Record<string, any>>(text: string, params: unknown[] = []) => (await database.sql.query<T>(text, params as any[])).rows;
 
 /** What an envelope holds, by currency. */
@@ -163,11 +165,15 @@ describe('money in and out', () => {
         await deposit(savings, 5);
         await ask(PARENT, { operation: 'archive', envelopeId: spending, transferToEnvelopeId: savings });
 
-        await refused(FAY_HERSELF, { operation: 'deposit', envelopeId: savings, amount: 1, currency: 'USD' }, 403);
-        await refused(FAY_HERSELF, { operation: 'withdraw', envelopeId: savings, amount: 1, currency: 'USD' }, 403);
+        await refused(FAY_HERSELF, { operation: 'withdraw', envelopeId: savings, amount: 1, currency: 'USD' }, 403, 'You can only change your own envelopes.');
         await refused(SHARED, { operation: 'deposit', envelopeId: savings, amount: 1, currency: 'USD' }, 403);
         await refused(PARENT, { operation: 'deposit', envelopeId: spending, amount: 1, currency: 'USD' }, 404, 'Active envelope not found.');
         await refused(PARENT, { operation: 'deposit', envelopeId: id(999), amount: 1, currency: 'USD' }, 404);
+    });
+
+    it('comes in from outside only when a parent says it has', async () => {
+        const [elis, fays] = [await firstEnvelope(ELI), await firstEnvelope(FAY)];
+        for (const envelopeId of [elis, fays]) await refused(ELI_HIMSELF, { operation: 'deposit', envelopeId, amount: 1, currency: 'USD' }, 403, 'Only a parent can deposit money.');
     });
 
     it('stops while writes are frozen', async () => {
@@ -368,6 +374,74 @@ describe('a balance and its ledger', () => {
     });
 });
 
+describe('a request asked again', () => {
+    /** Asks for one thing three times under one id, and expects the first answer each time with nothing more written. */
+    async function askedThrice(principal: Principal, request: FinanceRequest) {
+        const once = { requestId: randomUUID(), ...request } as FinanceRequest;
+        const first = await ask(principal, once);
+        const after = await everything();
+        expect(await ask(principal, once)).toEqual(first);
+        // The details may come in another order. They are the same details.
+        expect(await ask(principal, Object.fromEntries(Object.entries(once).reverse()) as unknown as FinanceRequest)).toEqual(first);
+        expect(await everything()).toEqual(after);
+        return first;
+    }
+
+    it('is answered as it was the first time, whatever it asked for, and nothing is done twice', async () => {
+        const [savings, fays] = [await firstEnvelope(ELI), await firstEnvelope(FAY)];
+        const spending = (await askedThrice(PARENT, { operation: 'create-envelope', familyMemberId: ELI, name: 'Spending', isDefault: false })) as string;
+        await askedThrice(PARENT, { operation: 'deposit', envelopeId: savings, amount: 20, currency: 'USD' });
+        await askedThrice(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 1, currency: 'USD' });
+        await askedThrice(ELI_HIMSELF, { operation: 'transfer', sourceEnvelopeId: savings, destinationEnvelopeId: spending, amount: 2, currency: 'USD' });
+        await askedThrice(ELI_HIMSELF, { operation: 'transfer-person', sourceEnvelopeId: savings, destinationEnvelopeId: fays, amount: 3, currency: 'USD' });
+        expect([await holds(savings), await holds(spending), await holds(fays)]).toEqual([{ USD: 14 }, { USD: 2 }, { USD: 3 }]);
+
+        // The envelope is gone after the first. The repeat still says that it worked.
+        expect(await askedThrice(PARENT, { operation: 'archive', envelopeId: spending, transferToEnvelopeId: savings })).toBeNull();
+        expect(await holds(savings)).toEqual({ USD: 16 });
+    });
+
+    it('is counted again when it is another request, though it asks for the same', async () => {
+        const savings = await firstEnvelope(ELI);
+        await deposit(savings, 5);
+        await deposit(savings, 5);
+        expect(await holds(savings)).toEqual({ USD: 10 });
+    });
+
+    it('is refused when its id was used for something else or by someone else, or when it has none', async () => {
+        const [elis, fays] = [await firstEnvelope(ELI), await firstEnvelope(FAY)];
+        await deposit(elis, 5);
+        const requestId = randomUUID();
+        const request = { operation: 'withdraw', requestId, envelopeId: elis, amount: 1, currency: 'USD' } as const;
+        await ask(ELI_HIMSELF, request);
+
+        await refused(ELI_HIMSELF, { ...request, amount: 2 }, 409, 'already used for a different change');
+        await refused(PARENT, { ...request, envelopeId: fays }, 409, 'already used for a different change');
+        await refused(PARENT, request, 409, 'already used for a different change');
+        await refused(PARENT, { ...request, requestId: undefined }, 400, 'Request ID is required.');
+        await refused(PARENT, { ...request, requestId: 'again' }, 400, 'Request ID is not an id.');
+    });
+
+    it('can be carried out later if it was turned down before', async () => {
+        const savings = await firstEnvelope(ELI);
+        const request = { operation: 'withdraw', requestId: randomUUID(), envelopeId: savings, amount: 5, currency: 'USD' } as const;
+        await refused(ELI_HIMSELF, request, 400, 'Insufficient USD funds');
+        await deposit(savings, 8);
+        await ask(ELI_HIMSELF, request);
+        expect(await holds(savings)).toEqual({ USD: 3 });
+    });
+
+    it('is forgotten once it is too old to be asked again', async () => {
+        const savings = await firstEnvelope(ELI);
+        await deposit(savings, 5);
+        const kept = () => rows(`SELECT count(*)::integer AS n FROM finance_requests`);
+        await pruneUploads(database.db, new Date(NOW.getTime() + 89 * 86_400_000));
+        expect(await kept()).toEqual([{ n: 1 }]);
+        await pruneUploads(database.db, new Date(NOW.getTime() + 91 * 86_400_000));
+        expect(await kept()).toEqual([{ n: 0 }]);
+    });
+});
+
 describe('the route', () => {
     const post = (sessionToken: string, body: unknown) => POST(deviceRequest('/api/finance/mutations', { sessionToken, body }));
 
@@ -380,7 +454,7 @@ describe('the route', () => {
         const { result: savings } = await created.json();
         expect(await defaultOf(ELI)).toBe(savings);
 
-        const refusedResponse = await post(kid.token, { operation: 'deposit', envelopeId: savings, amount: 5, currency: 'USD' });
+        const refusedResponse = await post(kid.token, { operation: 'withdraw', requestId: id(1), envelopeId: savings, amount: 5, currency: 'USD' });
         expect(refusedResponse.status).toBe(403);
         expect(await refusedResponse.json()).toEqual({ error: 'You can only change your own envelopes.', code: 'finance_refused' });
         expect(await holds(savings)).toEqual({});
