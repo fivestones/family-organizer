@@ -26,7 +26,7 @@ export default function RetiredDashboardsPage() {
                 {view === 'personal-widgets' ? (
                     <label className="ml-2 inline-flex items-center gap-1">
                         <input type="checkbox" checked={showAllWidgets} onChange={(event) => setShowAllWidgets(event.target.checked)} />
-                        Show all nine widgets (unticked: as each person&apos;s Settings panel says)
+                        Show all nine widgets (unchecked: as each person&apos;s Settings panel says)
                     </label>
                 ) : null}
             </div>

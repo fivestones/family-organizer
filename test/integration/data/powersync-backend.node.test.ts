@@ -104,7 +104,7 @@ describe('completing a chore', () => {
         expect(await device.takeUploads()).toEqual([]);
     });
 
-    it('records who pressed the button when a parent ticks a kid\'s chore', async () => {
+    it('records who pressed the button when a parent checks off a kid\'s chore', async () => {
         const device = await deviceFor(parent);
         await chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
 
@@ -146,7 +146,7 @@ describe('completing a chore', () => {
     });
 });
 
-describe('un-ticking a chore', () => {
+describe('unchecking a chore', () => {
     it('clears it, writes history, and sends only what changed', async () => {
         const device = await deviceFor(eli);
         const done = await chores(device).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
@@ -200,7 +200,7 @@ describe('a chore that is up for grabs', () => {
         expect(await onServer(`SELECT family_member_id, mutation, reason FROM write_refusals`)).toEqual([{ family_member_id: FAY, mutation: 'completeChore', reason: 'already_claimed' }]);
     });
 
-    it('can be taken by someone else once it has been un-ticked', async () => {
+    it('can be taken by someone else once it has been unchecked', async () => {
         const eliDevice = await deviceFor(eli);
         const { completionId } = (await chores(eliDevice).completeChore({ choreId: LAUNDRY, memberId: ELI, day: DAY })) as { completionId: string };
         await chores(eliDevice).reopenChore({ choreId: LAUNDRY, memberId: ELI, day: DAY });

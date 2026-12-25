@@ -12,7 +12,7 @@ interface RoutineDayRowsProps {
     canRun: boolean;
     /** Whether more than one person is in view, so each step names who it is for. */
     showMembers: boolean;
-    /** Tick a step for one person. Omitted when this session may not change the date in view. */
+    /** Check off a step for one person. Omitted when this session may not change the date in view. */
     onToggleStep?: (choreId: string, memberId: string) => void;
 }
 

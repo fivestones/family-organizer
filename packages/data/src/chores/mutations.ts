@@ -21,7 +21,7 @@ export function completeChore(input: ChoreCompletionInput): Promise<ChoreComplet
     return getDataBackend().chores.completeChore(checked(input));
 }
 
-/** Un-ticks a chore someone had marked done. */
+/** Unchecks a chore someone had marked done. */
 export function reopenChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult> {
     return getDataBackend().chores.reopenChore(checked(input));
 }

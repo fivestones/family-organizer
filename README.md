@@ -239,10 +239,14 @@ For self-hosted or local Instant development, you can also set `NEXT_PUBLIC_INST
 ## Testing
 
 ```bash
+npm run lint
+npm run typecheck        # the web app and the phone app
 npm test
 npm run test:e2e
 npm run test:all
 ```
+
+GitHub runs the first three, and a production build, on every push to `main` and every pull request. Each night that something has changed, it also tests the app on PowerSync against a real sync service, in three browsers.
 
 ## Apple Calendar Sync Setup
 

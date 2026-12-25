@@ -52,7 +52,7 @@ describe('RoutineDayRows', () => {
         expect(within(row).queryByText('Brush teeth')).not.toBeInTheDocument();
     });
 
-    it('opens to the steps and ticks one for a person', () => {
+    it('opens to the steps and checks off one for a person', () => {
         const onToggleStep = vi.fn();
         render(<RoutineDayRows routines={[makeRoutine()]} canRun showMembers={false} onToggleStep={onToggleStep} />);
         fireEvent.click(screen.getByRole('button', { name: /Morning Routine/ }));

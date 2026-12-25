@@ -9,7 +9,7 @@ import type { AllowanceScheduleInput, AllowanceSettlementPeriod, AllowanceSettle
 
 /**
  * Settles one member's periods, together or not at all. Whatever this device has changed is sent first, so that
- * the server works from the same ticks the page showed. Sent again with the same `requestId` after an answer that
+ * the server works from the same checkoffs the page showed. Sent again with the same `requestId` after an answer that
  * never came, it is answered as before and nothing is paid twice.
  */
 export async function settleAllowance(memberId: string, requestId: string, periods: AllowanceSettlementPeriod[]): Promise<AllowanceSettlementResult> {

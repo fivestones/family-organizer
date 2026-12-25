@@ -68,7 +68,7 @@ async function deleteTaskWithItsRows(device: Device, writer: Writer, taskId: str
 
 /**
  * Saves a series and its tasks as the editor holds them: tasks added, changed, moved under a new heading, or gone.
- * Only the structure is written; where each task stands is left alone, so a save never undoes a tick made on
+ * Only the structure is written; where each task stands is left alone, so a save never undoes a checkoff made on
  * another device meanwhile. With a chore that repeats, the day the series was planned to end is set the first time
  * there are sittings, and moved when their number changes.
  *

@@ -165,7 +165,7 @@ describe('chore completions', () => {
     it('are recorded by a kid for anyone, naming the kid whenever it is someone else\'s, and unpaid', () => {
         expect(forEveryone(put(ELI))).toEqual({ parent: 'insert', eli: 'insert', fay: 'not_yours', sharedKid: 'insert' });
         expect(decide(eli, put(ELI, { marked_by: ELI }))).toBe('insert');
-        // Fay ticks her brother's chore for him: it is his, and she is on it.
+        // Fay checks off her brother's chore for him: it is his, and she is on it.
         expect(decide(fay, put(ELI, { marked_by: FAY }))).toBe('insert');
         // But nobody records one as made by someone else.
         expect(decide(eli, put(ELI, { marked_by: DANA }))).toBe('not_yours');
@@ -178,10 +178,10 @@ describe('chore completions', () => {
         expect(decide(parent, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
     });
 
-    it('are un-ticked and re-ticked by any kid, who is named on someone else\'s', () => {
-        const untick: DeviceOperation = { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } };
-        expect(forEveryone(untick, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
-        expect(decide(fay, { ...untick, data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
+    it('are unchecked and checked off again by any kid, who is named on someone else\'s', () => {
+        const uncheck: DeviceOperation = { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } };
+        expect(forEveryone(uncheck, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
+        expect(decide(fay, { ...uncheck, data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
         // Eli checks his own off again after his sister had unchecked it. His device may not have known, and so says
         // nothing of a name; the row stops naming her either way, and never takes hers for his.
         const again = judge(eli, checked({ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }), completion(ELI, { completed_at: null, marked_by: FAY }));

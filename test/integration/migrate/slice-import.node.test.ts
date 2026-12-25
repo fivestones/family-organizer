@@ -65,7 +65,7 @@ function base(): Rows {
             { id: id(90), familyMemberId: BEN, date: '2026-01-05', routineId: id(80), status: 'stopped', currentChoreId: null, skippedChoreIds: [PIANO], startedAt: '2026-01-05T15:00:00.000Z', stepStartedAt: null, stepExtensionSecs: 30, stepExtensionCount: 1, lastInteractionAt: '2026-01-05T15:20:00.000Z', stoppedAt: '2026-01-05T15:30:00.000Z', stoppedReason: 'finished' },
         ],
         historyEvents: [
-            // Ada ticked the dishes; a calendar sync, which nobody did; and Ada ticking Ben's piano for him.
+            // Ada checked off the dishes; a calendar sync, which nobody did; and Ada checking off Ben's piano for him.
             { id: id(60), occurredAt: '2026-01-04T19:05:00.000Z', domain: 'chores', actionType: 'chore_marked_done', summary: 'Completed "Dishes"', source: 'manual', actorFamilyMemberId: ADA, choreId: DISHES, scheduledForDate: '2026-01-04', metadata: { choreTitle: 'Dishes', completed: true, dateDue: '2026-01-04' }, restoreTiming: null },
             { id: id(61), occurredAt: '2026-01-05T02:00:00.000Z', domain: 'calendar', actionType: 'calendar_event_updated', summary: 'Updated "Dentist"', source: 'apple_sync', actorFamilyMemberId: null, calendarItemId: id(70), metadata: {} },
             { id: id(62), occurredAt: '2026-01-05T16:00:00.000Z', domain: 'chores', actionType: 'chore_marked_done', summary: 'Completed "Piano"', source: 'manual', actorFamilyMemberId: ADA, choreId: PIANO, scheduledForDate: '2026-01-05', metadata: { choreTitle: 'Piano' } },
@@ -246,7 +246,7 @@ function withTaskSeries(rows: Rows): Rows {
         tasks: [
             { id: id(131), text: 'Read chapter 1', order: 0, indentationLevel: 0, isDayBreak: false, isCompleted: true, workflowState: 'done', lastActiveState: 'in_progress', childTasksComplete: true, completedAt: '2026-01-05T10:00:00.000Z', completedOnDate: '2026-01-05', deferredUntilDate: null, notedUntilDate: null, isNotedIndefinitely: null, updatedAt: '2026-01-05T10:00:00.000Z', attachments: [id(140)], prerequisites: [] },
             { id: id(132), text: 'Exercises', notes: 'Show your working.', order: 1, indentationLevel: 0, isDayBreak: false, isCompleted: false, workflowState: 'needs_review', lastActiveState: 'in_progress', childTasksComplete: false, specificTime: '16:30', completedAt: null, completedOnDate: null, updatedAt: '2026-01-05T11:00:00.000Z', attachments: [], prerequisites: [] },
-            // From before a task had a workflow state: it was ticked, and that is all it says.
+            // From before a task had a workflow state: it was checked off, and that is all it says.
             { id: id(133), text: 'Odd numbers only', order: 2, indentationLevel: 1, isDayBreak: false, isCompleted: true, childTasksComplete: true, completedAt: '2026-01-05T10:30:00.000Z', completedOnDate: '2026-01-05', updatedAt: '2026-01-05T10:30:00.000Z', parentTask: id(132), attachments: [], prerequisites: [] },
             { id: id(134), text: '', order: 3, indentationLevel: 0, isDayBreak: true, isCompleted: false, workflowState: 'not_started', lastActiveState: 'not_started', childTasksComplete: true, updatedAt: '2026-01-03T08:00:00.000Z', attachments: [], prerequisites: [] },
         ],
@@ -452,7 +452,7 @@ describe('importing an export', () => {
         expect(tasks).toEqual([
             { id: id(131), parent: null, title: 'Read chapter 1', state: 'done', back_to: 'in_progress', break: false, at: null },
             { id: id(132), parent: null, title: 'Exercises', state: 'needs_review', back_to: 'in_progress', break: false, at: '16:30:00' },
-            // It only ever said it was ticked.
+            // It only ever said it was checked off.
             { id: id(133), parent: id(132), title: 'Odd numbers only', state: 'done', back_to: 'not_started', break: false, at: null },
             { id: id(134), parent: null, title: '', state: 'not_started', back_to: 'not_started', break: true, at: null },
         ]);

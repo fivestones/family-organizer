@@ -337,7 +337,7 @@ export async function verifyImport(db, rowsOf, timing) {
     // A day held as the instant of a midnight somewhere: the nearest midnight in UTC is the day that was meant.
     const nearestDay = (value) => (blank(value) ? null : /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? value : new Date(Math.round(new Date(value).getTime() / 86_400_000) * 86_400_000).toISOString().slice(0, 10));
     const STATES = ['not_started', 'in_progress', 'blocked', 'skipped', 'needs_review', 'done'];
-    // What the app takes a task's state to be: the state it stores, or failing that whether it was ticked.
+    // What the app takes a task's state to be: the state it stores, or failing that whether it was checked off.
     const stateOf = (raw) => (STATES.includes(raw.workflowState) ? raw.workflowState : raw.isCompleted ? 'done' : 'not_started');
 
     const rawGrades = rowsOf('gradeTypes');

@@ -75,7 +75,7 @@ describe('allowance distribution', () => {
         await home.sync(device);
         expect(await reviewsOn(device)).toEqual([{ period: '2026-03-15..2026-03-21', kind: 'new', state: 'running', due: {} }]);
 
-        // Wednesday is ticked late: the settled week is offered again, for the difference.
+        // Wednesday is checked off late: the settled week is offered again, for the difference.
         await server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ($1, $2, $3, '2026-03-11', '2026-03-16T08:00:00Z')`, [id(65), DISHES, ELI]);
         await home.sync(device);
         expect(await reviewsOn(device)).toEqual([

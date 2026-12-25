@@ -58,7 +58,7 @@ describe('a transaction a kid may make', () => {
         expect(await rows(`SELECT 1 FROM write_refusals`)).toEqual([]);
     });
 
-    it('can be un-ticked by sending only what changed', async () => {
+    it('can be unchecked by sending only what changed', async () => {
         const eli = await asEli();
         await send(eli, completing(ELI, { completionId: id(40) }));
         expect((await send(eli, [{ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } }])).outcome).toEqual({ ok: true });
@@ -155,7 +155,7 @@ describe('two kids claiming one chore', () => {
         expect(await rows(`SELECT actor_id FROM history_events`)).toEqual([{ actor_id: ELI }]);
     });
 
-    it('lets the second take it once the first has un-ticked it', async () => {
+    it('lets the second take it once the first has unchecked it', async () => {
         const claim = id(41);
         const eli = await asEli();
         await send(eli, completing(ELI, { completionId: claim, chore: LAUNDRY }));
@@ -172,14 +172,14 @@ describe('a transaction that is sent again', () => {
     it('is applied once: a retry after the answer was lost does not undo what another device did since', async () => {
         const eli = await asEli();
         await send(eli, completing(ELI, { completionId: id(40) }));
-        // Eli un-ticks it. The server applies that, and the answer never reaches his device.
-        const untick = transaction([{ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } }]);
-        await applyUpload(database.db, eli, untick);
+        // Eli unchecks it. The server applies that, and the answer never reaches his device.
+        const uncheck = transaction([{ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } }]);
+        await applyUpload(database.db, eli, uncheck);
         // A parent puts it back, from another device.
         await send(await asParent(), [{ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: ONE } }]);
 
         // Eli's device, having heard nothing, sends the same transaction again.
-        const retry = await applyUpload(database.db, eli, untick);
+        const retry = await applyUpload(database.db, eli, uncheck);
 
         expect(retry).toEqual({ outcome: { ok: true }, replayed: true });
         expect((await completion(id(40)))?.completed_at).toBe(ONE);

@@ -23,7 +23,7 @@ beforeEach(async () => {
     await server.sql.query(`INSERT INTO message_attachments (id, message_id, name, type, url) VALUES ($1, $2, 'map.png', 'image/png', '/files/general/map.png')`, [id(402), MESSAGE]);
     await server.sql.query(
         `INSERT INTO history_events (id, occurred_at, domain, action_type, summary, source, actor_id, message_id, metadata) VALUES
-            ($1, '2026-03-09T08:00:00Z', 'chores', 'chore_completed', 'Ticked a chore', 'manual', $4, NULL, '{"note":"done early"}'),
+            ($1, '2026-03-09T08:00:00Z', 'chores', 'chore_completed', 'Checked off a chore', 'manual', $4, NULL, '{"note":"done early"}'),
             ($2, '2026-03-09T09:00:00Z', 'messages', 'message_sent', 'Sent a message', 'manual', $5, $6, '{}'),
             ($3, '2026-03-09T10:00:00Z', 'calendar', 'calendar_event_created', 'Created event', 'apple_sync', NULL, NULL, '{}')`,
         [id(501), id(502), id(503), ELI, FAY, MESSAGE]

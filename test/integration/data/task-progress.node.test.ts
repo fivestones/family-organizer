@@ -58,7 +58,7 @@ describe('moving a task on', () => {
         ]);
     });
 
-    it('finishes the heading when the last sub-task is done, and un-finishes it when one is un-ticked', async () => {
+    it('finishes the heading when the last sub-task is done, and un-finishes it when one is unchecked', async () => {
         const device = await home.deviceFor(parent, { now: NOON });
         await updateTasksProgress([CHILD_1, CHILD_2], { nextState: 'done', day: DAY, affectedMemberId: ELI });
         expect(await home.sync(device)).toEqual([{ ok: true }]);

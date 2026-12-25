@@ -6,7 +6,7 @@ import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
-// The chore board a day is drawn from, and what it changes besides ticking: marking a chore not done, the
+// The chore board a day is drawn from, and what it changes besides checking off: marking a chore not done, the
 // household's moments, and the family's order of chores.
 
 const parent: Principal = { type: 'parent', familyMemberId: DANA };
@@ -84,7 +84,7 @@ describe('marking a chore not done', () => {
         expect(await onServer(`SELECT completed_by, marked_by, not_done FROM chore_completions`)).toEqual([{ completed_by: ELI, marked_by: FAY, not_done: true }]);
     });
 
-    it('turns the mark from an existing completion, ticked or not', async () => {
+    it('turns the mark from an existing completion, checked off or not', async () => {
         const device = await home.deviceFor(eli);
         await home.sync(device);
         await toggleChoreNotDone({ choreId: DISHES, memberId: ELI, day: DAY });

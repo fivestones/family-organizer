@@ -213,7 +213,7 @@ describe('settling a period', () => {
         expect(await rows(`SELECT count(*)::integer AS n FROM allowance_reward_payments`)).toEqual([{ n: 0 }]);
         expect(await settle([{ expected: { GBP: 6.38 }, outcome: 'skipped' }], id(820))).toMatchObject({ repeated: true });
 
-        // Work ticked later is shown against what was skipped; paying it is a parent's deliberate choice.
+        // Work checked off later is shown against what was skipped; paying it is a parent's deliberate choice.
         await done(CAT, ELI, '2026-11-05');
         await settle([{ basis: 0, expected: { GBP: 0.62 } }]);
         expect(await holds(ELI)).toEqual({ GBP: 0.62 });

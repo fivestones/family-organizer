@@ -392,21 +392,21 @@ test('future credit requires confirmation, queues offline for Monday and can be 
     await openChores(page);
     await page.getByRole('button',{name:'Next day'}).click();
     await expect(page.getByRole('heading',{name:'Eli’s chores for Monday, November 16'})).toBeVisible();
-    const tick = person(page,DISHES,ELI);
-    await tick.click();
+    const mark = person(page,DISHES,ELI);
+    await mark.click();
     const dialog=page.getByRole('dialog',{name:'Mark ahead of schedule?'});
     await expect(dialog).toContainText('the allowance period Monday, November 16 to Sunday, November 22');
     await dialog.getByRole('button',{name:'Cancel'}).click();
-    await expect(tick).toHaveAttribute('aria-pressed','false');
+    await expect(mark).toHaveAttribute('aria-pressed','false');
     expect(await dueDays()).toEqual([]);
     await context.setOffline(true);
-    await tick.click();
+    await mark.click();
     await dialog.getByRole('button',{name:'Mark early for Monday, November 16'}).click();
-    await expect(tick).toHaveAttribute('aria-pressed','true');
+    await expect(mark).toHaveAttribute('aria-pressed','true');
     expect(await dueDays()).toEqual([]);
     await context.setOffline(false);
     await expect.poll(dueDays,{timeout:30000}).toEqual([{date_due:'2026-11-16'}]);
-    await tick.click();
+    await mark.click();
     await expect.poll(dueDays).toEqual([]);
 });
 

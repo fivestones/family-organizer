@@ -129,7 +129,7 @@ describe('a series’ progress on a day', () => {
         expect(hasVisibleTaskSeriesContent([], [aTask({ id: 'stuck', sortOrder: 1, workflowState: 'blocked' })])).toBe(true);
     });
 
-    it('names the tasks still owed a required response before the chore can be ticked', () => {
+    it('names the tasks still owed a required response before the chore can be checked off', () => {
         const field = { id: 'field-1', taskId: 'essay', type: 'rich_text' as const, label: 'Essay', description: null, weight: 0, required: true, sortOrder: 0 };
         const owed = aTask({ id: 'essay', sortOrder: 1, responseFields: [field] });
         const draftOnly = aTask({ id: 'essay', sortOrder: 1, responseFields: [field], updates: [update('draft', 1_000, { isDraft: true, responseValues: answer('half') })] });

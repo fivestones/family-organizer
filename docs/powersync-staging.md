@@ -5,7 +5,7 @@
 
 This puts a second copy of the app beside the live one, running on Postgres and PowerSync with a copy of the family's data, so that the part of the app that has been built on PowerSync can be used on real devices. The live app is not touched: it keeps its own containers, its own environment file and InstantDB.
 
-What you get at the end is one address. Every page on it leads to `/sync`: a day's chores, ticked and un-ticked, and the currency and countdown settings, with sign-in, a sync badge and a list of changes that did not go through.
+What you get at the end is one address. Every page on it leads to `/sync`: a day's chores, checked off and unchecked, and the currency and countdown settings, with sign-in, a sync badge and a list of changes that did not go through.
 
 **What has been tried.** The native iPhone app activated on staging and received the family, settings and units. After the [25 December 2026 upgrade](powersync-migration.md#implementation-log), clients using HTTP streaming and WebSockets both received the chore schedules through the staging proxy. The iPhone and iPad browser checks below remain open.
 
@@ -78,17 +78,17 @@ For a new household with nothing to import, skip this step. After step 5, create
 docker compose exec family-organizer node scripts/powersync/set-backend.mjs powersync
 ```
 
-**6. Open it.** On a device, go to `https://<staging hostname>/?activate=<DEVICE_ACCESS_KEY from the staging .env>`. It should land on `/sync`, show "Up to date", and list today's chores. Pick yourself from the button at the top right to sign in.
+**6. Open it.** On a device, go to `https://<staging hostname>/?activate=<DEVICE_ACCESS_KEY from the staging .env>`. It should open Home with the badge at the top saying "Synced". Pick yourself from the button at the top right to log in.
 
 ## What to try
 
 These are the checks only a real device can make ([Phase 2](powersync-migration.md#phase-2--one-slice-end-to-end)):
 
-- On an iPad and an iPhone, in Safari, as a home-screen app, and in Orion: does it load and show "Up to date"?
-- Tick a chore on one device. Does it appear on another, and how quickly?
-- Turn on airplane mode, tick a chore, turn it off. Does the badge go from "1 change waiting" back to "Up to date"?
-- **Close the browser completely, turn on airplane mode, and open the app.** Does it start, show who was signed in and the day's chores, and take a tick? It does in Chromium and Firefox. On Safari nothing here could settle it: Playwright's WebKit cannot load any page offline, which says nothing about Safari either way.
-- Sign in as a parent over a kid, with "This is my own device" off, and sign out again. Does it go back to the kid?
+- On an iPad and an iPhone, in Safari, as a home-screen app, and in Orion: does it load and show "Synced"?
+- Check off a chore on one device. Does it appear on another, and how quickly?
+- Turn on airplane mode, check off a chore, turn it off. Does the badge go from "Offline" back to "Synced"? Holding the pointer over it says how many changes are waiting.
+- **Close the browser completely, turn on airplane mode, and open the app.** Does it start, show who was signed in and the day's chores, and take a checkoff? It does in Chromium and Firefox. On Safari nothing here could settle it: Playwright's WebKit cannot load any page offline, which says nothing about Safari either way.
+- Log in as a parent over a kid, with "Remember me on this device" off, and log out again. Does it go back to the kid?
 - Compare a few days' chores with the live app.
 
 ## The nightly jobs, once by hand

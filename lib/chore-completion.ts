@@ -33,7 +33,7 @@ export interface BuildChoreCompletionParams {
     chore: ChoreCompletionTarget;
     /** Who the completion belongs to. */
     familyMemberId: string;
-    /** Who made the change, when that is someone else (a parent ticking a kid's chore). */
+    /** Who made the change, when that is someone else (a parent checking off a kid's chore). */
     executorId?: string | null;
     /** The family-day key the chore is due on, YYYY-MM-DD. */
     dateKey: string;

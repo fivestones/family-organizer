@@ -257,7 +257,7 @@ export function latestFeedbackThread(task: Pick<Task, 'updates'>): { submission:
 }
 
 /**
- * The tasks showing that still need a required response handed in before the chore can be ticked: those with a
+ * The tasks showing that still need a required response handed in before the chore can be checked off: those with a
  * required field and no update, other than a draft, that fills every one.
  */
 export function tasksMissingRequiredResponses(visible: readonly Task[], tasks: readonly Task[]): Task[] {

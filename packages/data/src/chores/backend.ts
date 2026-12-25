@@ -7,6 +7,6 @@ export interface ChoresBackend {
     useChoreDay(day: Day, options?: ReadOptions): QueryResult<ChoreDay>;
     /** Marks a chore done for someone on a day, with its history entry. */
     completeChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult>;
-    /** Un-ticks a chore that was marked done, with its history entry. */
+    /** Unchecks a chore that was marked done, with its history entry. */
     reopenChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult>;
 }

@@ -27,7 +27,7 @@
   `routines` and `routineSteps` are in the schema and the hosted app. A step is a join row carrying `position`, linked to one routine and one chore and cascading from both, which mirrors `choreAssignments`. Parents manage routines; the family can read them. `chores` gains the optional `hideFromDayList` flag.
   `/routines` is the parent-only manager, reached from the countdown and from a day-list routine row. Its editor builds a routine both ways in one list: point it at chores that already exist, or type new steps and have the chores created on save — for the people and the days chosen there. Steps are reordered with up and down buttons; each has an eye toggle for whether it still lists by itself in the day list. The routine's order supersedes `after_chore` between its own steps, and a routine chooses whether a step at zero waits or moves on.
   On the countdown a person sees the routines that have a step on their plate today, with progress, and starts one with a tap. A run keeps to the routine it was started on, follows its positions, and finishes after its last open step. Steps folded into a routine are left out of the day's own queue, so they are run from the routine and nowhere else.
-  The day list drops folded steps and shows one collapsed row per routine with steps due — `Morning Routine 3/12` — with a progress bar and the routine's own XP, so the sidebar's totals still visibly add up. The row opens to its steps, where each can be ticked for each person through the same path as any other chore. `Run` goes to the countdown.
+  The day list drops folded steps and shows one collapsed row per routine with steps due — `Morning Routine 3/12` — with a progress bar and the routine's own XP, so the sidebar's totals still visibly add up. The row opens to its steps, where each can be checked off for each person through the same path as any other chore. `Run` goes to the countdown.
   Verification: 23 mutation and helper tests, 12 editor-draft tests, 9 day-summary tests, 9 manager and 6 day-row DOM tests, 9 routine cases on the countdown page and 5 in the day list, plus 1 permission contract — 1,035 local tests in all; `tsc --noEmit` passes; the schema and rules pushes were previewed and add only the routine entities, their links and `chores.hideFromDayList`; the hosted matrix proves kid writes are denied and that deleting a routine takes its steps and leaves its chores.
 
 - **2026-10-11 — Completed: `/countdown` is rebuilt around the run record (phase 2).**
@@ -281,8 +281,8 @@ will not visibly reconcile.
 
 **(built)** Three things about the row and the queue:
 
-- **A folded step can still be ticked from the day list.** The routine row opens to its
-  steps with a tick per person. Without that, a parent could only mark "brush teeth" done by
+- **A folded step can still be checked off from the day list.** The routine row opens to its
+  steps with a checkbox per person. Without that, a parent could only mark "brush teeth" done by
   running the countdown.
 - **Folded steps are left out of the day's ad-hoc queue** on the countdown, for the same
   reason they are left out of the list: they belong to their routine. A step that still

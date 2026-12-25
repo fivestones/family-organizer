@@ -18,6 +18,10 @@ npm run dev              # Start Next.js with Turbopack
 npm run mobile:start     # Start Expo dev server
 npm run mobile:ios       # Run on iOS simulator
 
+# Checks (GitHub runs these, the unit tests and a production build on every push to main: .github/workflows/)
+npm run lint
+npm run typecheck        # tsc for the web app, then for mobile/
+
 # Testing
 npm test                 # Run all Vitest tests
 npm run test:watch       # Vitest watch mode

@@ -130,7 +130,7 @@ describe('what a parent is shown before saving', () => {
 describe("the Brennans' pans", () => {
     // Patrick, Anna and Grace in turn from March 1, with Anna's turns covered for her exams. Clare took Patrick off on
     // April 18, which used to deal every day since March 1 out again between the other two.
-    const rota = aChore({
+    const rotating = aChore({
         id: 'pans',
         startDate: '2027-03-01',
         rotationType: 'daily',
@@ -141,14 +141,14 @@ describe("the Brennans' pans", () => {
     const given = (chore: Chore, from: Day, to: Day) => Object.fromEntries(['anna', 'grace', 'patrick'].map((person) => [person, assignedWeights(person, dayToDate(from), dayToDate(to), [chore]).pans]));
 
     it('leave the month before the change as it was, and share out the days after it between two', () => {
-        const edited = changedFrom(rota, '2027-04-18', { assigneeIds: ['anna', 'grace'] });
-        expect(turns(edited, '2027-03-01', '2027-04-17')).toEqual(turns(rota, '2027-03-01', '2027-04-17'));
+        const edited = changedFrom(rotating, '2027-04-18', { assigneeIds: ['anna', 'grace'] });
+        expect(turns(edited, '2027-03-01', '2027-04-17')).toEqual(turns(rotating, '2027-03-01', '2027-04-17'));
         expect(turns(edited, '2027-04-16', '2027-04-21')).toEqual(['anna', 'grace', 'anna', 'grace', 'anna', 'grace']);
         expect(given(edited, '2027-03-01', '2027-03-31')).toEqual({ anna: 18, grace: 22, patrick: 22 });
         expect(given(edited, '2027-04-01', '2027-04-30')).toEqual({ anna: 26, grace: 24, patrick: 10 });
     });
 
     it('move each of them when the change is dated into the month', () => {
-        expect(given(changedFrom(rota, '2027-03-15', { assigneeIds: ['anna', 'grace'] }), '2027-03-01', '2027-03-31')).toEqual({ anna: 22, grace: 30, patrick: 10 });
+        expect(given(changedFrom(rotating, '2027-03-15', { assigneeIds: ['anna', 'grace'] }), '2027-03-01', '2027-03-31')).toEqual({ anna: 22, grace: 30, patrick: 10 });
     });
 });
