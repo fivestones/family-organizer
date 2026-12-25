@@ -16,11 +16,16 @@ export function DeviceSessionProvider({ children }) {
   const [activationIssue, setActivationIssue] = useState(null);
   const [networkValidated, setNetworkValidated] = useState(false);
   const refreshInFlightRef = useRef(null);
-  // Refresh revokes the old bearer token before the replacement reaches the Keychain.
+  const refreshRef = useRef(null);
+  // A server with no Postgres revokes the old bearer token before the replacement reaches the Keychain.
   // Local reads can start immediately, but a new request must wait for the rotation.
   const readDeviceToken = useCallback(async () => {
     await refreshInFlightRef.current;
     return getDeviceSessionToken();
+  }, []);
+  /** Asks the server whether this device is still let in. If it is not, activation is required, and says why. */
+  const validateDeviceSession = useCallback(async () => {
+    await refreshRef.current?.('check_in');
   }, []);
   const hasLaunchValidationRef = useRef(false);
 
@@ -147,6 +152,7 @@ export function DeviceSessionProvider({ children }) {
       }
       return refreshInFlightRef.current;
     }
+    refreshRef.current = refreshDeviceSession;
 
     if (!hasLaunchValidationRef.current) {
       hasLaunchValidationRef.current = true;
@@ -160,6 +166,7 @@ export function DeviceSessionProvider({ children }) {
 
     return () => {
       isMounted = false;
+      refreshRef.current = null;
       subscription.remove();
     };
   }, [deviceSessionToken]);
@@ -170,6 +177,7 @@ export function DeviceSessionProvider({ children }) {
       activationRequired,
       deviceSessionToken,
       readDeviceToken,
+      validateDeviceSession,
       activationIssue,
       networkValidated,
       async completeActivation(token) {
@@ -192,7 +200,7 @@ export function DeviceSessionProvider({ children }) {
         setActivationIssue(null);
       },
     }),
-    [activationIssue, activationRequired, deviceSessionToken, isBootstrapping, networkValidated, readDeviceToken]
+    [activationIssue, activationRequired, deviceSessionToken, isBootstrapping, networkValidated, readDeviceToken, validateDeviceSession]
   );
 
   return <DeviceSessionContext.Provider value={value}>{children}</DeviceSessionContext.Provider>;

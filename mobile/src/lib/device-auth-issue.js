@@ -3,6 +3,8 @@ const ISSUE_MESSAGES = {
     'This device session is no longer valid on the server. This usually means server signing keys changed. Re-activate this iPhone.',
   expired:
     'This device session expired. Re-activate this iPhone to continue.',
+  removed:
+    'A parent took this device off the family’s list of devices. To use it again, enter the device key.',
   revoked:
     'This device session was revoked on the server. Re-activate this iPhone to continue.',
   missing:

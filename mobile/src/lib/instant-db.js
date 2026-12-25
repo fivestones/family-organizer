@@ -1,6 +1,8 @@
 import { id, init, tx } from '@instantdb/react-native';
 import { createInstantBackend, setDataBackend } from '@family-organizer/data';
+import { attachJournal } from '../../../packages/data/src/instant/journal';
 import schema from '../../../instant.schema';
+import { deviceJournal, journalPerson } from './device-journal';
 import { ensureInstantMmkvMigration } from './instant-mmkv-store';
 
 // Lazy initialization: db starts as null and is set by initInstantDb().
@@ -47,6 +49,7 @@ export async function initInstantDb({ appId, apiURI, websocketURI } = {}, option
     ...(Store ? { Store } : {}),
     ...connectionConfig,
   });
+  attachJournal(db, deviceJournal, journalPerson);
   setDataBackend(createInstantBackend({ db, tx, id }));
   activeConfig = {
     appId: resolvedAppId,

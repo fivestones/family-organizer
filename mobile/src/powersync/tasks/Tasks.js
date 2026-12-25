@@ -291,7 +291,7 @@ export function Tasks() {
 
           <View style={styles.contentShell}>
             <View style={styles.contentGlow} />
-            <Notices messages={frozen ? ['Changes are paused on the family server.'] : []} style={styles.notices} />
+            <Notices style={styles.notices} />
             <ScrollView ref={scrollViewRef} style={styles.flex} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
               <CheckingOffStrip onPick={(person) => viewMember(person.id)} />
 

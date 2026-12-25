@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "strictNullChecks": true,
-    "paths": { "@/*": ["../*"] }
+    "paths": { "@/*": ["../*"], "@family-organizer/data/*": ["../packages/data/src/*"] }
   },
   "extends": "expo/tsconfig.base"
 }

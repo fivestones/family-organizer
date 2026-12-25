@@ -129,7 +129,6 @@ export function useCheckoff({ day, today, memberId, onAsk }) {
 
   /** What to say above the chores about changing this day. */
   const notices = [
-    frozen && 'Changes are paused on the family server.',
     paidDay?.day === day &&
       (paidDay.outcome === 'paid'
         ? `${fullDay} is already paid. This will show as a correction at the next payday.`

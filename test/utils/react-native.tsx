@@ -67,6 +67,7 @@ export function Modal({ visible = true, onDismiss, children }: Props) {
 export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObject: {}, hairlineWidth: 1 };
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
 export const useWindowDimensions = () => ({ ...screen, scale: 3, fontScale: 1 });
+export const Keyboard = { isVisible: vi.fn(() => false) };
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */

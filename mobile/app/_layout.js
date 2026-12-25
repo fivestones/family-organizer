@@ -11,6 +11,7 @@ import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
 import { PowerSyncHome } from '../src/powersync/PowerSyncHome';
 import { OLD_ROUTES } from '../src/powersync/old-routes';
 import { initInstantDb, resetInstantDb } from '../src/lib/instant-db';
+import { InstantAppNotice } from '../src/providers/InstantAppNotice';
 
 const BootstrapContext = createContext(null);
 
@@ -121,7 +122,9 @@ function BootstrapSplash() {
 
 function RootNavigator() {
   const { colors } = useAppTheme();
-  const { config } = useBootstrap();
+  const { config, rebootstrap } = useBootstrap();
+  // The family has moved, or its data was replaced: the app starts over on what the server now says.
+  const startAgain = useCallback(() => rebootstrap({ resetDb: true }), [rebootstrap]);
   const { activationRequired, isBootstrapping } = useDeviceSession();
 
   const screenOptions = {
@@ -136,7 +139,7 @@ function RootNavigator() {
     if (isBootstrapping) return <BootstrapSplash />;
     if (!activationRequired) {
       return (
-        <PowerSyncHome config={config}>
+        <PowerSyncHome config={config} onRestart={startAgain}>
           <Stack screenOptions={screenOptions}>
             <Stack.Screen name="sync" />
             <Stack.Protected guard={false}>
@@ -148,7 +151,7 @@ function RootNavigator() {
     }
   }
 
-  return (
+  const pages = (
     <>
       <StatusBar style="dark" backgroundColor={colors.bg} />
       <Stack screenOptions={screenOptions}>
@@ -158,6 +161,8 @@ function RootNavigator() {
       </Stack>
     </>
   );
+  // Before the app has a server there is nobody to check in with.
+  return config?.instantAppId ? <InstantAppNotice onRestart={startAgain}>{pages}</InstantAppNotice> : pages;
 }
 
 export default function RootLayout() {

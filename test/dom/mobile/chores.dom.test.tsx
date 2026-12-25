@@ -172,7 +172,6 @@ describe('the Chores tab on the phone', () => {
 
     it('changes nothing while the server takes no changes', async () => {
         await open(eli, { frozen: true });
-        expect(screen.getByText('Changes are paused on the family server.')).toBeInTheDocument();
         await press(mark(DISHES, ELI));
         expect(await completions()).toEqual([]);
     });
