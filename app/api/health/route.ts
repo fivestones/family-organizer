@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 // on InstantDB, has no `data`.
 export async function GET(request: NextRequest) {
     const headers = { 'Cache-Control': 'no-store' };
-    if (!getDeviceAuthContextFromNextRequest(request).authorized) return NextResponse.json({ ok: true }, { headers });
+    if (!(await getDeviceAuthContextFromNextRequest(request)).authorized) return NextResponse.json({ ok: true }, { headers });
 
     const data = isPostgresConfigured() ? await readDataHealth(getDb()) : undefined;
     return NextResponse.json({ ok: true, service: 'family-organizer', timestamp: new Date().toISOString(), ...(data ? { data } : {}) }, { headers });

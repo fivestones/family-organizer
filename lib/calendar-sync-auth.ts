@@ -53,7 +53,7 @@ export async function requireCalendarSyncRouteAuth(request: NextRequest) {
         return { authorized: true, kind: 'parent-cookie' as const };
     }
 
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         const reason = 'reason' in deviceAuth ? deviceAuth.reason : 'unknown';
         return { authorized: false, reason };

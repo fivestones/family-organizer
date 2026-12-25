@@ -19,7 +19,7 @@ async function refuseUnlessParent(request: NextRequest): Promise<NextResponse | 
 }
 
 export async function GET(request: NextRequest) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         return NextResponse.json({ error: 'Unauthorized device' }, { status: 401 });
     }

@@ -4,8 +4,8 @@ import { S3Client, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
-import { randomUUID, createHash } from 'crypto';
-import { DEVICE_AUTH_COOKIE_NAME } from '@/lib/device-auth';
+import { randomUUID } from 'crypto';
+import { recognizeBrowser } from '@/lib/device-auth-server';
 import { uploadableType } from '@/lib/file-types';
 import { listAllObjects } from '@/lib/s3-list-objects';
 import { finalizeUploadedAttachment, type AttachmentFinalizeInput } from '@/lib/attachment-finalizer';
@@ -38,16 +38,7 @@ function getRequiredEnv(name: string): string {
 }
 
 async function requireDeviceAuth() {
-    const cookieStore = await cookies();
-    const cookieValue = cookieStore.get(DEVICE_AUTH_COOKIE_NAME)?.value;
-    const secretKey = process.env.DEVICE_ACCESS_KEY;
-    if (!secretKey || !cookieValue) {
-        throw new Error('Unauthorized device');
-    }
-    const expectedToken = createHash('sha256').update(secretKey).digest('hex');
-    if (cookieValue !== expectedToken) {
-        throw new Error('Unauthorized device');
-    }
+    if (!(await recognizeBrowser(await cookies())).authorized) throw new Error('Unauthorized device');
 }
 
 /**

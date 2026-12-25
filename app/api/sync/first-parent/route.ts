@@ -5,13 +5,13 @@ import { jsonError, jsonOk, requireDeviceAndDatabase } from '@/lib/server/reques
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-    const context = requireDeviceAndDatabase(request);
+    const context = await requireDeviceAndDatabase(request);
     if (!context.ok) return context.response;
     return jsonOk({ status: await firstParentStatus(context.db) });
 }
 
 export async function POST(request: NextRequest) {
-    const context = requireDeviceAndDatabase(request);
+    const context = await requireDeviceAndDatabase(request);
     if (!context.ok) return context.response;
 
     const body = await request.json().catch(() => null);

@@ -21,7 +21,7 @@ const sessionBody = (session: Session) => ({
  * device may have. With one, that member's session, after their PIN if they have one.
  */
 export async function POST(request: NextRequest) {
-    const context = requireDeviceAndDatabase(request);
+    const context = await requireDeviceAndDatabase(request);
     if (!context.ok) return context.response;
     const { db } = context;
 

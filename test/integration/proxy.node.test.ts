@@ -1,42 +1,42 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { NextRequest } from 'next/server';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 
 // SHA-256('test-device-key')
 const EXPECTED_TOKEN = 'dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6';
 const VALID_COOKIE = `activation_token=${EXPECTED_TOKEN}`;
 
-describe('middleware device auth gate', () => {
+describe('the gate', () => {
     beforeEach(() => {
         process.env.DEVICE_ACCESS_KEY = 'test-device-key';
         (process.env as any).NODE_ENV = 'test';
     });
 
     it('returns 401 JSON for unauthorized API requests', async () => {
-        const response = await middleware(new NextRequest('http://localhost:3000/api/instant-auth-token'));
+        const response = await proxy(new NextRequest('http://localhost:3000/api/instant-auth-token'));
         expect(response.status).toBe(401);
         expect(await response.text()).toContain('Unauthorized Device');
     });
 
     it('returns hard 404 for unauthorized page requests', async () => {
-        const response = await middleware(new NextRequest('http://localhost:3000/'));
+        const response = await proxy(new NextRequest('http://localhost:3000/'));
         expect(response.status).toBe(404);
         expect(await response.text()).toBe('Not Found');
     });
 
     it('hands the key in an activation link to the route that counts wrong ones, from any page', async () => {
-        const sentTo = async (path: string, init: { method?: string; headers?: Record<string, string> } = {}) => (await middleware(new NextRequest(`http://localhost:3000${path}`, init))).headers.get('x-middleware-rewrite');
+        const sentTo = async (path: string, init: { method?: string; headers?: Record<string, string> } = {}) => (await proxy(new NextRequest(`http://localhost:3000${path}`, init))).headers.get('x-middleware-rewrite');
 
         expect(await sentTo('/?activate=test-device-key')).toBe('http://localhost:3000/api/device-activate?activate=test-device-key');
         expect(await sentTo('/calendar?activate=a%20wrong%26one&month=3')).toBe('http://localhost:3000/api/device-activate?activate=a%20wrong%26one');
         // A device that is in already goes where the link points, and an API route is never a way in.
         expect(await sentTo('/?activate=test-device-key', { headers: { cookie: VALID_COOKIE } })).toBeNull();
-        expect((await middleware(new NextRequest('http://localhost:3000/api/files?activate=test-device-key'))).status).toBe(401);
-        expect((await middleware(new NextRequest('http://localhost:3000/?activate='))).status).toBe(404);
+        expect((await proxy(new NextRequest('http://localhost:3000/api/files?activate=test-device-key'))).status).toBe(401);
+        expect((await proxy(new NextRequest('http://localhost:3000/?activate='))).status).toBe(404);
     });
 
     it('passes through when the device auth cookie is present', async () => {
-        const response = await middleware(
+        const response = await proxy(
             new NextRequest('http://localhost:3000/', {
                 headers: { cookie: VALID_COOKIE },
             })
@@ -48,12 +48,12 @@ describe('middleware device auth gate', () => {
     it('allows offline shell and manifest assets without device auth', async () => {
         const [manifestResponse, offlineResponse, activateResponse, deviceActivateApiResponse, mobileApiResponse, calendarSyncRunResponse] =
             await Promise.all([
-                middleware(new NextRequest('http://localhost:3000/manifest.json')),
-                middleware(new NextRequest('http://localhost:3000/offline.html')),
-                middleware(new NextRequest('http://localhost:3000/activate')),
-                middleware(new NextRequest('http://localhost:3000/api/device-activate')),
-                middleware(new NextRequest('http://localhost:3000/api/mobile/device-activate')),
-                middleware(new NextRequest('http://localhost:3000/api/calendar-sync/apple/run')),
+                proxy(new NextRequest('http://localhost:3000/manifest.json')),
+                proxy(new NextRequest('http://localhost:3000/offline.html')),
+                proxy(new NextRequest('http://localhost:3000/activate')),
+                proxy(new NextRequest('http://localhost:3000/api/device-activate')),
+                proxy(new NextRequest('http://localhost:3000/api/mobile/device-activate')),
+                proxy(new NextRequest('http://localhost:3000/api/calendar-sync/apple/run')),
             ]);
 
         expect(manifestResponse.headers.get('x-middleware-next')).toBe('1');
@@ -66,8 +66,8 @@ describe('middleware device auth gate', () => {
 
     it('blocks legacy upload and delete-image routes without device auth', async () => {
         const [uploadApiResponse, deleteImageApiResponse] = await Promise.all([
-            middleware(new NextRequest('http://localhost:3000/api/upload')),
-            middleware(new NextRequest('http://localhost:3000/api/delete-image')),
+            proxy(new NextRequest('http://localhost:3000/api/upload')),
+            proxy(new NextRequest('http://localhost:3000/api/delete-image')),
         ]);
 
         expect(uploadApiResponse.status).toBe(401);
@@ -77,12 +77,12 @@ describe('middleware device auth gate', () => {
     });
 
     it('shows the app built on PowerSync at every page\'s own address, on a deployment whose clients are on it', async () => {
-        const at = (path: string) => middleware(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: VALID_COOKIE } }));
+        const at = (path: string) => proxy(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: VALID_COOKIE } }));
         const shown = async (path: string) => (await at(path)).headers.get('x-middleware-rewrite');
 
         // On InstantDB, as every deployment was: each page is its own.
         expect(await shown('/calendar')).toBeNull();
-        expect((await middleware(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBeNull();
+        expect((await proxy(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBeNull();
 
         process.env.DATA_BACKEND = 'powersync';
         try {
@@ -94,8 +94,8 @@ describe('middleware device auth gate', () => {
             expect(await shown('/api/client-config')).toBeNull();
             expect(await shown('/@powersync/worker.js')).toBeNull();
             // An unactivated device still gets nothing, but the activation page, which is the new app's too.
-            expect((await middleware(new NextRequest('http://localhost:3000/calendar'))).status).toBe(404);
-            expect((await middleware(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/sync/activate');
+            expect((await proxy(new NextRequest('http://localhost:3000/calendar'))).status).toBe(404);
+            expect((await proxy(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/sync/activate');
         } finally {
             delete process.env.DATA_BACKEND;
         }

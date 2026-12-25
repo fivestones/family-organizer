@@ -1,7 +1,7 @@
 import 'server-only';
 
 import type { NextRequest } from 'next/server';
-import { getDeviceAuthContextFromNextRequest } from '@/lib/device-auth-server';
+import { getDeviceAuthContextFromNextRequest, type DeviceAuthContext } from '@/lib/device-auth-server';
 import { getFamilyMemberById, getInstantAdminDb } from '@/lib/instant-admin';
 
 export const INSTANT_AUTH_TOKEN_HEADER = 'x-instant-auth-token';
@@ -9,7 +9,7 @@ export const INSTANT_AUTH_TOKEN_HEADER = 'x-instant-auth-token';
 export type RequestFamilyMemberContext =
     | {
           ok: true;
-          deviceAuth: ReturnType<typeof getDeviceAuthContextFromNextRequest>;
+          deviceAuth: DeviceAuthContext;
           instantUser: any;
           familyMember: any;
       }
@@ -125,7 +125,7 @@ async function getInstantUserFromRequest(request: NextRequest) {
 }
 
 export async function requireRequestFamilyMember(request: NextRequest, options?: { requireParent?: boolean }): Promise<RequestFamilyMemberContext> {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         const reason = 'reason' in deviceAuth ? deviceAuth.reason : 'unknown';
         return {

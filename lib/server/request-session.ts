@@ -21,8 +21,8 @@ export const askedUnderSession = (request: NextRequest) => request.headers.has(S
 export type DatabaseContext = { ok: true; db: AppDatabase } | { ok: false; response: NextResponse };
 
 /** An activated device, on a deployment that has Postgres. Every route of the new backend starts here. */
-export function requireDeviceAndDatabase(request: NextRequest): DatabaseContext {
-    const device = getDeviceAuthContextFromNextRequest(request);
+export async function requireDeviceAndDatabase(request: NextRequest): Promise<DatabaseContext> {
+    const device = await getDeviceAuthContextFromNextRequest(request);
     if (!device.authorized) return { ok: false, response: jsonError(401, 'unauthorized_device', 'Unauthorized device') };
     if (!isPostgresConfigured()) return { ok: false, response: jsonError(503, 'postgres_not_configured', 'This deployment has no Postgres database') };
     return { ok: true, db: getDb() };
@@ -35,7 +35,7 @@ export type SessionContext = { ok: true; db: AppDatabase; session: Session } | {
  * which only the routes that finish an upload do.
  */
 export async function requireSession(request: NextRequest, options: { allowDraining?: boolean } = {}): Promise<SessionContext> {
-    const context = requireDeviceAndDatabase(request);
+    const context = await requireDeviceAndDatabase(request);
     if (!context.ok) return context;
     const session = await findSession(context.db, request.headers.get(SESSION_TOKEN_HEADER));
     if (!session) return { ok: false, response: jsonError(401, 'session_ended', 'This session has ended. Sign in again.') };

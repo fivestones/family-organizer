@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { issueMobileDeviceSessionToken } from '@/lib/device-auth-server';
+import { letPhoneIn } from '@/lib/device-auth-server';
 import { tryActivationKey } from '@/lib/server/activation';
 
 export const dynamic = 'force-dynamic';
@@ -45,8 +45,7 @@ export async function POST(request: NextRequest) {
     const deviceName = typeof body.deviceName === 'string' ? body.deviceName.trim().slice(0, 128) : undefined;
     const appVersion = typeof body.appVersion === 'string' ? body.appVersion.trim().slice(0, 64) : undefined;
 
-    const session = issueMobileDeviceSessionToken({
-        platform: 'ios',
+    const session = await letPhoneIn({
         ...(deviceName ? { deviceName } : {}),
         ...(appVersion ? { appVersion } : {}),
     });

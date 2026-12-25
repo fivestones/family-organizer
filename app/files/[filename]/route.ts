@@ -8,7 +8,7 @@ export async function GET(
     request: NextRequest,
     { params }: { params: Promise<{ filename: string }> }
 ) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         return new NextResponse('Unauthorized device', { status: 401 });
     }

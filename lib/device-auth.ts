@@ -1,4 +1,10 @@
+/**
+ * What every device used to show: one value for the household, worked out from the activation key. A deployment with no
+ * Postgres still uses it. One with Postgres takes it until each device has a token of its own (lib/server/devices.ts).
+ */
 export const DEVICE_AUTH_COOKIE_NAME = 'activation_token';
+/** A browser's own token. A cookie of its own name, so that one server's never replaces a neighbor's on the same domain. */
+export const DEVICE_TOKEN_COOKIE_NAME = 'device_token';
 export const DEVICE_AUTH_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400; // ~400 days
 
 /** SHA-256 hex digest. Uses crypto.subtle so it works in both Edge and Node runtimes. */
@@ -82,8 +88,11 @@ export function getDeviceAuthCookieOptions(hostname?: string) {
     };
 }
 
+/** A browser's own token goes to this address and no other, unless a domain is set to share it on. */
+export const getDeviceTokenCookieOptions = () => getDeviceAuthCookieOptions();
+
 /**
- * API routes that check for an activated device themselves, so the middleware lets a request through to them
+ * API routes that check for an activated device themselves, so the gate (proxy.ts) lets a request through to them
  * without the activation cookie. A phone has no cookie: it proves itself with a token in `Authorization`, which
  * only a route can verify. A contract test holds every route under these to making that check.
  */

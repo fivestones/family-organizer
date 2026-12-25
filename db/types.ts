@@ -863,6 +863,8 @@ export interface InstallationTable {
     setup_closed_at: Instant | null;
     setup_code_hash: string | null;
     setup_code_expires_at: Instant | null;
+    shared_access_until: InstantWithDefault;
+    writes_open_for: string | null;
 }
 
 export type PrincipalType = 'kid' | 'parent';
@@ -894,6 +896,32 @@ export interface ActivationTriesTable {
     count: number;
     last_try_at: Instant;
     blocked_until: Instant | null;
+}
+
+export type DeviceKind = 'browser' | 'phone';
+
+export interface DevicesTable {
+    id: Generated<string>;
+    kind: DeviceKind;
+    name: string | null;
+    described_as: string | null;
+    activated_at: InstantWithDefault;
+    last_seen_at: InstantWithDefault;
+    removed_at: Instant | null;
+    reported_at: Instant | null;
+    client_build: number | null;
+    backend: 'instant' | 'powersync' | null;
+    family_member_id: string | null;
+    unsent_count: Generated<number>;
+    oldest_unsent_at: Instant | null;
+}
+
+export interface DeviceTokensTable {
+    token_hash: string;
+    device_id: string;
+    created_at: InstantWithDefault;
+    expires_at: Instant | null;
+    replaces: string | null;
 }
 
 /** What was answered to a request to move money, so that one asked again is not carried out again. */
@@ -1000,6 +1028,8 @@ export interface Database {
     auth_sessions: AuthSessionsTable;
     pin_tries: PinTriesTable;
     activation_tries: ActivationTriesTable;
+    devices: DevicesTable;
+    device_tokens: DeviceTokensTable;
     finance_requests: FinanceRequestsTable;
     sync_uploads: SyncUploadsTable;
     write_refusals: WriteRefusalsTable;
@@ -1202,7 +1232,7 @@ export const DATABASE_COLUMNS = {
     },
     push_devices: { id: true, family_member_id: true, token: true, platform: true, is_enabled: true, last_seen_at: true },
     installation: { only_row: true, id: true, data_generation: true, backend: true, writes_frozen: true, min_client_build: true,
-        setup_closed_at: true, setup_code_hash: true, setup_code_expires_at: true,
+        setup_closed_at: true, setup_code_hash: true, setup_code_expires_at: true, shared_access_until: true, writes_open_for: true,
     },
     auth_sessions: {
         id: true, token_hash: true, principal_type: true, family_member_id: true, state: true, created_at: true, last_seen_at: true,
@@ -1210,6 +1240,11 @@ export const DATABASE_COLUMNS = {
     },
     pin_tries: { family_member_id: true, count: true, last_try_at: true, blocked_until: true },
     activation_tries: { only_row: true, count: true, last_try_at: true, blocked_until: true },
+    devices: {
+        id: true, kind: true, name: true, described_as: true, activated_at: true, last_seen_at: true, removed_at: true, reported_at: true,
+        client_build: true, backend: true, family_member_id: true, unsent_count: true, oldest_unsent_at: true,
+    },
+    device_tokens: { token_hash: true, device_id: true, created_at: true, expires_at: true, replaces: true },
     finance_requests: { request_id: true, asked_by: true, fingerprint: true, result: true, received_at: true },
     sync_uploads: { upload_id: true, session_id: true, principal: true, mutation: true, outcome: true, received_at: true },
     write_refusals: {

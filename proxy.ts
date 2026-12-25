@@ -1,7 +1,9 @@
-// middleware.ts
+// The gate every request passes: it knows the household's devices from everyone else, and which app's pages to show.
+// Next.js runs it on Node, in the server's own process, so it can ask the database about a device.
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { DEVICE_AUTH_COOKIE_NAME, sha256hex, isSelfAuthenticatingApiPath } from '@/lib/device-auth';
+import { isSelfAuthenticatingApiPath } from '@/lib/device-auth';
+import { recognizeBrowser } from '@/lib/device-auth-server';
 
 // 2. Paths that are always allowed (e.g., static assets, manifest)
 // You might want to allow manifest.json so the PWA is recognized,
@@ -24,7 +26,7 @@ const isPowerSyncPage = (pathname: string) => pathname === POWERSYNC_HOME || pat
 /** A page of the app, as opposed to an API route or one of the files a page loads. */
 const isAppPage = (pathname: string) => !pathname.startsWith('/api/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/@powersync/') && !/\.[a-z0-9]+$/i.test(pathname);
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
     // 1. Read the key INSIDE the function to ensure we get the runtime value
     const SECRET_KEY = process.env.DEVICE_ACCESS_KEY;
 
@@ -47,11 +49,8 @@ export async function middleware(request: NextRequest) {
     }
 
     if (SECRET_KEY) {
-        const expectedToken = await sha256hex(SECRET_KEY);
-
         // --- B. PASS: Check if device is already authenticated ---
-        const deviceCookie = request.cookies.get(DEVICE_AUTH_COOKIE_NAME);
-        if (deviceCookie && deviceCookie.value === expectedToken) {
+        if ((await recognizeBrowser(request.cookies)).authorized) {
             // On a deployment whose clients are on PowerSync, every page is shown from the app built on it, which
             // lives under /sync, at the address the old page had. The old pages need InstantDB and are not reached.
             if (process.env.DATA_BACKEND === 'powersync' && isAppPage(pathname) && !isPowerSyncPage(pathname)) {
@@ -62,7 +61,7 @@ export async function middleware(request: NextRequest) {
 
         // --- C. ACTIVATE: Check if this is the Magic Link ---
         // URL Pattern: https://your-site.com/?activate=SUPER_SECRET_KEY
-        // The route looks at the key, since it can count wrong ones: this runs where there is no database.
+        // The route looks at the key, and counts wrong ones.
         const activationKey = searchParams.get('activate');
         if (activationKey && request.method === 'GET' && !pathname.startsWith('/api/')) {
             return NextResponse.rewrite(new URL(`/api/device-activate?activate=${encodeURIComponent(activationKey)}`, request.url));
@@ -86,7 +85,7 @@ export async function middleware(request: NextRequest) {
     return new NextResponse('Not Found', { status: 404 });
 }
 
-// Configure which paths this middleware runs on
+// Configure which paths this runs on
 export const config = {
     matcher: [
         /*

@@ -8,7 +8,7 @@ import { servesFromPostgres } from '@/lib/server/installation';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         const reason = 'reason' in deviceAuth ? deviceAuth.reason : 'unknown';
         return NextResponse.json(

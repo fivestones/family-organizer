@@ -33,7 +33,7 @@ function failureStatusForCredentialError(message: string) {
 }
 
 export async function POST(request: NextRequest) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         const reason = 'reason' in deviceAuth ? deviceAuth.reason : 'unknown';
         return noStoreJson({ error: 'Unauthorized device', reason }, 401);
@@ -78,8 +78,8 @@ export async function POST(request: NextRequest) {
             capability: SHORTCUT_CHORE_CAPABILITY,
             label,
             parentFamilyMemberId: familyMemberId,
-            issuedPlatform: deviceAuth.mobileSession.platform,
-            issuedDeviceName: deviceAuth.mobileSession.deviceName || null,
+            issuedPlatform: deviceAuth.platform,
+            issuedDeviceName: deviceAuth.deviceName,
         });
         return noStoreJson({ shortcutToken: issued.token, parentFamilyMemberId: issued.parentFamilyMemberId, label: issued.label });
     }
@@ -101,8 +101,8 @@ export async function POST(request: NextRequest) {
             capability: MOBILE_SHORTCUT_CHORE_CAPABILITY,
             label,
             parentFamilyMemberId: familyMemberId,
-            issuedPlatform: deviceAuth.mobileSession.platform,
-            issuedDeviceName: deviceAuth.mobileSession.deviceName || null,
+            issuedPlatform: deviceAuth.platform,
+            issuedDeviceName: deviceAuth.deviceName,
         });
         return noStoreJson({
             shortcutToken: issued.token,

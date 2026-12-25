@@ -5,7 +5,7 @@ import { finalizeUploadedAttachment } from '@/lib/attachment-finalizer';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         return NextResponse.json({ error: 'Unauthorized device' }, { status: 401 });
     }

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { DEVICE_AUTH_COOKIE_NAME, sha256hex, getDeviceAuthCookieOptions } from '@/lib/device-auth';
+import { DEVICE_AUTH_COOKIE_NAME, DEVICE_TOKEN_COOKIE_NAME, getDeviceAuthCookieOptions, getDeviceTokenCookieOptions, sha256hex } from '@/lib/device-auth';
+import { describeBrowser } from '@/lib/device-description';
 import { tryActivationKey } from '@/lib/server/activation';
+import { getDb, isPostgresConfigured } from '@/lib/server/db';
+import { admitDevice } from '@/lib/server/devices';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,8 +13,13 @@ type ActivateBody = {
     key?: string;
 };
 
-/** Marks this browser as one of the household's devices. */
+/** Marks this browser as one of the household's devices, with a token of its own where there is somewhere to keep it. */
 async function letIn(request: NextRequest, response: NextResponse, secretKey: string): Promise<NextResponse> {
+    if (isPostgresConfigured()) {
+        const admitted = await admitDevice(getDb(), { kind: 'browser', describedAs: describeBrowser(request.headers.get('user-agent')) });
+        response.cookies.set(DEVICE_TOKEN_COOKIE_NAME, admitted!.token, getDeviceTokenCookieOptions());
+        return response;
+    }
     // Prefer the Host header so the real public hostname is used even behind a reverse proxy
     const hostname = request.headers.get('host') ?? request.nextUrl.hostname;
     response.cookies.set(DEVICE_AUTH_COOKIE_NAME, await sha256hex(secretKey), getDeviceAuthCookieOptions(hostname));
@@ -46,7 +54,7 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * The key in a link, `/?activate=<key>`, which the middleware sends here. A right one opens the app without the key
+ * The key in a link, `/?activate=<key>`, which the gate (proxy.ts) sends here. A right one opens the app without the key
  * in the address. To a wrong one the server answers as it does to any device it does not know.
  */
 export async function GET(request: NextRequest) {

@@ -8,7 +8,7 @@ This repo now uses a layered test strategy:
 ## Test layout
 
 - `test/unit/**` : pure logic/helpers
-- `test/integration/**` : route handlers, middleware, API handlers, file-system interactions
+- `test/integration/**` : route handlers, the gate (`proxy.ts`), API handlers, file-system interactions
 - `test/contracts/**` : policy/permission/schema coverage checks (regression guards)
 - `test/dom/**` : React component behavior tests (jsdom)
 - `e2e/**` : real browser flows (Playwright)

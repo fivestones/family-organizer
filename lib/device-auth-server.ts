@@ -1,9 +1,16 @@
 import 'server-only';
 
 import { createHmac, createHash, randomUUID, timingSafeEqual } from 'crypto';
-import type { NextApiRequest } from 'next';
 import type { NextRequest } from 'next/server';
-import { DEVICE_AUTH_COOKIE_NAME } from '@/lib/device-auth';
+import { DEVICE_AUTH_COOKIE_NAME, DEVICE_TOKEN_COOKIE_NAME } from '@/lib/device-auth';
+import { getDb, isPostgresConfigured } from '@/lib/server/db';
+import { admitDevice, exchangeDeviceToken, findDeviceByToken, isRemovedDevice, PHONE_TOKEN_PREFIX, removeDevice, sharedAccessStillWorks, type KnownDevice } from '@/lib/server/devices';
+
+// Whether a request comes from one of the household's devices.
+//
+// With Postgres, each device shows a token of its own that the server looks up (lib/server/devices.ts). Without it, and
+// for a while with it, a browser shows a cookie worked out from the activation key, the same for all, and a phone a
+// token this server signed.
 
 /** Synchronous SHA-256 hex digest using Node.js crypto (server/Node runtime only). */
 function sha256hexSync(text: string): string {
@@ -287,63 +294,126 @@ export function extractBearerTokenFromAuthorizationHeader(headerValue: string | 
     return rest.join(' ').trim() || null;
 }
 
-function getHeaderValueCaseInsensitive(
-    headers: Record<string, string | string[] | undefined> | undefined | null,
-    key: string
-) {
-    if (!headers) return undefined;
-    const direct = headers[key];
-    if (typeof direct === 'string') return direct;
-    if (Array.isArray(direct)) return direct[0];
-
-    const lower = key.toLowerCase();
-    for (const [headerName, headerValue] of Object.entries(headers)) {
-        if (headerName.toLowerCase() !== lower) continue;
-        if (typeof headerValue === 'string') return headerValue;
-        if (Array.isArray(headerValue)) return headerValue[0];
-    }
-    return undefined;
-}
-
 export type DeviceAuthContext =
-    | { authorized: true; source: 'cookie' }
-    | { authorized: true; source: 'bearer'; mobileSession: MobileDeviceSessionClaims }
+    | {
+          authorized: true;
+          source: 'cookie' | 'bearer';
+          /** Which device it is. Null for one that has only what every device used to share. */
+          deviceId: string | null;
+          platform: MobileDevicePlatform | null;
+          deviceName: string | null;
+      }
     | { authorized: false; reason: string };
 
-export function getDeviceAuthContextFromNextRequest(request: Pick<NextRequest, 'cookies' | 'headers'>): DeviceAuthContext {
-    const expectedToken = getExpectedCookieToken();
-    if (expectedToken) {
-        const cookieValue = request.cookies.get(DEVICE_AUTH_COOKIE_NAME)?.value;
-        if (cookieValue === expectedToken) {
-            return { authorized: true, source: 'cookie' };
-        }
-    }
-
-    const bearerToken = extractBearerTokenFromAuthorizationHeader(request.headers.get('authorization'));
-    const mobileSession = verifyMobileDeviceSessionToken(bearerToken);
-    if (!mobileSession.ok) {
-        return { authorized: false, reason: (mobileSession as Extract<VerifyDeviceSessionResult, { ok: false }>).error };
-    }
-
-    return { authorized: true, source: 'bearer', mobileSession: mobileSession.claims };
+/** What a request shows to say which device it is from. */
+export interface ShownByDevice {
+    ownCookie: string | undefined;
+    sharedCookie: string | undefined;
+    bearer: string | null;
 }
 
-export function getDeviceAuthContextFromNextApiRequest(
-    request: Pick<NextApiRequest, 'cookies' | 'headers'>
-): DeviceAuthContext {
-    const expectedToken = getExpectedCookieToken();
-    if (expectedToken) {
-        const cookieValue = request.cookies?.[DEVICE_AUTH_COOKIE_NAME];
-        if (cookieValue === expectedToken) {
-            return { authorized: true, source: 'cookie' };
+export const shownByRequest = (request: Pick<NextRequest, 'cookies' | 'headers'>): ShownByDevice => ({
+    ownCookie: request.cookies.get(DEVICE_TOKEN_COOKIE_NAME)?.value,
+    sharedCookie: request.cookies.get(DEVICE_AUTH_COOKIE_NAME)?.value,
+    bearer: extractBearerTokenFromAuthorizationHeader(request.headers.get('authorization')),
+});
+
+const refused = (reason: string): DeviceAuthContext => ({ authorized: false, reason });
+
+/** What every device used to show: the shared cookie, or a phone's signed token. */
+function recognizeShared(shown: ShownByDevice): { context: DeviceAuthContext; phoneId: string | null } {
+    const expected = getExpectedCookieToken();
+    if (expected && shown.sharedCookie === expected) return { context: { authorized: true, source: 'cookie', deviceId: null, platform: null, deviceName: null }, phoneId: null };
+    const session = verifyMobileDeviceSessionToken(shown.bearer);
+    if (!session.ok) return { context: refused((session as Extract<VerifyDeviceSessionResult, { ok: false }>).error), phoneId: null };
+    return { context: { authorized: true, source: 'bearer', deviceId: null, platform: session.claims.platform, deviceName: session.claims.deviceName ?? null }, phoneId: session.claims.sid };
+}
+
+const known = (device: KnownDevice): DeviceAuthContext => ({
+    authorized: true,
+    source: device.kind === 'phone' ? 'bearer' : 'cookie',
+    deviceId: device.id,
+    platform: device.kind === 'phone' ? 'ios' : null,
+    deviceName: device.describedAs,
+});
+
+// Devices this server has let in since it started, by the hash of their token. Asked only when the database cannot be:
+// while the app is on InstantDB it needs nothing else from Postgres, so losing Postgres must not turn everyone away.
+const seenHolder = globalThis as typeof globalThis & { __familyOrganizerDevicesSeen?: Map<string, KnownDevice> };
+const seen = () => (seenHolder.__familyOrganizerDevicesSeen ??= new Map());
+
+export async function recognizeDevice(shown: ShownByDevice): Promise<DeviceAuthContext> {
+    if (!isPostgresConfigured()) return recognizeShared(shown).context;
+
+    const own = shown.ownCookie || (shown.bearer?.startsWith(PHONE_TOKEN_PREFIX) ? shown.bearer : null);
+    try {
+        const db = getDb();
+        if (own) {
+            const found = await findDeviceByToken(db, own);
+            if (found.state === 'known') {
+                seen().set(sha256hexSync(own), found.device);
+                return known(found.device);
+            }
+            seen().delete(sha256hexSync(own));
+            // A device that was removed is turned away even if it still has what every device used to share.
+            if (found.state === 'removed') return refused('removed');
+            if (found.state === 'expired') return refused('expired');
         }
+        const shared = recognizeShared(shown);
+        if (!shared.context.authorized) return shared.context;
+        if (shared.phoneId && (await isRemovedDevice(db, shared.phoneId))) return refused('removed');
+        return (await sharedAccessStillWorks(db)) ? shared.context : refused('expired');
+    } catch (error) {
+        console.error('[devices] the database could not be asked about a device', error);
+        const device = own ? seen().get(sha256hexSync(own)) : undefined;
+        return device ? known(device) : recognizeShared(shown).context;
     }
+}
 
-    const bearerToken = extractBearerTokenFromAuthorizationHeader(getHeaderValueCaseInsensitive(request.headers, 'authorization'));
-    const mobileSession = verifyMobileDeviceSessionToken(bearerToken);
-    if (!mobileSession.ok) {
-        return { authorized: false, reason: (mobileSession as Extract<VerifyDeviceSessionResult, { ok: false }>).error };
+export const getDeviceAuthContextFromNextRequest = (request: Pick<NextRequest, 'cookies' | 'headers'>): Promise<DeviceAuthContext> => recognizeDevice(shownByRequest(request));
+
+/** The same for a page or a server action, which are given the request's cookies and not the request. */
+export const recognizeBrowser = (cookies: { get(name: string): { value: string } | undefined }): Promise<DeviceAuthContext> =>
+    recognizeDevice({ ownCookie: cookies.get(DEVICE_TOKEN_COOKIE_NAME)?.value, sharedCookie: cookies.get(DEVICE_AUTH_COOKIE_NAME)?.value, bearer: null });
+
+export interface PhoneAccess {
+    token: string;
+    sessionId: string;
+    expiresAt: string;
+}
+
+/** Lets a phone in, after its activation key was right. */
+export async function letPhoneIn(input: { deviceName?: string; appVersion?: string }): Promise<PhoneAccess> {
+    if (!isPostgresConfigured()) return issueMobileDeviceSessionToken({ platform: 'ios', ...input });
+    const expiresAt = new Date(Date.now() + getMobileDeviceSessionTtlSeconds() * 1000);
+    const admitted = await admitDevice(getDb(), { kind: 'phone', describedAs: input.deviceName, expiresAt });
+    return { token: admitted!.token, sessionId: admitted!.deviceId, expiresAt: expiresAt.toISOString() };
+}
+
+/** Exchanges a phone's token for a new one. A signed token from before is exchanged for one of the phone's own. */
+export async function refreshPhoneAccess(bearer: string | null): Promise<({ ok: true } & PhoneAccess) | { ok: false; reason: string }> {
+    if (!isPostgresConfigured()) {
+        const result = refreshMobileDeviceSessionToken(bearer);
+        return 'token' in result ? { ok: true, token: result.token, sessionId: result.sessionId, expiresAt: result.expiresAt } : { ok: false, reason: 'error' in result ? result.error : 'unknown' };
     }
+    const db = getDb();
+    const expiresAt = new Date(Date.now() + getMobileDeviceSessionTtlSeconds() * 1000);
+    if (bearer?.startsWith(PHONE_TOKEN_PREFIX)) {
+        const exchanged = await exchangeDeviceToken(db, bearer, expiresAt);
+        if (exchanged.state !== 'exchanged') return { ok: false, reason: exchanged.state === 'unknown' ? 'invalid_signature' : exchanged.state };
+        return { ok: true, token: exchanged.token, sessionId: exchanged.deviceId, expiresAt: expiresAt.toISOString() };
+    }
+    const shared = await recognizeDevice({ ownCookie: undefined, sharedCookie: undefined, bearer });
+    if (!shared.authorized) return { ok: false, reason: 'reason' in shared ? shared.reason : 'unknown' };
+    const session = verifyMobileDeviceSessionToken(bearer) as Extract<VerifyDeviceSessionResult, { ok: true }>;
+    // The device keeps the id its signed token gave it, so that an answer that is lost and asked for again adds no second one.
+    const admitted = await admitDevice(db, { kind: 'phone', id: session.claims.sid, describedAs: session.claims.deviceName, expiresAt });
+    return admitted ? { ok: true, token: admitted.token, sessionId: admitted.deviceId, expiresAt: expiresAt.toISOString() } : { ok: false, reason: 'removed' };
+}
 
-    return { authorized: true, source: 'bearer', mobileSession: mobileSession.claims };
+/** Ends a phone's access at its own request. */
+export async function endPhoneAccess(bearer: string | null): Promise<boolean> {
+    if (!isPostgresConfigured() || !bearer?.startsWith(PHONE_TOKEN_PREFIX)) return revokeMobileDeviceSessionToken(bearer).ok;
+    const found = await findDeviceByToken(getDb(), bearer);
+    return found.state === 'known' ? removeDevice(getDb(), found.device.id) : false;
 }

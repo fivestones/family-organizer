@@ -13,7 +13,7 @@ type PresignBody = {
 const ALLOWED_SCOPES = new Set(['task-attachment', 'file-manager', 'profile-photo']);
 
 export async function POST(request: NextRequest) {
-    const deviceAuth = getDeviceAuthContextFromNextRequest(request);
+    const deviceAuth = await getDeviceAuthContextFromNextRequest(request);
     if (!deviceAuth.authorized) {
         return NextResponse.json({ error: 'Unauthorized device' }, { status: 401 });
     }

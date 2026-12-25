@@ -79,7 +79,7 @@ This is a **Next.js 16 + InstantDB** family management app. InstantDB is the sol
 ### Auth / device access model
 
 Two-layer auth:
-1. **Device auth** (`lib/device-auth.ts`): A `DEVICE_ACCESS_KEY` cookie gates the entire app. `middleware.ts` enforces this — unauthenticated devices are redirected to `/activate`. The `/api/device-activate` endpoint validates a shared secret from the environment and sets the cookie.
+1. **Device auth** (`lib/device-auth.ts`): A `DEVICE_ACCESS_KEY` cookie gates the entire app. `proxy.ts` enforces this — unauthenticated devices are redirected to `/activate`. The `/api/device-activate` endpoint validates a shared secret from the environment and sets the cookie.
 2. **Principal/role** (`lib/instant-principal-types.ts`, `lib/parent-mode.ts`): Within the app, family members log in by PIN. Principals are `kid` | `parent` | `unknown`. Wrong PINs are counted per person, before the PIN is looked at, by `lib/pin-tries.ts` (in Postgres for the app on PowerSync); parent elevation goes through it and mints short-lived tokens via `/api/instant-auth-parent-token`. `components/auth/ParentGate.tsx` is the component-level guard for parent-only pages and `components/auth/LoginModal.tsx` handles PIN entry and family member selection.
 
 ### Web app pages and features
@@ -167,7 +167,7 @@ Test files live under `test/` and `e2e/`:
 
 - `*.node.test.ts` — Node environment (default vitest env)
 - `*.dom.test.ts` — Browser environment; add `// @vitest-environment jsdom` at top of file
-- `test/unit/` — Pure logic; `test/integration/` — route handlers/middleware; `test/contracts/` — schema/permission regression guards; `test/dom/` — React component behavior
+- `test/unit/` — Pure logic; `test/integration/` — route handlers and the gate, `proxy.ts`; `test/contracts/` — schema/permission regression guards; `test/dom/` — React component behavior
 - `e2e/` — Playwright browser flows
 
 Time-sensitive tests (recurrence, allowance periods, parent idle expiry) should use `test/utils/fake-clock.ts` rather than raw `vi.useFakeTimers()`. E2E time travel uses `e2e/support/time-machine.ts`.

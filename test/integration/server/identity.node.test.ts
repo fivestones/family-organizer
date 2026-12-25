@@ -11,7 +11,7 @@ import { SELF_AUTHENTICATING_API_PREFIXES } from '@/lib/device-auth';
 import { issueMobileDeviceSessionToken } from '@/lib/device-auth-server';
 import { SESSION_TOKEN_HEADER } from '@/lib/server/request-session';
 import { createSession, findSession } from '@/lib/server/sessions';
-import { middleware } from '@/middleware';
+import { proxy } from '@/proxy';
 import { DANA, deviceRequest, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
@@ -123,10 +123,10 @@ describe('a phone, which has no cookie', () => {
     it('is let through to the routes that check the device themselves, and to no others', async () => {
         process.env.DEVICE_ACCESS_KEY = 'test-device-key';
         for (const url of ['/api/auth/sessions', '/api/sync/token', '/api/sync/upload', '/api/client-config', '/api/finance/mutations', '/api/messages/messages', '/api/calendar-sync/apple/status']) {
-            expect((await middleware(new NextRequest(`http://localhost:3000${url}`))).headers.get('x-middleware-next'), url).toBe('1');
+            expect((await proxy(new NextRequest(`http://localhost:3000${url}`))).headers.get('x-middleware-next'), url).toBe('1');
         }
         for (const url of ['/api/family-members', '/api/exchange-rates', '/api/content/queue/current', '/api/client-configuration']) {
-            expect((await middleware(new NextRequest(`http://localhost:3000${url}`))).status, url).toBe(401);
+            expect((await proxy(new NextRequest(`http://localhost:3000${url}`))).status, url).toBe(401);
         }
     });
 
