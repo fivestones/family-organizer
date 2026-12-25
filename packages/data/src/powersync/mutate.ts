@@ -1,4 +1,5 @@
 import { MAX_OPERATIONS, policyFor, sameValue, type RefusalReason, type Row, type WritableTable } from '../policy';
+import { ensureWritesOpen } from '../session/freeze';
 import type { Device } from './device';
 import { TRANSACTION_TABLE } from './schema';
 import type { Writer } from './sql';
@@ -24,7 +25,8 @@ export class ChangeTooLargeError extends Error {
  * travel with its upload: the id is how the server knows a transaction it has already applied, and the name is
  * what a refusal says was refused.
  */
-export function mutate<Result>(device: Device, name: string, write: (writer: Writer) => Promise<Result>): Promise<Result> {
+export async function mutate<Result>(device: Device, name: string, write: (writer: Writer) => Promise<Result>): Promise<Result> {
+    ensureWritesOpen();
     return device.db.writeTransaction(async (transaction) => {
         let wrote = false;
         const writer: Writer = {

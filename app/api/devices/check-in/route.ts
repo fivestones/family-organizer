@@ -18,7 +18,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
     const device = await getDeviceAuthContextFromNextRequest(request);
-    if (!device.authorized) return jsonError(401, 'unauthorized_device', 'Unauthorized device');
+    if ('reason' in device) return jsonError(401, device.reason === 'removed' ? 'device_removed' : 'unauthorized_device', 'Unauthorized device');
     const report = parseReport(await request.json().catch(() => null));
     if (!report) return jsonError(400, 'invalid_body', 'Not a device report');
     if (!isPostgresConfigured()) return jsonOk({ backend: 'instant' });
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const describedAs = device.source === 'cookie' ? describeBrowser(request.headers.get('user-agent'), report) : null;
 
     const admitted = !device.deviceId && device.source === 'cookie' ? await admitDevice(db, { kind: 'browser', id: report.browserId, describedAs }) : null;
-    if (!device.deviceId && device.source === 'cookie' && !admitted) return jsonError(401, 'unauthorized_device', 'Unauthorized device');
+    if (!device.deviceId && device.source === 'cookie' && !admitted) return jsonError(401, 'device_removed', 'Unauthorized device');
     const deviceId = device.deviceId ?? admitted?.deviceId;
     if (deviceId) await recordCheckIn(db, deviceId, { ...report, familyMemberId, describedAs });
 

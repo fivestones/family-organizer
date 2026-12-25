@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/chores';
+import { setWritesPaused, WritesPausedError } from '@family-organizer/data/session/freeze';
 import { SessionManager, SignInError } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
 import { DANA, DISHES, ELI, FAY, PINS, seedFamily } from '@/test/utils/family-fixture';
@@ -102,6 +103,24 @@ describe('signing in', () => {
 
         expect(who()).toEqual({ type: 'kid', familyMemberId: ELI });
         expect(platform.requests).toEqual([]);
+    });
+});
+
+describe('what a device has not sent', () => {
+    it('is counted for its report, and nothing is added to it while changes are paused', async () => {
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+        await deliverChores(manager.getSnapshot().device!.db);
+        expect(await manager.countUnsent()).toBe(0);
+        platform.setOnline(false);
+        setWritesPaused(true);
+        try {
+            await expect(completeDishes(ELI)).rejects.toBeInstanceOf(WritesPausedError);
+            expect(await manager.countUnsent()).toBe(0);
+        } finally {
+            setWritesPaused(false);
+        }
+        await completeDishes(ELI);
+        expect(await manager.countUnsent()).toBe(1);
     });
 });
 
@@ -253,6 +272,7 @@ describe('a session that ends with changes unsent', () => {
 
     it('signs the person out and keeps what they had not sent, saying whose it is', async () => {
         expect(manager.getSnapshot()).toEqual({ ...NOBODY, waiting: [{ principal: { type: 'kid', familyMemberId: ELI }, count: 1 }], stranded: [] });
+        expect(await manager.countUnsent()).toBe(1);
         expect(await onServer(`SELECT 1 FROM chore_completions`)).toEqual([]);
     });
 
@@ -293,6 +313,7 @@ describe('when the data under the app has been replaced', () => {
         manager = await SessionManager.start(platform, { ...config, dataGeneration: 2 });
 
         expect(manager.getSnapshot()).toEqual({ ...NOBODY, waiting: [], stranded: [{ principal: { type: 'kid', familyMemberId: ELI }, count: 1 }] });
+        expect(await manager.countUnsent()).toBe(1);
         expect(platform.openFiles()).toEqual([]);
 
         // Signing in again is under the new generation, in a new database, with none of the old in it.

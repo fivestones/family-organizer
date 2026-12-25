@@ -275,6 +275,16 @@ export class SessionManager {
         });
     }
 
+    /** Every change on this device that the server has not taken, whoever made it, for what the device reports. */
+    countUnsent(): Promise<number> {
+        return this.enqueue(async () => {
+            const asleep = [...this.snapshot.waiting, ...this.snapshot.stranded].reduce((sum, { count }) => sum + count, 0);
+            let awake = 0;
+            for (const [key, db] of Array.from(this.open)) if (this.state.sessions[key]?.state !== 'waiting') awake += await pendingChanges(db);
+            return asleep + awake;
+        });
+    }
+
     /** Throws away changes that were waiting for someone to sign in. A parent's decision, made after seeing them. */
     discardWaiting(principal: Principal): Promise<void> {
         return this.enqueue(async () => {

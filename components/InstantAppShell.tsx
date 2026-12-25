@@ -21,6 +21,7 @@ import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegis
 import { SyncStatusBadge } from '@/components/SyncStatusBadge';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Toaster } from '@/components/ui/toaster';
+import { InstantAppNotice } from '@/components/devices/InstantAppNotice';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 
 export default function InstantAppShell({ children }: { children: React.ReactNode }) {
@@ -45,6 +46,8 @@ export default function InstantAppShell({ children }: { children: React.ReactNod
                             <UserMenu />
                         </div>
                     </ThemedHeader>
+
+                    <InstantAppNotice />
 
                     {/* +++ Main Content +++ */}
                     <ThemedMain>

@@ -4,16 +4,21 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { CloudOff, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { bindDevice } from '@family-organizer/data/powersync';
+import { CLIENT_BUILD } from '@family-organizer/data/session/check-in';
 import { SessionManager, type SessionSnapshot } from '@family-organizer/data/session/manager';
-import type { InstallationConfig } from '@family-organizer/data/session/platform';
+import { SESSION_TOKEN_HEADER, type InstallationConfig } from '@family-organizer/data/session/platform';
+import { InstallationWatch } from '@family-organizer/data/session/watch';
 import { MainNav } from '@/components/MainNav';
 import { useFamilyDay } from './useFamilyDay';
+import { AppNotice } from '@/components/devices/AppNotice';
+import { LeftoverChanges } from '@/components/devices/LeftoverChanges';
 import DebugTimeWidget from '@/components/debug/DebugTimeWidget';
 import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegistration';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
 import { Button } from '@/components/ui/button';
 import { Toaster } from './Toaster';
 import { dayName, isRunAbandoned, principalKey, useFamilyMembers, useRunningStep, useSetting, type Principal } from '@/lib/data';
+import { sendReport } from '@/lib/check-in-client';
 import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
@@ -36,7 +41,7 @@ import { useOfflineStart } from './useOfflineStart';
 // show (docs/powersync-migration.md, "How the app gets there").
 
 type Started =
-    | { phase: 'ready'; manager: SessionManager; storageMode: StorageMode }
+    | { phase: 'ready'; manager: SessionManager; storageMode: StorageMode; watch: InstallationWatch }
     | { phase: 'unsupported'; missing: string[] }
     | { phase: 'elsewhere' }
     | { phase: 'failed'; message: string };
@@ -97,12 +102,30 @@ function start(): Promise<Started> {
             forgetRememberedBefore();
             web.onOtherTabChanged(() => void manager.reload());
             window.addEventListener('online', () => void manager.reconnected());
-            return { phase: 'ready', manager, storageMode: web.storageMode };
+            return { phase: 'ready', manager, storageMode: web.storageMode, watch: watchFor(manager, config) };
         } catch (error) {
             return { phase: 'failed', message: error instanceof Error ? error.message : 'The app could not start.' };
         }
     })();
     return starting;
+}
+
+/** Tells the server what this device has not sent, for whoever is logged in, and hears what it says of itself. */
+function watchFor(manager: SessionManager, config: InstallationConfig): InstallationWatch {
+    // A queued change carries no time of its own. This is when the page first saw that there were any.
+    let unsentSince: string | null = null;
+    return new InstallationWatch({
+        running: { build: CLIENT_BUILD, backend: 'powersync', dataGeneration: config.dataGeneration },
+        report: async () => {
+            const unsentCount = await manager.countUnsent();
+            unsentSince = unsentCount === 0 ? null : unsentSince ?? new Date().toISOString();
+            return { familyMemberId: manager.getSnapshot().device?.principal.familyMemberId ?? null, unsentCount, oldestUnsentAt: unsentSince };
+        },
+        send: (report) => {
+            const token = manager.getSnapshot().device?.sessionToken;
+            return sendReport(report, token ? { [SESSION_TOKEN_HEADER]: token } : {});
+        },
+    });
 }
 
 function Notice({ children, tone = 'plain' }: { children: React.ReactNode; tone?: 'plain' | 'warning' }) {
@@ -172,6 +195,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                     </div>
                 </Notice>
             ) : null}
+            <LeftoverChanges onInstant={false} nameOf={(id) => names.get(id)} />
             <RefusalList />
         </>
     );
@@ -288,9 +312,14 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
                     <p>Starting…</p>
                 </Centered>
             ) : started.phase === 'ready' ? (
-                <Ready manager={started.manager} storageMode={started.storageMode}>
-                    {children}
-                </Ready>
+                <div className="flex h-full flex-col">
+                    <AppNotice watch={started.watch} />
+                    <div className="min-h-0 flex-1">
+                        <Ready manager={started.manager} storageMode={started.storageMode}>
+                            {children}
+                        </Ready>
+                    </div>
+                </div>
             ) : started.phase === 'unsupported' ? (
                 <Centered>
                     <p className="text-base font-medium text-foreground">This browser cannot run Family Organizer.</p>
@@ -309,7 +338,7 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
                     <p>{started.message}</p>
                 </Centered>
             )}
-                        <Toaster />
+            <Toaster />
             <DebugTimeWidget />
             <PwaServiceWorkerRegistration />
         </div>
