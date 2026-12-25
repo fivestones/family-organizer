@@ -32,6 +32,18 @@ export async function readClientConfig(): Promise<ClientConfig> {
 }
 
 /**
+ * What is wrong when the server's own setting and the one its clients are told are not the same: one decides which
+ * app's pages are shown, the other which database a device uses. Nothing when they agree.
+ */
+export function backendDisagreement(shows: string | undefined, clientsAreTold: string): string | null {
+    const pages = shows === 'powersync' ? 'powersync' : 'instant';
+    if (pages === clientsAreTold) return null;
+    return pages === 'powersync'
+        ? 'DATA_BACKEND shows the pages of the app on PowerSync, while the installation tells devices to use InstantDB. If the move is meant, run scripts/powersync/set-backend.mjs powersync.'
+        : 'The installation tells devices to use PowerSync, while the pages shown are those of the app on InstantDB. Set DATA_BACKEND=powersync and restart the app.';
+}
+
+/**
  * Whether this deployment's clients are on PowerSync. A route with no session to go by, such as one a shortcut or
  * a scheduled job calls, serves from Postgres when they are and from InstantDB when they are not.
  */

@@ -1,5 +1,6 @@
 import { sql } from 'kysely';
 import type { AppDatabase } from '@/lib/server/db';
+import { backendDisagreement } from '@/lib/server/installation';
 
 // What the health report says about the database, the sync service's hold on it, and the backups. It is written
 // to be read by a person: each thing that wants attention is a sentence.
@@ -83,7 +84,10 @@ export async function readDataHealth(db: AppDatabase, now: Date = new Date(), ti
             WHERE slot_type = 'logical' AND database = current_database()
         `.execute(db);
         const runs = await db.selectFrom('maintenance_runs').select(['kind', (eb) => eb.fn.max('finished_at').as('last_at')]).groupBy('kind').execute();
-        return describeDataHealth(slots.rows, Object.fromEntries(runs.map((row) => [row.kind, row.last_at ?? undefined])), now, offsiteArrangement(process.env.BACKUP_OFFSITE_REMOTE));
+        const { backend } = await db.selectFrom('installation').select('backend').executeTakeFirstOrThrow();
+        const health = describeDataHealth(slots.rows, Object.fromEntries(runs.map((row) => [row.kind, row.last_at ?? undefined])), now, offsiteArrangement(process.env.BACKUP_OFFSITE_REMOTE));
+        const disagreement = backendDisagreement(process.env.DATA_BACKEND, backend);
+        return disagreement ? { ...health, attention: [disagreement, ...health.attention] } : health;
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

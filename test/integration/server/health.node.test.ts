@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GET } from '@/app/api/health/route';
 import { describeDataHealth, offsiteArrangement, readDataHealth } from '@/lib/server/health';
+import { backendDisagreement } from '@/lib/server/installation';
+import { deviceRequest } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 // What the health report says about the database, the sync service and the backups.
@@ -60,6 +62,7 @@ describe('reading it from the database', () => {
     });
     afterEach(async () => {
         delete process.env.BACKUP_OFFSITE_REMOTE;
+        delete process.env.DATA_BACKEND;
         await database.close();
     });
 
@@ -74,12 +77,25 @@ describe('reading it from the database', () => {
         expect(health.attention).toEqual(['The sync service has never connected to the database. Devices are not being sent changes.']);
     });
 
+    it('says so first when the pages shown and what devices are told belong to different backends', async () => {
+        const first = async () => (await readDataHealth(database.db, NOW)).attention[0];
+        await database.sql.exec(`UPDATE installation SET backend = 'powersync'`);
+        expect(await first()).toBe(backendDisagreement(undefined, 'powersync'));
+        expect(await first()).toContain('Set DATA_BACKEND=powersync');
+
+        process.env.DATA_BACKEND = 'powersync';
+        expect(await first()).toContain('The sync service');
+        await database.sql.exec(`UPDATE installation SET backend = 'instant'`);
+        expect(await first()).toContain('set-backend.mjs powersync');
+    });
+
     it('is given by the health route when there is a database, and the route stays up when there is not', async () => {
-        const withDatabase = await (await GET()).json();
+        const withDatabase = await (await GET(deviceRequest('/api/health'))).json();
         expect(withDatabase).toMatchObject({ ok: true, data: { postgres: 'ok' } });
+        expect(await (await GET(deviceRequest('/api/health', { activated: false }))).json()).toEqual({ ok: true });
 
         await database.db.destroy();
-        const without = await GET();
+        const without = await GET(deviceRequest('/api/health'));
         expect(without.status).toBe(200);
         expect(await without.json()).toMatchObject({ ok: true, data: { postgres: 'unreachable', attention: ['The database could not be reached.'] } });
     });
