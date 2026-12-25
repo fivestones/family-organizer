@@ -10,7 +10,9 @@ import GradeTypeSettings from '@/components/GradeTypeSettings';
 import HouseholdSchedulingSettings from '@/components/HouseholdSchedulingSettings';
 import FamilyMembersList from '@/components/FamilyMembersList';
 import { ParentGate } from '@/components/auth/ParentGate';
+import { DevicesSettings } from '@/components/devices/DevicesSettings';
 import { db } from '@/lib/db';
+import { getCachedMemberToken } from '@/lib/instant-principal-storage';
 
 export default function SettingsPage() {
     const { data } = db.useQuery({
@@ -58,6 +60,13 @@ export default function SettingsPage() {
 
                 <div className="mt-8">
                     <AppleCalendarSyncSettings />
+                </div>
+
+                <div className="mt-8">
+                    <DevicesSettings
+                        headers={() => ({ 'x-instant-auth-token': getCachedMemberToken() ?? '' })}
+                        nameOf={(id) => familyMembers.find((member) => member.id === id)?.name}
+                    />
                 </div>
             </div>
         </ParentGate>

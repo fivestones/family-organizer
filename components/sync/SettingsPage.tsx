@@ -9,6 +9,7 @@ import { ParentOnly } from './ParentOnly';
 import DashboardSettingsPanel from './settings/DashboardSettingsPanel';
 import AppleCalendarSyncSettings from './settings/AppleCalendarSyncSettings';
 import CurrencySettings from './settings/CurrencySettings';
+import DevicesSettings from './settings/DevicesSettings';
 import GradeTypeSettings from './settings/GradeTypeSettings';
 import HouseholdSchedulingSettings from './settings/HouseholdSchedulingSettings';
 
@@ -50,6 +51,10 @@ export function SettingsPage() {
 
                 <div className="mt-8">
                     <AppleCalendarSyncSettings />
+                </div>
+
+                <div className="mt-8">
+                    <DevicesSettings />
                 </div>
             </div>
         </ParentOnly>
