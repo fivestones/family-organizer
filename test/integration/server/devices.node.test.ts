@@ -82,6 +82,9 @@ describe('a browser', () => {
         const [a, b] = await Promise.all([admitDevice(test.db, { kind: 'browser', id }), admitDevice(test.db, { kind: 'browser', id })]);
         expect([a!.deviceId, b!.deviceId]).toEqual([id, id]);
         for (const { token } of [a!, b!]) expect(await answers({ cookie: `device_token=${token}` })).toEqual(IN);
+        // One that never keeps its token does not fill the table with them.
+        for (let time = 0; time < 9; time += 1) await admitDevice(test.db, { kind: 'browser', id });
+        expect((await rows('SELECT count(*)::int AS tokens FROM device_tokens'))[0]!.tokens).toBeLessThanOrEqual(6);
         await removeDevice(test.db, id);
         expect(await admitDevice(test.db, { kind: 'browser', id })).toBeNull();
     });

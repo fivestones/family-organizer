@@ -75,6 +75,9 @@ export async function admitDevice(
         await db.insertInto('devices').values({ ...values, id: input.id }).onConflict((conflict) => conflict.column('id').doNothing()).execute();
         if (await isRemovedDevice(db, input.id)) return null;
         deviceId = input.id;
+        // One that keeps asking is not keeping what it is given, as a browser on an address that is not secure.
+        const kept = db.selectFrom('device_tokens').select('token_hash').where('device_id', '=', deviceId).orderBy('created_at', 'desc').limit(5);
+        await db.deleteFrom('device_tokens').where('device_id', '=', deviceId).where('token_hash', 'not in', kept).execute();
     } else {
         deviceId = (await db.insertInto('devices').values(values).returning('id').executeTakeFirstOrThrow()).id;
     }

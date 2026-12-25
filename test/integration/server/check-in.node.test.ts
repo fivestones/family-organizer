@@ -96,7 +96,10 @@ describe('the devices a parent sees', () => {
         expect((await remove(from(cookie!, '/', { method: 'DELETE', sessionToken: parent }), params(BROWSER_ID))).status).toBe(400);
         const left = await listed(await remove(from(cookie!, '/', { method: 'DELETE', sessionToken: parent }), params(target)));
         expect(left.devices.map(({ id }) => id)).toEqual([BROWSER_ID]);
-        expect((await checkIn(from(other.cookie!, '/api/devices/check-in', { method: 'POST', body: report() }))).status).toBe(401);
+        const turnedAway = await checkIn(from(other.cookie!, '/api/devices/check-in', { method: 'POST', body: report() }));
+        expect([turnedAway.status, (await turnedAway.json()).code]).toEqual([401, 'device_removed']);
+        // It gives up what every device used to share too, or it could come back with that.
+        expect(turnedAway.headers.getSetCookie()).toEqual([expect.stringMatching(/^activation_token=; Path=\/; Max-Age=0/)]);
         expect((await remove(from(cookie!, '/', { method: 'DELETE', sessionToken: parent }), params(target))).status).toBe(404);
     });
 

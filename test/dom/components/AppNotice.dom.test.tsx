@@ -85,6 +85,14 @@ describe('what the app does about what the server says', () => {
         expect(restartApp).toHaveBeenCalledTimes(2);
     });
 
+    it('stops changes in a page that is too old as well', async () => {
+        answer = { status: 200, body: says({ minClientBuild: 4, writesFrozen: true }) };
+        render(<AppNotice watch={newWatch()} />);
+        await settle();
+        expect(screen.getByTestId('app-notice')).toHaveTextContent('There is a new version of Family Organizer.');
+        expect(areWritesPaused()).toBe(true);
+    });
+
     it('does not reload under someone who is typing, until they stop', async () => {
         answer = { status: 200, body: says({ minClientBuild: 4 }) };
         render(<><AppNotice watch={newWatch()} /><input aria-label="Title" /></>);

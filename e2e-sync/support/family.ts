@@ -40,10 +40,11 @@ export async function resetFamily(options: { empty?: boolean } = {}): Promise<vo
     await client.connect();
     try {
         await client.query(`UPDATE family_members SET default_envelope_id = NULL`);
-        for (const table of ['write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_paydays', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'dashboard_configs', 'family_dashboard_widgets', 'family_dashboard_layouts', 'content_attachments', 'content_queue_items', 'content_categories', 'announcements', 'family_rules', 'calendar_item_tags', 'calendar_item_members', 'calendar_items', 'calendar_tags', 'message_acknowledgements', 'message_reactions', 'message_attachments', 'messages', 'message_thread_members', 'message_threads', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chores', 'family_members', 'unit_definitions', 'settings']) {
+        for (const table of ['devices', 'write_refusals', 'sync_uploads', 'auth_sessions', 'allowance_paydays', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'grade_types', 'history_event_members', 'history_events', 'dashboard_configs', 'family_dashboard_widgets', 'family_dashboard_layouts', 'content_attachments', 'content_queue_items', 'content_categories', 'announcements', 'family_rules', 'calendar_item_tags', 'calendar_item_members', 'calendar_items', 'calendar_tags', 'message_acknowledgements', 'message_reactions', 'message_attachments', 'messages', 'message_thread_members', 'message_threads', 'countdown_runs', 'routine_steps', 'routines', 'task_response_field_values', 'task_update_attachments', 'task_updates', 'task_response_fields', 'task_attachments', 'tasks', 'task_series', 'chore_completions', 'chores', 'family_members', 'unit_definitions', 'settings']) {
             await client.query(`DELETE FROM ${table}`);
         }
-        await client.query(`UPDATE installation SET backend = 'powersync', writes_frozen = false,
+        await client.query(`UPDATE installation SET backend = 'powersync', writes_frozen = false, writes_open_for = NULL, data_generation = 1, min_client_build = 0,
+            shared_access_until = now() + interval '90 days',
             setup_closed_at = NULL, setup_code_hash = NULL, setup_code_expires_at = NULL`);
         if (options.empty) return;
         await client.query(

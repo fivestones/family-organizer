@@ -45,6 +45,7 @@ export class InstallationWatch {
     private async ask(): Promise<void> {
         const { running, report, send } = this.options;
         let next: WatchState;
+        let frozen = false;
         try {
             const response = await send({ ...(await report()), build: running.build, backend: running.backend });
             if (response.status === 401) {
@@ -52,6 +53,7 @@ export class InstallationWatch {
                 next = { verdict: code === 'device_removed' ? 'removed' : 'shut-out', reason: String(code) };
             } else if (response.status === 200) {
                 const says = (await response.json()) as ServerSays;
+                frozen = says.installationId !== undefined && says.writesFrozen;
                 next = { verdict: judge(running, says), reason: says.installationId === undefined ? says.backend : `${says.backend}/${says.dataGeneration}/${says.minClientBuild}` };
             } else {
                 // A server that is starting, or is older than this and has no such route. What it last said still holds.
@@ -60,8 +62,8 @@ export class InstallationWatch {
         } catch {
             return;
         }
-        // Nothing more goes to a place the family has left, either.
-        setWritesPaused(next.verdict === 'frozen' || next.verdict === 'restart');
+        // Nothing more goes to a place the family has left, either. A build that is too old still waits like the rest.
+        setWritesPaused(frozen || next.verdict === 'restart');
         if (next.verdict === this.state.verdict && next.reason === this.state.reason) return;
         this.state = next;
         this.listeners.forEach((listener) => listener());
