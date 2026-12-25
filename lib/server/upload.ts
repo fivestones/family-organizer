@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { sql, type RawBuilder, type Transaction } from 'kysely';
-import { checkOperation, judge, policyFor, type CheckedOperation, type DeviceOperation, type RefusalReason, type Row } from '@family-organizer/data/policy';
+import { checkOperation, isUuid, judge, MAX_OPERATIONS, policyFor, type CheckedOperation, type DeviceOperation, type Judged, type RefusalReason, type Row } from '@family-organizer/data/policy';
 import { principalKey } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import type { AppDatabase } from './db';
@@ -25,6 +25,8 @@ export interface UploadedTransaction {
     /** The name of the mutation that made it, so a refusal can say what was refused. */
     mutation: string | null;
     operations: DeviceOperation[];
+    /** Set when it is a transaction, but one that can never be applied. It is refused, so that the device moves on. */
+    refuse?: RefusalReason;
 }
 
 export type UploadOutcome = { ok: true } | { ok: false; reason: RefusalReason; table: string | null; rowId: string | null };
@@ -75,17 +77,22 @@ class Refused extends Error {
     }
 }
 
-const MAX_OPERATIONS = 2000;
-
-/** Reads a request body as an uploaded transaction, or `null` when it is not one. */
+/**
+ * Reads a request body as an uploaded transaction, or `null` when it is not one.
+ *
+ * A device sends its oldest transaction until it is answered for, and everything after it waits. So one that can be
+ * told from another but not applied is still taken, to be refused: turned away as an error it would be sent for ever.
+ */
 export function parseUpload(body: unknown): UploadedTransaction | null {
     if (!body || typeof body !== 'object') return null;
     const { uploadId, dataGeneration, mutation, operations } = body as Record<string, unknown>;
     if (typeof uploadId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(uploadId)) return null;
     if (typeof dataGeneration !== 'number' || !Number.isSafeInteger(dataGeneration)) return null;
-    if (mutation != null && (typeof mutation !== 'string' || !/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(mutation))) return null;
-    if (!Array.isArray(operations) || operations.length === 0 || operations.length > MAX_OPERATIONS) return null;
-    return { uploadId, dataGeneration, mutation: (mutation as string | null) ?? null, operations: operations as DeviceOperation[] };
+    const named = typeof mutation === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(mutation);
+    const upload = { uploadId, dataGeneration, mutation: named ? (mutation as string) : null };
+    if (Array.isArray(operations) && operations.length > MAX_OPERATIONS) return { ...upload, operations: [], refuse: 'too_large' };
+    if (!Array.isArray(operations) || operations.length === 0 || (mutation != null && !named)) return { ...upload, operations: [], refuse: 'invalid' };
+    return { ...upload, operations: operations as DeviceOperation[] };
 }
 
 type Trx = Transaction<Database>;
@@ -106,16 +113,37 @@ function valueFor(operation: CheckedOperation, column: string, value: unknown): 
     return sql`${value}`;
 }
 
-async function readForUpdate(trx: Trx, operation: CheckedOperation): Promise<Row | null> {
-    const result = await sql<Row>`SELECT * FROM ${sql.table(operation.table)} WHERE ${whereKey(operation.key)} FOR UPDATE`.execute(trx);
+async function readForUpdate(trx: Trx, table: CheckedOperation['table'], key: Readonly<Record<string, string>>): Promise<Row | null> {
+    const result = await sql<Row>`SELECT * FROM ${sql.table(table)} WHERE ${whereKey(key)} FOR UPDATE`.execute(trx);
     return result.rows[0] ?? null;
 }
 
-async function applyOperation(trx: Trx, session: Session, operation: CheckedOperation): Promise<void> {
+async function judgeAgainst(trx: Trx, session: Session, operation: CheckedOperation, current: Row | null): Promise<Judged> {
+    const marker = operation.table === 'chore_completions' && current?.not_done === true ? current.marked_by : null;
+    const notDoneByParent = marker ? (await trx.selectFrom('family_members').select('role').where('id', '=', marker as string).executeTakeFirst())?.role === 'parent' : false;
+    return judge(session.principal, operation, current, { notDoneByParent });
+}
+
+/**
+ * What a write is, and of which row. One that would put a row where another already stands is about the one that
+ * stands: a chore's record that came from InstantDB has an id of its own, which no device works out.
+ */
+async function judgeOperation(trx: Trx, session: Session, operation: CheckedOperation): Promise<{ operation: CheckedOperation; judged: Judged }> {
+    const judged = await judgeAgainst(trx, session, operation, await readForUpdate(trx, operation.table, operation.key));
+    const { place, key } = policyFor(operation.table);
+    if (!place || !(judged.action === 'insert' || (judged.action === 'update' && judged.changed.some((column) => place.includes(column))))) return { operation, judged };
+    const wanted = place.map((column) => [column, judged.row[column]]);
+    if (wanted.some(([, value]) => typeof value !== 'string')) return { operation, judged };
+    const standing = await readForUpdate(trx, operation.table, Object.fromEntries(wanted));
+    if (!standing) return { operation, judged };
+    const there = { ...operation, key: Object.fromEntries(key.map((column) => [column, String(standing[column])])) };
+    return { operation: there, judged: await judgeAgainst(trx, session, there, standing) };
+}
+
+async function applyOperation(trx: Trx, session: Session, sent: CheckedOperation): Promise<void> {
     // Twice at most: an insert that finds the row was created under it is judged again, as the update it now is.
     for (let attempt = 0; attempt < 2; attempt += 1) {
-        const current = await readForUpdate(trx, operation);
-        const judged = judge(session.principal, operation, current);
+        const { operation, judged } = await judgeOperation(trx, session, sent);
         if (judged.action === 'refuse') throw new Refused(judged.reason, operation.table, operation.id);
         if (judged.action === 'skip') return;
 
@@ -133,12 +161,42 @@ async function applyOperation(trx: Trx, session: Session, operation: CheckedOper
         const inserted = await sql`
             INSERT INTO ${table} (${sql.join(columns.map((column) => sql.ref(column)))})
             VALUES (${sql.join(columns.map((column) => valueFor(operation, column, judged.row[column])))})
-            ON CONFLICT (${sql.join(Object.keys(operation.key).map((column) => sql.ref(column)))}) DO NOTHING
+            ON CONFLICT ${policyFor(operation.table).place ? sql`` : sql`(${sql.join(Object.keys(operation.key).map((column) => sql.ref(column)))})`} DO NOTHING
             RETURNING 1 AS inserted
         `.execute(trx);
         if (inserted.rows.length > 0) return;
     }
-    throw new Refused('conflict', operation.table, operation.id);
+    throw new Refused('conflict', sent.table, sent.id);
+}
+
+/**
+ * A checkoff that is taken back must still be the one that was there when someone did so. A device may send it hours
+ * later, when the chore has been checked off again, or when what this device had checked off turned out to be done
+ * already. `undoChore` takes back the checkoff someone has just made themself, so it must be theirs too.
+ */
+async function ensureSameCheckoff(trx: Trx, session: Session, upload: UploadedTransaction): Promise<void> {
+    const isUndo = upload.mutation === 'undoChore';
+    if (!isUndo && upload.mutation !== 'reopenChore') return;
+    const row = upload.operations.find((operation) => operation?.table === 'chore_completions');
+    const history = upload.operations.find((operation) => operation?.table === 'history_events');
+    const raw = history?.data?.metadata;
+    let metadata;
+    try {
+        metadata = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch {
+        throw new Refused('invalid', 'history_events', history?.id ?? null);
+    }
+    const expected = isUndo ? metadata?.undo : metadata?.reopened;
+    // A device on an older build does not say which checkoff it means.
+    if (!isUndo && !expected) return;
+    if (!row || !expected || !isUuid(row.id) || row.id !== expected.id || !Number.isFinite(Date.parse(expected.at))) throw new Refused('invalid', 'chore_completions', row?.id ?? null);
+    const current = await trx.selectFrom('chore_completions').select(['completed_at', 'marked_by']).where('id', '=', row.id).forUpdate().executeTakeFirst();
+    // Someone else has taken it back already, which is what this one asks for.
+    if (!isUndo && current && !current.completed_at) return;
+    const isTheSame = current?.completed_at && new Date(current.completed_at).getTime() === Date.parse(expected.at);
+    // With nobody logged in, whoever picked their name is the one the history names.
+    const undoneBy = session.principal.familyMemberId ?? history?.data?.actor_id;
+    if (!isTheSame || (isUndo && (!undoneBy || current.marked_by !== undoneBy))) throw new Refused('conflict', 'chore_completions', row.id);
 }
 
 /** What Postgres refused, as a reason. Anything that is not the write's own fault is left to be retried. */
@@ -197,22 +255,8 @@ export async function applyUpload(db: AppDatabase, session: Session, upload: Upl
         return await db.transaction().execute(async (trx) => {
             const replay = await claim(trx, session, upload, null);
             if (replay) return replay;
-            // A queued proxy undo must still refer to the same checkoff when it reaches the server.
-            if (upload.mutation === 'undoChore') {
-                const row = upload.operations.find(op => op.table === 'chore_completions');
-                const history = upload.operations.find(op => op.table === 'history_events');
-                const raw = history?.data?.metadata;
-                let metadata;
-                try { metadata = typeof raw === 'string' ? JSON.parse(raw) : raw; }
-                catch { throw new Refused('invalid', 'history_events', history?.id ?? null); }
-                const expected = metadata?.undo;
-                if (!row || !expected || row.id !== expected.id || !Number.isFinite(Date.parse(expected.at))) throw new Refused('invalid', 'chore_completions', row?.id ?? null);
-                const current = await trx.selectFrom('chore_completions').select(['completed_at','marked_by']).where('id','=',row.id).forUpdate().executeTakeFirst();
-                // With nobody logged in, whoever picked their name is the one the history names.
-                const undoneBy = session.principal.familyMemberId ?? history?.data?.actor_id;
-                if (!undoneBy || !current?.completed_at || new Date(current.completed_at).getTime() !== Date.parse(expected.at) || current.marked_by !== undoneBy)
-                    throw new Refused('conflict', 'chore_completions', row.id);
-            }
+            if (upload.refuse) throw new Refused(upload.refuse, null, null);
+            await ensureSameCheckoff(trx, session, upload);
             const mustKeepAParent = upload.operations.some(mayTakeAParentAway) && (await parentsForUpdate(trx)) > 0;
             let last: CheckedOperation | null = null;
             for (const raw of upload.operations) {

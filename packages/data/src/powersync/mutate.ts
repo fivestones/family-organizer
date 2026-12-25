@@ -1,4 +1,4 @@
-import { policyFor, sameValue, type RefusalReason, type Row, type WritableTable } from '../policy';
+import { MAX_OPERATIONS, policyFor, sameValue, type RefusalReason, type Row, type WritableTable } from '../policy';
 import type { Device } from './device';
 import { TRANSACTION_TABLE } from './schema';
 import type { Writer } from './sql';
@@ -8,6 +8,14 @@ export class WriteRefusedError extends Error {
     constructor(readonly reason: RefusalReason, readonly table: string) {
         super(`This change is not allowed (${reason}).`);
         this.name = 'WriteRefusedError';
+    }
+}
+
+/** A change of more rows than the server takes at once. Nothing of it was saved. */
+export class ChangeTooLargeError extends Error {
+    constructor() {
+        super('This change is too large to save at once. Make it in smaller parts.');
+        this.name = 'ChangeTooLargeError';
     }
 }
 
@@ -28,7 +36,13 @@ export function mutate<Result>(device: Device, name: string, write: (writer: Wri
         };
         const result = await write(writer);
         // A mutation that found nothing to change has made no transaction to name.
-        if (wrote) await transaction.execute(`INSERT INTO ${TRANSACTION_TABLE} (id, mutation) VALUES (?, ?)`, [device.createId(), name]);
+        if (wrote) {
+            await transaction.execute(`INSERT INTO ${TRANSACTION_TABLE} (id, mutation) VALUES (?, ?)`, [device.createId(), name]);
+            // What this transaction has queued is the newest in the queue, with its name as one of them. Thrown here,
+            // it is all undone; queued, the server would refuse it after the screen had shown it as saved.
+            const [queued] = await transaction.getAll<{ rows: number }>(`SELECT count(*) AS rows FROM ps_crud WHERE tx_id = (SELECT max(tx_id) FROM ps_crud)`);
+            if ((queued?.rows ?? 0) - 1 > MAX_OPERATIONS) throw new ChangeTooLargeError();
+        }
         return result;
     });
 }

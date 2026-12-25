@@ -182,8 +182,12 @@ describe('chore completions', () => {
         const untick: DeviceOperation = { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: null } };
         expect(forEveryone(untick, completion(ELI))).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
         expect(decide(fay, { ...untick, data: { completed_at: null, marked_by: FAY } }, completion(ELI))).toBe('update');
-        // Eli re-ticks his own after his sister had marked it: the row stops naming her only if he says so.
-        expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('not_yours');
+        // Eli checks his own off again after his sister had unchecked it. His device may not have known, and so says
+        // nothing of a name; the row stops naming her either way, and never takes hers for his.
+        const again = judge(eli, checked({ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }), completion(ELI, { completed_at: null, marked_by: FAY }));
+        expect(again).toMatchObject({ action: 'update', row: { completed_by: ELI, marked_by: null } });
+        const bySister = judge(fay, checked({ op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z' } }), completion(ELI, { completed_at: null, marked_by: DANA }));
+        expect(bySister).toMatchObject({ action: 'update', row: { completed_by: ELI, marked_by: FAY } });
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { completed_at: '2026-03-09T19:00:00.000Z', marked_by: null } }, completion(ELI, { completed_at: null, marked_by: FAY }))).toBe('update');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { allowance_awarded: 1 } }, completion(ELI))).toBe('column_not_allowed');
         expect(decide(eli, { op: 'PATCH', table: 'chore_completions', id: id(40), data: { marked_by: FAY } }, completion(ELI))).toBe('not_yours');
@@ -226,6 +230,54 @@ describe('chore completions', () => {
         expect(decide(fay, put(ELI, { completed_at: '2026-03-09T19:00:00.000Z' }), completion(DANA, { completed_at: null }))).toBe('not_yours');
         expect(decide(fay, put(FAY, { allowance_awarded: 1 }), cleared)).toBe('column_not_allowed');
         expect(decide(fay, put(FAY), completion(ELI, { completed_at: null, not_done: true }))).toBe('not_yours');
+    });
+
+    describe('made without knowing the row that stands', () => {
+        const at = '2026-03-09T19:00:00.000Z';
+        const values = (who: Principal, operation: DeviceOperation, current: Row, notDoneByParent = false) => {
+            const checked = checkOperation(operation);
+            if (!checked.valid) throw new Error('not a write');
+            const judged = judge(who, checked.operation, current, { notDoneByParent });
+            return judged.action === 'update' ? Object.fromEntries(judged.changed.map((column) => [column, judged.row[column]])) : judged.action === 'refuse' ? judged.reason : judged.action;
+        };
+        const patch = (data: Record<string, unknown>): DeviceOperation => ({ op: 'PATCH', table: 'chore_completions', id: id(40), data });
+        const notDone = completion(ELI, { completed_at: null, not_done: true, marked_by: DANA });
+        const cleared = completion(ELI, { completed_at: null });
+
+        it('leave a checkoff that stands as it is, its time and its name too', () => {
+            expect(values(fay, put(ELI, { completed_at: at, marked_by: FAY }), completion(ELI))).toBe('skip');
+            expect(values(parent, patch({ completed_at: at, marked_by: DANA }), completion(ELI))).toBe('skip');
+        });
+
+        it('do not check off what a parent has marked not done, until the device knows', () => {
+            expect(values(eli, put(ELI, { completed_at: at }), notDone, true)).toBe('marked_not_done');
+            expect(values(eli, patch({ completed_at: at, marked_by: null }), notDone, true)).toBe('marked_not_done');
+            expect(values(eli, patch({ completed_at: at, not_done: 0, marked_by: null }), notDone, true)).toEqual({ completed_at: at, not_done: false, marked_by: null });
+        });
+
+        it('check off what a brother, a sister or they themself had marked not done', () => {
+            expect(values(eli, put(ELI, { completed_at: at }), completion(ELI, { completed_at: null, not_done: true }))).toEqual({ completed_at: at, not_done: false });
+            expect(values(eli, patch({ completed_at: at, marked_by: null }), completion(ELI, { completed_at: null, not_done: true, marked_by: FAY }))).toEqual({ completed_at: at, not_done: false, marked_by: null });
+        });
+
+        it('mark not done over a checkoff for a parent only', () => {
+            for (const mark of [put(ELI, { completed_at: null, not_done: 1, marked_by: DANA }), patch({ not_done: 1, marked_by: DANA })]) {
+                expect(values(parent, mark, completion(ELI))).toEqual({ completed_at: null, not_done: true, marked_by: DANA });
+            }
+            for (const mark of [put(ELI, { completed_at: null, not_done: 1, marked_by: FAY }), patch({ not_done: 1, marked_by: FAY })]) {
+                expect(values(fay, mark, completion(ELI))).toBe('conflict');
+            }
+        });
+
+        it('check off what was paid for and unchecked, and leave it paid for', () => {
+            expect(values(eli, put(ELI, { completed_at: at }), { ...cleared, allowance_awarded: true })).toEqual({ completed_at: at });
+        });
+
+        it('change nothing by taking back what has been taken back', () => {
+            expect(values(fay, patch({ completed_at: null, marked_by: FAY }), cleared)).toBe('skip');
+            expect(values(parent, patch({ not_done: 0, marked_by: DANA }), completion(ELI))).toBe('skip');
+            expect(values(parent, patch({ not_done: 0, marked_by: null }), notDone)).toEqual({ not_done: false, marked_by: null });
+        });
     });
 
     it('never move to another chore or another day', () => {

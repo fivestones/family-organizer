@@ -139,6 +139,44 @@ export const POLICY = {
     chore_completions: {
         key: ['id'],
         columns: { id: uuid, chore_id: uuid, completed_by: uuid, marked_by: uuid, date_due: day, completed_at: instant, not_done: boolean, allowance_awarded: boolean },
+        place: ['chore_id', 'completed_by', 'date_due'],
+        // A checkoff is never lost because two devices made it: the first to arrive stands, with its time and name. The
+        // one thing that holds against it is a parent's "not done", whichever arrives first (David, December 25, 2026).
+        settle(principal, current, sent, { isNew, notDoneByParent }) {
+            // Every new row says that it has not been paid for. The one that stands may have been.
+            const { allowance_awarded: awarded, ...unpaid } = sent;
+            const values: Record<string, unknown> = isNew && awarded !== true ? unpaid : { ...sent };
+            // A device leaves out what is empty in a new row, and what it did not change in one it had. Either way the
+            // name on the row that stands may be of whoever touched it last, and not of whoever is making this change.
+            if (values.marked_by === undefined) {
+                const self = principal.familyMemberId;
+                const makes = values.completed_at != null || values.not_done === true;
+                if (isNew) values.marked_by = null;
+                else if (makes && self) values.marked_by = (values.completed_by ?? current.completed_by) === self ? null : self;
+            }
+            // A claim on what someone else has done is for the rules on a change to answer.
+            if (values.completed_by !== undefined && values.completed_by !== current.completed_by) return { values };
+
+            const isDone = current.completed_at != null;
+            if (values.completed_at != null) {
+                if (isDone) {
+                    const { completed_at: _at, not_done: _notDone, marked_by: _markedBy, ...rest } = values;
+                    return { values: rest };
+                }
+                // A device that knew of the mark says that it is taking it off.
+                const unseen = current.not_done === true && (isNew || values.not_done === undefined);
+                if (unseen && notDoneByParent) return { refuse: 'marked_not_done' };
+                return { values: unseen ? { ...values, not_done: false } : values };
+            }
+            if (values.not_done === true) {
+                const unseen = isDone && (isNew || values.completed_at === undefined);
+                if (unseen && !isParent(principal)) return { refuse: 'conflict' };
+                return { values: unseen ? { ...values, completed_at: null } : values };
+            }
+            // Taking back a checkoff, or a mark, that has been taken back already.
+            const alreadyBack = values.not_done === false ? current.not_done !== true && values.completed_at === undefined : values.completed_at === null && !isDone;
+            return { values: alreadyBack ? {} : values };
+        },
         // A kid checks and unchecks chores for anyone in the family, not only their own: an older child marks off a
         // younger one's chore once it is done, since the younger ones have no device to do it on. The completion
         // stays the person's whose chore it is, and `marked_by` names whoever else made the change, so there is

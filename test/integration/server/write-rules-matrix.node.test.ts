@@ -94,7 +94,9 @@ const SPECS: Spec[] = [
         table: 'chore_completions',
         needs: `INSERT INTO chores (id, title) ${many(20, `${uSql(5)}, 'Chore'`)}`,
         row: (n) => ({ id: u(6, n), data: { chore_id: u(5, n), completed_by: ELI, date_due: DAY, completed_at: NOON, not_done: 0, allowance_awarded: 0 } }),
-        change: (i) => ({ completed_at: `2026-03-09T1${i}:30:00.000Z` }),
+        // The parent unchecks it, the kid checks it off again, and the next two would each uncheck it. A new time on one
+        // that stands would change nothing: the first checkoff is the one that is kept.
+        change: (i) => ({ completed_at: i === 1 ? '2026-03-09T11:30:00.000Z' : null }),
         insert: CHECKING_OFF, update: CHECKING_OFF, delete: PARENTS,
     },
     { table: 'routines', row: (n) => ({ id: u(7, n), data: { name: `Routine ${n}`, sort_order: n } }), change: (i) => ({ name: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },

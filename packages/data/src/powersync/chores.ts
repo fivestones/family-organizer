@@ -3,7 +3,7 @@ import { SETTING_DEFINITIONS } from '../settings/definitions';
 import { isSkipped } from '../chores/occurrences';
 import { assigneesOn } from '../chores/schedule';
 import { choreOn, termsOn } from '../chores/versions';
-import { createChoreCompletionRecordId } from '@family-organizer/shared-core';
+import { completionId as recordId } from '../chores/completion-id';
 import type { ChoresBackend } from '../chores/backend';
 import type { Chore, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, Day } from '../chores/types';
 import { toServerForm } from '../policy';
@@ -71,10 +71,10 @@ export function toChoreDay(day: Day, raw: RawChoreDay): ChoreDay {
 }
 
 /** The entry the family's history gets for a chore marked done or not done, with whom it affected. */
-async function recordInHistory(device: Device, writer: Writer, input: ChoreCompletionInput, title: string, done: boolean, occurredAt: string): Promise<void> {
+async function recordInHistory(device: Device, writer: Writer, input: ChoreCompletionInput, title: string, done: boolean, occurredAt: string, taken?: { id: string; at: string }): Promise<void> {
     const eventId = device.createId();
     const actorId = input.markedBy || input.memberId;
-    const metadata = { choreTitle: title, completed: done, dateDue: input.day, ...(input.undo && { undo: input.undo }), ...(done && input.earlyFor && { earlyConfirmedFor: input.earlyFor }) };
+    const metadata = { choreTitle: title, completed: done, dateDue: input.day, ...(input.undo && { undo: input.undo }), ...(taken && { reopened: taken }), ...(done && input.earlyFor && { earlyConfirmedFor: input.earlyFor }) };
     const event = {
         id: eventId,
         occurred_at: occurredAt,
@@ -133,7 +133,7 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
         if (!mine || mine.completed_at === null) return { status: 'unchanged' };
         ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', mine), { completed_at: null, not_done: false, marked_by: markedBy });
         await run(writer, sqlFor.updateTable('chore_completions').set({ completed_at: null, not_done: 0, marked_by: markedBy }).where('id', '=', mine.id));
-        await recordInHistory(device, writer, input, title, false, occurredAt);
+        await recordInHistory(device, writer, input, title, false, occurredAt, { id: mine.id, at: mine.completed_at });
         return { status: 'reopened', completionId: mine.id };
     }
 
@@ -149,12 +149,10 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
         return { status: 'completed', completionId: mine.id, ...(markedBy && {recordedAt: occurredAt}) };
     }
 
-    // An up-for-grabs completion has an id worked out from its chore and day, so two devices that each make
-    // one offline make the same row and the server can see that they did.
-    const completionId = createChoreCompletionRecordId(input.choreId, input.day, upForGrabs, device.createId);
+    const completionId = recordId(input.choreId, input.memberId, input.day, upForGrabs);
     const released = onDay.find((row) => row.id === completionId) ?? null;
     if (released) {
-        // Someone ticked it and un-ticked it again. It is taken over, not made a second time.
+        // Someone checked it off and took that back. It is taken over, not made a second time.
         const changes = { completed_by: input.memberId, marked_by: markedBy, completed_at: occurredAt, not_done: false };
         ensureUpdate(device, 'chore_completions', toServerForm('chore_completions', released), changes);
         await run(writer, sqlFor.updateTable('chore_completions').set({ ...changes, not_done: 0 }).where('id', '=', completionId));

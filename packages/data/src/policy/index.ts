@@ -1,11 +1,14 @@
 import type { Principal } from '../session/principal';
 import { isWritableTable, policyFor, type WritableTable } from './tables';
-import type { RefusalReason, Row, Verdict } from './types';
+import type { RefusalReason, Row, Settling, Verdict } from './types';
 import { readValue, sameValue } from './values';
 
 export { isWritableTable, POLICY, policyFor, type WritableTable } from './tables';
 export type { ColumnKind, ColumnRule, RefusalReason, Row, TablePolicy, Verdict } from './types';
 export { isUuid, readValue, sameValue } from './values';
+
+/** The most rows one change may touch. The server refuses more, so the device does not make one. */
+export const MAX_OPERATIONS = 2000;
 
 /** One write as a device sends it: an operation on one row of one table, with the columns it carries. */
 export interface DeviceOperation {
@@ -93,7 +96,7 @@ export type Judged =
  * What the device called the write is only a hint. A `PUT` for a row that exists is an update of what differs,
  * and is judged as one; a change to a row that has gone does nothing.
  */
-export function judge(principal: Principal, operation: CheckedOperation, current: Row | null): Judged {
+export function judge(principal: Principal, operation: CheckedOperation, current: Row | null, known: Partial<Pick<Settling, 'notDoneByParent'>> = {}): Judged {
     const policy = policyFor(operation.table);
     const refuse = (verdict: Verdict): Judged | null => (verdict ? { action: 'refuse', reason: verdict } : null);
 
@@ -106,9 +109,12 @@ export function judge(principal: Principal, operation: CheckedOperation, current
         const row = { ...operation.key, ...operation.values };
         return refuse(policy.insert(principal, row)) ?? { action: 'insert', row };
     }
-    const changed = Object.keys(operation.values).filter((column) => !sameValue(operation.values[column], current[column]));
+    const settled = policy.settle?.(principal, current, operation.values, { isNew: operation.op === 'PUT', notDoneByParent: known.notDoneByParent ?? false }) ?? { values: operation.values };
+    if ('refuse' in settled) return { action: 'refuse', reason: settled.refuse };
+    const { values } = settled;
+    const changed = Object.keys(values).filter((column) => !sameValue(values[column], current[column]));
     if (changed.length === 0) return { action: 'skip' };
-    const row = { ...current, ...operation.values };
+    const row = { ...current, ...values };
     return refuse(policy.update(principal, current, row, changed)) ?? { action: 'update', changed, row };
 }
 

@@ -6,7 +6,11 @@ import { dismissRefusal, useFamilyMembers, useRefusals, type Refusal } from '@/l
 
 const WHAT: Record<string, string> = {
     completeChore: 'Marking a chore done',
+    completeJointChore: 'Marking a chore done',
+    finishCountdownStep: 'Marking a chore done',
     reopenChore: 'Unchecking a chore',
+    undoChore: 'Unchecking a chore',
+    toggleChoreNotDone: 'Marking a chore not done',
     saveSetting: 'Saving a setting',
     clearSetting: 'Clearing a setting',
     defineUnit: 'Adding a unit',
@@ -14,11 +18,13 @@ const WHAT: Record<string, string> = {
 
 const WHY: Record<Refusal['reason'], string> = {
     already_claimed: 'someone else had already done it',
+    marked_not_done: 'a parent marked it not done before your checkoff arrived',
     not_yours: 'it belongs to someone else',
     not_allowed: 'that needs a parent',
     column_not_allowed: 'that part of it needs a parent',
     conflict: 'it had already changed on another device',
     invalid: 'it could not be saved',
+    too_large: 'it was too large to save at once',
 };
 
 /**

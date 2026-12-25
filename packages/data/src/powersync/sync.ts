@@ -11,7 +11,7 @@ import { all, first, run, sqlFor } from './sql';
 type RefusalRow = ClientDatabase['write_refusals'];
 
 const NONE: readonly Refusal[] = [];
-const REASONS: readonly RefusalReason[] = ['not_allowed', 'not_yours', 'column_not_allowed', 'already_claimed', 'invalid', 'conflict'];
+const REASONS: readonly RefusalReason[] = ['not_allowed', 'not_yours', 'column_not_allowed', 'already_claimed', 'marked_not_done', 'invalid', 'conflict', 'too_large'];
 
 const toRefusal = (row: RefusalRow): Refusal => ({
     id: row.id,

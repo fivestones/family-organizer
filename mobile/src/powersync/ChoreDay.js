@@ -12,11 +12,13 @@ import { Household, memberName } from './Household';
 
 const reasons = {
   already_claimed: 'Someone else claimed this chore first.',
+  marked_not_done: 'A parent marked this not done before your checkoff arrived.',
   conflict: 'The entry changed on another device.',
   not_yours: 'This entry belongs to someone else.',
   not_allowed: 'You do not have permission to make that change.',
   column_not_allowed: 'Only a parent can change that detail.',
   invalid: 'The entry was no longer valid.',
+  too_large: 'The change was too large to save at once.',
 };
 
 function useToday(schedule, zone) {

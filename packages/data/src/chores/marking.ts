@@ -4,10 +4,11 @@ import { recordHistory } from '../powersync/history';
 import { mutate } from '../powersync/mutate';
 import { insertRow, updateRow } from '../powersync/rows';
 import { all, first, sqlFor } from '../powersync/sql';
+import { completionId as recordId } from './completion-id';
 import type { Day } from './types';
 import { assignedDuring } from './versions';
 
-// What a day's board changes besides ticking a chore: marking one as not done, the household's moments, and the
+// What a day's board changes besides checking off a chore: marking one as not done, the household's moments, and the
 // family's order of chores as the sequence view moves them.
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -59,7 +60,7 @@ export async function toggleChoreNotDone(input: NotDoneInput): Promise<NotDoneRe
             await updateRow(device, writer, 'chore_completions', existing.id, { completed_at: null, not_done: !reverting, marked_by: markedBy });
         } else {
             completionId = await insertRow(device, writer, 'chore_completions', {
-                id: device.createId(),
+                id: recordId(choreId, memberId, day),
                 chore_id: choreId,
                 completed_by: memberId,
                 marked_by: markedBy,

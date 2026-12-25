@@ -116,6 +116,31 @@ describe('what a device calls a write', () => {
     });
 });
 
+describe('one person\'s chore on one day, recorded twice at once', () => {
+    const DONE_BY_FAY = { completionId: id(42), markedBy: FAY, at: ONE };
+
+    it('is one record, which keeps the first time and name, whatever ids it came with', async () => {
+        expect((await send(await asEli(), completing(ELI, { completionId: id(41) }))).outcome).toEqual({ ok: true });
+        expect((await send(await asFay(), completing(ELI, DONE_BY_FAY))).outcome).toEqual({ ok: true });
+
+        expect(await rows(`SELECT id, marked_by, completed_at FROM chore_completions`)).toMatchObject([{ id: id(41), marked_by: null, completed_at: NOON }]);
+        expect(await rows(`SELECT 1 FROM write_refusals`)).toEqual([]);
+    });
+
+    it('is still one when both arrive together', async () => {
+        const [eli, fay] = [await asEli(), await asFay()];
+        const outcomes = await Promise.all(Array.from({ length: 12 }, (_, n) => (n % 2 ? send(eli, completing(ELI, { completionId: id(800 + n), eventId: id(900 + n) })) : send(fay, completing(ELI, { ...DONE_BY_FAY, completionId: id(800 + n), eventId: id(900 + n) })))));
+        expect(outcomes.map(({ outcome }) => outcome.ok)).toEqual(outcomes.map(() => true));
+        expect(await rows(`SELECT 1 FROM chore_completions`)).toHaveLength(1);
+    });
+
+    it('is not one person\'s when another\'s name is put on it dishonestly', async () => {
+        await rows(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due) VALUES ('${id(41)}', '${DISHES}', '${ELI}', '${DAY}')`);
+        expect((await send(await asFay(), completing(ELI, { completionId: id(42), markedBy: DANA }))).outcome).toMatchObject({ ok: false, reason: 'not_yours' });
+        expect(await completion(id(41))).toMatchObject({ completed_at: null, marked_by: null });
+    });
+});
+
 describe('two kids claiming one chore', () => {
     it('gives it to the first to arrive and tells the second', async () => {
         const claim = id(41); // The id both devices worked out for this chore and day.
@@ -224,11 +249,12 @@ describe('a write overtaken by another device', () => {
 
     it('is refused as a conflict when its place is already taken', async () => {
         const eli = await asEli();
-        await send(eli, completing(ELI, { completionId: id(40) }));
-        // The same chore, person and day again, under another id: two devices that each made one while offline.
-        const result = await send(eli, completing(ELI, { completionId: id(41) }));
+        // One person has one countdown a day, and two devices each started it while offline.
+        const start = (runId: string): DeviceOperation[] => [{ op: 'PUT', table: 'countdown_runs', id: runId, data: { family_member_id: ELI, day: DAY, status: 'running', started_at: NOON, skipped_chore_ids: '[]' } }];
+        await send(eli, start(id(40)));
+        const result = await send(eli, start(id(41)));
         expect(result.outcome).toMatchObject({ ok: false, reason: 'conflict' });
-        expect(await rows(`SELECT id FROM chore_completions`)).toEqual([{ id: id(40) }]);
+        expect(await rows(`SELECT id FROM countdown_runs`)).toEqual([{ id: id(40) }]);
     });
 });
 
@@ -417,9 +443,33 @@ describe('POST /api/sync/upload', () => {
 
     it('turns away what is not an uploaded transaction at all', async () => {
         const { token } = await tokenFor({ type: 'kid', familyMemberId: ELI });
-        for (const body of [{}, { uploadId: 'upload-000000000001', dataGeneration: 1, operations: [] }, { ...transaction(completing(ELI)), uploadId: 'short' }, { ...transaction(completing(ELI)), mutation: 'DROP TABLE' }]) {
+        for (const body of [{}, { ...transaction(completing(ELI)), uploadId: 'short' }, { ...transaction(completing(ELI)), dataGeneration: '1' }]) {
             expect((await post(token, body)).status).toBe(400);
         }
         expect(await rows(`SELECT 1 FROM sync_uploads`)).toEqual([]);
+    });
+
+    // A device sends its oldest change until it is answered for. An error would hold up everything after it for ever.
+    it('refuses a change that can never be applied, so that the next one arrives', async () => {
+        const { token } = await tokenFor({ type: 'kid', familyMemberId: ELI });
+        const tooMany = Array.from({ length: 2001 }, (_, n): DeviceOperation => ({ op: 'PATCH', table: 'chore_completions', id: id(5000 + n), data: { completed_at: NOON } }));
+        const never: Array<[unknown, string]> = [
+            [transaction(tooMany), 'too_large'],
+            [transaction([]), 'invalid'],
+            [{ ...transaction([]), operations: 'none' }, 'invalid'],
+            [{ ...transaction(completing(ELI)), mutation: 'DROP TABLE' }, 'invalid'],
+            [transaction([{ op: 'PATCH', table: 'chore_completions', id: 'not-an-id', data: { completed_at: null } }, { op: 'PUT', table: 'history_events', id: id(700), data: { metadata: JSON.stringify({ undo: { id: 'not-an-id', at: NOON } }) } }], { mutation: 'undoChore' }), 'invalid'],
+        ];
+        for (const [body, reason] of never) {
+            const answer = await post(token, body);
+            expect(answer.status).toBe(200);
+            expect(await answer.json()).toMatchObject({ ok: false, reason, replayed: false });
+            expect(await (await post(token, body)).json()).toMatchObject({ ok: false, reason, replayed: true });
+        }
+        expect((await rows(`SELECT family_member_id, reason FROM write_refusals ORDER BY refused_at`)).map((row) => [row.family_member_id, row.reason])).toEqual(never.map(([, reason]) => [ELI, reason]));
+
+        expect(await (await post(token, transaction(tooMany.slice(1)))).json()).toMatchObject({ ok: true });
+        expect(await (await post(token, transaction(completing(ELI)))).json()).toMatchObject({ ok: true });
+        expect(await rows(`SELECT completed_by FROM chore_completions`)).toEqual([{ completed_by: ELI }]);
     });
 });
