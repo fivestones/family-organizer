@@ -45,9 +45,15 @@ test('a device from before joins the list by itself, is named, and is shut out w
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
     await expect(card.getByTestId('device')).toHaveCount(1);
 
+    // It may be asking who is here at the time, and the way back in has to work over that.
+    await other.getByTestId('person-button').click();
+    await other.getByTestId('switch-user').click();
+    await expect(other.getByRole('dialog')).toBeVisible();
     await checkIn(other);
     await expect(other.getByTestId('shut-out')).toContainText('This device was removed');
     expect((await lost.request.get(`${APP_URL}/api/client-config`)).status()).toBe(401);
+    await other.getByRole('link', { name: 'Enter the key' }).click();
+    await expect(other).toHaveURL(/\/activate$/);
     await lost.close();
 });
 

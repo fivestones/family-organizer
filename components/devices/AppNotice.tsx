@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, KeyRound, PauseCircle, RefreshCw } from 'lucide-react';
 import type { InstallationWatch } from '@family-organizer/data/session/watch';
 import { Button } from '@/components/ui/button';
@@ -85,8 +86,10 @@ export function AppNotice({ watch, onRemoved }: { watch: InstallationWatch; onRe
     if (verdict === 'carry-on') return null;
 
     if (verdict === 'removed' || verdict === 'shut-out') {
-        return (
-            <div role="alertdialog" aria-modal="true" aria-labelledby="shut-out-title" aria-describedby="shut-out-text" className="fixed inset-0 z-[200] flex items-center justify-center bg-background p-6" data-testid="shut-out">
+        // Put beside the app and not in it: a window that is open there, such as the one that asks who is here, makes
+        // everything else on the page deaf to a press.
+        return createPortal(
+            <div role="alertdialog" aria-modal="true" aria-labelledby="shut-out-title" aria-describedby="shut-out-text" className="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center bg-background p-6" data-testid="shut-out">
                 <div className="flex max-w-sm flex-col items-center gap-4 text-center">
                     <span className="flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         <KeyRound className="h-7 w-7" aria-hidden />
@@ -98,13 +101,14 @@ export function AppNotice({ watch, onRemoved }: { watch: InstallationWatch; onRe
                         {verdict === 'removed' ? 'A parent took it off the family’s list of devices.' : 'The server no longer knows it.'} To use Family Organizer here, enter the activation key.
                     </p>
                     <Button asChild>
-                        <a href="/activate">
+                        <a href="/activate" autoFocus>
                             Enter the key
                             <ArrowRight className="ml-2 h-4 w-4" aria-hidden />
                         </a>
                     </Button>
                 </div>
-            </div>
+            </div>,
+            document.body
         );
     }
 
