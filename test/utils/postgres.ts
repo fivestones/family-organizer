@@ -60,8 +60,11 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     const pool = {
         async connect() {
             const previous = held;
-            held = new Promise<void>((resolve) => (letGo = resolve));
+            let release: () => void = () => {};
+            held = new Promise<void>((resolve) => (release = resolve));
             await previous;
+            // Only now: until then the connection is still another's to let go of.
+            letGo = release;
             return client;
         },
         async end() {},

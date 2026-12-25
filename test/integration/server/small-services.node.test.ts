@@ -7,7 +7,6 @@ import { POST as createChoreRoute } from '@/app/api/mobile/shortcuts/chore-creat
 import { POST as issueTokenRoute } from '@/app/api/mobile/shortcuts/chore-create-token/route';
 import { GET as shortcutFamilyRoute } from '@/app/api/mobile/shortcuts/family-members/route';
 import { issueMobileDeviceSessionToken } from '@/lib/device-auth-server';
-import { __resetParentElevationRateLimitForTests } from '@/lib/parent-elevation-rate-limit';
 import { addQueueItem, advanceQueue, currentQueueItem, NoSuchCategoryError } from '@/lib/server/content-queue';
 import { ExchangeRatesNotConfiguredError, refreshExchangeRates } from '@/lib/server/exchange-rates';
 import { createSession } from '@/lib/server/sessions';
@@ -25,7 +24,6 @@ let database: TestDatabase;
 beforeEach(async () => {
     database = await createTestDatabase();
     await seedFamily(database);
-    __resetParentElevationRateLimitForTests();
 });
 afterEach(async () => {
     delete process.env.OPEN_EXCHANGE_RATES_APP_ID;

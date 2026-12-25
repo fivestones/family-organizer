@@ -2,12 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDeviceAuthContextFromNextRequest } from '@/lib/device-auth-server';
 import { getFamilyMemberById, isInstantFamilyAuthConfigured, verifyFamilyMemberCredentials } from '@/lib/instant-admin';
 import { issueMobileShortcutToken, MOBILE_SHORTCUT_CHORE_CAPABILITY } from '@/lib/mobile-shortcut-tokens';
-import {
-    checkParentElevationRateLimit,
-    clearParentElevationRateLimit,
-    getParentElevationRateLimitKey,
-    recordParentElevationFailure,
-} from '@/lib/parent-elevation-rate-limit';
+import { clearPinTries, takePinTry, tooManyPinTries } from '@/lib/pin-tries';
 import { getDb } from '@/lib/server/db';
 import { servesFromPostgres } from '@/lib/server/installation';
 import { issueShortcutToken, SHORTCUT_CHORE_CAPABILITY } from '@/lib/server/shortcuts';
@@ -23,6 +18,11 @@ type ShortcutTokenRequestBody = {
 
 function noStoreJson(body: unknown, status = 200) {
     return NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+function tooManyTries(waitMs: number) {
+    const { message, retryAfterSeconds } = tooManyPinTries(waitMs);
+    return NextResponse.json({ error: message }, { status: 429, headers: { 'Retry-After': String(retryAfterSeconds), 'Cache-Control': 'no-store' } });
 }
 
 function failureStatusForCredentialError(message: string) {
@@ -63,30 +63,15 @@ export async function POST(request: NextRequest) {
         return noStoreJson({ error: 'label is required' }, 400);
     }
 
-    const rateLimitKey = getParentElevationRateLimitKey({
-        familyMemberId,
-        ip: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
-    });
-    const rateLimitDecision = checkParentElevationRateLimit(rateLimitKey);
-    if (!rateLimitDecision.allowed) {
-        const retryAfterSeconds = Math.ceil(
-            ('retryAfterMs' in rateLimitDecision ? rateLimitDecision.retryAfterMs : 1000) / 1000
-        );
-        return noStoreJson(
-            { error: 'Too many parent elevation attempts. Try again later.' },
-            429
-        );
-    }
-
     if (onPostgres) {
         // The same steps as below, against Postgres: the member is a parent, their PIN is right, and a token is issued.
         const db = getDb();
         const parent = /^[0-9a-f-]{36}$/i.test(familyMemberId) ? await db.selectFrom('family_members').select('role').where('id', '=', familyMemberId).executeTakeFirst() : undefined;
         const checked = parent?.role === 'parent' ? await verifySignIn(db, familyMemberId, body.pin) : null;
         if (!checked?.ok) {
-            recordParentElevationFailure(rateLimitKey);
             if (!parent) return noStoreJson({ error: 'Family member not found' }, 404);
             if (!checked) return noStoreJson({ error: 'Selected member is not a parent' }, 403);
+            if (checked.reason === 'too_many_tries') return tooManyTries(checked.waitMs);
             return checked.reason === 'pin_required' ? noStoreJson({ error: 'PIN is required' }, 400) : noStoreJson({ error: 'Incorrect PIN' }, 403);
         }
         const issued = await issueShortcutToken(db, {
@@ -96,22 +81,22 @@ export async function POST(request: NextRequest) {
             issuedPlatform: deviceAuth.mobileSession.platform,
             issuedDeviceName: deviceAuth.mobileSession.deviceName || null,
         });
-        clearParentElevationRateLimit(rateLimitKey);
         return noStoreJson({ shortcutToken: issued.token, parentFamilyMemberId: issued.parentFamilyMemberId, label: issued.label });
     }
 
     const member = (await getFamilyMemberById(familyMemberId)) as any;
     if (!member) {
-        recordParentElevationFailure(rateLimitKey);
         return noStoreJson({ error: 'Family member not found' }, 404);
     }
     if (member.role !== 'parent') {
-        recordParentElevationFailure(rateLimitKey);
         return noStoreJson({ error: 'Selected member is not a parent' }, 403);
     }
+    const waitMs = member.pinHash && typeof body.pin === 'string' && body.pin.trim() ? takePinTry(member.id) : 0;
+    if (waitMs > 0) return tooManyTries(waitMs);
 
     try {
         await verifyFamilyMemberCredentials(familyMemberId, body.pin);
+        clearPinTries(member.id);
         const issued = await issueMobileShortcutToken({
             capability: MOBILE_SHORTCUT_CHORE_CAPABILITY,
             label,
@@ -119,14 +104,12 @@ export async function POST(request: NextRequest) {
             issuedPlatform: deviceAuth.mobileSession.platform,
             issuedDeviceName: deviceAuth.mobileSession.deviceName || null,
         });
-        clearParentElevationRateLimit(rateLimitKey);
         return noStoreJson({
             shortcutToken: issued.token,
             parentFamilyMemberId: issued.parentFamilyMemberId,
             label: issued.label,
         });
     } catch (error) {
-        recordParentElevationFailure(rateLimitKey);
         const message = error instanceof Error ? error.message : 'Failed to issue shortcut token';
         return noStoreJson({ error: message }, failureStatusForCredentialError(message));
     }

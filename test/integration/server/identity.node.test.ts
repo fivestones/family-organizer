@@ -9,7 +9,6 @@ import { POST as signIn } from '@/app/api/auth/sessions/route';
 import { POST as sendMessage } from '@/app/api/messages/messages/route';
 import { SELF_AUTHENTICATING_API_PREFIXES } from '@/lib/device-auth';
 import { issueMobileDeviceSessionToken } from '@/lib/device-auth-server';
-import { __resetParentElevationRateLimitForTests } from '@/lib/parent-elevation-rate-limit';
 import { SESSION_TOKEN_HEADER } from '@/lib/server/request-session';
 import { createSession, findSession } from '@/lib/server/sessions';
 import { middleware } from '@/middleware';
@@ -22,7 +21,6 @@ let database: TestDatabase;
 beforeEach(async () => {
     database = await createTestDatabase();
     await seedFamily(database);
-    __resetParentElevationRateLimitForTests();
 });
 afterEach(() => database.close());
 

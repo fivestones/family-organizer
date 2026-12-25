@@ -6,12 +6,7 @@ import {
     mintFamilyMemberToken,
     verifyFamilyMemberCredentials,
 } from '@/lib/instant-admin';
-import {
-    checkParentElevationRateLimit,
-    clearParentElevationRateLimit,
-    getParentElevationRateLimitKey,
-    recordParentElevationFailure,
-} from '@/lib/parent-elevation-rate-limit';
+import { clearPinTries, takePinTry, tooManyPinTries } from '@/lib/pin-tries';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,10 +14,6 @@ type MemberAuthBody = {
     familyMemberId?: string;
     pin?: string;
 };
-
-function rateLimitIp(request: NextRequest) {
-    return request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
-}
 
 export async function POST(request: NextRequest) {
     const deviceAuth = getDeviceAuthContextFromNextRequest(request);
@@ -57,41 +48,17 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Family member not found' }, { status: 404 });
     }
 
-    const hasPin = typeof member.pinHash === 'string' && member.pinHash.length > 0;
-    const rateLimitKey =
-        member.role === 'parent' || hasPin
-            ? getParentElevationRateLimitKey({
-                  familyMemberId: body.familyMemberId,
-                  ip: rateLimitIp(request),
-              })
-            : null;
-
-    if (rateLimitKey) {
-        const rateLimitDecision = checkParentElevationRateLimit(rateLimitKey);
-        if (!rateLimitDecision.allowed) {
-            const retryAfterSeconds = Math.ceil(
-                ('retryAfterMs' in rateLimitDecision ? rateLimitDecision.retryAfterMs : 1000) / 1000
-            );
-            return NextResponse.json(
-                { error: 'Too many sign-in attempts. Try again later.' },
-                {
-                    status: 429,
-                    headers: {
-                        'Retry-After': String(retryAfterSeconds),
-                        'Cache-Control': 'no-store',
-                    },
-                }
-            );
-        }
+    // Counted before the PIN is looked at, for the person it belongs to and not the address asking.
+    const waitMs = member.pinHash && typeof body.pin === 'string' && body.pin.trim() ? takePinTry(member.id) : 0;
+    if (waitMs > 0) {
+        const { message, retryAfterSeconds } = tooManyPinTries(waitMs);
+        return NextResponse.json({ error: message }, { status: 429, headers: { 'Retry-After': String(retryAfterSeconds), 'Cache-Control': 'no-store' } });
     }
 
     try {
         await verifyFamilyMemberCredentials(body.familyMemberId, body.pin);
+        clearPinTries(member.id);
         const session = await mintFamilyMemberToken(body.familyMemberId);
-
-        if (rateLimitKey) {
-            clearParentElevationRateLimit(rateLimitKey);
-        }
 
         return NextResponse.json(
             {
@@ -104,10 +71,6 @@ export async function POST(request: NextRequest) {
         );
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to create Instant auth token';
-        if (rateLimitKey && message === 'Incorrect PIN') {
-            recordParentElevationFailure(rateLimitKey);
-        }
-
         const status =
             message === 'Family member not found' ? 404 : message === 'Incorrect PIN' ? 403 : message === 'PIN is required' ? 400 : 500;
         return NextResponse.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });

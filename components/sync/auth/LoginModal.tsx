@@ -37,7 +37,6 @@ interface LoginModalProps {
 const SIGN_IN_FAILURES: Record<string, string> = {
     incorrect_pin: 'That PIN is not right.',
     pin_required: 'Enter the PIN.',
-    too_many_attempts: 'Too many tries. Wait a little and try again.',
     member_not_found: 'That person is no longer in the family.',
 };
 

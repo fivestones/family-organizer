@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { POST } from '@/app/api/auth/sessions/route';
 import { DELETE, GET } from '@/app/api/auth/sessions/current/route';
-import { __resetParentElevationRateLimitForTests } from '@/lib/parent-elevation-rate-limit';
 import { setDbForTests } from '@/lib/server/db';
+import { hashPinServer } from '@/lib/server/pin';
 import { DANA, deviceRequest, ELI, FAY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 let database: TestDatabase;
 beforeEach(async () => {
-    __resetParentElevationRateLimitForTests();
     database = await createTestDatabase();
     await seedFamily(database);
 });
@@ -62,14 +61,31 @@ describe('POST /api/auth/sessions', () => {
     });
 
     it('slows down repeated wrong PINs for the same member', async () => {
-        const statuses: number[] = [];
-        for (let attempt = 0; attempt < 6; attempt += 1) statuses.push((await signIn({ familyMemberId: DANA, pin: '0000' })).status);
-        expect(statuses.slice(0, 3)).toEqual([403, 403, 403]);
-        expect(statuses).toContain(429);
+        // All at once, each saying it comes from somewhere else: three are looked at.
+        const statuses = await Promise.all(
+            Array.from({ length: 30 }, async (_, n) => {
+                const request = deviceRequest('/api/auth/sessions', { body: { familyMemberId: DANA, pin: String(1000 + n) } });
+                request.headers.set('x-forwarded-for', `10.0.0.${n}`);
+                return (await POST(request)).status;
+            })
+        );
+        expect([statuses.filter((status) => status === 403).length, statuses.filter((status) => status === 429).length]).toEqual([3, 27]);
         // The right PIN is held back too while the limit is on: the limit is the point.
         const blocked = await signIn({ familyMemberId: DANA, pin: PINS[DANA] });
-        expect(blocked.status).toBe(429);
-        expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
+        expect([blocked.status, await blocked.json()]).toEqual([429, { code: 'too_many_attempts', error: 'Too many wrong PINs. Try again in a minute.' }]);
+        expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(50);
+        // Nobody else is held back, and the wait is over when it is over.
+        expect((await signIn({ familyMemberId: FAY, pin: PINS[FAY] })).status).toBe(200);
+        await database.sql.exec(`UPDATE pin_tries SET blocked_until = now()`);
+        expect((await signIn({ familyMemberId: DANA, pin: PINS[DANA] })).status).toBe(200);
+        expect((await database.sql.query(`SELECT count, blocked_until FROM pin_tries WHERE family_member_id = $1`, [DANA])).rows).toEqual([{ count: 0, blocked_until: null }]);
+    });
+
+    it('signs in a parent with no PIN, and still takes one that is shorter than a new one may be', async () => {
+        await database.sql.query(`UPDATE family_members SET pin_hash = NULL WHERE id = $1`, [DANA]);
+        expect((await (await signIn({ familyMemberId: DANA })).json()).session.principalType).toBe('parent');
+        await database.sql.query(`UPDATE family_members SET pin_hash = $1 WHERE id = $2`, [hashPinServer('12'), FAY]);
+        expect((await signIn({ familyMemberId: FAY, pin: '12' })).status).toBe(200);
     });
 
     it('does not say whether a member exists to a malformed request', async () => {

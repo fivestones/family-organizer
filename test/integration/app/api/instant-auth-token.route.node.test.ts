@@ -7,12 +7,6 @@ const tokenRouteMocks = vi.hoisted(() => ({
     mintFamilyMemberToken: vi.fn(),
     verifyFamilyMemberCredentials: vi.fn(),
 }));
-const rateLimitMocks = vi.hoisted(() => ({
-    check: vi.fn(),
-    clear: vi.fn(),
-    getKey: vi.fn(),
-    recordFailure: vi.fn(),
-}));
 
 vi.mock('@/lib/instant-admin', () => ({
     getFamilyMemberById: tokenRouteMocks.getFamilyMemberById,
@@ -21,17 +15,12 @@ vi.mock('@/lib/instant-admin', () => ({
     verifyFamilyMemberCredentials: tokenRouteMocks.verifyFamilyMemberCredentials,
 }));
 
-vi.mock('@/lib/parent-elevation-rate-limit', () => ({
-    checkParentElevationRateLimit: rateLimitMocks.check,
-    clearParentElevationRateLimit: rateLimitMocks.clear,
-    getParentElevationRateLimitKey: rateLimitMocks.getKey,
-    recordParentElevationFailure: rateLimitMocks.recordFailure,
-}));
-
 import { POST } from '@/app/api/instant-auth-token/route';
+import { __resetPinTriesForTests } from '@/lib/pin-tries';
 
 describe('POST /api/instant-auth-token', () => {
     beforeEach(() => {
+        __resetPinTriesForTests();
         process.env.DEVICE_ACCESS_KEY = 'test-device-key';
         tokenRouteMocks.isInstantFamilyAuthConfigured.mockReturnValue(true);
         tokenRouteMocks.getFamilyMemberById.mockResolvedValue({
@@ -48,10 +37,6 @@ describe('POST /api/instant-auth-token', () => {
                 role: 'child',
             },
         });
-        rateLimitMocks.check.mockReset().mockReturnValue({ allowed: true });
-        rateLimitMocks.clear.mockReset();
-        rateLimitMocks.getKey.mockReset().mockReturnValue('member-rate-key');
-        rateLimitMocks.recordFailure.mockReset();
     });
 
     it('rejects requests without a valid device cookie', async () => {
@@ -125,80 +110,36 @@ describe('POST /api/instant-auth-token', () => {
         });
     });
 
-    it('does not count a missing parent PIN as a brute-force failure', async () => {
-        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({ id: 'parent-1', name: 'Pat', role: 'parent' });
+    const tryPin = (familyMemberId: string, pin: string) =>
+        POST(
+            new NextRequest('http://localhost:3000/api/instant-auth-token', {
+                method: 'POST',
+                headers: { cookie: 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6' },
+                body: JSON.stringify({ familyMemberId, pin }),
+            })
+        );
+
+    it.each(['parent', 'child'])('stops looking at a %s\'s PIN after three wrong ones, and does not count a blank one', async (role) => {
+        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({ id: 'member-1', name: 'Pat', role, pinHash: 'scrypt$v1$salt$hash' });
         tokenRouteMocks.verifyFamilyMemberCredentials.mockRejectedValue(new Error('PIN is required'));
+        for (let n = 0; n < 5; n += 1) expect((await tryPin('member-1', '')).status).toBe(400);
 
-        const response = await POST(
-            new NextRequest('http://localhost:3000/api/instant-auth-token', {
-                method: 'POST',
-                headers: { cookie: 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6' },
-                body: JSON.stringify({ familyMemberId: 'parent-1', pin: '' }),
-            })
-        );
-
-        expect(response.status).toBe(400);
-        expect(rateLimitMocks.recordFailure).not.toHaveBeenCalled();
-    });
-
-    it('counts an incorrect parent PIN as a brute-force failure', async () => {
-        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({ id: 'parent-1', name: 'Pat', role: 'parent' });
-        tokenRouteMocks.verifyFamilyMemberCredentials.mockRejectedValue(new Error('Incorrect PIN'));
-
-        const response = await POST(
-            new NextRequest('http://localhost:3000/api/instant-auth-token', {
-                method: 'POST',
-                headers: { cookie: 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6' },
-                body: JSON.stringify({ familyMemberId: 'parent-1', pin: '0000' }),
-            })
-        );
-
-        expect(response.status).toBe(403);
-        expect(rateLimitMocks.recordFailure).toHaveBeenCalledWith('member-rate-key');
-    });
-
-    it('rate-limits incorrect PIN attempts for a PIN-protected kid', async () => {
-        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({
-            id: 'child-1',
-            name: 'Ava',
-            role: 'child',
-            pinHash: 'scrypt$v1$salt$hash',
-        });
-        tokenRouteMocks.verifyFamilyMemberCredentials.mockRejectedValue(new Error('Incorrect PIN'));
-
-        const response = await POST(
-            new NextRequest('http://localhost:3000/api/instant-auth-token', {
-                method: 'POST',
-                headers: { cookie: 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6' },
-                body: JSON.stringify({ familyMemberId: 'child-1', pin: '0000' }),
-            })
-        );
-
-        expect(response.status).toBe(403);
-        expect(rateLimitMocks.getKey).toHaveBeenCalledWith({ familyMemberId: 'child-1', ip: null });
-        expect(rateLimitMocks.recordFailure).toHaveBeenCalledWith('member-rate-key');
-    });
-
-    it('blocks a PIN-protected kid while its backoff is active', async () => {
-        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({
-            id: 'child-1',
-            name: 'Ava',
-            role: 'child',
-            pinHash: 'scrypt$v1$salt$hash',
-        });
-        rateLimitMocks.check.mockReturnValue({ allowed: false, retryAfterMs: 2_400 });
-
-        const response = await POST(
-            new NextRequest('http://localhost:3000/api/instant-auth-token', {
-                method: 'POST',
-                headers: { cookie: 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6' },
-                body: JSON.stringify({ familyMemberId: 'child-1', pin: '0000' }),
-            })
-        );
-
+        tokenRouteMocks.verifyFamilyMemberCredentials.mockReset().mockRejectedValue(new Error('Incorrect PIN'));
+        for (let n = 0; n < 3; n += 1) expect((await tryPin('member-1', '0000')).status).toBe(403);
+        const response = await tryPin('member-1', '0000');
         expect(response.status).toBe(429);
-        expect(response.headers.get('Retry-After')).toBe('3');
-        expect(await response.json()).toEqual({ error: 'Too many sign-in attempts. Try again later.' });
-        expect(tokenRouteMocks.verifyFamilyMemberCredentials).not.toHaveBeenCalled();
+        expect(response.headers.get('Retry-After')).toBe('60');
+        expect(await response.json()).toEqual({ error: 'Too many wrong PINs. Try again in a minute.' });
+        expect(tokenRouteMocks.verifyFamilyMemberCredentials).toHaveBeenCalledTimes(3);
+    });
+
+    it('starts the count again after a right PIN', async () => {
+        tokenRouteMocks.getFamilyMemberById.mockResolvedValue({ id: 'child-1', name: 'Ava', role: 'child', pinHash: 'scrypt$v1$salt$hash' });
+        for (let round = 0; round < 2; round += 1) {
+            tokenRouteMocks.verifyFamilyMemberCredentials.mockRejectedValue(new Error('Incorrect PIN'));
+            for (let n = 0; n < 2; n += 1) expect((await tryPin('child-1', '0000')).status).toBe(403);
+            tokenRouteMocks.verifyFamilyMemberCredentials.mockResolvedValue(undefined);
+            expect((await tryPin('child-1', '1357')).status).toBe(200);
+        }
     });
 });

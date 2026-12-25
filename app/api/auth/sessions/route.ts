@@ -1,9 +1,9 @@
 import { NextRequest } from 'next/server';
 import { principalKey, type Principal } from '@family-organizer/data/session/principal';
-import { checkParentElevationRateLimit, clearParentElevationRateLimit, getParentElevationRateLimitKey, recordParentElevationFailure } from '@/lib/parent-elevation-rate-limit';
+import { tooManyPinTries } from '@/lib/pin-tries';
 import { jsonError, jsonOk, requireDeviceAndDatabase } from '@/lib/server/request-session';
 import { createSession, type Session } from '@/lib/server/sessions';
-import { memberNeedsRateLimit, verifySignIn } from '@/lib/server/sign-in';
+import { verifySignIn } from '@/lib/server/sign-in';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,26 +36,16 @@ export async function POST(request: NextRequest) {
     let principal: Principal = { type: 'kid', familyMemberId: null };
     if (body.familyMemberId != null) {
         if (typeof body.familyMemberId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.familyMemberId)) return jsonError(400, 'invalid_member', 'familyMemberId is not valid');
-        const familyMemberId = body.familyMemberId;
-        const limited = await memberNeedsRateLimit(db, familyMemberId);
-        if (limited === null) return jsonError(404, 'member_not_found', 'Family member not found');
-        const rateLimitKey = limited ? getParentElevationRateLimitKey({ familyMemberId, ip: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip') }) : null;
-        if (rateLimitKey) {
-            const decision = checkParentElevationRateLimit(rateLimitKey);
-            if (!decision.allowed) {
-                const retryAfterSeconds = Math.ceil(('retryAfterMs' in decision ? decision.retryAfterMs : 1000) / 1000);
-                return jsonError(429, 'too_many_attempts', 'Too many sign-in attempts. Try again later.', { 'Retry-After': String(retryAfterSeconds) });
-            }
-        }
-
-        const result = await verifySignIn(db, familyMemberId, typeof body.pin === 'string' ? body.pin : null);
+        const result = await verifySignIn(db, body.familyMemberId, typeof body.pin === 'string' ? body.pin : null);
         if (!result.ok) {
-            if (result.reason === 'incorrect_pin' && rateLimitKey) recordParentElevationFailure(rateLimitKey);
+            if (result.reason === 'too_many_tries') {
+                const { message, retryAfterSeconds } = tooManyPinTries(result.waitMs);
+                return jsonError(429, 'too_many_attempts', message, { 'Retry-After': String(retryAfterSeconds) });
+            }
             if (result.reason === 'member_not_found') return jsonError(404, 'member_not_found', 'Family member not found');
             if (result.reason === 'pin_required') return jsonError(400, 'pin_required', 'PIN is required');
             return jsonError(403, 'incorrect_pin', 'Incorrect PIN');
         }
-        if (rateLimitKey) clearParentElevationRateLimit(rateLimitKey);
         principal = result.principal;
     }
 

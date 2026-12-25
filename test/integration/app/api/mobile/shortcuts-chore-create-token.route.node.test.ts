@@ -6,10 +6,6 @@ const shortcutTokenRouteMocks = vi.hoisted(() => ({
     isInstantFamilyAuthConfigured: vi.fn(),
     issueMobileShortcutToken: vi.fn(),
     verifyFamilyMemberCredentials: vi.fn(),
-    checkParentElevationRateLimit: vi.fn(),
-    clearParentElevationRateLimit: vi.fn(),
-    getParentElevationRateLimitKey: vi.fn(),
-    recordParentElevationFailure: vi.fn(),
 }));
 
 vi.mock('@/lib/instant-admin', () => ({
@@ -23,17 +19,12 @@ vi.mock('@/lib/mobile-shortcut-tokens', () => ({
     issueMobileShortcutToken: shortcutTokenRouteMocks.issueMobileShortcutToken,
 }));
 
-vi.mock('@/lib/parent-elevation-rate-limit', () => ({
-    checkParentElevationRateLimit: shortcutTokenRouteMocks.checkParentElevationRateLimit,
-    clearParentElevationRateLimit: shortcutTokenRouteMocks.clearParentElevationRateLimit,
-    getParentElevationRateLimitKey: shortcutTokenRouteMocks.getParentElevationRateLimitKey,
-    recordParentElevationFailure: shortcutTokenRouteMocks.recordParentElevationFailure,
-}));
-
 import { POST } from '@/app/api/mobile/shortcuts/chore-create-token/route';
+import { __resetPinTriesForTests } from '@/lib/pin-tries';
 
 describe('POST /api/mobile/shortcuts/chore-create-token', () => {
     beforeEach(() => {
+        __resetPinTriesForTests();
         process.env.DEVICE_ACCESS_KEY = 'test-device-key';
         shortcutTokenRouteMocks.isInstantFamilyAuthConfigured.mockReturnValue(true);
         shortcutTokenRouteMocks.getFamilyMemberById.mockResolvedValue(null);
@@ -43,8 +34,6 @@ describe('POST /api/mobile/shortcuts/chore-create-token', () => {
             parentFamilyMemberId: 'parent-1',
             label: 'Kitchen Shortcut',
         });
-        shortcutTokenRouteMocks.checkParentElevationRateLimit.mockReturnValue({ allowed: true });
-        shortcutTokenRouteMocks.getParentElevationRateLimitKey.mockReturnValue('ip::parent-1');
     });
 
     async function makeBearerRequest(body: unknown) {
@@ -112,7 +101,6 @@ describe('POST /api/mobile/shortcuts/chore-create-token', () => {
 
         expect(response.status).toBe(403);
         expect(await response.json()).toEqual({ error: 'Selected member is not a parent' });
-        expect(shortcutTokenRouteMocks.recordParentElevationFailure).toHaveBeenCalledWith('ip::parent-1');
     });
 
     it('rejects incorrect parent PINs', async () => {
@@ -129,18 +117,16 @@ describe('POST /api/mobile/shortcuts/chore-create-token', () => {
         expect(await response.json()).toEqual({ error: 'Incorrect PIN' });
     });
 
-    it('returns 429 when parent verification is rate-limited', async () => {
-        shortcutTokenRouteMocks.checkParentElevationRateLimit.mockReturnValue({ allowed: false, retryAfterMs: 2400 });
+    it('stops looking at PINs after three wrong ones', async () => {
+        shortcutTokenRouteMocks.getFamilyMemberById.mockResolvedValue({ id: 'parent-1', role: 'parent', pinHash: 'expected-hash' });
+        shortcutTokenRouteMocks.verifyFamilyMemberCredentials.mockRejectedValue(new Error('Incorrect PIN'));
+        const wrong = { familyMemberId: 'parent-1', pin: '1234', label: 'Kitchen Shortcut' };
+        for (let n = 0; n < 3; n += 1) expect((await makeBearerRequest(wrong)).status).toBe(403);
 
-        const response = await makeBearerRequest({
-            familyMemberId: 'parent-1',
-            pin: '1234',
-            label: 'Kitchen Shortcut',
-        });
-
+        const response = await makeBearerRequest(wrong);
         expect(response.status).toBe(429);
-        expect(await response.json()).toEqual({ error: 'Too many parent elevation attempts. Try again later.' });
-        expect(shortcutTokenRouteMocks.getFamilyMemberById).not.toHaveBeenCalled();
+        expect(await response.json()).toEqual({ error: 'Too many wrong PINs. Try again in a minute.' });
+        expect(shortcutTokenRouteMocks.verifyFamilyMemberCredentials).toHaveBeenCalledTimes(3);
     });
 
     it('issues a scoped shortcut token after successful parent verification', async () => {
@@ -166,6 +152,5 @@ describe('POST /api/mobile/shortcuts/chore-create-token', () => {
             issuedPlatform: 'ios',
             issuedDeviceName: 'Kitchen iPhone',
         });
-        expect(shortcutTokenRouteMocks.clearParentElevationRateLimit).toHaveBeenCalledWith('ip::parent-1');
     });
 });

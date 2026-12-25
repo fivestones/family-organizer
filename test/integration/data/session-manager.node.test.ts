@@ -3,7 +3,6 @@ import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/chores';
 import { SessionManager, SignInError } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
-import { __resetParentElevationRateLimitForTests } from '@/lib/parent-elevation-rate-limit';
 import { DANA, DISHES, ELI, FAY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 import { createTestPlatform, type TestPlatform } from '@/test/utils/session-platform';
@@ -21,7 +20,6 @@ let config: InstallationConfig;
 let manager: SessionManager;
 
 beforeEach(async () => {
-    __resetParentElevationRateLimitForTests();
     server = await createTestDatabase();
     await seedFamily(server);
     const installation = (await server.sql.query<{ id: string }>(`SELECT id FROM installation`)).rows[0];

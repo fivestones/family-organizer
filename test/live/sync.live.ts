@@ -6,7 +6,6 @@ import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/c
 import { createPowerSyncSettingsBackend } from '@family-organizer/data/powersync/settings';
 import { SessionManager } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
-import { __resetParentElevationRateLimitForTests } from '@/lib/parent-elevation-rate-limit';
 import { getDb, type AppDatabase } from '@/lib/server/db';
 import { connectCalendarAccount, runCalendarSync, updateCalendarSyncSettings, type CalDavClient } from '@/lib/server/calendar-sync';
 import { executeFinanceRequest, FinanceError } from '@/lib/server/finance';
@@ -76,7 +75,6 @@ beforeAll(async () => {
 afterAll(() => db.destroy());
 
 beforeEach(async () => {
-    __resetParentElevationRateLimitForTests();
     await sql.raw(`UPDATE family_members SET default_envelope_id = NULL`).execute(db);
     for (const table of ['maintenance_runs', 'write_refusals', 'sync_uploads', 'auth_sessions', 'calendar_sync_accounts', 'calendar_items', 'calendar_tags', 'message_threads', 'dashboard_configs', 'family_dashboard_layouts', 'content_attachments', 'family_rules', 'content_categories', 'announcements', 'exchange_rates', 'allowance_transactions', 'envelope_balances', 'allowance_envelopes', 'task_series', 'grade_types', 'history_event_members', 'history_events', 'countdown_runs', 'routine_marker_statuses', 'routine_steps', 'routines', 'chore_completions', 'chores', 'family_members', 'unit_definitions', 'settings']) {
         await sql.raw(`DELETE FROM ${table}`).execute(db);

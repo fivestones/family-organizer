@@ -881,6 +881,13 @@ export interface AuthSessionsTable {
     ended_at: Instant | null;
 }
 
+export interface PinTriesTable {
+    family_member_id: string;
+    count: number;
+    last_try_at: Instant;
+    blocked_until: Instant | null;
+}
+
 export interface SyncUploadsTable {
     upload_id: string;
     session_id: string | null;
@@ -974,6 +981,7 @@ export interface Database {
     push_devices: PushDevicesTable;
     installation: InstallationTable;
     auth_sessions: AuthSessionsTable;
+    pin_tries: PinTriesTable;
     sync_uploads: SyncUploadsTable;
     write_refusals: WriteRefusalsTable;
     maintenance_runs: MaintenanceRunsTable;
@@ -1181,6 +1189,7 @@ export const DATABASE_COLUMNS = {
         id: true, token_hash: true, principal_type: true, family_member_id: true, state: true, created_at: true, last_seen_at: true,
         expires_at: true, drain_until: true, ended_at: true,
     },
+    pin_tries: { family_member_id: true, count: true, last_try_at: true, blocked_until: true },
     sync_uploads: { upload_id: true, session_id: true, principal: true, mutation: true, outcome: true, received_at: true },
     write_refusals: {
         id: true, family_member_id: true, principal_type: true, mutation: true, reason: true, table_name: true, row_id: true, refused_at: true,
