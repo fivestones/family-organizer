@@ -466,7 +466,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 - [ ] **(you)** Use staging on the family's real devices for a few days — chores, a countdown run, a message thread, an allowance payout, offline and back.
 - [ ] **(you)** Cutover day, following [the runbook](docs/powersync-migration.md#phase-8--rehearsal-and-cutover): the list of devices clear, writes frozen, Instant set read-only, export, import, verify, the backend switched, read-only checks on each device, write checks from your session alone, then the freeze lifted.
 - [ ] **(you)** Download a final Instant backup and leave the Instant app read-only until the deadline.
-- [ ] The files: copy the live MinIO bucket into VersityGW as was done for staging (rclone, checked by size and type), add the `/media/` rule to the live address's proxy, then retire MinIO and `esthree.dat.im`. The live bucket can be listed and read by anyone without signing in (checked on 19 October: an unsigned listing and an unsigned photo both returned 200); David decided on 19 October to leave it so until cutover. The new one is private.
+- [ ] The files: copy the live MinIO bucket into VersityGW as was done for staging (rclone, checked by size and type), add the `/media/` rule to the live address's proxy, then retire MinIO and `esthree.dat.im`. The live bucket was public until December 25, 2026, when it was made private at David's request: an unsigned listing and an unsigned photo now return 403, and a signed link still opens the photo. `docker-compose.yml` no longer makes it public when it starts. The new one is private too.
 
 ### 7.9 Cleanup
 

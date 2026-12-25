@@ -140,7 +140,7 @@ The mobile app talks to the Next.js server for activation, parent elevation, mob
 
 - the Next.js app
 - a MinIO container
-- bucket bootstrap
+- bucket bootstrap, which keeps the bucket private: files open only through links the app signs
 - the Apple Calendar sync worker
 
 You still need to provide your Instant app credentials in `.env`.

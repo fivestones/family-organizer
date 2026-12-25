@@ -128,9 +128,10 @@ services:
         sleep 1;
       done;
 
-      # Create bucket and set public download policy
+      # Create the bucket, and keep it private: every file is opened through a link the app signs.
+      # This also closes a bucket that an earlier version of this file made public.
       /usr/bin/mc mb -p myminio/family-organizer;
-      /usr/bin/mc anonymous set download myminio/family-organizer;
+      /usr/bin/mc anonymous set none myminio/family-organizer;
 
       echo 'Bucket setup complete.'
       exit 0;
