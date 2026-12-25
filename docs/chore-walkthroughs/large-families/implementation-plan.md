@@ -648,7 +648,7 @@ Follow the [7.7C delivery rules](../implementation-plan.md#delivery-and-checks).
 
 *In the countdown.* A step set for a named window, or between two times, can begin early when its routine is run. A school morning started at 6:45 used to find every step locked until 7:00. The deadline stays, so the countdown still warns when a step would finish after its window. This applies to steps that had such a time before, too.
 
-- A step timed "after" a time, a marker or a chore outside the routine still waits. That is how a parent says "not before", as for a dose at eight.
+- A step timed "after" a time, a marker or a chore outside the routine still waits. That is how a parent says "not before", as for a dose at eight. David confirmed this for a step timed after a time on December 25, 2026: a pill set for after 8:00 waits until 8:00, and the countdown goes on to the next step meanwhile.
 - The same chore run by itself, from the day's own queue, still waits for its window.
 - Only the new app changed. The live app and the phone's countdown count with `shared-core`, which is as it was.
 
