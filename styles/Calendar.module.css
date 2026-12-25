@@ -1443,14 +1443,6 @@
     z-index: 1; /* Ensure the box overlays the table border */
 }
 
-.react-beautiful-dnd-drag-handle {
-    cursor: move;
-}
-
-.react-beautiful-dnd-dragging {
-    opacity: 0.8;
-}
-
 .yearCalendarStage {
     position: relative;
 }

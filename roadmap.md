@@ -84,9 +84,11 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 
 - [x] **Resolve critical audit findings.** Patch Next.js, XML parsing (including inherited copies), Vitest/coverage, and the `tar` and `shell-quote` dependency chains. Verify with a fresh audit, typechecks, tests and a production build.
   - Completed 12 October 2026: zero critical findings in the whole-monorepo audit; 1,074 tests, typechecking, the Node 20 Docker build and container/worker smoke checks passed. Versions and the temporary install-helper override are recorded in the specification's implementation log.
-- [ ] **Review and resolve the remaining web/server security findings.** Prioritize reachable production code, then build/test tooling; record any remaining advisory with its dependency path and reason.
+- [x] **Review and resolve the remaining web/server security findings.** Prioritize reachable production code, then build/test tooling; record any remaining advisory with its dependency path and reason.
+  - Done December 25, 2026: 59 findings to 23, none critical. [What is left, and why](docs/dependency-maintenance.md#december-25-2026--the-remaining-web-and-server-findings).
 - [ ] **Exclude mobile tooling from the Docker install.** Install the root web app and required shared workspaces without Expo/React Native; verify the standalone website and calendar worker still build and run.
-- [ ] **Remove unused dependencies.** Start with `react-beautiful-dnd`, checking source usage before removal and retaining the existing Pragmatic Drag and Drop behavior.
+- [x] **Remove unused dependencies.** Start with `react-beautiful-dnd`, checking source usage before removal and retaining the existing Pragmatic Drag and Drop behavior.
+  - Done December 25, 2026: `react-beautiful-dnd` and `minio` are gone.
 - [ ] **Modernize the PDF dependency chain.** Remove the obsolete optional `canvas` install chain; keep PDF preview/highlighting and the served worker compatible, and verify a real document in the browser.
 - [ ] **Upgrade Expo/React Native together.** Follow the Expo compatibility matrix, rerun mobile typechecks/lint/bundling, and leave device checks explicitly for David.
   - Do this separately from the sync library change, either before the [phone development build](#72-one-slice-end-to-end) or after cutover. The [native spike](#70-the-spike) passed on Expo 54.

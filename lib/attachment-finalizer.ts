@@ -91,9 +91,10 @@ export async function finalizeUploadedAttachment(input: AttachmentFinalizeInput)
 
     if (kind === 'image' && buffer.length > 0) {
         try {
-            const metadata = await sharp(buffer).rotate().metadata();
-            width = width ?? metadata.width ?? null;
-            height = height ?? metadata.height ?? null;
+            // As a person sees it: a phone stores what its sensor saw, with a note of how to turn it.
+            const { autoOrient } = await sharp(buffer).metadata();
+            width = width ?? autoOrient.width ?? null;
+            height = height ?? autoOrient.height ?? null;
             if (!blurhash) {
                 blurhash = await buildImageBlurhash(buffer);
             }

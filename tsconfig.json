@@ -47,6 +47,7 @@
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
+    "*.mts",
     ".next/types/**/*.ts",
     "components/ui/*.tsx",
     ".next/dev/types/**/*.ts"

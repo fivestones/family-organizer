@@ -18,6 +18,24 @@ The initial whole-monorepo npm audit flagged six package entries as critical: `n
 
 ## Implementation log
 
+### December 25, 2026 — The remaining web and server findings
+
+The audit went from 59 package findings to **23: 0 critical, 9 high and 14 moderate**. Updated within the ranges already declared: Tiptap to 3.35.3 with ProseMirror's view, DOMPurify to 3.5.2, `fast-xml-parser` to 5.12.2, `undici`, `parse5`, `browserslist`, `cross-spawn`, Babel and others. Sharp went from 0.33.5 to 0.35.6, which leaves one copy of it where Next had brought a second, and Vitest to 4.1.12, which now runs on Vite 8; its two configuration files are `.mts` so that Vite reads them as modules.
+
+**Removed:** `minio` and `react-beautiful-dnd`, which nothing imported. **Declared:** `esbuild`, `@floating-ui/react-dom` and `@radix-ui/react-toggle-group`, which the app or its scripts imported while relying on another package to bring them. The first update dropped `esbuild` and broke the migration scripts, which is how these were found.
+
+**What is left, and why.**
+
+| Finding | Comes from | Why it stays |
+|---|---|---|
+| `@mapbox/node-pre-gyp`, `tar` | the optional `canvas` of the PDF viewer | used only when installing; goes with the PDF work in Scope 0 |
+| `postcss-selector-parser`, `@tailwindcss/typography` | Tailwind 3 | runs when the app is built, over our own class names |
+| `expo`, `expo-router`, React Navigation, `query-string`, `decode-uri-component`, `image-size`, `ws`, `postcss`, `glob`, `minimatch`, `semver`, `uuid`, `xcode`, Reanimated and Worklets | the phone's tooling and packages | needs the Expo and React Native upgrade, which moves React with it |
+
+**A picture stored turned**, as phones do, had its width and height stored the wrong way round when the browser did not send them. The size is now read as a person sees the picture. A test reads a JPEG, PNG, WebP and AVIF, and a turned JPEG, with the real Sharp.
+
+Checked: the unit and integration suites, the type checker for the web and the phone, and a production Docker build from a clean copy. Its container answered its health check, refused a device that was not activated, let in one that was, and drew a picture with Sharp. The editor with the new Tiptap is covered by the browser suite.
+
 ### 12 October 2026 — Critical findings resolved
 
 Updated Next.js from 16.0.6 to 16.4.0; the direct XML parser from 5.4.2 to 5.11.2; the three direct AWS S3 SDK packages from 3.940.0 to 3.1149.0; MinIO from 8.0.6 to 8.0.7; and Vitest plus V8 coverage from 4.0.18 to 4.1.11. AWS and MinIO now resolve the patched 5.11.2 XML parser as well. Next's required PostCSS dependency resolves to 8.5.23, and the TypeScript module resolution setting now explicitly uses `bundler`, as required by the updated Next build.
