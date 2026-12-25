@@ -562,7 +562,7 @@ describe('money asked for by several at the same moment', () => {
         await serverRows(
             `INSERT INTO allowance_terms (id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_at, request_id) SELECT gen_random_uuid(), id, 1, '2026-03-01', 7, 'USD', 'FREQ=WEEKLY;BYDAY=SU', '2026-03-01', 0, now(), gen_random_uuid() FROM family_members WHERE id = '${ELI}'`
         );
-        await serverRows(`UPDATE chores SET weight = 1 WHERE id = '${DISHES}'`);
+        await serverRows(`UPDATE chore_versions SET reward_type = 'weight', weight = 1 WHERE chore_id = '${DISHES}'`);
         await serverRows(
             `INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ('00000000-0000-4000-8000-000000000960', '${DISHES}', '${ELI}', '2026-03-02', '2026-03-02T09:00:00Z')`
         );
