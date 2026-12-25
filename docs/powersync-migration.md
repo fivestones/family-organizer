@@ -23,7 +23,11 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Seen on David's iPhone, and fixed.** The first build had no icons: the bundle looks for its fonts in an `assets` folder beside `main.jsbundle`, which a build with bundling skipped does not have. The old tab's header, copied whole, does not fit a phone in one row, so there it takes two. A chore's title, tags and description each have the card's width, and the tab names are small enough to fit.
 
-  **Checked.** [Component tests](../test/dom/mobile/chores.dom.test.tsx) draw the tab and the tab bar over a real local database, with React Native stood in for. The unit suite, lint and both typechecks pass, and the iOS bundle builds. On the iPhone, activation led to Chores with the logged-in child's list, and it synced. The declined message on its card, the sheets and the iPad's layout have not been looked at.
+  **Checked.** [Component tests](../test/dom/mobile/chores.dom.test.tsx) draw the tab and the tab bar over a real local database, with React Native stood in for. The unit suite, lint and both typechecks pass, and the iOS bundle builds. The iPad's layout has not been looked at.
+
+  **The rest of the phone checks, on this build.** David ran them on the iPhone against staging, and staging's records agree with each. The morning's declined claim was told on its card and Dismiss reached the server. With the app in the background for half a minute, a chore was marked done on the web under another name; the phone reconnected when it was reopened and had the change within a second. A child logged in with Remember me, a parent logged in without it and logged out, and the phone went back to the child by itself. A long sleep, hours or overnight, was not tried.
+
+  **A phone can lose its activation.** Back on the family's network after hours away, the iPhone asked for the device key again. The app trades its device token for a new one each time it opens or resumes, and the server cancels the old token before it answers. If the answer never arrives, the phone is left with a canceled token and drops its activation. That is what the code allows and the likeliest cause here; the reason the server gave was not seen. It is not fixed ([7.7](../roadmap.md#77-the-app-built-new-on-powersync)).
 
   **Not carried.** Choosing who covers a job nobody has, and calling a chore off, are still only on the web.
 
@@ -49,7 +53,7 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **The explanation was not seen.** The phone did not appear to say that its claim had been declined. The sync service's log shows the refusal reaching the phone's connection within a fifth of a second. The chore day (`ChoreDay.js`, since replaced) drew refusals and errors at the top of the scrolling list, out of sight of anyone scrolled down to the chore. David scrolled up and found the message there. Refusals and errors are now pinned above the list. The change passed lint and the typecheck, and a signed build with it is ready. It has not been run on a device. The web app's notices are inside the page's scrolling area too. Whether they can be scrolled out of sight there has not been checked.
 
-  **What remains.** The [device checklist](../mobile/README.md#powersync-on-iphone-and-ipad) still calls for a remembered child's view returning after a parent signs out. Backgrounding and resuming is also untested, and so is the pinned message.
+  **What remains.** The [device checklist](../mobile/README.md#powersync-on-iphone-and-ipad) still calls for a remembered child's view returning after a parent signs out. Backgrounding and resuming is also untested, and so is the pinned message. All three were run later the same day, on the build with the Chores tab (above).
 
 - **2026-12-22 — Phase 2, the chore day in the iOS app.** The [Expo app](../mobile/app/_layout.js) now opens a native chore day (`ChoreDay.js`, since replaced) on a PowerSync deployment. It uses the same session manager, schedule, completion writes and refusal stream as the web app. The household menu reads the roster, family day settings, currencies and units. Choosing a name to check off chores uses the shared session. Signing in uses the member's own database and the family's Remember me rule.
 
