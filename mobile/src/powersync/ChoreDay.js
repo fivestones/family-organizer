@@ -133,7 +133,8 @@ export function ChoreDay({ manager, snapshot, frozen }) {
             ))}
           </ScrollView>
         </View>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.list}>
+        {/* Pinned above the list, so that whoever has scrolled down to a chore still sees what happened to it. */}
+        {(!!problem || waiting.length + stranded.length + refusals.length > 0) && <ScrollView style={styles.notices} contentContainerStyle={styles.noticeList}>
           {!!problem && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{problem}</Text>}
           {waiting.map(item => <Text key={item.principal.familyMemberId} style={ink}>
             {name(item.principal.familyMemberId)} needs to sign in again to send {item.count} pending {item.count === 1 ? 'change' : 'changes'}.
@@ -147,6 +148,8 @@ export function ChoreDay({ manager, snapshot, frozen }) {
               </Pressable>
             </View>
           ))}
+        </ScrollView>}
+        <ScrollView style={styles.flex} contentContainerStyle={styles.list}>
           {frozen ? <Text style={ink}>Changes are paused on the family server.</Text>
             : past ? <Text style={muted}>A parent can change past days.</Text>
             : !active && <View style={[styles.card, { backgroundColor: colors.panel }]}>
@@ -210,6 +213,8 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, fontWeight: '700' },
   filters: { gap: 8, paddingVertical: 2 },
   pill: { justifyContent: 'center', minHeight: 44, borderRadius: 22, paddingHorizontal: 18 },
+  notices: { flexGrow: 0, flexShrink: 0, maxHeight: '40%' },
+  noticeList: { gap: 10 },
   list: { gap: 16, paddingBottom: 44 },
   group: { gap: 10, paddingTop: 6 },
   dot: { height: 12, width: 12, borderRadius: 6 },
