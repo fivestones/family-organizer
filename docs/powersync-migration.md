@@ -31,7 +31,7 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Not carried.** Discussion leads to Messages, and Edit and Review Queue to More, which have not moved yet and say so.
 
-  **On staging.** Staging went from `665a72d` to these changes alone: the image was built from a branch that starts at `a3ab7ea` and leaves out the readiness build, which is on `main` and not finished. Its checkout is at `a3ab7ea`. No migration, no change to the sync rules, and a dump of its database first. It was healthy again in 8 seconds, with the same number of chores, completions, messages, tasks and logins. The build of the same version for David's iPhone was signed, and could not be installed while the phone was locked.
+  **On staging.** Staging went from `665a72d` to these changes alone: the image was built from a branch that starts at `a3ab7ea` and leaves out the readiness build, which is on `main` and not finished. Its checkout is at `a3ab7ea`. No migration, no change to the sync rules, and a dump of its database first. It was healthy again in 8 seconds, with the same number of chores, completions, messages, tasks and logins. The same version is installed on David's iPhone.
 
 - **2026-12-25 — Phase 7, the phone's Today tab, and declined changes on the web.** The phone opens on [Today](../mobile/src/powersync/Today.js), the old tab copied with its reads and writes on the data layer. Checking off, the pickers for a person and a day, and whose day is shown are now shared by Today and Chores.
 
