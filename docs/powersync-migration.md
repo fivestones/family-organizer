@@ -15,11 +15,15 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Two apps in one build.** The pages are under `mobile/app/sync/`, as on the web. The [root layout](../mobile/app/_layout.js) gives a device one app's pages and leaves the other's out, by a [list](../mobile/src/powersync/old-routes.js) that a contract test holds to the files there are. [PowerSyncHome](../mobile/src/powersync/PowerSyncHome.js) goes around the new pages and says who is on the device.
 
-  **Behavior carried from the web.** With nobody logged in, the names are above the list, and marking a chore asks who is doing it. A kid cannot change a past day. A chore for a day to come asks first and names the allowance period. A day already paid says so, and a chore called off is shown, with a way for a parent to put it back. The day and the person on the screen stay when a name is picked. Declined changes stay pinned above the list.
+  **Behavior carried from the web.** With nobody logged in, the names are above the list, and marking a chore asks who is doing it. A kid cannot change a past day. A chore for a day to come asks first and names the allowance period. A day already paid says so, and a chore called off is shown, with a way for a parent to put it back. The day and the person on the screen stay when a name is picked.
+
+  **A declined change is told on its chore.** It was first pinned above the list, where David could not tell what it was about. The chore's card now says that the checkoff was declined, who claimed it first and when, with Dismiss beside it. While that card is scrolled away, on another day or in another list, a button at the bottom names the chore and leads to it. A change whose chore this device cannot name is still told above the list.
 
   **Different from the old tab.** "Now • Now" on a section is "Now". "Completed today" and "recorded today" no longer say today on another day. A finished chore is not listed as late. The list of people scrolls. Log Out in the profile menu logs the person out and leaves the device activated; the server is changed from Household, with nobody logged in.
 
-  **Checked.** [Component tests](../test/dom/mobile/chores.dom.test.tsx) draw the tab and the tab bar over a real local database, with React Native stood in for. The unit suite, lint and both typechecks pass, and the iOS bundle builds. **None of it has run on a simulator or a phone**, so how it looks, the move between the two apps' pages and the sheets are unchecked there.
+  **Seen on David's iPhone, and fixed.** The first build had no icons: the bundle looks for its fonts in an `assets` folder beside `main.jsbundle`, which a build with bundling skipped does not have. The old tab's header, copied whole, does not fit a phone in one row, so there it takes two. A chore's title, tags and description each have the card's width, and the tab names are small enough to fit.
+
+  **Checked.** [Component tests](../test/dom/mobile/chores.dom.test.tsx) draw the tab and the tab bar over a real local database, with React Native stood in for. The unit suite, lint and both typechecks pass, and the iOS bundle builds. On the iPhone, activation led to Chores with the logged-in child's list, and it synced. The declined message on its card, the sheets and the iPad's layout have not been looked at.
 
   **Not carried.** Choosing who covers a job nobody has, and calling a chore off, are still only on the web.
 

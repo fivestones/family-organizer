@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Tabs, router } from 'expo-router';
-import { Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AvatarPhotoImage } from '../../../src/components/AvatarPhotoImage';
 import { useMessageThreads } from '../../../src/lib/data';
@@ -19,6 +19,7 @@ export default function TabsLayout() {
   const { family, manager, member: currentUser } = useSession();
   const { openHousehold } = useCheckingOff();
   const { isOffline } = useNetworkStatus();
+  const isNarrow = useWindowDimensions().width < 600;
   const [profileMenuVisible, setProfileMenuVisible] = useState(false);
   const afterMenu = useRef(null);
   const { data: threads } = useMessageThreads({ enabled: Boolean(currentUser) });
@@ -99,6 +100,8 @@ export default function TabsLayout() {
             fontSize: 11,
             fontWeight: '700',
             letterSpacing: 0.15,
+            // Eight names across a phone: the longest fits its eighth only this small, and over the tab's own padding.
+            ...(isNarrow && { fontSize: 9, letterSpacing: 0, marginHorizontal: -5 }),
           },
           tabBarIcon: ({ color, focused, size }) => {
             if (route.name === 'profile-menu' && currentUser) {

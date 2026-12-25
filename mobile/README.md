@@ -6,7 +6,7 @@ The Next.js server activates each device and selects the backend. An Instant dep
 
 ## PowerSync on iPhone and iPad
 
-Use a native build with the pods from this checkout. After installing npm dependencies, run `pod install` in `mobile/ios` and rebuild the app. Expo Go lacks the native database modules. Activate with the staging server URL and its device access key. A physical device needs an address it can reach, including the sync service at `/powersync`.
+Use a native build with the pods from this checkout. After installing npm dependencies, run `pod install` in `mobile/ios` and rebuild the app. Expo Go lacks the native database modules. If the JavaScript is bundled apart from Xcode, put the bundle's `assets` folder beside `main.jsbundle` in the app, or it has no icons. Activate with the staging server URL and its device access key. A physical device needs an address it can reach, including the sync service at `/powersync`.
 
 The app reads `/api/client-config` with the device token and caches the choice for offline launches. The [platform binding](src/powersync/platform.ts) opens a separate SQLite file for each server, installation, generation and person. The [shared session manager](../packages/data/src/session/manager.ts) keeps member sessions in the Keychain through Expo SecureStore.
 
@@ -15,7 +15,7 @@ To check a build on two devices, use a test household with a parent, two childre
 1. Activate each device. Compare the family day, roster and chores. Open Log in, the last tab, to check the day boundary, time zone and units.
 2. Pick a name without logging in, check off a job and press Done. The day and the person on the screen should stay as they were. Log in with and without a PIN. Remember a child on their own device, log in as a parent without remembering them, then log out from the last tab. The child's view should return.
 3. Check off and undo a chore. Check the other device after each action. Check off a sibling's chore and verify both names.
-4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and a dismissible explanation on the other device, in view without scrolling.
+4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and an explanation on that chore's card on the other device, which can be dismissed. With the card scrolled away, a button at the bottom should lead to it.
 
 ## Instant features
 

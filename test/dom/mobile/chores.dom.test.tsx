@@ -7,7 +7,7 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
-import { Alert } from '@/test/utils/react-native';
+import { Alert, placed, scrollTo } from '@/test/utils/react-native';
 import { Chores } from '../../../mobile/src/powersync/Chores';
 
 // The phone's Chores tab over a real local database. React Native is stood in for, so this is what the screen says and
@@ -79,6 +79,7 @@ async function view(name: string) {
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) }));
 afterEach(async () => {
     cleanup();
+    placed.clear();
     vi.useRealTimers();
     await device.close();
 });
@@ -169,13 +170,64 @@ describe('the Chores tab on the phone', () => {
         expect(await completions()).toHaveLength(1);
     });
 
-    it('keeps what happened to a change above the list, and changes nothing while the server takes no changes', async () => {
+    it('changes nothing while the server takes no changes', async () => {
         await open(eli, { frozen: true });
         expect(screen.getByText('Changes are paused on the family server.')).toBeInTheDocument();
         await press(mark(DISHES, ELI));
         expect(await completions()).toEqual([]);
-        await act(() => device.receive('write_refusals', [{ id: uuid(41), reason: 'already_claimed', refused_at: `${TODAY}T11:00:00.000Z`, family_member_id: ELI }]));
-        expect(await screen.findByText('Change declined. Someone else claimed this chore first.')).toBeInTheDocument();
+    });
+
+    describe('a checkoff the server declined', () => {
+        const LOST = uuid(41);
+        const claim = uuid(61);
+        async function decline(dueOn = TODAY, row: Record<string, unknown> = {}) {
+            await act(async () => {
+                await device.receive('chore_completions', [{ id: claim, chore_id: LAUNDRY, completed_by: FAY, date_due: dueOn, completed_at: new Date(`${dueOn}T10:21:00`).toISOString(), not_done: 0 }]);
+                await device.receive('write_refusals', [{ id: LOST, mutation: 'completeChore', reason: 'already_claimed', table_name: 'chore_completions', row_id: claim, refused_at: `${dueOn}T11:00:00.000Z`, family_member_id: ELI, ...row }]);
+            });
+        }
+        const card = () => within(screen.getByText('Laundry').closest<HTMLElement>('[data-testid^="chore-card-"]')!);
+
+        it('is told on the chore’s own card, with who has it, until it is dismissed', async () => {
+            await open(eli);
+            await decline();
+            expect(await screen.findByText('Your checkoff was declined')).toBeInTheDocument();
+            expect(card().getByText('Your checkoff was declined')).toBeInTheDocument();
+            expect(card().getByText(/^Fay claimed it first, at 10:21\sAM\.$/)).toBeInTheDocument();
+            expect(card().queryByText('Completed today by Fay')).toBeNull();
+            expect(screen.queryByTestId('declined-pointer')).toBeNull();
+            await press(screen.getByRole('button', { name: 'Dismiss the message about Laundry' }));
+            await waitFor(() => expect(screen.queryByText('Your checkoff was declined')).toBeNull());
+            expect(card().getByText('Completed today by Fay')).toBeInTheDocument();
+        });
+
+        it('is led to while its card is scrolled out of sight', async () => {
+            placed.set('chores-list', [200, 500]).set(`declined-${LAUNDRY}`, [900, 60]);
+            await open(eli);
+            await decline();
+            const pointer = await screen.findByRole('button', { name: 'Laundry: checkoff declined. Show it.' });
+            await press(pointer);
+            expect(scrollTo).toHaveBeenLastCalledWith({ y: 450, animated: true });
+            placed.set(`declined-${LAUNDRY}`, [450, 60]);
+            fireEvent.scroll(screen.getByTestId('chores-scroll'));
+            await waitFor(() => expect(screen.queryByTestId('declined-pointer')).toBeNull());
+        });
+
+        it('is led to on another day and in another list', async () => {
+            await open(eli);
+            await decline(YESTERDAY);
+            await view('Dana');
+            await press(await screen.findByRole('button', { name: 'Laundry, Tue, Mar 9: checkoff declined. Show it.' }));
+            expect(await screen.findByText('Your checkoff was declined')).toBeInTheDocument();
+            expect(screen.getByText('Eli\'s chores')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /^Selected date: Tuesday, March 9/ })).toBeInTheDocument();
+        });
+
+        it('is told above the list when nothing here says which chore it was', async () => {
+            await open(eli);
+            await decline(TODAY, { row_id: uuid(99), reason: 'not_allowed' });
+            expect(await screen.findByText('Your checkoff was declined. Only a parent can make that change.')).toBeInTheDocument();
+        });
     });
 
     it('says when the day has been paid', async () => {

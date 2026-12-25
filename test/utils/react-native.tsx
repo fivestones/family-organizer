@@ -15,7 +15,23 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
     'aria-busy': accessibilityState.busy,
     'aria-disabled': accessibilityState.disabled,
 });
-const Box = ({ children, ...props }: Props) => <div {...named(props)}>{children}</div>;
+/** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`. Unset, it is at the top. */
+export const placed = new Map<string, [number, number]>();
+/** What a list was told to scroll to. */
+export const scrollTo = vi.fn();
+
+const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onLayout, ...props }, ref) {
+    const { testID } = props;
+    React.useImperativeHandle(ref, () => ({
+        scrollTo,
+        measureInWindow(tell: (x: number, y: number, width: number, height: number) => void) {
+            const [top, height] = placed.get(testID) ?? [0, 0];
+            tell(0, top, 393, height);
+        },
+    }), [testID]);
+    React.useEffect(() => void onLayout?.(), []); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div {...named(props)} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
+});
 
 export const View = Box;
 export const ScrollView = Box;
@@ -45,6 +61,7 @@ export function Modal({ visible = true, onDismiss, children }: Props) {
 }
 export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObject: {}, hairlineWidth: 1 };
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
+export const useWindowDimensions = () => ({ width: 393, height: 852, scale: 3, fontScale: 1 });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
 export const Alert = { alert: vi.fn() };

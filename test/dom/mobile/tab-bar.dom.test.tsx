@@ -94,7 +94,7 @@ describe('the phone’s tab bar', () => {
         const manager = await open({ type: 'kid', familyMemberId: null } as Principal);
         expect(within(screen.getByTestId('tab-more')).getByText('!')).toBeInTheDocument();
         await press(screen.getByText('Log in'));
-        await press(screen.getByTestId(`sync-member-${ELI}`));
+        await press(await screen.findByTestId(`sync-member-${ELI}`));
         await press(screen.getByTestId('sync-unlock'));
         expect(manager.signIn).toHaveBeenCalledWith({ familyMemberId: ELI, pin: '', remember: false });
     });
