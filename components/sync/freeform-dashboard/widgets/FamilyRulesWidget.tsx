@@ -6,6 +6,7 @@ import { useFamilyRules } from '@/lib/data';
 import { registerFreeformWidget } from '@/lib/freeform-dashboard/freeform-widget-registry';
 import type { FreeformWidgetProps } from '@/lib/freeform-dashboard/types';
 import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 function FamilyRulesWidget({ width, height, todayUtc }: FreeformWidgetProps) {
     const { s, sv } = useWidgetScale();
@@ -99,12 +100,10 @@ function FamilyRulesWidget({ width, height, todayUtc }: FreeformWidgetProps) {
                                         {rule.title}
                                     </div>
                                     {activeVersion?.richTextContent && (
-                                        <div
+                                        <SanitizedRichText
                                             className="prose prose-sm max-w-none"
                                             style={{ fontSize: sv(12), color: 'var(--fd-ink-muted)' }}
-                                            dangerouslySetInnerHTML={{
-                                                __html: activeVersion.richTextContent,
-                                            }}
+                                            html={activeVersion.richTextContent}
                                         />
                                     )}
                                 </div>

@@ -21,6 +21,7 @@ import {
     getActiveAnnouncements,
     getArchivedAnnouncements,
 } from '@/lib/announcement-utils';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 export function AnnouncementManager() {
     const { data } = useAnnouncements();
@@ -124,11 +125,9 @@ export function AnnouncementManager() {
                         </div>
 
                         {ann.richTextContent && (
-                            <div
+                            <SanitizedRichText
                                 className="prose prose-sm max-w-none text-slate-700 mb-2"
-                                dangerouslySetInnerHTML={{
-                                    __html: ann.richTextContent,
-                                }}
+                                html={ann.richTextContent}
                             />
                         )}
 

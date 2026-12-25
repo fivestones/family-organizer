@@ -11,6 +11,7 @@ import {
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
 import { Badge } from '@/components/ui/badge';
 import { momentName } from '@/lib/data';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 interface FamilyRuleHistoryDialogProps {
     open: boolean;
@@ -108,11 +109,9 @@ export function FamilyRuleHistoryDialog({
                                                 </p>
                                             )}
 
-                                            <div
+                                            <SanitizedRichText
                                                 className="prose prose-sm max-w-none text-slate-700"
-                                                dangerouslySetInnerHTML={{
-                                                    __html: version.richTextContent,
-                                                }}
+                                                html={version.richTextContent}
                                             />
 
                                             {(version.attachments as any[])

@@ -9,6 +9,7 @@ import type { FreeformWidgetProps } from '@/lib/freeform-dashboard/types';
 import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
 import { getActiveAnnouncements } from '@/lib/announcement-utils';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 function AnnouncementsWidget({ width, height, todayUtc }: FreeformWidgetProps) {
     const { s, sv } = useWidgetScale();
@@ -84,12 +85,10 @@ function AnnouncementsWidget({ width, height, todayUtc }: FreeformWidgetProps) {
                         </div>
 
                         {ann.richTextContent && (
-                            <div
+                            <SanitizedRichText
                                 className="prose prose-sm max-w-none"
                                 style={{ fontSize: sv(13), color: 'var(--fd-ink-muted)' }}
-                                dangerouslySetInnerHTML={{
-                                    __html: ann.richTextContent,
-                                }}
+                                html={ann.richTextContent}
                             />
                         )}
 

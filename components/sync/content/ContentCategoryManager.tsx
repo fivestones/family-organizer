@@ -45,6 +45,7 @@ import {
     getArchivedItems,
     getNextSortOrder,
 } from '@/lib/content-queue';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 function slugify(text: string): string {
     return text
@@ -295,11 +296,9 @@ export function ContentCategoryManager() {
                                         </div>
                                     </div>
                                     {liveItem.richTextContent && (
-                                        <div
+                                        <SanitizedRichText
                                             className="prose prose-sm max-w-none text-slate-700 [&_p]:my-0 [&_p:empty]:before:content-['\a0']"
-                                            dangerouslySetInnerHTML={{
-                                                __html: liveItem.richTextContent,
-                                            }}
+                                            html={liveItem.richTextContent}
                                         />
                                     )}
                                     {liveItem.linkUrl && (

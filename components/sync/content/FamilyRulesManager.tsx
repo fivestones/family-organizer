@@ -23,6 +23,7 @@ import {
 import { RichTextEditor } from '@/components/responses/RichTextEditor';
 import { FamilyRuleEditor } from '@/components/sync/content/FamilyRuleEditor';
 import { FamilyRuleHistoryDialog } from '@/components/sync/content/FamilyRuleHistoryDialog';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 export function FamilyRulesManager() {
     const { data } = useFamilyRules();
@@ -137,11 +138,9 @@ export function FamilyRulesManager() {
                                         </div>
                                     </div>
                                     {activeVersion?.richTextContent && (
-                                        <div
+                                        <SanitizedRichText
                                             className="prose prose-sm max-w-none text-slate-600"
-                                            dangerouslySetInnerHTML={{
-                                                __html: activeVersion.richTextContent,
-                                            }}
+                                            html={activeVersion.richTextContent}
                                         />
                                     )}
                                     {activeVersion && (

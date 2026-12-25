@@ -10,6 +10,7 @@ import { useWidgetScale } from '@/lib/freeform-dashboard/widget-scale';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
 import { ContentItemForm } from '@/components/sync/content/ContentItemForm';
 import { getQueuedItems, getNextSortOrder } from '@/lib/content-queue';
+import { SanitizedRichText } from '@/components/responses/SanitizedRichText';
 
 function ContentQueueWidget({ config, width, height, todayUtc }: FreeformWidgetProps) {
     const { s, sv } = useWidgetScale();
@@ -140,12 +141,10 @@ function ContentQueueWidget({ config, width, height, todayUtc }: FreeformWidgetP
 
             <div className="flex-1 overflow-y-auto min-h-0">
                 {liveItem.richTextContent && (
-                    <div
+                    <SanitizedRichText
                         className="prose prose-sm max-w-none [&_p]:my-0 [&_p:empty]:before:content-['\a0']"
                         style={{ fontSize: sv(13), color: 'var(--fd-ink)' }}
-                        dangerouslySetInnerHTML={{
-                            __html: liveItem.richTextContent,
-                        }}
+                        html={liveItem.richTextContent}
                     />
                 )}
 
