@@ -47,10 +47,13 @@ async function until(condition: () => Promise<boolean> | boolean, what: string):
 }
 
 /** What the family stream would have brought: enough for a chore to be completed. */
+/** In one transaction, so that the device's own sending never sees these rows as changes made here. */
 async function deliverChores(db: AbstractPowerSyncDatabase): Promise<void> {
-    await db.execute(`INSERT OR REPLACE INTO chores (id, title, timing_mode) VALUES (?, 'Dishes', 'anytime')`, [DISHES]);
-    await db.execute(`INSERT OR REPLACE INTO chore_versions (id, chore_id, effective_from, start_date, is_ended, is_up_for_grabs) VALUES (?, ?, '2026-01-01', '2026-01-01', 0, 0)`, [`${DISHES}.2026-01-01`, DISHES]);
-    await db.execute(`DELETE FROM ps_crud`);
+    await db.writeTransaction(async (transaction) => {
+        await transaction.execute(`INSERT OR REPLACE INTO chores (id, title, timing_mode) VALUES (?, 'Dishes', 'anytime')`, [DISHES]);
+        await transaction.execute(`INSERT OR REPLACE INTO chore_versions (id, chore_id, effective_from, start_date, is_ended, is_up_for_grabs) VALUES (?, ?, '2026-01-01', '2026-01-01', 0, 0)`, [`${DISHES}.2026-01-01`, DISHES]);
+        await transaction.execute(`DELETE FROM ps_crud`);
+    });
 }
 
 const completeDishes = (memberId: string, markedBy: string | null = null) => createPowerSyncChoresBackend(manager.getSnapshot().device!).completeChore({ choreId: DISHES, memberId, day: DAY, markedBy });
