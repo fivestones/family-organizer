@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { noteTask, clearTaskNote, saveDraftResponses, updateTaskProgress, updateTasksProgress, type Principal } from '@family-organizer/data';
-import { readTaskSeries, toSeriesWithTasks } from '@family-organizer/data/tasks/reads';
+import { readChoreSeries, readTaskSeries, toChoreSeries, toSeriesWithTasks } from '@family-organizer/data/tasks/reads';
 import { household, type Household } from '@/test/utils/data-area';
 import { DANA, DISHES, ELI, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
@@ -132,5 +132,14 @@ describe('moving a task on', () => {
         await expect(updateTaskProgress({ taskId: CHILD_1, nextState: 'finished' as never, day: DAY })).rejects.toThrow('state');
         await expect(updateTaskProgress({ taskId: CHILD_1, nextState: 'done', day: '10 March' })).rejects.toThrow('YYYY-MM-DD');
         await expect(updateTaskProgress({ taskId: id(999), nextState: 'done', day: DAY })).rejects.toThrow('no longer exists');
+    });
+});
+
+describe('the series on each chore', () => {
+    it('are found by the chore, oldest first, leaving out a series on none', async () => {
+        const later = id(74);
+        await server.sql.query(`INSERT INTO task_series (id, name, chore_id, created_at) VALUES ($1, 'Later', $2, now() + interval '1 day'), ($3, 'On no chore', NULL, now())`, [later, DISHES, id(75)]);
+        const device = await home.deviceFor(eli, { now: NOON });
+        expect(Array.from(toChoreSeries(await readChoreSeries(device.device.db)))).toEqual([[DISHES, [SERIES, later]]]);
     });
 });

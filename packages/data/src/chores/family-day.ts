@@ -95,6 +95,11 @@ export function weekdayName(day: Day, length: DayNameLength, locale?: string): s
     return formatDay(day, { weekday: length === 'full' ? 'long' : 'short' }, locale);
 }
 
+/** A date alone, where its weekday is written beside it: "Mar 1". */
+export function monthDayName(day: Day, locale?: string): string {
+    return formatDay(day, { month: 'short', day: 'numeric' }, locale);
+}
+
 /** When something happened, or is to. */
 export type Moment = Date | string | number | null | undefined;
 

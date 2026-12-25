@@ -191,3 +191,20 @@ const NONE: SeriesWithTasks[] = [];
 export function useTaskSeriesWithTasks(options?: ReadOptions): QueryResult<SeriesWithTasks[]> {
     return useLiveRead(currentDevice().db, TASK_TABLES, readTaskSeries, toSeriesWithTasks, NONE, [], options);
 }
+
+type ChoreSeriesRow = Pick<SeriesRow, 'id' | 'chore_id'>;
+
+export const readChoreSeries = (reader: Reader): Promise<ChoreSeriesRow[]> =>
+    all<ChoreSeriesRow>(reader, sqlFor.selectFrom('task_series').select(['id', 'chore_id']).where('chore_id', 'is not', null).orderBy('created_at').orderBy('id'));
+
+/** The ids of each chore's series, by the chore. */
+export function toChoreSeries(rows: readonly ChoreSeriesRow[]): ReadonlyMap<string, readonly string[]> {
+    return new Map(Array.from(group(rows, 'chore_id'), ([choreId, series]) => [choreId, series.map((row) => row.id)]));
+}
+
+const NO_CHORE_SERIES: ReadonlyMap<string, readonly string[]> = new Map();
+
+/** Live. Which task series each chore has, without reading a task: enough for a screen that only leads to them. */
+export function useChoreSeries(options?: ReadOptions): QueryResult<ReadonlyMap<string, readonly string[]>> {
+    return useLiveRead(currentDevice().db, ['task_series'], readChoreSeries, toChoreSeries, NO_CHORE_SERIES, [], options);
+}

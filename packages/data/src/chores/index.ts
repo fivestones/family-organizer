@@ -90,6 +90,7 @@ export {
     isTimeZone,
     momentDayName,
     momentName,
+    monthDayName,
     wallClock,
     weekdayName,
     weekdayOf,

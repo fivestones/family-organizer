@@ -14,6 +14,7 @@ import {
     isTimeZone,
     momentDayName,
     momentName,
+    monthDayName,
     occurrencesBetween,
     wallClock,
     weekdayName,
@@ -59,6 +60,7 @@ describe('a day key', () => {
                 expect(dayName('2026-11-01', 'short', { today: '2026-11-08', locale: 'en-US' })).toBe('Sun, Nov 1');
                 expect(weekdayName('2026-11-01', 'full', 'en-US')).toBe('Sunday');
                 expect(weekdayName('2026-11-01', 'short', 'en-US')).toBe('Sun');
+                expect(monthDayName('2026-11-01', 'en-US')).toBe('Nov 1');
                 expect(weekdayOf('2026-11-07')).toBe(6);
                 expect(dateToDay(dayToDate('2026-11-01'))).toBe('2026-11-01');
             });
