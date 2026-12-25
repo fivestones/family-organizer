@@ -74,7 +74,11 @@ describe('reading it from the database', () => {
         const health = await readDataHealth(database.db, NOW);
 
         expect(health).toMatchObject({ postgres: 'ok', replication: { state: 'none' }, backup: { lastAt: '2026-03-10T02:30:00.000Z', ageHours: 5.5 }, offsite: { ageHours: 5.5 }, compaction: { lastAt: null } });
-        expect(health.attention).toEqual(['The sync service has never connected to the database. Devices are not being sent changes.']);
+        // Which matters once devices are on it, and not before.
+        expect(health.attention).toEqual([]);
+        await database.sql.exec(`UPDATE installation SET backend = 'powersync'`);
+        process.env.DATA_BACKEND = 'powersync';
+        expect((await readDataHealth(database.db, NOW)).attention).toEqual(['The sync service has never connected to the database. Devices are not being sent changes.']);
     });
 
     it('says so first when the pages shown and what devices are told belong to different backends', async () => {
@@ -86,7 +90,7 @@ describe('reading it from the database', () => {
         process.env.DATA_BACKEND = 'powersync';
         expect(await first()).toContain('The sync service');
         await database.sql.exec(`UPDATE installation SET backend = 'instant'`);
-        expect(await first()).toContain('set-backend.mjs powersync');
+        expect(await first()).toContain('installation.mjs backend powersync');
     });
 
     it('is given by the health route when there is a database, and the route stays up when there is not', async () => {

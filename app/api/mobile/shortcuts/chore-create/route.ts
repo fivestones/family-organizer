@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { createTodayAnytimeShortcutChore } from '@/lib/mobile-shortcut-chore-service';
 import {
     authorizeMobileShortcutToken,
@@ -6,7 +7,7 @@ import {
     MOBILE_SHORTCUT_TOKEN_HEADER,
 } from '@/lib/mobile-shortcut-tokens';
 import { getDb } from '@/lib/server/db';
-import { servesFromPostgres } from '@/lib/server/installation';
+import { servesFromPostgres, writesAreFrozen } from '@/lib/server/installation';
 import { checkShortcutToken, createShortcutChore, SHORTCUT_CHORE_CAPABILITY, SHORTCUT_TOKEN_HEADER } from '@/lib/server/shortcuts';
 
 export const dynamic = 'force-dynamic';
@@ -64,8 +65,7 @@ async function postToPostgres(request: NextRequest) {
     if (!auth.ok) return noStoreJson({ error: 'Unauthorized shortcut', reason: auth.reason }, 401);
     const body = (await request.json().catch(() => null)) as ShortcutCreateChoreBody | null;
     if (!body) return noStoreJson({ error: 'Invalid request body' }, 400);
-    const installation = await db.selectFrom('installation').select('writes_frozen').executeTakeFirstOrThrow();
-    if (installation.writes_frozen) return noStoreJson({ error: 'Changes are paused for a moment. Try again shortly.' }, 503);
+    if (await writesAreFrozen(db)) return noStoreJson({ error: WRITES_FROZEN_MESSAGE }, 503);
     try {
         return noStoreJson(await createShortcutChore(db, { title: String(body.title || ''), assigneeFamilyMemberId: String(body.assigneeFamilyMemberId || '') }));
     } catch (error) {

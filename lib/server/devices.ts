@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash, randomBytes } from 'crypto';
 import type { DeviceKind } from '@/db/types';
+import type { DeviceList, DeviceReport } from '@family-organizer/data/session/check-in';
 import type { AppDatabase } from './db';
 
 // The household's devices, on a deployment with Postgres. Each shows a random token of its own, which exists nowhere
@@ -112,4 +113,72 @@ export async function nameDevice(db: AppDatabase, id: string, name: string | nul
     if (!isDeviceId(id)) return false;
     const result = await db.updateTable('devices').set({ name: shortened(name, 60) }).where('id', '=', id).where('removed_at', 'is', null).executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
+}
+
+/** Writes down what a device said when it checked in. */
+export async function recordCheckIn(db: AppDatabase, id: string, report: DeviceReport & { describedAs?: string | null }, now = new Date()): Promise<void> {
+    await db
+        .updateTable('devices')
+        .set({
+            last_seen_at: now,
+            reported_at: now,
+            client_build: report.build,
+            backend: report.backend,
+            family_member_id: report.familyMemberId,
+            unsent_count: report.unsentCount,
+            oldest_unsent_at: report.oldestUnsentAt,
+            ...(report.describedAs ? { described_as: shortened(report.describedAs, 128) } : {}),
+        })
+        .where('id', '=', id)
+        .execute();
+}
+
+const count = (value: unknown, most: number) => (Number.isInteger(value) && (value as number) >= 0 ? Math.min(value as number, most) : null);
+
+/** What a device sent, if it is a report. Whatever a page may get wrong of itself is left out rather than refused. */
+export function parseReport(body: unknown): DeviceReport | null {
+    if (!body || typeof body !== 'object') return null;
+    const said = body as Record<string, unknown>;
+    const [build, unsentCount] = [count(said.build, 1_000_000), count(said.unsentCount, 1_000_000)];
+    if (build === null || unsentCount === null || (said.backend !== 'instant' && said.backend !== 'powersync')) return null;
+    const oldest = typeof said.oldestUnsentAt === 'string' ? new Date(said.oldestUnsentAt) : null;
+    return {
+        build,
+        backend: said.backend,
+        familyMemberId: isDeviceId(said.familyMemberId) ? said.familyMemberId : null,
+        unsentCount,
+        oldestUnsentAt: unsentCount > 0 && oldest && !Number.isNaN(oldest.getTime()) ? oldest.toISOString() : null,
+        ...(isDeviceId(said.browserId) ? { browserId: said.browserId } : {}),
+        touch: said.touch === true,
+        installed: said.installed === true,
+    };
+}
+
+/** The devices that may come in, the most recently seen first, and until when others still may. */
+export async function listDevices(db: AppDatabase, askedFrom: string | null): Promise<DeviceList> {
+    const rows = await db.selectFrom('devices').selectAll().where('removed_at', 'is', null).orderBy('last_seen_at', 'desc').orderBy('id').execute();
+    const { shared_access_until } = await db.selectFrom('installation').select('shared_access_until').executeTakeFirstOrThrow();
+    return {
+        sharedAccessUntil: new Date(shared_access_until).getTime() > Date.now() ? shared_access_until : null,
+        devices: rows.map((row) => ({
+            id: row.id,
+            kind: row.kind,
+            name: row.name,
+            describedAs: row.described_as,
+            isThisOne: row.id === askedFrom,
+            activatedAt: row.activated_at,
+            lastSeenAt: row.last_seen_at,
+            reportedAt: row.reported_at,
+            build: row.client_build,
+            backend: row.backend,
+            familyMemberId: row.family_member_id,
+            unsentCount: row.unsent_count,
+            oldestUnsentAt: row.oldest_unsent_at,
+        })),
+    };
+}
+
+/** From now on only a device with a token of its own is let in. */
+export async function endSharedAccess(db: AppDatabase, now = new Date()): Promise<void> {
+    await db.updateTable('installation').set({ shared_access_until: now }).execute();
 }

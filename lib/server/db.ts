@@ -25,6 +25,8 @@ export function getDb(): AppDatabase {
     const pool = new pg.Pool({
         connectionString,
         max: 10,
+        // The gate asks about every request. A database that does not answer must not hold the whole app up.
+        connectionTimeoutMillis: 5_000,
         types: { getTypeParser: (oid: number, format?: string) => POSTGRES_TYPE_PARSERS[oid] ?? pg.types.getTypeParser(oid, format as 'text') },
     });
     // Kept on globalThis so a development reload reuses the pool instead of opening another.

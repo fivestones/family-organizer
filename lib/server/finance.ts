@@ -23,6 +23,7 @@ import {
 } from '@family-organizer/data/chores/settlement';
 import type { Day } from '@family-organizer/data/chores/types';
 import { termsOn, worthOf } from '@family-organizer/data/chores/versions';
+import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { isParent, type Principal } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import { createAllowanceDistributionHistoryId, createAllowanceSettlementTransactionId } from '@/lib/allowance-distribution-key';
@@ -30,6 +31,7 @@ import { readAllowanceVersions, readChoresForSettlement, readPeriodEvidence } fr
 import { jsonb, type AppDatabase } from './db';
 import { householdDay } from './family-day';
 import { recordHistory } from './history';
+import { writesAreFrozen } from './installation';
 
 // Money (docs/powersync-migration.md, "Money is written only by the server").
 //
@@ -1078,8 +1080,7 @@ const stoppedToLetAnotherThrough = (error: unknown) =>
 export async function executeFinanceRequest(db: AppDatabase, principal: Principal, request: FinanceRequest, now: Date = new Date()): Promise<FinanceResult> {
     if (!request || typeof request !== 'object' || typeof request.operation !== 'string') throw new FinanceError('Not a finance request.');
     const actor = actorOf(principal);
-    const installation = await db.selectFrom('installation').select('writes_frozen').executeTakeFirstOrThrow();
-    if (installation.writes_frozen) throw new FinanceError('Changes are paused for a moment. Try again shortly.', 503);
+    if (await writesAreFrozen(db, principal.familyMemberId)) throw new FinanceError(WRITES_FROZEN_MESSAGE, 503);
 
     for (let attempt = 1; ; attempt += 1) {
         try {

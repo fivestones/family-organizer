@@ -7,7 +7,7 @@ Use this once on a new, empty installation. For an imported household, sign in w
 Start the PowerSync deployment with its normal Postgres migrations and device activation key. Check that the web container uses `DATA_BACKEND=powersync` and that the installation is set to PowerSync. On a **new** database, select it once from the Compose project directory.
 
 ```sh
-docker compose exec family-organizer node scripts/powersync/set-backend.mjs powersync
+docker compose exec family-organizer node scripts/powersync/installation.mjs backend powersync
 ```
 
 Generate the setup code in a private terminal on that host.

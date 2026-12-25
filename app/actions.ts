@@ -11,8 +11,10 @@ import { listAllObjects } from '@/lib/s3-list-objects';
 import { finalizeUploadedAttachment, type AttachmentFinalizeInput } from '@/lib/attachment-finalizer';
 import { getInstantAdminDb, hashPinServer } from '@/lib/instant-admin';
 import { requireFamilyMemberToken } from '@/lib/request-family-member';
+import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { isParent } from '@family-organizer/data/session/principal';
 import { getDb, isPostgresConfigured } from '@/lib/server/db';
+import { writesAreFrozen } from '@/lib/server/installation';
 import { findSession } from '@/lib/server/sessions';
 import {
     planTaskUploadOrphanSweep,
@@ -49,7 +51,7 @@ async function requireDeviceAuth() {
 async function requireActionFamilyMember(
     authToken: string | null | undefined,
     options?: { requireParent?: boolean }
-): Promise<{ onPostgres: boolean }> {
+): Promise<{ onPostgres: boolean; memberId: string | null }> {
     await requireDeviceAuth();
     if (isPostgresConfigured()) {
         const session = await findSession(getDb(), authToken);
@@ -57,14 +59,21 @@ async function requireActionFamilyMember(
             if (session.state !== 'active') throw new Error('This session can only finish sending what it has.');
             if (!session.principal.familyMemberId) throw new Error('This auth session is not linked to a family member');
             if (options?.requireParent && !isParent(session.principal)) throw new Error('Parent access required');
-            return { onPostgres: true };
+            return { onPostgres: true, memberId: session.principal.familyMemberId };
         }
     }
     const context = await requireFamilyMemberToken(authToken, options);
     if ('error' in context) {
         throw new Error(context.error);
     }
-    return { onPostgres: false };
+    return { onPostgres: false, memberId: null };
+}
+
+/** The same for an action that changes something, which none may while writes are frozen. The gate sees only a page. */
+async function requireActionChange(authToken: string | null | undefined, options?: { requireParent?: boolean }): Promise<{ onPostgres: boolean }> {
+    const asked = await requireActionFamilyMember(authToken, options);
+    if (isPostgresConfigured() && (await writesAreFrozen(getDb(), asked.memberId))) throw new Error(WRITES_FROZEN_MESSAGE);
+    return asked;
 }
 
 function getS3Clients() {
@@ -235,7 +244,7 @@ export async function getPresignedUploadUrl(
     instantAuthToken: string,
     scope: ManagedUploadScope = 'general'
 ) {
-    await requireActionFamilyMember(instantAuthToken);
+    await requireActionChange(instantAuthToken);
 
     const normalizedContentType = uploadableType(contentType);
     if (!normalizedContentType) {
@@ -277,7 +286,7 @@ export async function getPresignedUploadUrl(
 }
 
 export async function finalizeUploadedAttachmentAction(input: AttachmentFinalizeInput, instantAuthToken: string) {
-    await requireActionFamilyMember(instantAuthToken);
+    await requireActionChange(instantAuthToken);
     return finalizeUploadedAttachment(input);
 }
 
@@ -285,7 +294,7 @@ export async function getAvatarVariantUploadUrls(
     input: { scope: AvatarUploadScope; memberId?: string | null },
     instantAuthToken: string
 ) {
-    await requireActionFamilyMember(instantAuthToken, { requireParent: true });
+    await requireActionChange(instantAuthToken, { requireParent: true });
 
     const scope = input.scope;
     if (scope !== 'profile-photo' && scope !== 'family-photo') {
@@ -335,7 +344,7 @@ export async function getAvatarVariantUploadUrls(
 }
 
 export async function deleteS3Objects(keys: string[], instantAuthToken: string) {
-    await requireActionFamilyMember(instantAuthToken, { requireParent: true });
+    await requireActionChange(instantAuthToken, { requireParent: true });
 
     const uniqueKeys = Array.from(
         new Set(
@@ -363,9 +372,8 @@ export async function sweepOrphanedTaskUploads(
     input: { execute?: boolean },
     instantAuthToken: string
 ): Promise<TaskUploadSweepResult> {
-    const { onPostgres } = await requireActionFamilyMember(instantAuthToken, { requireParent: true });
-
     const execute = input?.execute === true;
+    const { onPostgres } = await (execute ? requireActionChange : requireActionFamilyMember)(instantAuthToken, { requireParent: true });
     const { s3Internal, bucketName } = getS3Clients();
     const objects = await listTaskUploadObjects(s3Internal, bucketName);
     let references = await queryTaskUploadReferences(onPostgres);

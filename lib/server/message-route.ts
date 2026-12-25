@@ -2,7 +2,9 @@ import 'server-only';
 
 import type { NextRequest } from 'next/server';
 import { toMessageErrorResponse } from '@/lib/message-errors';
+import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import type { AppDatabase } from './db';
+import { writesAreFrozen } from './installation';
 import { messagingActor, type MessagingActor } from './messaging';
 import { jsonError, jsonOk, requireSession } from './request-session';
 
@@ -15,9 +17,8 @@ export async function serveMessaging(request: NextRequest, fallback: string, run
     if (!context.ok) return context.response;
     const reading = request.method === 'GET';
     try {
-        if (!reading) {
-            const installation = await context.db.selectFrom('installation').select('writes_frozen').executeTakeFirstOrThrow();
-            if (installation.writes_frozen) return jsonError(503, 'writes_frozen', 'Changes are paused for a moment. Try again shortly.', { 'Retry-After': '30' });
+        if (!reading && (await writesAreFrozen(context.db, context.session.principal.familyMemberId))) {
+            return jsonError(503, 'writes_frozen', WRITES_FROZEN_MESSAGE, { 'Retry-After': '30' });
         }
         const actor = await messagingActor(context.db, context.session.principal);
         const body = reading ? {} : ((await request.json().catch(() => null)) ?? {});

@@ -1,34 +1,45 @@
 import 'server-only';
 
-import { getDb, isPostgresConfigured } from './db';
+import type { ServerSays } from '@family-organizer/data/session/check-in';
+import { getDb, isPostgresConfigured, type AppDatabase } from './db';
 
 /**
  * What every client is told when it starts (docs/powersync-migration.md, "The cutover protocol"): which backend to
  * use, and what a device's local database has to match. A deployment with no Postgres is on InstantDB.
  */
-export type ClientConfig =
-    | { backend: 'instant' }
-    | {
-          backend: 'instant' | 'powersync';
-          installationId: string;
-          dataGeneration: number;
-          writesFrozen: boolean;
-          minClientBuild: number;
-          /** Where devices reach the PowerSync service: a path on the app's own address unless overridden. */
-          powersyncUrl: string;
-      };
-
-export async function readClientConfig(): Promise<ClientConfig> {
+export async function readClientConfig(familyMemberId: string | null = null): Promise<ServerSays> {
     if (!isPostgresConfigured()) return { backend: 'instant' };
     const row = await getDb().selectFrom('installation').selectAll().executeTakeFirstOrThrow();
     return {
         backend: row.backend,
         installationId: row.id,
         dataGeneration: row.data_generation,
-        writesFrozen: row.writes_frozen,
+        writesFrozen: frozenFor(row, familyMemberId),
         minClientBuild: row.min_client_build,
         powersyncUrl: process.env.POWERSYNC_URL || '/powersync',
     };
+}
+
+// What the gate goes by when the database does not answer. A freeze holds through that, and so does its absence.
+let lastRead: ServerSays = { backend: 'instant' };
+
+/** The same for the gate (proxy.ts), which must have an answer to every request. */
+export async function lastReadConfig(): Promise<ServerSays> {
+    try {
+        lastRead = await readClientConfig();
+    } catch (error) {
+        console.error('[installation] the database could not be asked whether writes are frozen', error);
+    }
+    return lastRead;
+}
+
+/** Writes are frozen for everyone but the one person they may have been opened for. */
+const frozenFor = (row: { writes_frozen: boolean; writes_open_for: string | null }, familyMemberId: string | null) =>
+    row.writes_frozen && (row.writes_open_for === null || row.writes_open_for !== familyMemberId);
+
+/** Whether a change is refused just now, asked for by this person or by nobody in particular. */
+export async function writesAreFrozen(db: Pick<AppDatabase, 'selectFrom'>, familyMemberId: string | null = null): Promise<boolean> {
+    return frozenFor(await db.selectFrom('installation').select(['writes_frozen', 'writes_open_for']).executeTakeFirstOrThrow(), familyMemberId);
 }
 
 /**
@@ -39,7 +50,7 @@ export function backendDisagreement(shows: string | undefined, clientsAreTold: s
     const pages = shows === 'powersync' ? 'powersync' : 'instant';
     if (pages === clientsAreTold) return null;
     return pages === 'powersync'
-        ? 'DATA_BACKEND shows the pages of the app on PowerSync, while the installation tells devices to use InstantDB. If the move is meant, run scripts/powersync/set-backend.mjs powersync.'
+        ? 'DATA_BACKEND shows the pages of the app on PowerSync, while the installation tells devices to use InstantDB. If the move is meant, run scripts/powersync/installation.mjs backend powersync.'
         : 'The installation tells devices to use PowerSync, while the pages shown are those of the app on InstantDB. Set DATA_BACKEND=powersync and restart the app.';
 }
 

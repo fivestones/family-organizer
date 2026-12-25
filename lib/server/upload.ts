@@ -5,6 +5,7 @@ import { checkOperation, isUuid, judge, MAX_OPERATIONS, policyFor, type CheckedO
 import { principalKey } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import type { AppDatabase } from './db';
+import { writesAreFrozen } from './installation';
 import type { Session } from './sessions';
 
 // Applying what a device uploads (docs/powersync-migration.md, "Writes: the upload endpoint").
@@ -247,8 +248,8 @@ async function parentsForUpdate(trx: Trx): Promise<number> {
  * A refusal is not an error: it is the answer, it is recorded, and the person who made the write is told.
  */
 export async function applyUpload(db: AppDatabase, session: Session, upload: UploadedTransaction): Promise<UploadResult> {
-    const installation = await db.selectFrom('installation').select(['data_generation', 'writes_frozen']).executeTakeFirstOrThrow();
-    if (installation.writes_frozen) throw new WritesFrozenError();
+    if (await writesAreFrozen(db, session.principal.familyMemberId)) throw new WritesFrozenError();
+    const installation = await db.selectFrom('installation').select('data_generation').executeTakeFirstOrThrow();
     if (installation.data_generation !== upload.dataGeneration) throw new GenerationChangedError();
 
     let refused: Refused;

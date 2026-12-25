@@ -2,8 +2,11 @@
 // Next.js runs it on Node, in the server's own process, so it can ask the database about a device.
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { isSelfAuthenticatingApiPath } from '@/lib/device-auth';
+import { INSTALLATION_HEADER, installationHeader, WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
+import { isSelfAuthenticatingApiPath, isServedWhileFrozen } from '@/lib/device-auth';
 import { recognizeBrowser } from '@/lib/device-auth-server';
+import { lastReadConfig } from '@/lib/server/installation';
+import { mayWriteWhileFrozen } from '@/lib/server/sessions';
 
 // 2. Paths that are always allowed (e.g., static assets, manifest)
 // You might want to allow manifest.json so the PWA is recognized,
@@ -27,6 +30,25 @@ const isPowerSyncPage = (pathname: string) => pathname === POWERSYNC_HOME || pat
 const isAppPage = (pathname: string) => !pathname.startsWith('/api/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/@powersync/') && !/\.[a-z0-9]+$/i.test(pathname);
 
 export async function proxy(request: NextRequest) {
+    const response = await admit(request);
+    const { pathname } = request.nextUrl;
+    // The health report is asked for by machines, and does its own looking at the database.
+    if (!pathname.startsWith('/api/') || pathname === '/api/health') return response;
+
+    const says = await lastReadConfig();
+    if (says.installationId === undefined) return response;
+    // While the app is being moved nothing of the family's may change, by any route, on either backend.
+    const letThrough = response.headers.get('x-middleware-next') === '1';
+    const answer =
+        letThrough && says.writesFrozen && !isServedWhileFrozen(request.method, pathname) && !(await mayWriteWhileFrozen(request.headers))
+            ? NextResponse.json({ error: WRITES_FROZEN_MESSAGE, code: 'writes_frozen' }, { status: 503, headers: { 'Retry-After': '30', 'Cache-Control': 'no-store' } })
+            : response;
+    answer.headers.set(INSTALLATION_HEADER, installationHeader(says));
+    return answer;
+}
+
+/** Whether the request gets in, and which app's pages it is shown. */
+async function admit(request: NextRequest): Promise<NextResponse> {
     // 1. Read the key INSIDE the function to ensure we get the runtime value
     const SECRET_KEY = process.env.DEVICE_ACCESS_KEY;
 

@@ -75,7 +75,7 @@ For a new household with nothing to import, skip this step. After step 5, create
 **5. Tell staging's clients to use PowerSync.**
 
 ```bash
-docker compose exec family-organizer node scripts/powersync/set-backend.mjs powersync
+docker compose exec family-organizer node scripts/powersync/installation.mjs backend powersync
 ```
 
 **6. Open it.** On a device, go to `https://<staging hostname>/?activate=<DEVICE_ACCESS_KEY from the staging .env>`. It should open Home with the badge at the top saying "Synced". Pick yourself from the button at the top right to log in.

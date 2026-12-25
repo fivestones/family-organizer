@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
+import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { isParent } from '@family-organizer/data/session/principal';
+import { writesAreFrozen } from '@/lib/server/installation';
 import { hashPinServer } from '@/lib/server/pin';
 import { jsonError, jsonOk, requireSession } from '@/lib/server/request-session';
 import { endSessionsOfMember } from '@/lib/server/sessions';
@@ -28,8 +30,7 @@ export async function PUT(request: NextRequest) {
     const pin = body.pin == null ? null : typeof body.pin === 'string' ? body.pin.trim() : '';
     if (pin !== null && !PIN.test(pin)) return jsonError(400, 'invalid_pin', 'Choose a PIN with 4 to 6 digits.');
 
-    const installation = await db.selectFrom('installation').select('writes_frozen').executeTakeFirstOrThrow();
-    if (installation.writes_frozen) return jsonError(503, 'writes_frozen', 'Changes are paused for a moment. Try again shortly.', { 'Retry-After': '30' });
+    if (await writesAreFrozen(db, session.principal.familyMemberId)) return jsonError(503, 'writes_frozen', WRITES_FROZEN_MESSAGE, { 'Retry-After': '30' });
 
     const memberId = body.familyMemberId.toLowerCase();
     const pinHash = pin === null ? null : hashPinServer(pin);

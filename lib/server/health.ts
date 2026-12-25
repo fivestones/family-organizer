@@ -48,13 +48,14 @@ export function offsiteArrangement(setting: string | undefined): OffsiteArrangem
 }
 
 /** The report, from what the database said. Pure, so every case of it can be shown without a database in that state. */
-export function describeDataHealth(slots: readonly SlotRow[], lastRuns: Readonly<Record<string, string | undefined>>, now: Date, offsiteBy: OffsiteArrangement = 'nobody'): DataHealth {
+export function describeDataHealth(slots: readonly SlotRow[], lastRuns: Readonly<Record<string, string | undefined>>, now: Date, offsiteBy: OffsiteArrangement = 'nobody', devicesSync = true): DataHealth {
     const attention: string[] = [];
     const slot = slots.find((row) => row.wal_status !== 'lost') ?? slots[0];
     const state = !slot ? 'none' : slot.wal_status === 'lost' ? 'lost' : slot.active ? 'streaming' : 'waiting';
-    if (state === 'none') attention.push('The sync service has never connected to the database. Devices are not being sent changes.');
-    if (state === 'lost') attention.push('The sync service was away so long that the database stopped keeping its place. It copies everything afresh when it returns.');
-    if (state === 'waiting') attention.push('The sync service is not connected to the database. Devices are not being sent changes.');
+    // While devices are still on InstantDB there is nothing for the sync service to send them.
+    if (devicesSync && state === 'none') attention.push('The sync service has never connected to the database. Devices are not being sent changes.');
+    if (devicesSync && state === 'lost') attention.push('The sync service was away so long that the database stopped keeping its place. It copies everything afresh when it returns.');
+    if (devicesSync && state === 'waiting') attention.push('The sync service is not connected to the database. Devices are not being sent changes.');
     const lagBytes = slot?.lag_bytes ?? null;
     if (state === 'streaming' && lagBytes !== null && lagBytes > LAG_WORTH_SAYING_BYTES) attention.push(`The sync service is ${Math.round(lagBytes / 1024 / 1024)} MB behind the database.`);
 
@@ -85,7 +86,7 @@ export async function readDataHealth(db: AppDatabase, now: Date = new Date(), ti
         `.execute(db);
         const runs = await db.selectFrom('maintenance_runs').select(['kind', (eb) => eb.fn.max('finished_at').as('last_at')]).groupBy('kind').execute();
         const { backend } = await db.selectFrom('installation').select('backend').executeTakeFirstOrThrow();
-        const health = describeDataHealth(slots.rows, Object.fromEntries(runs.map((row) => [row.kind, row.last_at ?? undefined])), now, offsiteArrangement(process.env.BACKUP_OFFSITE_REMOTE));
+        const health = describeDataHealth(slots.rows, Object.fromEntries(runs.map((row) => [row.kind, row.last_at ?? undefined])), now, offsiteArrangement(process.env.BACKUP_OFFSITE_REMOTE), backend === 'powersync');
         const disagreement = backendDisagreement(process.env.DATA_BACKEND, backend);
         return disagreement ? { ...health, attention: [disagreement, ...health.attention] } : health;
     };

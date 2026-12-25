@@ -101,10 +101,31 @@ export const SELF_AUTHENTICATING_API_PREFIXES = [
     '/api/auth/',
     '/api/sync/',
     '/api/client-config',
+    '/api/devices',
+    '/api/devices/',
     '/api/finance/',
     '/api/messages/',
 ] as const;
 
 /** A name ending in a slash covers everything beneath it; any other names one route exactly. */
+/**
+ * Routes that change nothing of the family's: letting a device or a person in, and what a device has to say of itself.
+ * They are served while writes are frozen. Under /api/sync/ are an upload and the first parent, which look at the
+ * freeze themselves, because they have more to answer than that.
+ */
+const SERVED_WHILE_FROZEN = [
+    '/api/auth/sessions',
+    '/api/auth/members/',
+    '/api/device-activate',
+    '/api/devices',
+    '/api/instant-auth-',
+    '/api/mobile/device-',
+    '/api/mobile/instant-auth-',
+    '/api/mobile/shortcuts/chore-create-token',
+    '/api/sync/',
+];
+export const isServedWhileFrozen = (method: string, pathname: string) =>
+    ['GET', 'HEAD', 'OPTIONS'].includes(method) || SERVED_WHILE_FROZEN.some((prefix) => pathname.startsWith(prefix));
+
 export const isSelfAuthenticatingApiPath = (pathname: string) =>
     SELF_AUTHENTICATING_API_PREFIXES.some((prefix) => (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname === prefix));

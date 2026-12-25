@@ -148,7 +148,7 @@ describe('a phone, which has no cookie', () => {
     });
 
     it('can only be let through to a route that checks the device', () => {
-        const checks = /requireSession|requireDeviceAndDatabase|serveMessaging|requireMessageActor|requireRequestFamilyMember|getDeviceAuthContextFromNextRequest|requireCalendarSyncRouteAuth/;
+        const checks = /requireSession|requireDeviceAndDatabase|serveMessaging|requireMessageActor|requireRequestFamilyMember|getDeviceAuthContextFromNextRequest|requireCalendarSyncRouteAuth|requireParentForDevices/;
         const routesUnder = (directory: string): string[] =>
             readdirSync(directory).flatMap((entry) => {
                 const full = path.join(directory, entry);
