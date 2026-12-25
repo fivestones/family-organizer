@@ -22,7 +22,7 @@ export const screen = { width: 393, height: 852 };
 /** What a list was told to scroll to. */
 export const scrollTo = vi.fn();
 
-const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onLayout, ...props }, ref) {
+const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onLayout, onStartShouldSetResponderCapture, ...props }, ref) {
     const { testID } = props;
     React.useImperativeHandle(ref, () => ({
         scrollTo,
@@ -32,7 +32,7 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
         },
     }), [testID]);
     React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <div {...named(props)} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
+    return <div {...named(props)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
 export const View = Box;

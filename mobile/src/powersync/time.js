@@ -24,6 +24,13 @@ export function useNow(everyMs) {
   return now;
 }
 
+/** Live. The time now, in milliseconds, read again every so often: for a clock that is counting down. */
+export function useTicking(everyMs) {
+  const [now, setNow] = useState(() => Date.now());
+  useClock(useCallback(() => setNow(Date.now()), []), everyMs);
+  return now;
+}
+
 /**
  * Live. The family's today, by the household's day boundary and time zone. A screen that reads it is drawn again when
  * the day moves on, and not each time the clock is checked.
