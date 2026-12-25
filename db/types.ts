@@ -888,6 +888,14 @@ export interface PinTriesTable {
     blocked_until: Instant | null;
 }
 
+/** One row: the key that activates a device is the household's. */
+export interface ActivationTriesTable {
+    only_row: Generated<boolean>;
+    count: number;
+    last_try_at: Instant;
+    blocked_until: Instant | null;
+}
+
 /** What was answered to a request to move money, so that one asked again is not carried out again. */
 export interface FinanceRequestsTable {
     request_id: string;
@@ -991,6 +999,7 @@ export interface Database {
     installation: InstallationTable;
     auth_sessions: AuthSessionsTable;
     pin_tries: PinTriesTable;
+    activation_tries: ActivationTriesTable;
     finance_requests: FinanceRequestsTable;
     sync_uploads: SyncUploadsTable;
     write_refusals: WriteRefusalsTable;
@@ -1200,6 +1209,7 @@ export const DATABASE_COLUMNS = {
         expires_at: true, drain_until: true, ended_at: true,
     },
     pin_tries: { family_member_id: true, count: true, last_try_at: true, blocked_until: true },
+    activation_tries: { only_row: true, count: true, last_try_at: true, blocked_until: true },
     finance_requests: { request_id: true, asked_by: true, fingerprint: true, result: true, received_at: true },
     sync_uploads: { upload_id: true, session_id: true, principal: true, mutation: true, outcome: true, received_at: true },
     write_refusals: {

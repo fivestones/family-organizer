@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { issueMobileDeviceSessionToken } from '@/lib/device-auth-server';
+import { tryActivationKey } from '@/lib/server/activation';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,8 +11,8 @@ type MobileDeviceActivateBody = {
     appVersion?: string;
 };
 
-function noStoreJson(body: unknown, status = 200) {
-    return NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+function noStoreJson(body: unknown, status = 200, headers: Record<string, string> = {}) {
+    return NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
 }
 
 export async function POST(request: NextRequest) {
@@ -27,11 +28,13 @@ export async function POST(request: NextRequest) {
         return noStoreJson({ error: 'Invalid request body' }, 400);
     }
 
-    const providedKey = typeof body.accessKey === 'string' ? body.accessKey.trim() : '';
+    const providedKey = typeof body?.accessKey === 'string' ? body.accessKey.trim() : '';
     if (!providedKey) {
         return noStoreJson({ error: 'Activation key is required' }, 400);
     }
-    if (providedKey !== secretKey) {
+    const result = await tryActivationKey(providedKey, secretKey);
+    if (!result.ok) {
+        if (result.reason === 'too_many_tries') return noStoreJson({ error: result.message }, 429, { 'Retry-After': String(result.retryAfterSeconds) });
         return noStoreJson({ error: 'Invalid activation key' }, 403);
     }
 

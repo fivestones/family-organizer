@@ -40,6 +40,7 @@ Use fake time for:
 - `AUTH-004` `P0` `Existing` Integration: `GET /api/instant-auth-token` returns kid principal token only for valid authenticated family session.
 - `AUTH-005` `P0` `Existing` Integration: `POST /api/instant-auth-parent-token` verifies PIN and rate limits failures.
 - `AUTH-006` `P0` `Existing` Unit: How long repeated wrong PINs wait, for each person (`pin-tries`).
+- `AUTH-007A` `P0` `Existing` Integration: Wrong activation keys are counted together across the page, the link and the phone, and then wait.
 - `AUTH-007` `P1` `Existing` DOM: `InstantFamilySessionProvider` keeps kid principal when already in kid mode.
 - `AUTH-008` `P1` `Existing + New` DOM: Shared-device parent mode auto-expires and downgrades to kid principal (deterministic fake clock).
 - `AUTH-009` `P1` `Existing` E2E: Parent can elevate to access restricted page and logout returns to restricted state.

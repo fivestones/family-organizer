@@ -1,7 +1,7 @@
 // middleware.ts
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { DEVICE_AUTH_COOKIE_NAME, sha256hex, getDeviceAuthCookieOptions, isSelfAuthenticatingApiPath } from '@/lib/device-auth';
+import { DEVICE_AUTH_COOKIE_NAME, sha256hex, isSelfAuthenticatingApiPath } from '@/lib/device-auth';
 
 // 2. Paths that are always allowed (e.g., static assets, manifest)
 // You might want to allow manifest.json so the PWA is recognized,
@@ -48,8 +48,6 @@ export async function middleware(request: NextRequest) {
 
     if (SECRET_KEY) {
         const expectedToken = await sha256hex(SECRET_KEY);
-        // Prefer the Host header so the real public hostname is used even behind a reverse proxy
-        const hostname = request.headers.get('host') ?? request.nextUrl.hostname;
 
         // --- B. PASS: Check if device is already authenticated ---
         const deviceCookie = request.cookies.get(DEVICE_AUTH_COOKIE_NAME);
@@ -64,15 +62,10 @@ export async function middleware(request: NextRequest) {
 
         // --- C. ACTIVATE: Check if this is the Magic Link ---
         // URL Pattern: https://your-site.com/?activate=SUPER_SECRET_KEY
+        // The route looks at the key, since it can count wrong ones: this runs where there is no database.
         const activationKey = searchParams.get('activate');
-
-        if (activationKey === SECRET_KEY) {
-            // 1. Create a response that redirects to the home page (removing the query param)
-            const response = NextResponse.redirect(new URL('/', request.url));
-
-            // 2. Stamp the "Badge" (Set the long-lived cookie)
-            response.cookies.set(DEVICE_AUTH_COOKIE_NAME, expectedToken, getDeviceAuthCookieOptions(hostname));
-            return response;
+        if (activationKey && request.method === 'GET' && !pathname.startsWith('/api/')) {
+            return NextResponse.rewrite(new URL(`/api/device-activate?activate=${encodeURIComponent(activationKey)}`, request.url));
         }
     }
 

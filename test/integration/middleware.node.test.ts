@@ -10,7 +10,6 @@ describe('middleware device auth gate', () => {
     beforeEach(() => {
         process.env.DEVICE_ACCESS_KEY = 'test-device-key';
         (process.env as any).NODE_ENV = 'test';
-        delete process.env.DEVICE_AUTH_COOKIE_DOMAIN;
     });
 
     it('returns 401 JSON for unauthorized API requests', async () => {
@@ -25,11 +24,15 @@ describe('middleware device auth gate', () => {
         expect(await response.text()).toBe('Not Found');
     });
 
-    it('activates device auth via the magic link and sets the cookie', async () => {
-        const response = await middleware(new NextRequest('http://localhost:3000/?activate=test-device-key'));
-        expect(response.status).toBe(307);
-        expect(response.headers.get('location')).toMatch(/\/$/);
-        expect(response.headers.get('set-cookie')).toContain(VALID_COOKIE);
+    it('hands the key in an activation link to the route that counts wrong ones, from any page', async () => {
+        const sentTo = async (path: string, init: { method?: string; headers?: Record<string, string> } = {}) => (await middleware(new NextRequest(`http://localhost:3000${path}`, init))).headers.get('x-middleware-rewrite');
+
+        expect(await sentTo('/?activate=test-device-key')).toBe('http://localhost:3000/api/device-activate?activate=test-device-key');
+        expect(await sentTo('/calendar?activate=a%20wrong%26one&month=3')).toBe('http://localhost:3000/api/device-activate?activate=a%20wrong%26one');
+        // A device that is in already goes where the link points, and an API route is never a way in.
+        expect(await sentTo('/?activate=test-device-key', { headers: { cookie: VALID_COOKIE } })).toBeNull();
+        expect((await middleware(new NextRequest('http://localhost:3000/api/files?activate=test-device-key'))).status).toBe(401);
+        expect((await middleware(new NextRequest('http://localhost:3000/?activate='))).status).toBe(404);
     });
 
     it('passes through when the device auth cookie is present', async () => {
@@ -71,42 +74,6 @@ describe('middleware device auth gate', () => {
         expect(await uploadApiResponse.text()).toContain('Unauthorized Device');
         expect(deleteImageApiResponse.status).toBe(401);
         expect(await deleteImageApiResponse.text()).toContain('Unauthorized Device');
-    });
-
-    it('sets a parent-domain cookie when deployed on a subdomain', async () => {
-        const response = await middleware(
-            new NextRequest('http://fam.domain.com/?activate=test-device-key', {
-                headers: { host: 'fam.domain.com' },
-            })
-        );
-        expect(response.status).toBe(307);
-        const setCookie = response.headers.get('set-cookie') ?? '';
-        expect(setCookie).toContain(VALID_COOKIE);
-        expect(setCookie).toContain('Domain=.domain.com');
-    });
-
-    it('does not set a domain attribute when deployed at a root domain', async () => {
-        const response = await middleware(
-            new NextRequest('http://family-organizer.com/?activate=test-device-key', {
-                headers: { host: 'family-organizer.com' },
-            })
-        );
-        expect(response.status).toBe(307);
-        const setCookie = response.headers.get('set-cookie') ?? '';
-        expect(setCookie).toContain(VALID_COOKIE);
-        expect(setCookie).not.toContain('Domain=');
-    });
-
-    it('does not set a domain attribute for LAN IP hosts', async () => {
-        const response = await middleware(
-            new NextRequest('http://192.168.1.20:3000/?activate=test-device-key', {
-                headers: { host: '192.168.1.20:3000' },
-            })
-        );
-        expect(response.status).toBe(307);
-        const setCookie = response.headers.get('set-cookie') ?? '';
-        expect(setCookie).toContain(VALID_COOKIE);
-        expect(setCookie).not.toContain('Domain=');
     });
 
     it('shows the app built on PowerSync at every page\'s own address, on a deployment whose clients are on it', async () => {

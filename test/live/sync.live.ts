@@ -16,6 +16,7 @@ import * as messaging from '@/lib/server/messaging';
 import { hashPinServer } from '@/lib/server/pin';
 import { createSession } from '@/lib/server/sessions';
 import { verifySignIn } from '@/lib/server/sign-in';
+import { FREE_KEY_TRIES, tryActivationKey } from '@/lib/server/activation';
 import { applyUpload } from '@/lib/server/upload';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestPlatform, type TestPlatform } from '@/test/utils/session-platform';
@@ -576,6 +577,18 @@ describe('a PIN tried by many at the same moment', () => {
         expect([count('incorrect_pin'), count('too_many_tries')]).toEqual([3, 197]);
         expect(await verifySignIn(db, DANA, PINS[DANA])).toMatchObject({ ok: false, reason: 'too_many_tries' });
         expect(await verifySignIn(db, FAY, PINS[FAY])).toMatchObject({ ok: true });
+    });
+});
+
+describe('an activation key tried by many at the same moment', () => {
+    it('is looked at ten times, and not again until the wait is over', async () => {
+        const [key, start] = ['the-household-key', new Date('2026-03-10T12:00:00.000Z')];
+        const said = await Promise.all(Array.from({ length: 200 }, (_, n) => tryActivationKey(`guess-${n}`, key, start)));
+        const count = (reason: string) => said.filter((result) => !result.ok && result.reason === reason).length;
+
+        expect([count('incorrect_key'), count('too_many_tries')]).toEqual([FREE_KEY_TRIES, 200 - FREE_KEY_TRIES]);
+        expect(await tryActivationKey(key, key, start)).toMatchObject({ ok: false, reason: 'too_many_tries' });
+        expect(await tryActivationKey(key, key, new Date(start.getTime() + 60_000))).toEqual({ ok: true });
     });
 });
 
