@@ -23,7 +23,7 @@ vi.mock('react-native-mmkv', () => ({
 }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
-vi.mock('expo-router', () => ({ router: {} }));
+vi.mock('expo-router', () => ({ router: {}, useNavigationContainerRef: () => ({ getRootState: () => undefined }) }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
 vi.mock('../../../mobile/src/powersync/platform', () => ({ nativePlatform: async () => ({}) }));
 vi.mock('@family-organizer/data/session/manager', () => ({ SessionManager: { start: async () => stood.manager } }));

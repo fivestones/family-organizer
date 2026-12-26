@@ -16,6 +16,7 @@ import { CheckingOffProvider } from './CheckingOff';
 import { Loading } from './Loading';
 import { nativePlatform } from './platform';
 import { SessionProvider, useSession } from './session';
+import { StayPut } from './StayPut';
 
 /** Stopped, with a way to try again and a way back to choosing a server. */
 function CouldNotOpen({ message, onRetry }) {
@@ -102,6 +103,7 @@ function SignedIn({ manager, frozen, names, children }) {
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
   const lastTouch = useRef(0);
+  const place = useRef(null);
   const checkIdle = useCallback(() => {
     if (!ends || Date.now() < Math.max(ends.since, lastTouch.current) + ends.idleMs) return false;
     if (device?.principal.familyMemberId) void manager.signOut();
@@ -156,7 +158,9 @@ function SignedIn({ manager, frozen, names, children }) {
       <StatusBar style="light" />
       <SessionProvider key={key} manager={manager} snapshot={snapshot} frozen={frozen}>
         <Names into={names} />
-        <CheckingOffProvider>{children}</CheckingOffProvider>
+        <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
+          <CheckingOffProvider>{children}</CheckingOffProvider>
+        </StayPut>
       </SessionProvider>
     </View>
   );
