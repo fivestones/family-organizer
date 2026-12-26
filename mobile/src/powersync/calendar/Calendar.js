@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -12,7 +12,7 @@ import { useSession } from '../session';
 import { SyncState } from '../SyncState';
 import { useNow, useShownDay } from '../time';
 import { AgendaView } from './AgendaView';
-import { calendarDays, isLeftIn, monthTitles, movedDates } from './calendar-data';
+import { calendarDays, isLeftIn, isSameMonth, monthTitles, movedDates } from './calendar-data';
 import { moveEvent } from './changes';
 import { DayView } from './DayView';
 import { DragProvider } from './Drag';
@@ -29,14 +29,16 @@ import { SettingsSheet } from './SettingsSheet';
 
 const single = (value) => (Array.isArray(value) ? value[0] : value) || '';
 
-// Someone who is not a parent asked to add an event, and is logging a parent in. That mounts the app afresh, so the day
-// they asked for is kept outside it, for as long as a login may take.
-let asked = null;
+// A login mounts the app afresh. What the calendar was showing, and the day someone was adding an event to, are left here
+// for the calendar that opens after it, for as long as a login may take.
 const LOGIN_TAKES_MS = 3 * 60_000;
-function takeAsked(canEdit) {
-  const day = canEdit && asked && Date.now() - asked.at < LOGIN_TAKES_MS ? asked.day : null;
-  asked = null;
-  return day;
+/** iOS puts up no sheet while the one with the names is on its way out. */
+const AFTER_LOGIN_MS = 700;
+let left = null;
+function takeLeft() {
+  const found = left && Date.now() - left.at < LOGIN_TAKES_MS ? left : null;
+  left = null;
+  return found;
 }
 
 export function Calendar() {
@@ -51,13 +53,25 @@ export function Calendar() {
   // The calendar is on this device's clock, as the times on it are.
   const now = useNow(60_000);
   const today = wallClock(new Date(now)).day;
-  const [selectedDay, selectDay] = useShownDay(today);
+  const [opened] = useState(takeLeft);
+  const [selectedDay, selectDay] = useShownDay(today, opened?.selectedDay);
+  const [jump, setJump] = useState(() => (opened?.first ? { first: opened.first } : { day: selectedDay }));
   // What a view that scrolls has in sight. The day view has the days it was given.
+  const inSight = useRef(null);
   const [scrolled, setScrolled] = useState(null);
-  const [jump, setJump] = useState(null);
+  const handleScrolled = useCallback(
+    (sight) => {
+      inSight.current = sight;
+      const isTodayIn = sight.first <= today && today <= sight.last;
+      // Only what is said of it is drawn again, and not every week that goes by.
+      setScrolled((previous) => (previous?.isTodayIn === isTodayIn && isSameMonth(previous.middle, sight.middle) ? previous : { middle: sight.middle, isTodayIn }));
+    },
+    [today]
+  );
+  const hoursAt = useRef(opened?.hours ?? []);
 
   const { data: { items, tags }, isLoading, error } = useCalendar();
-  const [textQuery, setTextQuery] = useState('');
+  const [textQuery, setTextQuery] = useState(opened?.textQuery ?? '');
   const hasFilters = excludedMemberIds.length > 0 || excludedTagIds.length > 0 || textQuery.trim() !== '';
   const days = useMemo(() => calendarDays(items), [items]);
   const eventsOn = useMemo(() => {
@@ -70,18 +84,41 @@ export function Calendar() {
   // One sheet at a time, whose content stays while it slides away: an event, or the form for one or for a new one.
   const [sheet, setSheet] = useState({ visible: false, opened: 0 });
   const showSheet = useCallback((content) => setSheet((previous) => ({ visible: true, opened: previous.opened + 1, isForm: false, event: null, day: null, ...content })), []);
+  const adding = canEdit ? opened?.adding : null;
   useEffect(() => {
-    const day = takeAsked(canEdit);
-    if (day) showSheet({ isForm: true, day });
-  }, [canEdit, showSheet]);
+    if (!adding) return undefined;
+    const ready = setTimeout(() => showSheet({ isForm: true, day: adding }), AFTER_LOGIN_MS);
+    return () => clearTimeout(ready);
+  }, [adding, showSheet]);
   const [openSheet, setOpenSheet] = useState(null);
   const [moving, setMoving] = useState({ visible: false, scopes: [] });
   const closeSheet = () => setSheet((previous) => ({ ...previous, visible: false }));
 
+  // What is left for the calendar after a login.
+  const asked = useRef(null);
+  const showing = useRef(null);
+  useEffect(() => {
+    showing.current = { selectedDay, textQuery };
+  });
+  useEffect(
+    () => () => {
+      const now = Date.now();
+      const { day, at } = asked.current ?? {};
+      left = { ...showing.current, first: inSight.current?.first, hours: hoursAt.current, adding: now - at < LOGIN_TAKES_MS ? day : null, at: now };
+    },
+    []
+  );
+
   // A link to the calendar may name a view, how many days it shows, and a day.
   const params = useLocalSearchParams();
   const [linkedView, linkedCount, linkedDay] = [single(params.view), Number(single(params.days)), single(params.date)];
+  const wasFollowed = useRef(opened !== null);
   useEffect(() => {
+    // One followed before a login is not followed again after it.
+    if (wasFollowed.current) {
+      wasFollowed.current = false;
+      return;
+    }
     if (['month', 'day', 'agenda'].includes(linkedView)) setViewMode(linkedView);
     if (Number.isInteger(linkedCount) && linkedCount >= 1 && linkedCount <= 14) setVisibleDayCount(linkedCount);
     if (isDay(linkedDay)) {
@@ -90,11 +127,15 @@ export function Calendar() {
     }
   }, [linkedCount, linkedDay, linkedView, selectDay, setViewMode, setVisibleDayCount]);
 
-  const start = viewMode === 'agenda' ? today : selectedDay;
-  const sight = viewMode !== 'day' && scrolled ? scrolled : { first: start, last: viewMode === 'day' ? addDays(start, visibleDayCount * dayRowCount - 1) : start, middle: start };
-  const [title, otherTitle] = monthTitles(sight.middle, settings);
-  const isTodayShown = viewMode !== 'day' && !scrolled ? true : sight.first <= today && today <= sight.last;
+  // The month view names its own months.
+  const titles = viewMode === 'month' ? [] : monthTitles(viewMode === 'day' ? selectedDay : scrolled?.middle ?? jump.first ?? today, settings).filter(Boolean);
+  const isTodayShown = viewMode === 'day' ? selectedDay <= today && today < addDays(selectedDay, visibleDayCount * dayRowCount) : scrolled?.isTodayIn ?? true;
 
+  /** Chooses a day, and goes to it if it is not in sight. */
+  function showDay(day) {
+    selectDay(day);
+    if (inSight.current && (day < inSight.current.first || day > inSight.current.last)) setJump({ day });
+  }
   function goToToday() {
     selectDay(today);
     setJump({ day: today });
@@ -105,7 +146,12 @@ export function Calendar() {
       if (!frozen) showSheet({ isForm: true, day });
       return;
     }
-    asked = { day, at: Date.now() };
+    asked.current = { day, at: Date.now() };
+    openHousehold();
+  }
+  /** Only to log in: the calendar after it is as this one was. */
+  function login() {
+    asked.current = null;
     openHousehold();
   }
 
@@ -127,9 +173,10 @@ export function Calendar() {
 
   const viewProps = {
     today, eventsOn, isLoading, error, canAdd: canEdit, canEdit: canEdit && !frozen, isPaused: frozen,
-    showGregorian: settings.showGregorian, showBs: settings.showBs, onAdd: add, onOpenEvent: openEvent,
+    showGregorian: settings.showGregorian, showBs: settings.showBs, onAdd: add, onLogin: login, onOpenEvent: openEvent,
   };
-  const scrollProps = { jump, onScrolled: setScrolled };
+  const scrollProps = { jump, onScrolled: handleScrolled };
+  const toggleSheet = (name) => setOpenSheet((open) => (open === name ? null : name));
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -138,29 +185,46 @@ export function Calendar() {
           viewMode={viewMode}
           onViewModeChange={(mode) => {
             setScrolled(null);
+            inSight.current = null;
+            setJump({ day: selectedDay });
             setViewMode(mode);
           }}
-          periodLabel={title}
-          periodLabelSecondary={otherTitle}
+          titles={titles}
           showTodayButton={!isTodayShown}
           onTodayPress={goToToday}
           hasActiveFilters={hasFilters}
-          onFilterPress={() => setOpenSheet('filters')}
-          onSettingsPress={() => setOpenSheet('settings')}
+          onFilterPress={() => toggleSheet('filters')}
+          onSettingsPress={() => toggleSheet('settings')}
         >
           <SyncState iconOnly quiet={colors.inkMuted} />
         </Header>
         <Notices messages={viewMode === 'day' && error ? [error.message || 'Failed to load the calendar'] : []} style={styles.notices} />
 
-        <DragProvider onMove={handleMove} style={styles.container}>
-          {viewMode === 'day' ? (
-            <DayView {...viewProps} now={now} day={selectedDay} visibleDayCount={visibleDayCount} dayRowCount={dayRowCount} hourHeight={settings.dayHourHeight} onDay={selectDay} />
-          ) : viewMode === 'agenda' ? (
-            <AgendaView {...viewProps} {...scrollProps} hasFilters={hasFilters} />
-          ) : (
-            <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} />
-          )}
-        </DragProvider>
+        <View style={styles.container}>
+          <DragProvider onMove={handleMove} today={today} style={styles.container}>
+            {viewMode === 'day' ? (
+              <DayView {...viewProps} now={now} day={selectedDay} visibleDayCount={visibleDayCount} dayRowCount={dayRowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} onDay={selectDay} />
+            ) : viewMode === 'agenda' ? (
+              <AgendaView {...viewProps} {...scrollProps} hasFilters={hasFilters} />
+            ) : (
+              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} />
+            )}
+          </DragProvider>
+          {/* Over the calendar, which goes on being used behind them. */}
+          <FilterSheet
+            visible={openSheet === 'filters'}
+            onClose={() => setOpenSheet(null)}
+            familyMembers={family}
+            tags={tags}
+            excludedMemberIds={excludedMemberIds}
+            onExcludedMemberIdsChange={settings.setExcludedMemberIds}
+            excludedTagIds={excludedTagIds}
+            onExcludedTagIdsChange={settings.setExcludedTagIds}
+            textQuery={textQuery}
+            onTextQueryChange={setTextQuery}
+          />
+          <SettingsSheet visible={openSheet === 'settings'} onClose={() => setOpenSheet(null)} settings={settings} />
+        </View>
       </View>
 
       <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={closeSheet} presentationStyle="overFullScreen">
@@ -171,8 +235,9 @@ export function Calendar() {
             day={sheet.day}
             items={items}
             knownTags={tags}
+            family={family}
             isPaused={frozen}
-            onSaved={selectDay}
+            onSaved={showDay}
             onClose={closeSheet}
           />
         ) : sheet.event ? (
@@ -188,19 +253,6 @@ export function Calendar() {
         ) : null}
       </Modal>
 
-      <FilterSheet
-        visible={openSheet === 'filters'}
-        onClose={() => setOpenSheet(null)}
-        familyMembers={family}
-        tags={tags}
-        excludedMemberIds={excludedMemberIds}
-        onExcludedMemberIdsChange={settings.setExcludedMemberIds}
-        excludedTagIds={excludedTagIds}
-        onExcludedTagIdsChange={settings.setExcludedTagIds}
-        textQuery={textQuery}
-        onTextQueryChange={setTextQuery}
-      />
-      <SettingsSheet visible={openSheet === 'settings'} onClose={() => setOpenSheet(null)} settings={settings} />
       <ScopeSheet
         visible={moving.visible}
         action="Move"

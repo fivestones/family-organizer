@@ -20,7 +20,7 @@ vi.mock('react-native-mmkv', () => {
     const get = (key: string) => kept.get(key);
     return { createMMKV: () => ({ getString: get, getNumber: get, getBoolean: get, set: (key: string, value: unknown) => kept.set(key, value) }) };
 });
-vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, notificationAsync: async () => undefined, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
+vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, notificationAsync: async () => undefined, selectionAsync: async () => undefined, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('react-native-reanimated', async () => {
     const { View, Text } = await import('@/test/utils/react-native');
     const { useRef } = await import('react');
@@ -43,9 +43,9 @@ vi.mock('react-native-gesture-handler', () => {
     const at = (event: React.MouseEvent) => ({ absoluteX: event.clientX, absoluteY: event.clientY });
     const GestureDetector = ({ gesture: { heard }, children }: any) => (
         <div
-            onMouseDown={(event) => heard.enabled && heard.onStart(at(event))}
-            onMouseMove={(event) => heard.enabled && heard.onUpdate(at(event))}
-            onMouseUp={(event) => heard.enabled && heard.onEnd(at(event), true)}
+            onMouseDown={(event) => heard.enabled !== false && heard.onStart(at(event))}
+            onMouseMove={(event) => heard.enabled !== false && heard.onUpdate(at(event))}
+            onMouseUp={(event) => heard.enabled !== false && heard.onEnd(at(event), true)}
         >
             {children}
         </div>
@@ -122,7 +122,7 @@ async function open(principal: Principal, { asked = {}, empty = false, frozen = 
     const shown = render(<Phone manager={manager} frozen={frozen}><Calendar /></Phone>);
     await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
     // The day view does not say that it is loading.
-    if (!empty && kept.get('cal.viewMode') === 'day') await screen.findAllByRole('button', { name: /^(Piano lesson|Dentist)/ });
+    if (!empty && kept.get('cal.viewMode') === 'day') await screen.findAllByRole('button', { name: /^(Piano lesson|Dentist|Camping trip)/ });
     return shown;
 }
 
@@ -130,19 +130,28 @@ const press = (element: HTMLElement) => act(async () => void fireEvent.click(ele
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const write = (label: string, value: string) => act(async () => void fireEvent.change(screen.getByLabelText(label), { target: { value } }));
 const answer = (label: string) => act(async () => Alert.alert.mock.calls.at(-1)![2].find((choice: { text: string }) => choice.text === label).onPress());
-/** The month named at the top. */
-const title = () => button(/^Current view/).nextElementSibling!.querySelector('span')!.textContent;
+/** The months named at the top, one for each calendar. */
+const months = () => within(screen.getByTestId('calendar-months')).getAllByRole('header').map((name) => name.textContent);
+/** Scrolls the weeks by so many, from where they are. */
+const scrollBy = (weeks: number) =>
+    act(async () => {
+        const list = screen.getByTestId('calendar-weeks-list');
+        list.scrollTop += weeks * 72;
+        fireEvent.scroll(list);
+    });
+const color = (key: string) => screen.getByTestId(`calendar-cell-${key}`).style.backgroundColor;
 const day = (key: string) => screen.getByTestId(`calendar-day-${key}`);
 const panel = () => within(screen.getByTestId('calendar-day-panel'));
 const inDay = async (key: string) => {
     await press(day(key));
     return panel().queryAllByRole('button').map((found) => found.getAttribute('aria-label')).filter((label) => !/^(Add event|Parent login)/.test(label!));
 };
-/** Drags with a mouse, which stands in for a finger that has been held down. */
-async function drag(element: HTMLElement, from: [number, number], to: [number, number]) {
+/** Drags with a mouse, which stands in for a finger that has been held down. `midway` is before it is let go of. */
+async function drag(element: HTMLElement, from: [number, number], to: [number, number], midway?: () => void) {
     const [start, end] = [from, to].map(([clientX, clientY]) => ({ clientX, clientY }));
     await act(async () => void fireEvent.mouseDown(element, start));
     await act(async () => void fireEvent.mouseMove(element, end));
+    midway?.();
     await act(async () => void fireEvent.mouseUp(element, end));
 }
 const row = async (id: string) => ((await device.rows(`SELECT * FROM calendar_items WHERE id = '${id}'`)) as Array<Record<string, unknown>>)[0];
@@ -152,9 +161,13 @@ beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) });
     kept.clear();
     placed.clear();
+    // Room for five weeks, about what a phone has.
+    placed.set('calendar-weeks-list', [150, 380]);
     vi.clearAllMocks();
 });
 afterEach(async () => {
+    // Long enough ago that the next test is not taken for the calendar after a login.
+    vi.setSystemTime(new Date(`${TODAY}T01:00:00`));
     cleanup();
     vi.useRealTimers();
     await device.close();
@@ -163,8 +176,9 @@ afterEach(async () => {
 describe('the month', () => {
     it('opens on today with what is on it, a repeating event on every one of its dates', async () => {
         await open(eli);
-        expect(title()).toBe('March 2027');
+        expect(months()).toEqual(['March 2027', 'फागुन २०८३']);
         expect(panel().getByText('Wednesday, March 10')).toBeInTheDocument();
+        expect(panel().getByText('फागुन २६')).toBeInTheDocument();
         expect(panel().getByText(/3 events · Eli/)).toBeInTheDocument();
         expect(await inDay(TODAY)).toEqual(['Book fair, All day', expect.stringMatching(/^Dentist, 9:10/), expect.stringMatching(/^Piano lesson, 4:00/)]);
         expect(await inDay('2027-03-17')).toEqual([expect.stringMatching(/^Piano lesson/)]);
@@ -181,16 +195,60 @@ describe('the month', () => {
         expect(day(TODAY)).toHaveAccessibleName('Wednesday, March 10, 3 events');
     });
 
-    it('follows its scrolling in the title, and goes back to today', async () => {
+    it('colors the month being looked at in each calendar, and both where they overlap', async () => {
+        await open(eli);
+        const [nepaliOnly, both, gregorianOnly, neither] = [color('2027-02-22'), color(TODAY), color('2027-03-20'), color('2027-02-10')];
+        expect(new Set([nepaliOnly, both, gregorianOnly, neither]).size).toBe(4);
+        // Each month has one color for all of its days, up to the day the other calendar's month begins or ends.
+        expect([color('2027-02-28'), color('2027-03-01'), color('2027-03-14'), color('2027-03-15')]).toEqual([nepaliOnly, both, both, gregorianOnly]);
+        // Two weeks on, the next Nepali month is the one in sight, and March still is.
+        await scrollBy(2);
+        expect(months()).toEqual(['March 2027', 'चैत २०८३']);
+        expect([color(TODAY), color('2027-03-20'), color('2027-04-05'), color('2027-04-14')]).toEqual([gregorianOnly, both, nepaliOnly, neither]);
+    });
+
+    it('has no break between months, and says where each begins', async () => {
+        await open(eli);
+        const drawn = screen.getAllByTestId(/^calendar-day-\d/).map((found) => found.dataset.testid!.slice(-10));
+        const inOrder = [...drawn].sort();
+        expect(inOrder.every((key, index) => index === 0 || new Date(key).getTime() - new Date(inOrder[index - 1]!).getTime() === 86_400_000)).toBe(true);
+        expect(within(day('2027-03-01')).getByText('Mar')).toBeInTheDocument();
+        expect(within(day('2027-03-15')).getByText('चैत')).toBeInTheDocument();
+        expect(within(day('2027-03-02')).queryByText('Mar')).toBeNull();
+    });
+
+    it('scrolls for lifetimes either way, and goes back to today', async () => {
         await open(eli);
         expect(screen.queryByRole('button', { name: 'Jump to today' })).toBeNull();
-        await press(screen.getByText('Scroll on'));
-        expect(screen.queryByTestId(`calendar-day-${TODAY}`)).toBeNull();
-        expect(title()).toBe('April 2027');
+        await scrollBy(5);
+        expect(months()).toEqual(['April 2027', 'वैशाख २०८४']);
+        await scrollBy(-52 * 80);
+        expect(months()[0]).toMatch(/ 1947$/);
+        await press(day(screen.getAllByTestId(/^calendar-day-1947/)[0]!.dataset.testid!.slice(-10)));
+        expect(panel().getByText(/1947$/)).toBeInTheDocument();
+        // Bikram Samvat is only known up to 2090.
+        await scrollBy(52 * 140);
+        expect(months()).toEqual([expect.stringMatching(/ 2087$/), 'No BS dates here']);
         await press(button('Jump to today'));
-        expect(title()).toBe('March 2027');
+        expect(months()).toEqual(['March 2027', 'फागुन २०८३']);
         expect(day(TODAY)).toHaveAttribute('aria-selected', 'true');
         expect(screen.queryByRole('button', { name: 'Jump to today' })).toBeNull();
+    });
+
+    it('opens on the months today is in, whatever part of them it is', async () => {
+        await open(eli);
+        const { weekToShow } = await import('../../../mobile/src/powersync/calendar/Weeks');
+        const { monthsInSight } = await import('../../../mobile/src/powersync/calendar/calendar-data');
+        const { addDays } = await import('@family-organizer/data');
+        const missed: string[] = [];
+        for (let index = 0; index < 730; index += 1) {
+            const key = addDays('2026-01-01', index);
+            const first = weekToShow(key, 5);
+            expect(key >= first && key <= addDays(first, 34)).toBe(true);
+            const [seen, itself] = [monthsInSight(first, addDays(first, 34)), monthsInSight(key, key)];
+            if (seen.gregorian !== itself.gregorian || seen.nepali !== itself.nepali) missed.push(key);
+        }
+        expect(missed).toEqual([]);
     });
 
     it('names its days in either calendar or both, and always in one', async () => {
@@ -204,6 +262,7 @@ describe('the month', () => {
         await press(screen.getByLabelText('Bikram Samvat dates'));
         expect(within(day(TODAY)).getByText('10')).toBeInTheDocument();
         expect(within(day(TODAY)).queryByText('२६')).toBeNull();
+        expect(months()).toEqual(['March 2027']);
         expect(kept.get('cal.showGregorian')).toBe(true);
     });
 
@@ -222,6 +281,45 @@ describe('the month', () => {
         await write('Search events', 'studio');
         await press(button('Close'));
         expect(await inDay(TODAY)).toEqual([expect.stringMatching(/^Piano lesson/)]);
+    });
+});
+
+describe('the filters and settings', () => {
+    /** Pulls a sheet's top by so many points, down when they are more than none. */
+    const pull = (name: string, by: number) => drag(screen.getByRole('adjustable', { name: `${name}, show more or less` }), [200, 400], [200, 400 + by]);
+    const size = (name: string) => screen.getByRole('adjustable', { name: `${name}, show more or less` }).getAttribute('aria-valuetext');
+
+    it('leave the calendar in use while they are open', async () => {
+        await open(eli);
+        await press(button('Open filters'));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await press(screen.getByLabelText('Hide Eli'));
+        expect(await inDay('2027-03-17')).toEqual([]);
+        await press(screen.getByLabelText('Show Eli'));
+        expect(await inDay('2027-03-17')).toHaveLength(1);
+        await scrollBy(5);
+        expect(months()[0]).toBe('April 2027');
+        // The other one takes its place.
+        await press(button('Calendar settings'));
+        await waitFor(() => expect(screen.queryByTestId('calendar-filters')).toBeNull());
+        expect(screen.getByTestId('calendar-settings')).toBeInTheDocument();
+    });
+
+    it('show more and less as they are pulled, and go away when pulled to the bottom', async () => {
+        await open(eli);
+        await press(button('Open filters'));
+        expect(size('Filters')).toBe('46% open');
+        await pull('Filters', -300);
+        expect(size('Filters')).toBe('97% open');
+        await pull('Filters', 650);
+        expect(size('Filters')).toBe('15% open');
+        // Not far enough to go to another size.
+        await pull('Filters', -60);
+        expect(size('Filters')).toBe('15% open');
+        await pull('Filters', 100);
+        await waitFor(() => expect(screen.queryByTestId('calendar-filters')).toBeNull());
+        await press(button('Open filters'));
+        expect(size('Filters')).toBe('46% open');
     });
 });
 
@@ -256,6 +354,39 @@ describe('an event', () => {
         expect(names.map(({ name }) => name)).toEqual(['School', 'Volunteers']);
         expect(names[0]!.id).toBe(SCHOOL);
         expect(await history()).toEqual([{ summary: 'Created event "Science night"' }]);
+    });
+
+    it('is for everyone, or for whoever is chosen', async () => {
+        await open(dana);
+        const people = async (title: string) =>
+            ((await device.rows(`SELECT m.family_member_id AS id FROM calendar_item_members m JOIN calendar_items i ON i.id = m.calendar_item_id WHERE i.title = '${title}' ORDER BY 1`)) as Array<{ id: string }>).map(({ id }) => id);
+        await press(button('Add event for selected day'));
+        await write('Calendar event title', 'Swimming');
+        expect(screen.getByText(/^Everyone/)).toBeInTheDocument();
+        for (const name of ['Eli', 'Fay', 'Dana']) await press(screen.getByRole('checkbox', { name }));
+        await press(screen.getByRole('checkbox', { name: 'Dana' }));
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(panel().getByText('Swimming')).toBeInTheDocument());
+        expect(await people('Swimming')).toEqual([ELI, FAY]);
+        expect((await device.rows('SELECT family_member_id AS id FROM history_event_members ORDER BY 1')).map((found: any) => found.id)).toEqual([ELI, FAY]);
+        // What is already chosen is there to be changed.
+        await press(button(/^Swimming/));
+        await press(button('Edit this event'));
+        expect(screen.getByRole('checkbox', { name: 'Fay' })).toHaveAttribute('aria-checked', 'true');
+        await press(screen.getByRole('checkbox', { name: 'Fay' }));
+        await press(button('Save calendar event'));
+        await waitFor(async () => expect(await people('Swimming')).toEqual([ELI]));
+    });
+
+    it('is shown where it was put, however far that is', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Calendar event title', 'Reunion');
+        await write('Event start date', '2031-08-02');
+        await write('Event end date', '2031-08-02');
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(panel().getByText('Reunion')).toBeInTheDocument());
+        expect(months()[0]).toBe('August 2031');
     });
 
     it('is added at a time, which takes up the time', async () => {
@@ -339,20 +470,45 @@ describe('an event', () => {
 });
 
 describe('logging a parent in', () => {
-    it('goes on to add the event that was asked for, on that day', async () => {
-        const shown = await open(nobody);
-        await press(day('2027-03-18'));
-        await press(button('Parent login'));
+    const logIn = async (shown: { unmount(): void }) => {
         expect(screen.getByText('Household')).toBeInTheDocument();
         shown.unmount();
         await device.close();
         await open(dana);
-        expect(screen.getByLabelText('Event start date')).toHaveValue('2027-03-18');
+    };
+
+    it('comes back to the calendar as it was', async () => {
+        const shown = await open(nobody);
+        await press(button('Open filters'));
+        await write('Search events', 'party');
+        await scrollBy(26);
+        await press(day('2027-09-04'));
+        const were = months();
+        await press(button('Parent login'));
+        await logIn(shown);
+        expect(months()).toEqual(were);
+        expect(day('2027-09-04')).toHaveAttribute('aria-selected', 'true');
+        await waitFor(() => expect(panel().getByText('Garden party')).toBeInTheDocument());
+        expect(await inDay('2027-09-08')).toEqual([]);
+        // Someone who asked to log in is not adding anything.
+        await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 800))));
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('goes on to add the event that was asked for, on that day', async () => {
+        kept.set('cal.viewMode', 'day');
+        const shown = await open(nobody, { asked: { date: '2027-03-19' } });
+        await press(button('Next days'));
+        await press(screen.getByTestId('calendar-add-on-2027-03-20'));
+        await logIn(shown);
+        expect(await screen.findByLabelText('Event start date')).toHaveValue('2027-03-20');
         await press(button('Close event editor'));
+        expect(screen.getByTestId('calendar-hours-2027-03-20')).toBeInTheDocument();
         // Once.
         cleanup();
         render(<Phone manager={phoneSession(device, dana)}><Calendar /></Phone>);
-        await waitFor(() => expect(panel().getByText(/3 events/)).toBeInTheDocument());
+        await screen.findByRole('button', { name: /^Camping trip/ });
+        await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 800))));
         expect(screen.queryByRole('dialog')).toBeNull();
     });
 });
@@ -404,20 +560,25 @@ describe('days', () => {
     it('moves an event by as far as it is dragged, wherever it was held', async () => {
         await toDays(dana, { days: '2' });
         place();
-        // Two hours down, to the next day.
-        await drag(button(/^Dentist/), [100, 230], [300, 318]);
+        // Two hours down, to the next day. Before it is let go of, it says and shows where it would be.
+        await drag(button(/^Dentist/), [100, 230], [300, 318], () => {
+            expect(within(screen.getByTestId('calendar-lands-2027-03-11')).getByText('11:10 AM')).toBeInTheDocument();
+            expect(within(screen.getByTestId('calendar-dragged')).getByText('Thu, Mar 11, 11:10 AM')).toBeInTheDocument();
+            expect(screen.queryByTestId(`calendar-lands-${TODAY}`)).toBeNull();
+        });
+        expect(screen.queryByTestId('calendar-lands-2027-03-11')).toBeNull();
         await waitFor(async () => expect(await row(DENTIST)).toMatchObject({ starts_at: at('2027-03-11T11:10:00'), ends_at: at('2027-03-11T12:00:00') }));
         expect(await history()).toEqual([{ summary: 'Moved event "Dentist"' }]);
         // An all-day event has no time to be moved by.
-        await drag(button(/^Book fair/), [100, 125], [300, 400]);
+        await drag(button(/^Book fair/), [100, 125], [300, 400], () => expect(screen.getAllByTestId(/^calendar-lands-/).map((found) => found.dataset.testid)).toEqual(['calendar-lands-2027-03-11']));
         await waitFor(async () => expect(await row(FAIR)).toMatchObject({ start_date: '2027-03-11', end_date: '2027-03-12' }));
     });
 
     it('leaves an event that is put back, or dropped on nothing', async () => {
         await toDays(dana, { days: '2' });
         place();
-        await drag(button(/^Dentist/), [100, 230], [102, 234]);
-        // Over the header, under which the day's early hours are scrolled.
+        await drag(button(/^Dentist/), [100, 230], [102, 234], () => expect(within(screen.getByTestId('calendar-dragged')).getByText('Stays where it is')).toBeInTheDocument());
+        // Over the header, under which the day’s early hours are scrolled.
         await drag(button(/^Dentist/), [100, 230], [100, 60]);
         expect(await row(DENTIST)).toMatchObject({ starts_at: at('2027-03-10T09:10:00'), sequence: 0 });
         expect(await history()).toEqual([]);
@@ -441,6 +602,21 @@ describe('days', () => {
         await waitFor(() => expect(day('2027-03-19')).toHaveAccessibleName(/2 events/));
         expect(await inDay('2027-03-19')).toEqual(['Camping trip, All day · Fri, Mar 19 to Sun, Mar 21', expect.stringMatching(/^Piano lesson, 4:00/)]);
         expect(await history()).toEqual([{ summary: 'Moved all events in "Piano lesson" series' }]);
+    });
+});
+
+describe('dragging over the month', () => {
+    it('marks every day the event would be on', async () => {
+        await open(dana);
+        await press(day('2027-03-20'));
+        placed.set('calendar-weeks', [100, 400]);
+        placed.set('calendar-cell-2027-03-24', [200, 72, 150, 50]);
+        // Held on its second day, so it begins the day before where it is dropped.
+        await drag(button(/^Camping trip/), [100, 700], [170, 230], () => {
+            expect(screen.getAllByTestId(/^calendar-lands-/).map((found) => found.dataset.testid!.slice(-2))).toEqual(['23', '24', '25']);
+            expect(screen.getByText('Tue, Mar 23 to Thu, Mar 25')).toBeInTheDocument();
+        });
+        await waitFor(async () => expect(await row(TRIP)).toMatchObject({ start_date: '2027-03-23', end_date: '2027-03-26' }));
     });
 });
 

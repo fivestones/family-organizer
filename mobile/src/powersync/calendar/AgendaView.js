@@ -20,12 +20,13 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 100 };
 const typeOf = (row) => row.type;
 const keyOf = (row) => row.key;
 
-/** Rows from a month ago to a month ahead, and on from there until there are `wanted` events from today or no more. */
-function agendaRows(eventsOn, today, wanted) {
+/** Rows from a month ago to a month ahead, and on from there past `opensAt` and until there are `wanted` events from today or no more. */
+function agendaRows(eventsOn, today, opensAt, wanted) {
   const rows = [];
   let ahead = 0;
-  for (let offset = -DAYS_BEFORE; offset <= DAYS_AFTER && (offset <= DAYS_AT_FIRST || ahead < wanted); offset += 1) {
+  for (let offset = -DAYS_BEFORE; offset <= DAYS_AFTER; offset += 1) {
     const day = addDays(today, offset);
+    if (offset > DAYS_AT_FIRST && ahead >= wanted && day > opensAt) break;
     const events = eventsOn(day);
     if (events.length === 0) continue;
     if (offset >= 0) ahead += events.length;
@@ -46,14 +47,16 @@ export function AgendaView({ today, jump, eventsOn, hasFilters, canAdd, isPaused
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [wanted, setWanted] = useState(EVENTS_AT_ONCE);
-  const rows = useMemo(() => agendaRows(eventsOn, today, wanted), [eventsOn, today, wanted]);
+  // It opens on today, unless it was somewhere else when someone logged in.
+  const [opensAt] = useState(jump.first ?? today);
+  const rows = useMemo(() => agendaRows(eventsOn, today, opensAt, wanted), [eventsOn, opensAt, today, wanted]);
 
   const list = useRef(null);
   const jumped = useRef(jump);
   useEffect(() => {
     if (jump === jumped.current) return;
     jumped.current = jump;
-    void list.current?.scrollToIndex({ index: rowToShow(rows, jump.day), animated: true });
+    void list.current?.scrollToIndex({ index: rowToShow(rows, jump.day ?? jump.first), animated: true });
   }, [jump, rows]);
 
   const handleViewable = useCallback(
@@ -135,7 +138,7 @@ export function AgendaView({ today, jump, eventsOn, hasFilters, canAdd, isPaused
         renderItem={renderItem}
         getItemType={typeOf}
         keyExtractor={keyOf}
-        initialScrollIndex={rowToShow(rows, today)}
+        initialScrollIndex={rowToShow(rows, opensAt)}
         onEndReached={() => setWanted((count) => count + EVENTS_AT_ONCE)}
         onEndReachedThreshold={0.5}
         onViewableItemsChanged={handleViewable}

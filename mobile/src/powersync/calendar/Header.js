@@ -20,12 +20,14 @@ const VIEW_MODE_LABELS = {
 
 const VIEW_MODE_OPTIONS = ['month', 'day', 'agenda'];
 
-/** `children` go beside the filter and settings, such as whether everything has been sent. */
+/**
+ * `titles` are what is being looked at, in each of the calendars that are shown: the month view says so itself.
+ * `children` go beside the filter and settings, such as whether everything has been sent.
+ */
 export function Header({
   viewMode,
   onViewModeChange,
-  periodLabel,
-  periodLabelSecondary,
+  titles = [],
   showTodayButton,
   onTodayPress,
   hasActiveFilters,
@@ -50,14 +52,15 @@ export function Header({
         <Ionicons name="chevron-down" size={14} color={colors.accentCalendar} />
       </Pressable>
 
-      {/* Center: Period label + Today button */}
+      {/* Center: what is being looked at, and back to today */}
       <View style={styles.center}>
-        <View style={styles.periodLabelWrap}>
-          <Text style={styles.periodLabel} numberOfLines={1}>{periodLabel}</Text>
-          {periodLabelSecondary ? (
-            <Text style={styles.periodLabelSecondary} numberOfLines={1}>{periodLabelSecondary}</Text>
-          ) : null}
-        </View>
+        {titles.length > 0 ? (
+          <View style={styles.titles} testID="calendar-titles">
+            {titles.map((title) => (
+              <Text key={title} style={styles.title} numberOfLines={1}>{title}</Text>
+            ))}
+          </View>
+        ) : null}
         {showTodayButton ? (
           <Pressable
             style={styles.todayButton}
@@ -165,32 +168,28 @@ const createHeaderStyles = (colors) =>
       justifyContent: 'center',
       gap: spacing.xs,
     },
-    periodLabelWrap: {
+    titles: {
       flexShrink: 1,
       alignItems: 'center',
     },
-    periodLabel: {
+    // Two calendars, neither of them the main one.
+    title: {
       color: colors.ink,
       fontWeight: '800',
-      fontSize: 15,
-      textAlign: 'center',
-    },
-    periodLabelSecondary: {
-      color: colors.inkMuted,
-      fontWeight: '600',
-      fontSize: 11,
+      fontSize: 14,
+      lineHeight: 21,
       textAlign: 'center',
     },
     todayButton: {
       borderRadius: radii.pill,
       backgroundColor: colors.accentCalendar,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
+      paddingHorizontal: 11,
+      paddingVertical: 5,
     },
     todayButtonText: {
       color: colors.onAccent,
       fontWeight: '700',
-      fontSize: 11,
+      fontSize: 13,
     },
     rightIcons: {
       flexDirection: 'row',

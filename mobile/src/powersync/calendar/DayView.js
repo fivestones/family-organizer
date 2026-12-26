@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, dayName, wallClock, weekdayName } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { withAlpha } from '../../theme/tokens';
 import { clockTime, daysFrom, endsAt, nepaliDay, startsAt, startOf } from './calendar-data';
-import { DraggableEvent, DropArea, DropTarget } from './Drag';
+import { DraggableEvent, DropArea, DropTarget, useLanding } from './Drag';
 
 // The old Calendar tab's day view: from one day to fourteen side by side, on their hours, in one row or two.
 
@@ -80,7 +80,8 @@ function layoutTimedEvents(segments) {
   return positioned;
 }
 
-export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHeight, eventsOn, showGregorian, showBs, canEdit, onDay, onOpenEvent, onAdd }) {
+/** `hoursAt` is a ref with how far down each row's hours are scrolled, which it opens at and keeps up to date. */
+export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onDay, onOpenEvent, onAdd }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   return (
@@ -91,14 +92,28 @@ export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHei
           first={addDays(day, index * visibleDayCount)}
           count={visibleDayCount}
           onJump={index === 0 ? (step) => onDay(addDays(day, step * visibleDayCount)) : null}
-          {...{ today, now, hourHeight, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, colors, styles }}
+          row={index}
+          {...{ today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, colors, styles }}
         />
       ))}
     </View>
   );
 }
 
-function DayRow({ first, count, onJump, today, now, hourHeight, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, colors, styles }) {
+/** Where an event being dragged would be on a day's hours if it were let go of now. */
+function Landing({ day, hourHeight, colors, styles }) {
+  const landing = useLanding(useCallback((lands) => (lands && !lands.event.isAllDay && day >= lands.first && day <= lands.last ? lands : null), [day]));
+  if (!landing) return null;
+  const { startMinute, endMinute } = minutesOn(landing.event, day);
+  const height = Math.max(16, ((endMinute - startMinute) / 60) * hourHeight);
+  return (
+    <View pointerEvents="none" testID={`calendar-lands-${day}`} style={[styles.landing, { top: (startMinute / 60) * hourHeight, height }]}>
+      <Text style={[styles.landingText, { color: colors.ink }]} numberOfLines={1}>{day === landing.first ? clockTime(startsAt(landing.event)) : ''}</Text>
+    </View>
+  );
+}
+
+function DayRow({ row, first, count, onJump, today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, colors, styles }) {
   const room = useWindowDimensions().width - HOUR_LABEL_WIDTH - EDGE_WIDTH;
   // Days that do not fit are scrolled to sideways, the names over them going along.
   const columnWidth = Math.max(MIN_COLUMN_WIDTH, room / count);
@@ -157,8 +172,7 @@ function DayRow({ first, count, onJump, today, now, hourHeight, eventsOn, showGr
                     <View key={day} style={[styles.dayHeaderCell, { width: columnWidth }]} accessible accessibilityLabel={dayName(day, 'full', { today })}>
                       <Text style={[styles.dayHeaderWeekday, isToday && styles.dayHeaderToday]} numberOfLines={1}>{weekdayName(day, 'short')}</Text>
                       <Text style={[styles.dayHeaderDate, isToday && styles.dayHeaderToday]} numberOfLines={1}>
-                        {showGregorian || !nepali ? Number(day.slice(8)) : nepali.day}
-                        {showGregorian && nepali ? <Text style={styles.dayHeaderNepali}> {nepali.day}</Text> : null}
+                        {[showGregorian || !nepali ? Number(day.slice(8)) : null, nepali?.day].filter(Boolean).join('  ')}
                       </Text>
                     </View>
                   );
@@ -167,7 +181,7 @@ function DayRow({ first, count, onJump, today, now, hourHeight, eventsOn, showGr
               {allDayHeight > 0 ? (
                 <View style={[styles.daysContent, styles.allDaySection, { height: allDayHeight }]}>
                   {columns.map(({ day, allDay }) => (
-                    <DropTarget key={day} day={day} testID={`calendar-all-day-${day}`} style={[styles.allDayColumn, { width: columnWidth }]}>
+                    <DropTarget key={day} day={day} allDayOnly testID={`calendar-all-day-${day}`} style={[styles.allDayColumn, { width: columnWidth }]}>
                       {allDay.map((event) => (
                         <DraggableEvent
                           key={event.occurrenceKey}
@@ -201,8 +215,12 @@ function DayRow({ first, count, onJump, today, now, hourHeight, eventsOn, showGr
           onLayout={() => {
             if (isOpened.current) return;
             isOpened.current = true;
-            hours.current?.scrollTo({ y: hourHeight * OPENS_AT - 20, animated: false });
+            hours.current?.scrollTo({ y: hoursAt.current[row] ?? hourHeight * OPENS_AT - 20, animated: false });
           }}
+          onScroll={({ nativeEvent }) => {
+            if (isOpened.current) hoursAt.current[row] = nativeEvent.contentOffset.y;
+          }}
+          scrollEventThrottle={100}
         >
           {HOURS.map((hour) => (
             <View key={hour} style={[styles.hourRow, { top: hour * hourHeight, height: hourHeight }]}>
@@ -254,6 +272,7 @@ function DayRow({ first, count, onJump, today, now, hourHeight, eventsOn, showGr
                       </DraggableEvent>
                     );
                   })}
+                  <Landing {...{ day, hourHeight, colors, styles }} />
                   {day === today ? <View pointerEvents="none" style={[styles.nowIndicator, { top: (wallClock(new Date(now)).minute / 60) * hourHeight }]} /> : null}
                 </DropTarget>
               ))}
@@ -311,11 +330,6 @@ const createStyles = (colors) =>
       color: colors.ink,
       fontWeight: '800',
       fontSize: 16,
-    },
-    dayHeaderNepali: {
-      color: colors.inkMuted,
-      fontWeight: '700',
-      fontSize: 10,
     },
     dayHeaderToday: {
       color: colors.accentCalendar,
@@ -402,6 +416,23 @@ const createStyles = (colors) =>
       height: 2,
       backgroundColor: colors.danger,
       zIndex: 10,
+    },
+    landing: {
+      position: 'absolute',
+      left: 1,
+      right: 1,
+      zIndex: 8,
+      borderWidth: 2,
+      borderStyle: 'dashed',
+      borderColor: colors.accentCalendar,
+      borderRadius: 6,
+      backgroundColor: withAlpha(colors.accentCalendar, 0.22),
+      paddingHorizontal: 4,
+      overflow: 'hidden',
+    },
+    landingText: {
+      fontSize: 11,
+      fontWeight: '800',
     },
     timedEvent: {
       position: 'absolute',

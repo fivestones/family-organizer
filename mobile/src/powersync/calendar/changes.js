@@ -22,20 +22,20 @@ function historyOf({ actionType, summary, itemId, title, people, before, after, 
   };
 }
 
-/** Makes an event. `tags` are made first where nobody has used them yet. */
-export async function addEvent({ fields, tags }) {
+/** Makes an event for the people in `memberIds`, or for everyone if that is empty. `tags` are made first where nobody has used them yet. */
+export async function addEvent({ fields, memberIds, tags }) {
   const itemId = newId();
   const now = new Date().toISOString();
   const { tagIds, changes } = settleTags(tags);
   await changeCalendar(
-    [...changes, { type: 'save', id: itemId, fields: { uid: itemId, dtStamp: now, lastModified: now, ...fields }, memberIds: [], tagIds }],
-    historyOf({ actionType: 'calendar_event_created', summary: `Created event ${titled(fields.title)}`, itemId, title: fields.title, people: [], after: fields })
+    [...changes, { type: 'save', id: itemId, fields: { uid: itemId, dtStamp: now, lastModified: now, ...fields }, memberIds, tagIds }],
+    historyOf({ actionType: 'calendar_event_created', summary: `Created event ${titled(fields.title)}`, itemId, title: fields.title, people: memberIds, after: fields })
   );
 }
 
-export async function saveEvent({ event, items, scope, fields, tags }) {
+export async function saveEvent({ event, items, scope, fields, memberIds, tags }) {
   const { tagIds, changes: made } = settleTags(tags);
-  const { itemId, changes } = changeEvent(event, items, scope, { fields, tagIds });
+  const { itemId, changes } = changeEvent(event, items, scope, { fields, memberIds, tagIds });
   await changeCalendar(
     [...made, ...changes],
     historyOf({
@@ -43,7 +43,7 @@ export async function saveEvent({ event, items, scope, fields, tags }) {
       summary: `${scope === 'following' ? 'Updated following events for' : 'Updated event'} ${titled(fields.title)}`,
       itemId,
       title: fields.title,
-      people: idsOf(event.pertainsTo),
+      people: memberIds,
       before: event,
       after: { ...event, ...fields },
       scope,

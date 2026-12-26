@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   dedupeCalendarTagRecords,
   normalizeCalendarTagKey,
@@ -12,6 +13,8 @@ import {
 import { addDays, isDay, scopesOf, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
+import { Face } from '../CheckingOff';
+import { memberName } from '../names';
 import { isImported, localTimeZone, startOf } from './calendar-data';
 import { addEvent, deleteEvent, saveEvent } from './changes';
 import { ScopeChooser } from './ScopeChooser';
@@ -19,9 +22,9 @@ import { ScopeChooser } from './ScopeChooser';
 const twoDigits = (value) => String(value).padStart(2, '0');
 
 function formFor(event, day) {
-  const blank = { title: '', description: '', isAllDay: true, startDate: day, endDate: day, startTime: '10:00', endTime: '11:00', tags: [], tagDraft: '' };
+  const blank = { title: '', description: '', isAllDay: true, startDate: day, endDate: day, startTime: '10:00', endTime: '11:00', memberIds: [], tags: [], tagDraft: '' };
   if (!event) return blank;
-  const said = { ...blank, title: event.title, description: event.description || '', isAllDay: event.isAllDay, tags: sortCalendarTagRecords(event.tags.map(toCalendarTagRecord)) };
+  const said = { ...blank, title: event.title, description: event.description || '', isAllDay: event.isAllDay, memberIds: event.pertainsTo.map((member) => member.id), tags: sortCalendarTagRecords(event.tags.map(toCalendarTagRecord)) };
   if (event.isAllDay) return { ...said, startDate: event.startDate, endDate: event.endDate > event.startDate ? addDays(event.endDate, -1) : event.startDate };
   const [start, end] = [event.startDate, event.endDate].map((moment) => wallClock(new Date(moment)));
   const time = ({ minute }) => `${twoDigits(Math.floor(minute / 60))}:${twoDigits(minute % 60)}`;
@@ -51,9 +54,9 @@ function readDates(form) {
 
 /**
  * The old Calendar tab's form for an event: a new one on `day`, or `event`, which may be one date of a repeating one.
- * `items` is every event there is and `knownTags` every tag. `onSaved` is given the day the event is now on.
+ * `items` is every event there is, `knownTags` every tag and `family` everyone. `onSaved` is given the day the event is now on.
  */
-export function EventForm({ event, day, items, knownTags, isPaused, onSaved, onClose }) {
+export function EventForm({ event, day, items, knownTags, family, isPaused, onSaved, onClose }) {
   const { colors } = useAppTheme();
   const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createEditSheetStyles(colors), [colors]);
@@ -95,6 +98,8 @@ export function EventForm({ event, day, items, knownTags, isPaused, onSaved, onC
     addTagsToForm(name ? [name] : []);
   }
 
+  const togglePerson = (id) =>
+    setForm((previous) => ({ ...previous, memberIds: previous.memberIds.includes(id) ? previous.memberIds.filter((held) => held !== id) : [...previous.memberIds, id] }));
   const handleRemoveTag = (key) => setForm((previous) => ({ ...previous, tags: previous.tags.filter((tag) => tag.normalizedName !== key) }));
 
   // A change to one date of a repeating event asks which dates it is for.
@@ -129,8 +134,8 @@ export function EventForm({ event, day, items, knownTags, isPaused, onSaved, onC
     const isMoved = !event || ['isAllDay', 'startDate', 'endDate', ...(form.isAllDay ? [] : ['startTime', 'endTime'])].some((name) => form[name] !== opened[name]);
     const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), ...(isMoved && dates) };
     const save = (change) => void make(change, 'Unable to save event', form.startDate.trim());
-    if (!event) return save(() => addEvent({ fields: { ...fields, transparency: form.isAllDay ? 'transparent' : 'opaque' }, tags }));
-    return askScope('Edit', (scope) => save(() => saveEvent({ event, items, scope, fields, tags })));
+    if (!event) return save(() => addEvent({ fields: { ...fields, transparency: form.isAllDay ? 'transparent' : 'opaque' }, memberIds: form.memberIds, tags }));
+    return askScope('Edit', (scope) => save(() => saveEvent({ event, items, scope, fields, memberIds: form.memberIds, tags })));
   }
 
   function handleDelete() {
@@ -206,6 +211,34 @@ export function EventForm({ event, day, items, knownTags, isPaused, onSaved, onC
                 multiline
                 textAlignVertical="top"
               />
+            </View>
+
+            {/* People */}
+            <View style={styles.fieldBlock}>
+              <Text style={styles.fieldLabel}>Pertains To</Text>
+              <Text style={styles.fieldHint}>{form.memberIds.length === 0 ? 'Everyone. Tap names to choose who it is for.' : 'Only who is chosen. With nobody chosen it is for everyone.'}</Text>
+              <View style={styles.peopleRow}>
+                {family.map((person) => {
+                  const name = memberName(family, person.id);
+                  const isChosen = form.memberIds.includes(person.id);
+                  return (
+                    <Pressable
+                      key={person.id}
+                      testID={`calendar-event-for-${person.id}`}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: isChosen, disabled: saving }}
+                      accessibilityLabel={name}
+                      disabled={saving}
+                      onPress={() => togglePerson(person.id)}
+                      style={[styles.person, isChosen && styles.personChosen, saving && styles.editorTagChipDisabled]}
+                    >
+                      <Face person={person} name={name} size={28} />
+                      <Text style={[styles.personName, isChosen && styles.personNameChosen]}>{name}</Text>
+                      {isChosen ? <Ionicons name="checkmark-circle" size={17} color={colors.accentCalendar} /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
             {/* Tags */}
@@ -584,6 +617,35 @@ const createEditSheetStyles = (colors) =>
     tagAddButtonText: {
       color: colors.accentCalendar,
       fontWeight: '800',
+    },
+    peopleRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.xs,
+    },
+    person: {
+      minHeight: 40,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      borderRadius: radii.pill,
+      borderWidth: 1,
+      borderColor: colors.line,
+      backgroundColor: colors.panelElevated,
+      paddingLeft: 6,
+      paddingRight: 12,
+    },
+    personChosen: {
+      borderColor: withAlpha(colors.accentCalendar, 0.5),
+      backgroundColor: withAlpha(colors.accentCalendar, 0.12),
+    },
+    personName: {
+      color: colors.ink,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    personNameChosen: {
+      color: colors.accentCalendar,
     },
     tagSuggestionRow: {
       flexDirection: 'row',

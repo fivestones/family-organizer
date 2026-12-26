@@ -1,6 +1,6 @@
 import NepaliDate from 'nepali-date-converter';
 import { calendarItemMatchesTextQuery } from '../../../../lib/calendar-search';
-import { addDays, daySpanName, deviceTimeZone, isRemovedElsewhere, momentName, monthName, occurrencesOf, replacedDates, wallClock, weekdayOf } from '../../lib/data';
+import { addDays, daysBetween, daySpanName, deviceTimeZone, isRemovedElsewhere, momentName, monthName, occurrencesOf, replacedDates, wallClock, weekdayOf } from '../../lib/data';
 
 // What the calendar shows, worked out from every event this device holds. A day is a `YYYY-MM-DD` key, as everywhere on
 // PowerSync, and an event is on the days it has on this device's clock.
@@ -15,28 +15,43 @@ export const monthOf = (day) => day.slice(0, 7);
 export const weekStart = (day) => addDays(day, -weekdayOf(day));
 export const daysFrom = (day, count) => Array.from({ length: count }, (_, index) => addDays(day, index));
 
+// Baisakh 1, 2000 to Chaitra 30, 2090. The converter has the lengths of these years' months and no others: past them it
+// says that it does not know, and before them it is wrong without saying so.
+const [NEPALI_FROM, NEPALI_TO] = ['1943-04-14', '2034-04-13'];
 const nepaliDays = new Map();
 /** A day in Bikram Samvat, or `null` for one outside the years it is known for. */
 export function nepaliDay(day) {
+  if (day < NEPALI_FROM || day > NEPALI_TO) return null;
   if (!nepaliDays.has(day)) {
-    let found = null;
-    try {
-      const date = new NepaliDate(startOf(day));
-      const month = NEPALI_MONTHS[date.getMonth()];
-      found = { day: inDevanagari(date.getDate()), month, monthAndYear: `${month} ${inDevanagari(date.getYear())}`, isFirst: date.getDate() === 1 };
-    } catch {
-      // The converter knows about a century either side.
-    }
-    nepaliDays.set(day, found);
+    const date = new NepaliDate(startOf(day));
+    const month = NEPALI_MONTHS[date.getMonth()];
+    nepaliDays.set(day, { date: date.getDate(), day: inDevanagari(date.getDate()), month, monthAndYear: `${month} ${inDevanagari(date.getYear())}` });
   }
   return nepaliDays.get(day);
 }
 
-/** What to call the month a day is in: its name in the calendar shown, and in the other when both are. */
+/** The names of the months a day is in: `[gregorian, nepali]`, `null` for a calendar that is not shown. */
 export function monthTitles(day, { showGregorian, showBs }) {
-  const nepali = showBs ? nepaliDay(day)?.monthAndYear || '' : '';
-  return showGregorian || !nepali ? [monthName(day, 'full'), nepali] : [nepali, ''];
+  const nepali = showBs ? nepaliDay(day)?.monthAndYear ?? null : null;
+  return [showGregorian || !nepali ? monthName(day, 'full') : null, nepali];
 }
+
+const mostOf = (days, monthIn) => {
+  const counts = new Map();
+  for (const day of days) if (monthIn(day)) counts.set(monthIn(day), (counts.get(monthIn(day)) || 0) + 1);
+  return Array.from(counts).reduce((most, found) => (most && most[1] >= found[1] ? most : found), null)?.[0] ?? null;
+};
+const nepaliMonth = (day) => nepaliDay(day)?.monthAndYear;
+/**
+ * The month being looked at in each calendar, from the first day in sight to the last: whichever has the most days
+ * there. The two are found each by itself, since neither calendar is the other's.
+ */
+export function monthsInSight(first, last) {
+  const days = daysFrom(first, daysBetween(first, last) + 1);
+  return { gregorian: mostOf(days, monthOf), nepali: mostOf(days, nepaliMonth) };
+}
+/** Whether two days are in the same month in both calendars. */
+export const isSameMonth = (left, right) => monthOf(left) === monthOf(right) && nepaliMonth(left) === nepaliMonth(right);
 
 /** Whether the filters leave an event in: nobody and no tag left out is on it, and it has the words searched for. */
 export function isLeftIn(item, { excludedMemberIds, excludedTagIds, textQuery }) {
@@ -55,7 +70,7 @@ const inOrder = (left, right) =>
   Number(right.isAllDay) - Number(left.isAllDay) || startsAt(left) - startsAt(right) || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
 
 /** The first and last day an event is on. One that ends at midnight is not on the day that begins there. */
-function daysOf(event) {
+export function daysOf(event) {
   if (event.isAllDay) return [event.startDate, event.endDate > event.startDate ? addDays(event.endDate, -1) : event.startDate];
   const start = new Date(event.startDate);
   return [wallClock(start).day, wallClock(new Date(Math.max(start.getTime(), new Date(event.endDate).getTime() - 1))).day];
@@ -114,6 +129,12 @@ export function eventTime(event, today) {
   const [start, end] = [startsAt(event), endsAt(event)];
   if (first === last) return `${clockTime(start)} - ${clockTime(end)}`;
   return `${momentName(start, 'short', { today })} to ${momentName(end, 'short', { today })}`;
+}
+
+/** When an event starts, short enough for a label on it: "Mon, Mar 1", with the time of one that has a time. */
+export function whenIs(event, today) {
+  const [first, last] = daysOf(event);
+  return event.isAllDay ? daySpanName(first, last, 'short', { today }) : momentName(startsAt(event), 'short', { today });
 }
 
 /** An event moved by some days and, for a timed one, minutes. The days are the clock's, so it keeps its time of day. */

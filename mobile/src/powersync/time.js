@@ -46,10 +46,11 @@ export function useFamilyDay() {
 
 /**
  * The day a screen shows: today until someone picks another day, and then theirs. When the family's day moves on, a
- * screen that was showing today moves with it, and one showing a day someone chose stays on it.
+ * screen that was showing today moves with it, and one showing a day someone chose stays on it. `opensOn` is a day
+ * already chosen.
  */
-export function useShownDay(today) {
-  const [chosen, setChosen] = useState(null);
+export function useShownDay(today, opensOn = null) {
+  const [chosen, setChosen] = useState(opensOn);
   // The chosen day has come round: from here the screen follows today again.
   if (chosen !== null && chosen === today) setChosen(null);
   const choose = useCallback(day => setChosen(day === today ? null : day), [today]);

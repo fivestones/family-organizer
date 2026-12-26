@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 
 type Props = Record<string, any>;
 
-const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilityState = {} }: Props) => ({
+const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilityState = {}, accessibilityValue = {} }: Props) => ({
     'data-testid': testID,
     'aria-label': accessibilityLabel,
     role: accessibilityRole,
@@ -14,8 +14,13 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
     'aria-expanded': accessibilityState.expanded,
     'aria-busy': accessibilityState.busy,
     'aria-disabled': accessibilityState.disabled,
+    'aria-checked': accessibilityState.checked,
+    'aria-valuetext': accessibilityValue.text,
 });
-/** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`, and `[left, width]` where it is not as wide as a phone. Unset, it is at the top. */
+/** The one thing of how a view looks that a test can ask about. */
+const colorOf = (style: Props | Props[] | undefined): string | undefined =>
+    Array.isArray(style) ? style.map((part) => part && colorOf(part)).filter(Boolean).at(-1) : style?.backgroundColor;
+/** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`, and `[left, width]` where it is not as wide as a phone. Unset, it is at the top, and told that it is as tall as the screen. */
 export const placed = new Map<string, [top: number, height: number, left?: number, width?: number]>();
 /** The device's screen, a phone's unless a test changes it. Every view is told it has all of it. */
 export const screen = { width: 393, height: 852 };
@@ -24,15 +29,24 @@ export const scrollTo = vi.fn();
 
 const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onLayout, onStartShouldSetResponderCapture, ...props }, ref) {
     const { testID } = props;
+    const element = React.useRef<HTMLDivElement>(null);
+    const heard = React.useRef(onScroll);
+    heard.current = onScroll;
     React.useImperativeHandle(ref, () => ({
-        scrollTo,
+        // It gets there at once, and says so.
+        scrollTo(to: { x?: number; y?: number; animated?: boolean }) {
+            scrollTo(to);
+            if (to.y === undefined || !element.current) return;
+            element.current.scrollTop = to.y;
+            heard.current?.({ nativeEvent: { contentOffset: { x: 0, y: to.y } } });
+        },
         measureInWindow(tell: (x: number, y: number, width: number, height: number) => void) {
             const [top, height, left = 0, width = 393] = placed.get(testID) ?? [0, 0];
             tell(left, top, width, height);
         },
     }), [testID]);
-    React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <div {...named(props)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
+    React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: placed.get(testID)?.[1] ?? screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
+    return <div ref={element} {...named(props)} style={{ backgroundColor: colorOf(props.style) }} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
 export const View = Box;
