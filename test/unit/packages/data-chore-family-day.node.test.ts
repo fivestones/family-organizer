@@ -15,6 +15,7 @@ import {
     momentDayName,
     momentName,
     monthDayName,
+    monthName,
     occurrencesBetween,
     wallClock,
     weekdayName,
@@ -61,6 +62,8 @@ describe('a day key', () => {
                 expect(weekdayName('2026-11-01', 'full', 'en-US')).toBe('Sunday');
                 expect(weekdayName('2026-11-01', 'short', 'en-US')).toBe('Sun');
                 expect(monthDayName('2026-11-01', 'en-US')).toBe('Nov 1');
+                expect(monthName('2026-11-01', 'full', 'en-US')).toBe('November 2026');
+                expect(monthName('2026-11-01', 'short', 'en-US')).toBe('Nov');
                 expect(weekdayOf('2026-11-07')).toBe(6);
                 expect(dateToDay(dayToDate('2026-11-01'))).toBe('2026-11-01');
             });

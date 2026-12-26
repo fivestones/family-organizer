@@ -100,6 +100,11 @@ export function monthDayName(day: Day, locale?: string): string {
     return formatDay(day, { month: 'short', day: 'numeric' }, locale);
 }
 
+/** The month a day is in: "March 2027", or "Mar" beside a date that is already plain. */
+export function monthName(day: Day, length: DayNameLength, locale?: string): string {
+    return formatDay(day, length === 'full' ? { month: 'long', year: 'numeric' } : { month: 'short' }, locale);
+}
+
 /** When something happened, or is to. */
 export type Moment = Date | string | number | null | undefined;
 

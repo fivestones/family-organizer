@@ -91,6 +91,7 @@ export {
     momentDayName,
     momentName,
     monthDayName,
+    monthName,
     wallClock,
     weekdayName,
     weekdayOf,

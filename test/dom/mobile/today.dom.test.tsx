@@ -114,7 +114,7 @@ const completions = () => device.rows('SELECT chore_id, completed_by, marked_by,
 const chosen = () => router.navigate.mock.lastCall![0];
 async function view(name: string) {
     await press(screen.getByTestId('dashboard-member-switcher'));
-    await press(screen.getByRole('button', { name: `View ${name}'s dashboard` }));
+    await press(await screen.findByRole('button', { name: `View ${name}'s dashboard` }));
 }
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) }));

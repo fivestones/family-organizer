@@ -8,7 +8,7 @@ import type { TestDevice } from '@/test/utils/device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import TabsLayout from '../../../mobile/app/sync/(tabs)/_layout';
-import CalendarPage from '../../../mobile/app/sync/(tabs)/calendar';
+import MessagesPage from '../../../mobile/app/sync/(tabs)/messages';
 
 // The phone's tab bar on PowerSync: its tabs, their badges, and the last one, which is whoever is logged in.
 
@@ -101,7 +101,7 @@ describe('the phone’s tab bar', () => {
 
     it('says so on a page that has not moved', async () => {
         device = null as never;
-        render(<CalendarPage />);
-        expect(screen.getByText('Calendar isn’t here yet')).toBeInTheDocument();
+        render(<MessagesPage />);
+        expect(screen.getByText('Messages isn’t here yet')).toBeInTheDocument();
     });
 });

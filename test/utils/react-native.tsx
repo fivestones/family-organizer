@@ -15,8 +15,8 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
     'aria-busy': accessibilityState.busy,
     'aria-disabled': accessibilityState.disabled,
 });
-/** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`. Unset, it is at the top. */
-export const placed = new Map<string, [number, number]>();
+/** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`, and `[left, width]` where it is not as wide as a phone. Unset, it is at the top. */
+export const placed = new Map<string, [top: number, height: number, left?: number, width?: number]>();
 /** The device's screen, a phone's unless a test changes it. Every view is told it has all of it. */
 export const screen = { width: 393, height: 852 };
 /** What a list was told to scroll to. */
@@ -27,8 +27,8 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
     React.useImperativeHandle(ref, () => ({
         scrollTo,
         measureInWindow(tell: (x: number, y: number, width: number, height: number) => void) {
-            const [top, height] = placed.get(testID) ?? [0, 0];
-            tell(0, top, 393, height);
+            const [top, height, left = 0, width = 393] = placed.get(testID) ?? [0, 0];
+            tell(left, top, width, height);
         },
     }), [testID]);
     React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,10 +64,10 @@ export function Modal({ visible = true, onDismiss, children }: Props) {
     });
     return visible ? <div role="dialog">{children}</div> : null;
 }
-export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFillObject: {}, hairlineWidth: 1 };
+export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFill: {}, absoluteFillObject: {}, hairlineWidth: 1 };
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
 export const useWindowDimensions = () => ({ ...screen, scale: 3, fontScale: 1 });
-export const Keyboard = { isVisible: vi.fn(() => false) };
+export const Keyboard = { isVisible: vi.fn(() => false), addListener: () => ({ remove: () => undefined }), dismiss: vi.fn() };
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */

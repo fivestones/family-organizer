@@ -1,6 +1,7 @@
 import { RRule } from 'rrule';
-import { addDays, dayToDate, daysBetween, isTimeZone, wallClock } from '../chores/family-day';
+import { addDays, dayToDate, daysBetween } from '../chores/family-day';
 import type { Day } from '../chores/types';
+import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf, type Written } from './clock';
 import { isRemovedElsewhere, type CalendarItem } from './types';
 
 // When a repeating event happens.
@@ -13,54 +14,11 @@ import { isRemovedElsewhere, type CalendarItem } from './types';
 // UTC: its 4 PM is 16:00Z, turned into the moment it stands for only once the rule has given its dates.
 
 /** What an event says about when it happens. A row being edited may still leave some of it out. */
-type Timed = Pick<CalendarItem, 'id' | 'startDate' | 'endDate' | 'isAllDay'> &
+export type Timed = Pick<CalendarItem, 'id' | 'startDate' | 'endDate' | 'isAllDay'> &
     Partial<{ [Field in 'timeZone' | 'rrule' | 'recurringEventId' | 'recurrenceId' | 'sourceType' | 'sourceSyncStatus' | 'status']: CalendarItem[Field] }> & {
         rdates?: readonly string[] | null;
         exdates?: readonly string[] | null;
     };
-
-const DAY_MS = 86_400_000;
-const FLOATING = /^(\d{4})-?(\d{2})-?(\d{2})(?:T(\d{2}):?(\d{2})(?::?(\d{2}))?(?:\.\d+)?)?$/;
-
-/** The zone an event's clock is in, or `null` for this device's. */
-const zoneOf = (item: Pick<Timed, 'timeZone'>): string | null => (isTimeZone(item.timeZone) ? item.timeZone : null);
-
-/** What a clock shows at a moment, written as though that clock were UTC. */
-function clockAt(moment: Date, zone: string | null): Date {
-    const { day, minute } = wallClock(moment, zone);
-    // A clock is a whole number of minutes from UTC, so the seconds are the moment's own.
-    return new Date(dayToDate(day).getTime() + minute * 60_000 + (((moment.getTime() % 60_000) + 60_000) % 60_000));
-}
-
-/** The moment at which a clock shows a time. One the clocks jump over is taken as the time it would have been. */
-function momentAt(clock: Date, zone: string | null): Date {
-    const behind = (moment: Date) => clockAt(moment, zone).getTime() - moment.getTime();
-    const first = new Date(clock.getTime() - behind(clock));
-    const second = new Date(clock.getTime() - behind(first));
-    return clockAt(second, zone).getTime() === clock.getTime() ? second : new Date(Math.max(first.getTime(), second.getTime()));
-}
-
-interface Written {
-    /** On the event's clock, as though that were UTC. */
-    clock: Date;
-    /** Only a date was written, with no time. */
-    isDay: boolean;
-}
-
-/** A date taken out of a repeating event, added to it or replaced, however it was written: `20270301`, `2027-03-01T16:00:00`, `…Z`. */
-function readWritten(written: string, zone: string | null): Written | null {
-    const text = written.trim();
-    const floating = FLOATING.exec(text);
-    if (floating) {
-        const [, year, month, day, hour = '00', minute = '00', second = '00'] = floating;
-        return { clock: new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`), isDay: floating[4] === undefined };
-    }
-    const compact = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(text);
-    const moment = new Date(compact ? `${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}Z` : text);
-    return text === '' || Number.isNaN(moment.getTime()) ? null : { clock: clockAt(moment, zone), isDay: false };
-}
-
-const dayOf = (clock: Date): Day => clock.toISOString().slice(0, 10);
 
 const writtenIn = (dates: readonly string[] | null | undefined, zone: string | null) =>
     (dates ?? []).map((date) => readWritten(date, zone)).filter((date): date is Written => date !== null);
@@ -100,7 +58,7 @@ function isWithin({ isAllDay, startDate, endDate }: Timed, from: Date, to: Date)
 }
 
 /** The event's rule, its dates counted on the event's own clock. `null` when it cannot be read. */
-function readRule(item: Timed, start: Date, zone: string | null): RRule | null {
+export function readRule(item: Timed, start: Date, zone: string | null): RRule | null {
     const text = (item.rrule ?? '').trim().replace(/^RRULE:/i, '');
     const until = /UNTIL=(\d{8})([^;]*)/i.exec(text);
     try {
