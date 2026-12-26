@@ -1,7 +1,6 @@
 import {
   areTodayTasksFinished,
   assigneesOn,
-  canPullForward,
   childProgressPercent,
   choreStart,
   countCompletedTaskDayBlocks,
@@ -12,10 +11,8 @@ import {
   isTaskDone,
   latestResponseThread,
   latestUpdate,
-  liveProjectedEndDate,
-  nextPullableDate,
-  plannedEndDate,
-  scheduleDrift,
+  seriesQueue,
+  seriesStanding,
   taskStatusLabel,
   tasksForDate,
 } from '../../lib/data';
@@ -29,33 +26,28 @@ const isFinished = ({ tasks }) => {
 
 /**
  * A series on a day, against its chore's calendar: the tasks it shows, how far along it is, how far ahead or behind, and
- * the day its next sitting could be brought forward from. A series with no chore has no days, and shows no tasks.
+ * its next sitting, where that may be brought forward. A series with no chore has no days, and shows no tasks.
  */
 export function seriesOnDay({ series, tasks }, chore, day, today) {
-  const { startDate, pullForwardCount } = series;
-  const schedule = chore ? { chore, seriesStartDate: startDate, today } : null;
   const doable = tasks.filter((task) => isActionableTask(task, tasks));
-  const totalBlocks = countTaskDayBlocks(tasks);
-  const completedBlocks = countCompletedTaskDayBlocks(tasks);
-  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), { today, seriesStartDate: startDate, pullForwardCount }) : [];
-  const plannedEnd = series.plannedEndDate || (schedule && plannedEndDate(schedule, totalBlocks));
-  const liveEnd = schedule && liveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount);
-  const nextPullDate = schedule && canPullForward(series.workAheadAllowed, tasks, pullForwardCount) ? nextPullableDate(schedule, tasks, pullForwardCount) : null;
+  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), seriesQueue(series, today)) : [];
+  const standing = chore ? seriesStanding(series, chore, tasks, today) : null;
+  const pullable = series.workAheadAllowed ? standing?.next ?? null : null;
   return {
     series,
     tasks,
     chore: chore || null,
     totalTasks: doable.length,
     completedTasks: doable.filter(isTaskDone).length,
-    totalBlocks,
-    completedBlocks,
+    totalBlocks: countTaskDayBlocks(tasks),
+    completedBlocks: countCompletedTaskDayBlocks(tasks),
     scheduled,
-    plannedEnd,
-    liveEnd,
-    drift: schedule ? scheduleDrift(plannedEnd, liveEnd, schedule) : { status: 'on_target', days: 0, label: 'On target' },
-    nextPullDate,
-    // The day's own tasks come first: only when they are out of the way is there anything to bring forward.
-    canPullNow: Boolean(nextPullDate) && areTodayTasksFinished(scheduled),
+    plannedEnd: standing ? standing.plannedEnd : series.plannedEndDate,
+    projectedEnd: standing?.projectedEnd ?? null,
+    drift: standing?.drift ?? { status: 'on_target', days: 0, label: 'On target' },
+    pullable,
+    // Today's own tasks come first: only when they are out of the way is there anything to bring forward.
+    canPullNow: day === today && Boolean(pullable) && areTodayTasksFinished(scheduled),
   };
 }
 

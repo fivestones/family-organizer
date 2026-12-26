@@ -27,23 +27,20 @@ import {
     countTaskDayBlocks,
     duplicateTaskSeries,
     isActionableTask,
+    isPulledForward,
     isTaskDone,
     lastOccurrence,
-    liveProjectedEndDate,
     momentDayName,
-    plannedEndDate,
     removeTaskSeries,
     repeats,
-    scheduleDrift,
     seriesGrade as computeSeriesGrade,
+    seriesStanding,
     useChores,
     useFamilyMembers,
     useGradeTypes,
     useTaskSeriesWithTasks,
     type Chore,
     type FamilyMember,
-    type ScheduleDrift,
-    type SeriesSchedule,
     type Task,
     type TaskSeries,
 } from '@/lib/data';
@@ -231,16 +228,7 @@ const TaskSeriesManager: React.FC = () => {
             const totalBlocks = countTaskDayBlocks(tasks);
             const completedBlocks = countCompletedTaskDayBlocks(tasks);
             const blockProgress = totalBlocks > 0 ? (completedBlocks / totalBlocks) * 100 : 0;
-            const pullForwardCount = s.pullForwardCount || 0;
-
-            let drift: ScheduleDrift = { status: 'on_target', days: 0, label: 'On target' };
-            const activity = s.scheduledActivity;
-            if (activity && repeats(activity)) {
-                const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate, today: todayKey };
-                const plannedEnd = s.plannedEndDate ?? plannedEndDate(schedule, totalBlocks);
-                const liveEnd = liveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount);
-                drift = scheduleDrift(plannedEnd, liveEnd, schedule);
-            }
+            const standing = s.scheduledActivity ? seriesStanding(s, s.scheduledActivity, tasks, todayKey) : null;
 
             // Compute series-level grade
             const seriesGrade = computeSeriesGrade(s.tasks, gradeTypes);
@@ -254,8 +242,9 @@ const TaskSeriesManager: React.FC = () => {
                 totalBlocks,
                 completedBlocks,
                 blockProgress,
-                drift,
-                pullForwardCount,
+                drift: standing?.drift ?? { status: 'on_target' as const, days: 0, label: 'On target' },
+                projectedEnd: standing?.projectedEnd ?? null,
+                pullForwardCount: isPulledForward(s, todayKey) ? s.pullForwardCount : 0,
                 seriesGrade,
             };
         });
@@ -348,17 +337,10 @@ const TaskSeriesManager: React.FC = () => {
 
     const handleCatchUp = async (item: (typeof enrichedSeries)[number], e: React.MouseEvent) => {
         e.stopPropagation();
-        const s = item.raw;
-        const activity = s.scheduledActivity;
-        if (!activity || !repeats(activity)) return;
-
-        const schedule: SeriesSchedule = { chore: activity, seriesStartDate: s.startDate, today: todayKey };
-
-        const liveEnd = liveProjectedEndDate(schedule, item.totalBlocks, item.completedBlocks, item.pullForwardCount);
-        if (!liveEnd) return;
+        if (!item.projectedEnd) return;
 
         try {
-            await catchUpSeriesSchedule(s.id, { newPlannedEndDate: liveEnd, currentDayBreakCount: item.totalBlocks, choreId: activity.id || null });
+            await catchUpSeriesSchedule(item.raw.id, { newPlannedEndDate: item.projectedEnd, currentDayBreakCount: item.totalBlocks, choreId: item.raw.scheduledActivity?.id || null });
             toast({ title: 'Schedule caught up', description: 'Planned end date updated to match current progress.' });
         } catch (error) {
             console.error('Schedule catch-up failed', error);

@@ -3,7 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from '
 import { useLocalSearchParams } from 'expo-router';
 import { AttachmentPreviewModal } from '../../components/AttachmentPreviewModal';
 import { SubscreenScaffold } from '../../components/SubscreenScaffold';
-import { dayName, dayToDate, isDay, latestUpdate, taskStatusLabel, tasksForDate, useChores, useTaskSeriesWithTasks } from '../../lib/data';
+import { dayName, dayToDate, isDay, latestUpdate, seriesQueue, taskStatusLabel, tasksForDate, useChores, useTaskSeriesWithTasks } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
 import { useCheckingOff } from '../CheckingOff';
@@ -49,7 +49,7 @@ export function TaskPage() {
   const { series, tasks } = entry;
   const title = task.title || 'Task';
   const ownerName = series.familyMemberId ? memberName(family, series.familyMemberId) : null;
-  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), { today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount }) : [];
+  const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), seriesQueue(series, today)) : [];
   const latest = latestUpdate(task);
   const facts = [
     ['Current State', taskStatusLabel(task.workflowState)],

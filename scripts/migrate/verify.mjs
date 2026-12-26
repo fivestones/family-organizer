@@ -367,7 +367,7 @@ export async function verifyImport(db, rowsOf, timing) {
             && same(row.start_date, nearestDay(raw.startDate)) && same(row.target_end_date, nearestDay(raw.targetEndDate))
             && same(row.planned_end_date, nearestDay(raw.plannedEndDate)) && same(row.break_start_date, nearestDay(raw.breakStartDate))
             && same(row.baseline_day_break_count, raw.baselineDayBreakCount) && row.work_ahead_allowed === (raw.workAheadAllowed === true)
-            && row.pull_forward_count === (raw.pullForwardCount ?? 0) && same(row.break_type, textOf(raw.breakType))
+            && row.pull_forward_count === (raw.pullForwardCount ?? 0) && row.pulled_forward_on === null && same(row.break_type, textOf(raw.breakType))
             && same(row.break_delay_value, raw.breakDelayValue) && same(row.break_delay_unit, textOf(raw.breakDelayUnit)));
     }
     check('task_series: as many as were exported')('count', seriesRows.size === rawSeries.length);

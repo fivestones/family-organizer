@@ -14,7 +14,7 @@ export type {
 } from './types';
 export { TASK_ACTIVE_STATES, TASK_BUCKET_STATES, TASK_WORKFLOW_STATES } from './types';
 export { readChoreSeries, readTaskSeries, toChoreSeries, toSeriesWithTasks, useChoreSeries, useTaskSeriesWithTasks, TASK_TABLES, type RawTaskSeries } from './reads';
-export { isSeriesActiveForDate, tasksForDate, type SeriesQueue } from './scheduler';
+export { isPulledForward, isSeriesActiveForDate, seriesQueue, tasksForDate, type SeriesQueue } from './scheduler';
 export {
     bucketedTasks,
     childProgressPercent,
@@ -67,18 +67,19 @@ export {
 export { validateUpdateSubmission, type UpdateValidation } from './validation';
 export {
     areTodayTasksFinished,
-    canPullForward,
     countCompletedTaskDayBlocks,
     countTaskDayBlocks,
-    currentTaskDayBlockIndex,
-    liveProjectedEndDate,
-    nextPullableDate,
+    nextSitting,
     plannedEndDate,
+    projectedEndDate,
     scheduleDrift,
+    seriesStanding,
     taskDayBlocks,
     taskSchedulePreview,
+    type NextSitting,
     type ScheduleDrift,
     type SeriesSchedule,
+    type SeriesStanding,
     type TaskDayBlock,
     type TaskSchedulePreview,
 } from './schedule';

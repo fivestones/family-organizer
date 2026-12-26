@@ -53,8 +53,8 @@ streams:
       - SELECT id, name, kind, low_value, high_value, low_label, high_label, steps, is_default, sort_order, created_at, updated_at FROM grade_types
       - >-
         SELECT id, name, description, family_member_id, chore_id, depends_on_series_id, start_date, target_end_date, planned_end_date,
-        baseline_day_break_count, work_ahead_allowed, pull_forward_count, break_type, break_start_date, break_delay_value, break_delay_unit,
-        created_at, updated_at
+        baseline_day_break_count, work_ahead_allowed, pull_forward_count, pulled_forward_on, break_type, break_start_date, break_delay_value,
+        break_delay_unit, created_at, updated_at
         FROM task_series
       - >-
         SELECT id, task_series_id, parent_task_id, title, notes, sort_order, indentation_level, is_day_break, weight, specific_time, override_work_ahead,

@@ -1,19 +1,18 @@
 import { getLocalDateKey } from '@family-organizer/shared-core';
-import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
+import { addDays } from '../chores/family-day';
+import { dayKey, occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
-import { isTaskDone, splitTaskDayBlocks } from './progress';
-import { tasksForDate } from './scheduler';
-import type { Task } from './types';
+import { isTaskActiveState, isTaskDone, splitTaskDayBlocks } from './progress';
+import { givenToday, hasStarted, isWaiting, seriesQueue, sittingsAhead, sittingsToday, type SeriesQueue } from './scheduler';
+import type { Task, TaskSeries } from './types';
 
 // A series against its chore's calendar: the days its sittings were planned for, the days they now fall on, how far
-// ahead or behind that leaves it, and whether another sitting may be brought forward.
+// ahead or behind that leaves it, and the next one that may be brought forward.
 
-/** The chore's days, the day the series starts, and the family's today, which what is left of it is counted from. */
-export interface SeriesSchedule {
+/** The chore's days, and where the series' queue stands on the family's today. */
+export interface SeriesSchedule extends SeriesQueue {
     chore: Scheduled;
-    seriesStartDate: Day | null;
-    today: Day;
 }
 
 export interface TaskDayBlock {
@@ -31,48 +30,43 @@ export function countCompletedTaskDayBlocks(tasks: readonly Task[]): number {
     return taskDayBlocks(tasks).filter((block) => block.tasks.length > 0 && block.tasks.every(isTaskDone)).length;
 }
 
-/** The first sitting not finished, or the number of sittings when all are. */
-export function currentTaskDayBlockIndex(tasks: readonly Task[]): number {
-    const blocks = taskDayBlocks(tasks);
-    const index = blocks.findIndex((block) => block.tasks.some((task) => !isTaskDone(task)));
-    return index === -1 ? blocks.length : index;
+/** How far ahead a series' days are looked for. */
+function horizon(from: Day): Day {
+    const far = toUtcDay(from);
+    far.setUTCFullYear(far.getUTCFullYear() + 5);
+    return dayKey(far);
 }
 
-const dayOf = (date: Date) => toUtcDay(date).toISOString().slice(0, 10);
+const choreDays = (chore: Scheduled, from: Day): Day[] => occurrencesBetween(chore, toUtcDay(from), toUtcDay(horizon(from))).map(dayKey);
 
-/** Today, or the series' start day when that is later: where its queue rolls from. */
-function anchorDate({ seriesStartDate, today: todayKey }: SeriesSchedule): Date {
-    const today = toUtcDay(todayKey);
-    if (seriesStartDate) {
-        const start = toUtcDay(seriesStartDate);
-        if (start.getTime() > today.getTime()) return start;
-    }
-    return today;
+const laterOf = (one: Day, other: Day | null | undefined) => (other && other > one ? other : one);
+
+/** The day the last sitting falls on with none yet done, counting from today, or from the day the series starts when that is later. */
+export function plannedEndDate({ chore, seriesStartDate, today }: SeriesSchedule, totalTaskDays: number): Day | null {
+    if (totalTaskDays <= 0 || !repeats(chore)) return null;
+    return choreDays(chore, laterOf(today, seriesStartDate))[totalTaskDays - 1] ?? null;
 }
 
-/** The chore's `n`th day from the anchor, counting from nought. */
-function nthOccurrence(schedule: SeriesSchedule, n: number): Date | null {
-    if (!repeats(schedule.chore) || n < 0) return null;
-    const anchor = anchorDate(schedule);
-    const far = new Date(anchor.getTime());
-    far.setFullYear(far.getFullYear() + 5);
-    const occurrence = occurrencesBetween(schedule.chore, anchor, far)[n];
-    return occurrence ? toUtcDay(occurrence) : null;
-}
+/**
+ * The day the last sitting now falls on, with what is left laid over the chore's days. A sitting that is stuck or was
+ * passed over has still to be done, so it takes a day after the others. `null` when all are done, or there are no more days.
+ */
+export function projectedEndDate(schedule: SeriesSchedule, tasks: readonly Task[]): Day | null {
+    const { chore, today } = schedule;
+    const sittings = splitTaskDayBlocks(tasks);
+    if (!repeats(chore) || sittings.every((sitting) => sitting.every(isTaskDone))) return null;
 
-/** The day the last sitting falls on, from the anchor, with nothing yet done. */
-export function plannedEndDate(schedule: SeriesSchedule, totalTaskDays: number): Day | null {
-    if (totalTaskDays <= 0) return null;
-    const last = nthOccurrence(schedule, totalTaskDays - 1);
-    return last ? dayOf(last) : null;
-}
+    const given = givenToday(tasks, chore, schedule);
+    const ahead = sittingsAhead(tasks, chore, schedule, horizon(laterOf(today, schedule.seriesStartDate)));
+    const placed = new Set([...given.flat(), ...ahead.flatMap((sitting) => sitting.tasks)]);
+    if (sittings.flat().some((task) => isTaskActiveState(task.workflowState) && !placed.has(task))) return null;
 
-/** The day the last sitting now falls on, given what is done and what has been brought forward. */
-export function liveProjectedEndDate(schedule: SeriesSchedule, totalTaskDays: number, completedTaskDays: number, pullForwardCount: number): Day | null {
-    const remaining = totalTaskDays - completedTaskDays;
-    if (remaining <= 0) return null;
-    const last = nthOccurrence(schedule, completedTaskDays + pullForwardCount + remaining - 1);
-    return last ? dayOf(last) : null;
+    const last = ahead[ahead.length - 1]?.day ?? today;
+    const isStuck = (task: Task) => task.workflowState === 'blocked' || task.workflowState === 'skipped';
+    const stuck = sittings.filter((sitting) => sitting.some(isStuck) && !sitting.some((task) => placed.has(task))).length;
+    if (stuck === 0) return last;
+    const from = ahead.length > 0 || given.length > 0 ? addDays(last, 1) : today;
+    return choreDays(chore, laterOf(from, schedule.seriesStartDate))[stuck - 1] ?? null;
 }
 
 export interface ScheduleDrift {
@@ -87,25 +81,43 @@ export function scheduleDrift(planned: Day | null, live: Day | null, schedule: S
     const onTarget: ScheduleDrift = { status: 'on_target', days: 0, label: 'On target' };
     if (!planned || !live || planned === live || !repeats(schedule.chore)) return onTarget;
     const [earlier, later] = planned < live ? [planned, live] : [live, planned];
-    const from = toUtcDay(earlier);
-    from.setUTCDate(from.getUTCDate() + 1);
-    const days = occurrencesBetween(schedule.chore, from, toUtcDay(later)).length;
+    const days = occurrencesBetween(schedule.chore, toUtcDay(addDays(earlier, 1)), toUtcDay(later)).length;
     const unit = days === 1 ? '1 day' : `${days} days`;
     return live < planned ? { status: 'ahead', days, label: `${unit} ahead` } : { status: 'behind', days, label: `${unit} behind` };
 }
 
-/** Whether another sitting may be brought forward: the series allows it, and there is one after the current. */
-export function canPullForward(workAheadAllowed: boolean, tasks: readonly Task[], pullForwardCount: number): boolean {
-    if (!workAheadAllowed) return false;
-    return currentTaskDayBlockIndex(tasks) + pullForwardCount < taskDayBlocks(tasks).length - 1;
+export interface NextSitting {
+    /** The day it is due. */
+    day: Day;
+    /** How many sittings on from today's own it is, which is what bringing it forward takes. */
+    place: number;
 }
 
-/** The day the next sitting that could be brought forward was due. */
-export function nextPullableDate(schedule: SeriesSchedule, tasks: readonly Task[], pullForwardCount: number): Day | null {
-    const next = currentTaskDayBlockIndex(tasks) + pullForwardCount + 1;
-    if (next >= taskDayBlocks(tasks).length) return null;
-    const occurrence = nthOccurrence(schedule, next);
-    return occurrence ? dayOf(occurrence) : null;
+/** The next sitting to do after today's, and after any already brought forward. */
+export function nextSitting(schedule: SeriesSchedule, tasks: readonly Task[]): NextSitting | null {
+    const { chore, today, pulledForward = 0 } = schedule;
+    if (!repeats(chore)) return null;
+    const first = hasStarted(schedule) ? pulledForward + 1 : 0;
+    const sittings = sittingsToday(tasks, today);
+    const place = sittings.findIndex((sitting, index) => index >= first && isWaiting(sitting, today));
+    if (place === -1) return null;
+    const due = sittingsAhead(tasks, chore, schedule, horizon(laterOf(today, schedule.seriesStartDate))).find((sitting) => sitting.tasks.some((task) => sittings[place]!.includes(task)));
+    return due ? { day: due.day, place } : null;
+}
+
+export interface SeriesStanding {
+    plannedEnd: Day | null;
+    projectedEnd: Day | null;
+    drift: ScheduleDrift;
+    next: NextSitting | null;
+}
+
+/** How a series stands on the family's today against the plan it was given, or, with none stored, against its own start day. */
+export function seriesStanding(series: TaskSeries, chore: Scheduled, tasks: readonly Task[], today: Day): SeriesStanding {
+    const schedule: SeriesSchedule = { chore, ...seriesQueue(series, today) };
+    const plannedEnd = series.plannedEndDate ?? (series.startDate ? plannedEndDate({ chore, today: series.startDate }, countTaskDayBlocks(tasks)) : null);
+    const projectedEnd = projectedEndDate(schedule, tasks);
+    return { plannedEnd, projectedEnd, drift: scheduleDrift(plannedEnd, projectedEnd, schedule), next: nextSitting(schedule, tasks) };
 }
 
 /** Whether every task showing today is out of the queue: done, or stuck, passed over or handed in. */
@@ -122,47 +134,25 @@ export interface TaskSchedulePreview {
 }
 
 /**
- * The editor's dates for each task: planned, as the chore's days fall from the series' start, and projected, by
- * asking the same scheduler the checklist uses which day shows it.
+ * The editor's dates for each task: planned, as the chore's days fall from the series' start, and projected, as the queue
+ * lays what is left over them from today.
  */
-export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Task[], pullForwardCount = 0): Record<string, TaskSchedulePreview> {
-    if (!repeats(schedule.chore)) return {};
-    const blocks = taskDayBlocks(tasks);
-    if (blocks.length === 0) return {};
-
+export function taskSchedulePreview(schedule: SeriesSchedule, tasks: readonly Task[]): Record<string, TaskSchedulePreview> {
+    const { chore, seriesStartDate, today } = schedule;
+    if (!repeats(chore)) return {};
     const result: Record<string, TaskSchedulePreview> = {};
     for (const task of tasks) {
         const completedDateKey = isTaskDone(task) ? task.completedOn || (task.completedAt ? getLocalDateKey(new Date(task.completedAt)) : null) : null;
         result[task.id] = { plannedDateKey: null, projectedDateKey: null, completedDateKey };
     }
 
-    const plannedAnchor = toUtcDay(schedule.seriesStartDate || choreStart(schedule.chore));
-    const plannedFar = new Date(plannedAnchor.getTime());
-    plannedFar.setUTCFullYear(plannedFar.getUTCFullYear() + 5);
-    const planned = occurrencesBetween(schedule.chore, plannedAnchor, plannedFar);
-    blocks.forEach((block, index) => {
-        const occurrence = planned[index];
-        if (!occurrence) return;
-        for (const task of block.tasks) {
-            const entry = result[task.id];
-            if (entry) entry.plannedDateKey = dayOf(occurrence);
-        }
+    const planned = choreDays(chore, seriesStartDate || choreStart(chore));
+    splitTaskDayBlocks(tasks).forEach((sitting, index) => {
+        for (const task of sitting) result[task.id]!.plannedDateKey = planned[index] ?? null;
     });
-
-    const liveAnchor = anchorDate(schedule);
-    const liveFar = new Date(liveAnchor.getTime());
-    liveFar.setUTCFullYear(liveFar.getUTCFullYear() + 5);
-    const candidates = new Map<string, Date>();
-    if (pullForwardCount > 0 || occurrencesBetween(schedule.chore, liveAnchor, liveAnchor).length > 0) candidates.set(dayOf(liveAnchor), liveAnchor);
-    for (const occurrence of occurrencesBetween(schedule.chore, liveAnchor, liveFar)) {
-        candidates.set(dayOf(occurrence), toUtcDay(occurrence));
-        if (candidates.size >= blocks.length + Math.max(0, pullForwardCount) + 8) break;
-    }
-    for (const candidate of Array.from(candidates.values())) {
-        for (const task of tasksForDate(tasks, schedule.chore, candidate, { today: schedule.today, seriesStartDate: schedule.seriesStartDate, pullForwardCount })) {
-            const entry = result[task.id];
-            if (entry && !entry.projectedDateKey) entry.projectedDateKey = dayOf(candidate);
-        }
+    for (const task of givenToday(tasks, chore, schedule).flat()) result[task.id]!.projectedDateKey = today;
+    for (const { day, tasks: showing } of sittingsAhead(tasks, chore, schedule, horizon(laterOf(today, seriesStartDate)))) {
+        for (const task of showing) result[task.id]!.projectedDateKey ??= day;
     }
     return result;
 }

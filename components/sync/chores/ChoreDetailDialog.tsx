@@ -12,11 +12,13 @@ import {
     dayKey,
     dayName,
     isDone,
+    isPulledForward,
     isTaskDone,
     memberPeriods,
     momentName,
     nextOccurrence as nextDueDate,
     pauseStatus,
+    seriesQueue,
     taskSeriesProgress,
     tasksForDate,
     timeOffOn,
@@ -258,11 +260,12 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                     return null;
                 }
 
-                if (ownerId && !assignedMembersForDate.some((member) => member.id === ownerId)) {
+                const isPulledToDay = selectedDateKey === today && isPulledForward(series, today);
+                if (ownerId && !isPulledToDay && !assignedMembersForDate.some((member) => member.id === ownerId)) {
                     return null;
                 }
 
-                const scheduledTasks = tasksForDate(tasks, chore, selectedDate, { today, seriesStartDate: series.startDate });
+                const scheduledTasks = tasksForDate(tasks, chore, selectedDate, seriesQueue(series, today));
 
                 return {
                     id: series.id,

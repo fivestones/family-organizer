@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { ListTodo } from 'lucide-react';
-import { assigneesOn, dateToDay, hasScheduledChildren, tasksForDate, useChores, useTaskSeriesWithTasks } from '@/lib/data';
+import { assigneesOn, dateToDay, hasScheduledChildren, isPulledForward, seriesQueue, tasksForDate, useChores, useTaskSeriesWithTasks } from '@/lib/data';
 import type { WidgetProps } from './types';
 import { registerWidget } from './widget-store';
 import WidgetShell from './WidgetShell';
@@ -34,20 +34,21 @@ function TodaysTasksWidget({ memberId, todayUtc }: WidgetProps) {
 
     const taskGroups = useMemo(() => {
         const groups: PersonalTaskGroup[] = [];
+        const today = dateToDay(todayUtc);
 
         chores.forEach((chore) => {
-            const assignedIds = new Set(assigneesOn(chore, todayUtc));
-            if (!assignedIds.has(memberId)) return;
+            const isTheirTurn = assigneesOn(chore, todayUtc).includes(memberId);
 
             seriesWithTasks.filter((entry) => entry.series.choreId === chore.id).forEach(({ series, tasks }) => {
                 const allTasks = [...tasks].sort((a, b) => a.sortOrder - b.sortOrder);
                 if (!allTasks.length) return;
 
                 const ownerId = series.familyMemberId;
-                if (ownerId && !assignedIds.has(ownerId)) return;
                 if (ownerId && ownerId !== memberId) return;
+                // A sitting pulled forward to today shows whether or not the chore is due.
+                if (!isTheirTurn && !(ownerId && isPulledForward(series, today))) return;
 
-                const scheduledTasks = tasksForDate(allTasks, chore, todayUtc, { today: dateToDay(todayUtc), seriesStartDate: series.startDate });
+                const scheduledTasks = tasksForDate(allTasks, chore, todayUtc, seriesQueue(series, today));
                 if (!scheduledTasks.length) return;
 
                 const scheduledIds = new Set(scheduledTasks.map((t) => t.id));

@@ -60,8 +60,8 @@ export const COLUMNS = {
     ],
     task_series: [
         'id', 'name', 'description', 'family_member_id', 'chore_id', 'depends_on_series_id', 'start_date', 'target_end_date', 'planned_end_date',
-        'baseline_day_break_count', 'work_ahead_allowed', 'pull_forward_count', 'break_type', 'break_start_date', 'break_delay_value',
-        'break_delay_unit', 'created_at', 'updated_at',
+        'baseline_day_break_count', 'work_ahead_allowed', 'pull_forward_count', 'pulled_forward_on', 'break_type', 'break_start_date',
+        'break_delay_value', 'break_delay_unit', 'created_at', 'updated_at',
     ],
     tasks: [
         'id', 'task_series_id', 'parent_task_id', 'title', 'notes', 'sort_order', 'indentation_level', 'is_day_break', 'weight', 'specific_time',
@@ -1559,7 +1559,9 @@ function taskSeries(rowsOf, out) {
             planned_end_date: localDay(row.plannedEndDate, out.notes, 'taskSeries.plannedEndDate'),
             baseline_day_break_count: optionalInteger(row.baselineDayBreakCount),
             work_ahead_allowed: row.workAheadAllowed === true,
+            // The old app never put the count back, and kept no day for it, so here it counts for nothing.
             pull_forward_count: Math.max(0, optionalInteger(row.pullForwardCount) ?? 0),
+            pulled_forward_on: null,
             break_type: optionalText(row.breakType),
             break_start_date: localDay(row.breakStartDate, out.notes, 'taskSeries.breakStartDate'),
             break_delay_value: optionalNumber(row.breakDelayValue),

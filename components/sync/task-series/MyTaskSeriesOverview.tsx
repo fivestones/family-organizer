@@ -13,17 +13,15 @@ import { useCurrentMember } from '@/components/sync/session';
 import { cn } from '@/lib/utils';
 import {
     areTodayTasksFinished,
-    canPullForward,
     countCompletedTaskDayBlocks,
     countTaskDayBlocks,
     dayName,
     isActionableTask,
+    isPulledForward,
     isTaskDone,
-    liveProjectedEndDate as computeLiveProjectedEndDate,
-    nextPullableDate as getNextPullableDate,
-    plannedEndDate as computePlannedEndDate,
     pullSeriesForward,
-    scheduleDrift as computeScheduleDrift,
+    seriesQueue,
+    seriesStanding,
     tasksForDate,
     taskStatusLabel as getTaskStatusLabel,
     undoSeriesPullForward,
@@ -32,8 +30,9 @@ import {
     useTaskSeriesWithTasks,
     type Chore,
     type FamilyMember,
+    type NextSitting,
     type ScheduleDrift,
-    type SeriesSchedule,
+    type SeriesStanding,
     type Task,
     type TaskSeries,
 } from '@/lib/data';
@@ -58,12 +57,10 @@ interface EnrichedSeries {
     totalBlocks: number;
     completedBlocks: number;
     blockProgress: number;
-    nextScheduledDate: string | null;
-    drift: ScheduleDrift;
-    schedule: SeriesSchedule | null;
+    standing: SeriesStanding | null;
     pullForwardCount: number;
-    canPull: boolean;
-    nextPullDate: string | null;
+    /** The sitting that may be brought forward, when the series allows it and there is one. */
+    pullable: NextSitting | null;
     todayTasks: Task[];
     todayTasksFinished: boolean;
 }
@@ -71,6 +68,7 @@ interface EnrichedSeries {
 const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemberId }) => {
     const { toast } = useToast();
     const currentUser = useCurrentMember();
+    const isParent = currentUser?.role === 'parent';
     const [filter, setFilter] = useState<SeriesFilter>('active_now');
     const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(null);
     const [undoState, setUndoState] = useState<{ seriesId: string; timeoutId: ReturnType<typeof setTimeout> } | null>(null);
@@ -124,31 +122,10 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                 const completedBlocks = countCompletedTaskDayBlocks(tasks);
                 const blockProgress = totalBlocks > 0 ? (completedBlocks / totalBlocks) * 100 : 0;
 
-                const pullForwardCount = s.pullForwardCount || 0;
-
-                const schedule: SeriesSchedule | null = activity ? { chore: activity, seriesStartDate: s.startDate, today: todayKey } : null;
-
-                const plannedEnd = s.plannedEndDate
-                    ? s.plannedEndDate
-                    : schedule
-                      ? computePlannedEndDate(schedule, totalBlocks)
-                      : null;
-
-                const liveEnd = schedule
-                    ? computeLiveProjectedEndDate(schedule, totalBlocks, completedBlocks, pullForwardCount)
-                    : null;
-
-                const drift = schedule
-                    ? computeScheduleDrift(plannedEnd, liveEnd, schedule)
-                    : { status: 'on_target' as const, days: 0, label: 'On target' };
-
-                const nextScheduledDate = schedule ? getNextPullableDate(schedule, tasks, pullForwardCount) : null;
-
-                const _canPull = canPullForward(s.workAheadAllowed, tasks, pullForwardCount);
-                const nextPullDate = _canPull && schedule ? getNextPullableDate(schedule, tasks, pullForwardCount) : null;
+                const standing = activity ? seriesStanding(s, activity, tasks, todayKey) : null;
 
                 // Get today's tasks for this series
-                const todayTasks = schedule ? tasksForDate(tasks, schedule.chore, today, { today: todayKey, seriesStartDate: schedule.seriesStartDate, pullForwardCount }) : [];
+                const todayTasks = activity ? tasksForDate(tasks, activity, today, seriesQueue(s, todayKey)) : [];
 
                 const todayFinished = areTodayTasksFinished(todayTasks);
 
@@ -174,12 +151,9 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                     totalBlocks,
                     completedBlocks,
                     blockProgress,
-                    nextScheduledDate,
-                    drift,
-                    schedule,
-                    pullForwardCount,
-                    canPull: _canPull,
-                    nextPullDate,
+                    standing,
+                    pullForwardCount: isPulledForward(s, todayKey) ? s.pullForwardCount : 0,
+                    pullable: s.workAheadAllowed ? standing?.next ?? null : null,
                     todayTasks,
                     todayTasksFinished: todayFinished,
                 };
@@ -194,11 +168,9 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
     const filteredSeries = filter === 'all' ? enrichedSeries : enrichedSeries.filter((s) => s.status === filter);
 
     const handlePullForward = async (item: EnrichedSeries) => {
-        if (!item.nextPullDate || !item.schedule) return;
+        if (!item.pullable) return;
 
-        const activity = item.raw.scheduledActivity;
-
-        await pullSeriesForward(item.raw.id, { originalScheduledDate: item.nextPullDate, choreId: activity?.id || null });
+        await pullSeriesForward(item.raw.id, item.pullable, item.raw.scheduledActivity?.id || null);
 
         // Set up undo with timeout
         if (undoState?.timeoutId) clearTimeout(undoState.timeoutId);
@@ -214,7 +186,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
 
         toast({
             title: 'Tasks pulled forward',
-            description: `Pulled forward tasks from ${dayName(item.nextPullDate, 'full')}`,
+            description: `Pulled forward tasks from ${dayName(item.pullable.day, 'full')}`,
         });
     };
 
@@ -232,8 +204,8 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
         toast({ title: 'Pull forward undone' });
     };
 
-    const renderDriftBadge = (drift: ScheduleDrift) => {
-        if (drift.status === 'on_target') {
+    const renderDriftBadge = (drift: ScheduleDrift | undefined) => {
+        if (!drift || drift.status === 'on_target') {
             return <Badge className="bg-emerald-100 text-emerald-800">On target</Badge>;
         }
         if (drift.status === 'ahead') {
@@ -338,7 +310,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                 <h2 className="text-base font-semibold truncate">
                                                     {item.raw.name || 'Untitled series'}
                                                 </h2>
-                                                {renderDriftBadge(item.drift)}
+                                                {renderDriftBadge(item.standing?.drift)}
                                                 {item.pullForwardCount > 0 && (
                                                     <Badge variant="outline" className="text-xs">
                                                         <FastForward className="h-3 w-3 mr-1" />
@@ -350,8 +322,8 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                             {activity && (
                                                 <div className="text-xs text-muted-foreground ml-6">
                                                     {activity.title}
-                                                    {item.nextScheduledDate && (
-                                                        <> &middot; Next: {dayName(item.nextScheduledDate, 'short')}</>
+                                                    {item.standing?.next && (
+                                                        <> &middot; Next: {dayName(item.standing.next.day, 'short')}</>
                                                     )}
                                                 </div>
                                             )}
@@ -376,45 +348,52 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                 {isExpanded && (
                                     <div className="border-t px-4 py-4 space-y-4 bg-muted/30 animate-in fade-in slide-in-from-top-1 duration-150">
                                         {/* Today's tasks finished message + pull forward CTA */}
-                                        {item.todayTasksFinished && item.todayTasks.length > 0 && item.canPull && item.nextPullDate && (
+                                        {item.todayTasksFinished && item.todayTasks.length > 0 && item.pullable && (
                                             <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2">
                                                 <p className="text-sm font-medium text-emerald-800">
                                                     Today&apos;s tasks are finished!
                                                 </p>
+                                                {/* Which sitting comes next is a parent's to say. */}
                                                 <p className="text-sm text-emerald-700">
-                                                    Want to get started on {dayName(item.nextPullDate, 'full')}&apos;s tasks?
+                                                    {isParent
+                                                        ? `Want to get started on ${dayName(item.pullable.day, 'full')}’s tasks?`
+                                                        : `A parent can pull ${dayName(item.pullable.day, 'full')}’s tasks forward to today.`}
                                                 </p>
-                                                <Button
-                                                    size="sm"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handlePullForward(item);
-                                                    }}
-                                                >
-                                                    <FastForward className="h-3 w-3 mr-1.5" />
-                                                    Pull forward
-                                                </Button>
+                                                {isParent && (
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handlePullForward(item);
+                                                        }}
+                                                    >
+                                                        <FastForward className="h-3 w-3 mr-1.5" />
+                                                        Pull forward
+                                                    </Button>
+                                                )}
                                             </div>
                                         )}
 
                                         {/* Pull forward CTA when today has no tasks but series is active */}
-                                        {item.todayTasks.length === 0 && item.canPull && item.nextPullDate && item.status === 'active_now' && (
+                                        {item.todayTasks.length === 0 && item.pullable && item.status === 'active_now' && (
                                             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
                                                 <p className="text-sm text-blue-800">
                                                     No tasks scheduled today. Next tasks are on{' '}
-                                                    {dayName(item.nextPullDate, 'full')}.
+                                                    {dayName(item.pullable.day, 'full')}.
                                                 </p>
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        handlePullForward(item);
-                                                    }}
-                                                >
-                                                    <FastForward className="h-3 w-3 mr-1.5" />
-                                                    Pull forward
-                                                </Button>
+                                                {isParent && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handlePullForward(item);
+                                                        }}
+                                                    >
+                                                        <FastForward className="h-3 w-3 mr-1.5" />
+                                                        Pull forward
+                                                    </Button>
+                                                )}
                                             </div>
                                         )}
 
@@ -462,18 +441,10 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                     {dayName(item.raw.plannedEndDate, 'short')}
                                                 </div>
                                             )}
-                                            {item.schedule && (
+                                            {item.standing && (
                                                 <div>
                                                     <span className="font-medium">Projected finish:</span>{' '}
-                                                    {(() => {
-                                                        const live = computeLiveProjectedEndDate(
-                                                            item.schedule,
-                                                            item.totalBlocks,
-                                                            item.completedBlocks,
-                                                            item.pullForwardCount
-                                                        );
-                                                        return live ? dayName(live, 'short') : 'N/A';
-                                                    })()}
+                                                    {item.standing.projectedEnd ? dayName(item.standing.projectedEnd, 'short') : 'N/A'}
                                                 </div>
                                             )}
                                         </div>

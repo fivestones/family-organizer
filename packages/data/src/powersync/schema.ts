@@ -94,8 +94,8 @@ const grade_types = new Table({
 const task_series = new Table(
     {
         name: text, description: text, family_member_id: text, chore_id: text, depends_on_series_id: text, start_date: text, target_end_date: text,
-        planned_end_date: text, baseline_day_break_count: integer, work_ahead_allowed: integer, pull_forward_count: integer, break_type: text,
-        break_start_date: text, break_delay_value: real, break_delay_unit: text, created_at: text, updated_at: text,
+        planned_end_date: text, baseline_day_break_count: integer, work_ahead_allowed: integer, pull_forward_count: integer, pulled_forward_on: text,
+        break_type: text, break_start_date: text, break_delay_value: real, break_delay_unit: text, created_at: text, updated_at: text,
     },
     { indexes: { chore: ['chore_id'], member: ['family_member_id'] } }
 );

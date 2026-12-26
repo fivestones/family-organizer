@@ -261,7 +261,7 @@ export const POLICY = {
         columns: {
             id: uuid, name: text, description: text, family_member_id: uuid, chore_id: uuid, depends_on_series_id: uuid, start_date: day,
             target_end_date: day, planned_end_date: day, baseline_day_break_count: integer, work_ahead_allowed: boolean, pull_forward_count: integer,
-            break_type: text, break_start_date: day, break_delay_value: number, break_delay_unit: text, created_at: instant, updated_at: instant,
+            pulled_forward_on: day, break_type: text, break_start_date: day, break_delay_value: number, break_delay_unit: text, created_at: instant, updated_at: instant,
         },
         ...parentsWrite,
     },

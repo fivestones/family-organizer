@@ -1,24 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
     areTodayTasksFinished,
-    canPullForward,
     countCompletedTaskDayBlocks,
     countTaskDayBlocks,
-    currentTaskDayBlockIndex,
     deletionImpact,
+    nextSitting,
     plannedEndDate,
+    projectedEndDate,
     scheduleDrift,
+    seriesStanding,
     taskDayBlocks,
     taskHasData,
     taskSchedulePreview,
 } from '@family-organizer/data';
-import { aTask, anUpdate, dayBreak, doneTask } from '@/test/utils/tasks';
+import { aSeries, aTask, anUpdate, dayBreak, doneTask } from '@/test/utils/tasks';
 import { aChore } from '../../utils/chores';
 
 // The same cases the old suite holds for a series against its chore's calendar, and for what deleting a task
 // loses, over the data layer's own tasks.
 
 const daily = (seriesStartDate: string | null = null, today = '2026-03-10') => ({ chore: aChore({ startDate: '2026-01-01', rrule: 'RRULE:FREQ=DAILY' }), seriesStartDate, today });
+
+/** Four sittings of a task each, `a` to `d`, with the days some were done on. */
+const fourSittings = (done: Record<string, string> = {}) =>
+    ['a', 'b', 'c', 'd'].flatMap((id, index) => [
+        ...(index > 0 ? [dayBreak(`before-${id}`, index * 2 - 1)] : []),
+        done[id] ? doneTask(id, index * 2, done[id]) : aTask({ id, sortOrder: index * 2 }),
+    ]);
 
 describe('a series against its chore’s days', () => {
     it('separates the plan from where the rolling queue now puts each task', () => {
@@ -30,7 +38,13 @@ describe('a series against its chore’s days', () => {
         expect(preview.next).toEqual({ plannedDateKey: '2026-04-03', projectedDateKey: '2026-04-04', completedDateKey: null });
     });
 
-    it('counts sittings, ignoring empty ones and headings, and finds the first unfinished', () => {
+    it('puts a sitting pulled forward on today in the editor, and the rest a day sooner', () => {
+        const preview = taskSchedulePreview({ ...daily('2026-03-10'), pulledForward: 1 }, fourSittings({ a: '2026-03-10' }));
+        expect([preview.b, preview.c, preview.d].map((entry) => entry?.projectedDateKey)).toEqual(['2026-03-10', '2026-03-11', '2026-03-12']);
+        expect(preview.d?.plannedDateKey).toBe('2026-03-13');
+    });
+
+    it('counts sittings, ignoring empty ones and headings', () => {
         expect(countTaskDayBlocks([aTask({ id: 'a', sortOrder: 0 }), aTask({ id: 'b', sortOrder: 1 })])).toBe(1);
         expect(countTaskDayBlocks([])).toBe(0);
         expect(countTaskDayBlocks([dayBreak('x', 0), dayBreak('y', 1)])).toBe(0);
@@ -40,16 +54,74 @@ describe('a series against its chore’s days', () => {
 
         const tasks = [doneTask('a', 0, '2026-01-01'), dayBreak('b', 1), aTask({ id: 'c', sortOrder: 2 }), doneTask('d', 3, '2026-01-02')];
         expect(countCompletedTaskDayBlocks(tasks)).toBe(1);
-        expect(currentTaskDayBlockIndex(tasks)).toBe(1);
-        expect(currentTaskDayBlockIndex([doneTask('a', 0, '2026-01-01')])).toBe(1);
     });
 
-    it('lets another sitting be brought forward only when the series allows it and one is left', () => {
-        const tasks = [aTask({ id: 'a', sortOrder: 0 }), dayBreak('b', 1), aTask({ id: 'c', sortOrder: 2 }), dayBreak('d', 3), aTask({ id: 'e', sortOrder: 4 })];
-        expect(canPullForward(false, tasks, 0)).toBe(false);
-        expect(canPullForward(true, tasks, 0)).toBe(true);
-        expect(canPullForward(true, tasks, 1)).toBe(true);
-        expect(canPullForward(true, tasks, 2)).toBe(false);
+    it('finds the next sitting to bring forward, down to the last', () => {
+        const next = (done: Record<string, string>, more: { pulledForward?: number; today?: string } = {}) => nextSitting({ ...daily(null, more.today), pulledForward: more.pulledForward }, fourSittings(done));
+        expect(next({})).toEqual({ day: '2026-03-11', place: 1 });
+        // Done or not, today's own makes no difference to when the next is due.
+        expect(next({ a: '2026-03-10' })).toEqual({ day: '2026-03-11', place: 1 });
+        expect(next({ a: '2026-03-10' }, { pulledForward: 1 })).toEqual({ day: '2026-03-11', place: 2 });
+        expect(next({ a: '2026-03-10', b: '2026-03-10' }, { pulledForward: 1 })).toEqual({ day: '2026-03-11', place: 2 });
+        expect(next({ a: '2026-03-10', b: '2026-03-10', c: '2026-03-10' }, { pulledForward: 2 })).toEqual({ day: '2026-03-11', place: 3 });
+        expect(next({ a: '2026-03-10', b: '2026-03-10', c: '2026-03-10' }, { pulledForward: 3 })).toBeNull();
+        // One done out of turn is passed over.
+        expect(next({ a: '2026-03-10', b: '2026-03-10' })).toEqual({ day: '2026-03-11', place: 2 });
+        // The last sitting but one is today's, two days on.
+        expect(next({ a: '2026-03-10', b: '2026-03-11', c: '2026-03-12' }, { today: '2026-03-12' })).toEqual({ day: '2026-03-13', place: 1 });
+        expect(nextSitting({ chore: aChore({ startDate: '2026-03-10', rrule: null }), today: '2026-03-10' }, fourSittings())).toBeNull();
+    });
+
+    it('says when the next sitting is due on the chore’s own days, and before the series starts', () => {
+        const mondaysAndThursdays = { chore: aChore({ startDate: '2026-03-02', rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' }), today: '2026-03-10' };
+        expect(nextSitting(mondaysAndThursdays, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 1 });
+        expect(nextSitting({ ...mondaysAndThursdays, pulledForward: 1 }, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 2 });
+        expect(nextSitting(daily('2026-03-20'), fourSittings())).toEqual({ day: '2026-03-20', place: 0 });
+    });
+
+    it('projects the end from what is left, and brings it closer as sittings are pulled forward and done', () => {
+        const end = (done: Record<string, string>, more: { pulledForward?: number; today?: string } = {}) => projectedEndDate({ ...daily(null, more.today), pulledForward: more.pulledForward }, fourSittings(done));
+        expect(end({})).toBe('2026-03-13');
+        expect(end({ a: '2026-03-10' })).toBe('2026-03-13');
+        // On time, the end stays where it was.
+        expect(end({ a: '2026-03-10' }, { today: '2026-03-11' })).toBe('2026-03-13');
+        expect(end({ a: '2026-03-10', b: '2026-03-11', c: '2026-03-12' }, { today: '2026-03-12' })).toBe('2026-03-13');
+        expect(end({ a: '2026-03-10' }, { pulledForward: 1 })).toBe('2026-03-12');
+        expect(end({ a: '2026-03-10', b: '2026-03-10' }, { today: '2026-03-11' })).toBe('2026-03-12');
+        expect(end({ a: '2026-03-10', b: '2026-03-10', c: '2026-03-10' }, { pulledForward: 3 })).toBe('2026-03-10');
+        // A day missed.
+        expect(end({}, { today: '2026-03-11' })).toBe('2026-03-14');
+        expect(end({ a: '2026-03-10', b: '2026-03-10', c: '2026-03-10', d: '2026-03-10' })).toBeNull();
+        expect(projectedEndDate(daily(), [])).toBeNull();
+    });
+
+    it('counts a sitting that is stuck as still to be done, and one handed in as over', () => {
+        const [a, ...rest] = fourSittings();
+        expect(projectedEndDate(daily(), [{ ...a!, workflowState: 'blocked' }, ...rest])).toBe('2026-03-13');
+        expect(projectedEndDate(daily(), [{ ...a!, workflowState: 'needs_review' }, ...rest])).toBe('2026-03-12');
+        expect(projectedEndDate(daily(), [{ ...a!, workflowState: 'blocked' }])).toBe('2026-03-10');
+        expect(projectedEndDate(daily(), [{ ...a!, workflowState: 'needs_review' }])).toBe('2026-03-10');
+    });
+
+    it('has no end when the chore stops before the sittings do', () => {
+        const chore = aChore({ startDate: '2026-03-01', rrule: 'FREQ=DAILY;UNTIL=20260311T000000Z' });
+        expect(projectedEndDate({ chore, today: '2026-03-10' }, fourSittings())).toBeNull();
+        expect(projectedEndDate({ chore, today: '2026-03-10' }, fourSittings({ a: '2026-03-09', b: '2026-03-09' }))).toBe('2026-03-11');
+    });
+
+    it('is on target on every day it keeps to the plan, and ahead by the days pulled forward', () => {
+        const { chore } = daily();
+        const label = (series: Partial<ReturnType<typeof aSeries>>, done: Record<string, string>, today: string) => seriesStanding(aSeries({ id: 's', ...series }), chore, fourSittings(done), today).drift.label;
+        const planned = { plannedEndDate: '2026-03-13' };
+        expect(label(planned, {}, '2026-03-10')).toBe('On target');
+        expect(label(planned, { a: '2026-03-10' }, '2026-03-11')).toBe('On target');
+        expect(label(planned, { a: '2026-03-10', b: '2026-03-11', c: '2026-03-12' }, '2026-03-12')).toBe('On target');
+        expect(label({ ...planned, pullForwardCount: 1, pulledForwardOn: '2026-03-10' }, { a: '2026-03-10', b: '2026-03-10' }, '2026-03-10')).toBe('1 day ahead');
+        expect(label({ ...planned, pullForwardCount: 1, pulledForwardOn: '2026-03-10' }, { a: '2026-03-10', b: '2026-03-10' }, '2026-03-11')).toBe('1 day ahead');
+        expect(label(planned, { a: '2026-03-10' }, '2026-03-12')).toBe('1 day behind');
+        // With no plan stored, its start day is what it is held to; with neither, nothing is.
+        expect(label({ startDate: '2026-03-10' }, { a: '2026-03-10' }, '2026-03-12')).toBe('1 day behind');
+        expect(label({}, { a: '2026-03-10' }, '2026-03-12')).toBe('On target');
     });
 
     it('counts today as finished when nothing showing is still waiting', () => {

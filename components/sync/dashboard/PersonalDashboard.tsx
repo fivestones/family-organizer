@@ -20,6 +20,8 @@ import {
     hasScheduledChildren,
     isDay,
     isDone,
+    isPulledForward,
+    seriesQueue,
     tasksForDate,
     comingUp,
     useCalendar,
@@ -577,18 +579,19 @@ export default function PersonalDashboard() {
         if (!activeMemberId) return [] as TaskGroup[];
 
         return board.chores.reduce<TaskGroup[]>((result, chore) => {
-            const assignedIds = new Set(assigneesOn(chore, selectedDateUtc));
-            if (!assignedIds.has(activeMemberId)) return result;
+            const isTheirTurn = assigneesOn(chore, selectedDateUtc).includes(activeMemberId);
 
             seriesQuery.data.filter((entry) => entry.series.choreId === chore.id).forEach(({ series, tasks }) => {
                 const ownerId = series.familyMemberId;
-                if (ownerId && !assignedIds.has(ownerId)) return;
                 if (ownerId && ownerId !== activeMemberId) return;
+                // A sitting pulled forward to today shows whether or not the chore is due.
+                const isPulledToDay = Boolean(ownerId) && selectedDateKey === todayKey && isPulledForward(series, todayKey);
+                if (!isTheirTurn && !isPulledToDay) return;
 
                 const allTasks = [...tasks].sort((left, right) => left.sortOrder - right.sortOrder);
                 if (allTasks.length === 0) return;
 
-                const scheduledTasks = tasksForDate(allTasks, chore, selectedDateUtc, { today: todayKey, seriesStartDate: series.startDate });
+                const scheduledTasks = tasksForDate(allTasks, chore, selectedDateUtc, seriesQueue(series, todayKey));
 
                 if (scheduledTasks.length === 0) return;
 

@@ -74,6 +74,7 @@ export function aSeries(overrides: Partial<TaskSeries> & Pick<TaskSeries, 'id'>)
         baselineDayBreakCount: null,
         workAheadAllowed: false,
         pullForwardCount: 0,
+        pulledForwardOn: null,
         breakType: null,
         breakStartDate: null,
         breakDelayValue: null,

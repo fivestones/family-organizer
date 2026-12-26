@@ -64,6 +64,7 @@ import {
     isDay,
     isDone,
     isHiddenFromDayList,
+    isPulledForward,
     mainFirst,
     markRoutineMarker,
     memberPeriods,
@@ -571,9 +572,9 @@ function ChoresTracker({
             }
 
             // In tasks mode, also include chores with active pull-forwards for the selected member
-            if (pageMode === 'tasks') {
+            if (pageMode === 'tasks' && selectedDateKey === todayDateKey) {
                 const hasActivePullForward = choreSeries.some(({ series }) => {
-                    if ((series.pullForwardCount || 0) <= 0) return false;
+                    if (!isPulledForward(series, todayDateKey)) return false;
                     return selectedMember === 'All' || series.familyMemberId === selectedMember;
                 });
                 if (hasActivePullForward) return true;
@@ -596,7 +597,7 @@ function ChoresTracker({
             completions,
             schedule: scheduleSettings,
         }).map((entry) => entry.chore);
-    }, [chores, completions, inRoutines, pageMode, routineMarkerStatuses, scheduleSettings, selectedDate, selectedMember, seriesForChore]);
+    }, [chores, completions, inRoutines, pageMode, routineMarkerStatuses, scheduleSettings, selectedDate, selectedDateKey, selectedMember, seriesForChore, todayDateKey]);
 
     // One collapsed row per routine with steps due in view, carrying its own XP so
     // the totals still visibly add up when its steps are folded away.

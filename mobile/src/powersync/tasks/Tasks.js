@@ -103,8 +103,8 @@ export function Tasks() {
   async function pullForward(item) {
     setIsPulling(true);
     try {
-      await pullSeriesForward(item.series.id, { originalScheduledDate: item.nextPullDate, choreId: item.chore?.id || null });
-      setPulled({ seriesId: item.series.id, name: item.series.name || 'Untitled series', day: item.nextPullDate });
+      await pullSeriesForward(item.series.id, item.pullable, item.chore?.id || null);
+      setPulled({ seriesId: item.series.id, name: item.series.name || 'Untitled series', day: item.pullable.day });
     } catch (problem) {
       Alert.alert('Unable to pull tasks forward', problem?.message || 'Please try again.');
     } finally {
@@ -188,7 +188,7 @@ export function Tasks() {
             <Text style={styles.seriesTitle}>{series.name || 'Untitled series'}</Text>
             <Text style={styles.cardBody}>
               {item.chore?.title || 'Task series'}
-              {item.nextPullDate ? ` • Next ${dayName(item.nextPullDate, 'short', { today })}` : ''}
+              {item.pullable ? ` • Next ${dayName(item.pullable.day, 'short', { today })}` : ''}
             </Text>
           </View>
           {drift}

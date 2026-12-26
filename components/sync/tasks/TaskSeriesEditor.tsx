@@ -49,6 +49,7 @@ import {
     saveTaskSeries,
     taskHasData,
     taskHistoryEntries,
+    seriesQueue,
     taskSchedulePreview,
     updateTaskDetails,
     useChores,
@@ -797,10 +798,20 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
 
                 if (useRRule && chore) {
                     const schedulerTasks = schedulerTasksFromDocument(json, seriesTasksRef.current);
+                    const series = seriesDataRef.current;
                     const previewByTaskId = taskSchedulePreview(
-                        { chore, seriesStartDate: startDate ? format(startDate, 'yyyy-MM-dd') : null, today },
-                        schedulerTasks,
-                        Number(seriesDataRef.current?.pullForwardCount || 0)
+                        {
+                            chore,
+                            ...seriesQueue(
+                                {
+                                    startDate: startDate ? format(startDate, 'yyyy-MM-dd') : null,
+                                    pullForwardCount: series?.pullForwardCount ?? 0,
+                                    pulledForwardOn: series?.pulledForwardOn ?? null,
+                                },
+                                today
+                            ),
+                        },
+                        schedulerTasks
                     );
                     let lastDisplayedPreview = '';
 

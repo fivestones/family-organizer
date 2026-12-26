@@ -249,6 +249,7 @@ export interface TaskSeriesTable {
     baseline_day_break_count: number | null;
     work_ahead_allowed: Generated<boolean>;
     pull_forward_count: Generated<number>;
+    pulled_forward_on: Day | null;
     break_type: string | null;
     break_start_date: Day | null;
     break_delay_value: number | null;
@@ -1088,7 +1089,7 @@ export const DATABASE_COLUMNS = {
     task_series: {
         id: true, name: true, description: true, family_member_id: true, chore_id: true, depends_on_series_id: true, start_date: true,
         target_end_date: true, planned_end_date: true, baseline_day_break_count: true, work_ahead_allowed: true, pull_forward_count: true,
-        break_type: true, break_start_date: true, break_delay_value: true, break_delay_unit: true, created_at: true, updated_at: true,
+        pulled_forward_on: true, break_type: true, break_start_date: true, break_delay_value: true, break_delay_unit: true, created_at: true, updated_at: true,
     },
     tasks: {
         id: true, task_series_id: true, parent_task_id: true, title: true, notes: true, sort_order: true, indentation_level: true, is_day_break: true,

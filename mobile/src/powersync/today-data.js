@@ -7,9 +7,11 @@ import {
   dayToDate,
   hasFeedbackContent,
   hasVisibleTaskSeriesContent,
+  isPulledForward,
   isTaskDone,
   mainFirst,
   momentName,
+  seriesQueue,
   tasksForDate,
   topLevelUpdates,
   updateTime,
@@ -45,14 +47,16 @@ export function taskCards(chores, allSeries, day, memberId, today) {
   const date = dayToDate(day);
   const found = { cards: [], feedback: 0, feedbackSeriesId: null };
   for (const chore of [...chores].sort((left, right) => byTitle({ chore: left }, { chore: right }))) {
-    if (!assigneesOn(chore, date).includes(memberId)) continue;
-    const theirs = allSeries.filter(({ series }) => series.choreId === chore.id && (!series.familyMemberId || series.familyMemberId === memberId));
+    const isTheirTurn = assigneesOn(chore, date).includes(memberId);
+    // A sitting pulled forward to today shows whether or not the chore is due.
+    const isPulledToDay = (series) => day === today && series.familyMemberId === memberId && isPulledForward(series, today);
+    const theirs = allSeries.filter(({ series }) => series.choreId === chore.id && (isTheirTurn ? !series.familyMemberId || series.familyMemberId === memberId : isPulledToDay(series)));
     for (const { series, tasks } of theirs.sort((left, right) => left.series.name.localeCompare(right.series.name))) {
       const answered = tasks.filter(hasNewFeedback).length;
       found.feedback += answered;
       if (answered) found.feedbackSeriesId ??= series.id;
 
-      const scheduled = tasksForDate(tasks, chore, date, { today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount });
+      const scheduled = tasksForDate(tasks, chore, date, seriesQueue(series, today));
       if (!hasVisibleTaskSeriesContent(scheduled, tasks)) continue;
       const tasksById = new Map(tasks.map((task) => [task.id, task]));
       const headed = new Set();

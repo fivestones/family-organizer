@@ -56,6 +56,7 @@ function toSeries(row: SeriesRow): TaskSeries {
         baselineDayBreakCount: row.baseline_day_break_count,
         workAheadAllowed: flag(row.work_ahead_allowed),
         pullForwardCount: row.pull_forward_count ?? 0,
+        pulledForwardOn: row.pulled_forward_on,
         breakType: row.break_type,
         breakStartDate: row.break_start_date,
         breakDelayValue: row.break_delay_value,

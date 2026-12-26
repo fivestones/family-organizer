@@ -24,6 +24,7 @@ import {
     isActionableTask,
     isDone,
     isDoneBy,
+    isPulledForward,
     isSeriesActiveForDate,
     isTaskDone,
     memberPeriods,
@@ -32,6 +33,7 @@ import {
     readChoreRemovalImpact,
     sortForDay,
     taskSeriesProgress,
+    seriesQueue,
     tasksForDate,
     tasksMissingRequiredResponses,
     updateTaskProgress,
@@ -304,7 +306,6 @@ function ChoreList({
     // The family's today, from the board, which reads it by the household's day boundary and time zone.
     const today = todayDateKey || familyDay(new Date(), scheduleSettings);
     const localToday = new Date(`${today}T00:00:00Z`);
-    const queueOf = (series: { startDate: string | null; pullForwardCount: number }) => ({ today, seriesStartDate: series.startDate, pullForwardCount: series.pullForwardCount });
     const isToday = isSameDay(safeSelectedDate, localToday);
     const isPastDate = safeSelectedDate.getTime() < localToday.getTime();
     const canBackfillTaskProgress = isPastDate && canEditChores;
@@ -338,7 +339,7 @@ function ChoreList({
     const isSeriesPulledForwardToday = (chore: Chore, series: TaskSeries) =>
         pageMode === 'tasks' &&
         selectedDateIsToday &&
-        (series?.pullForwardCount || 0) > 0 &&
+        isPulledForward(series, today) &&
         !shouldShowChore(chore);
 
     const filteredChores = chores.filter((chore) => {
@@ -825,7 +826,7 @@ function ChoreList({
 
                         if (targetSeries) {
                             allTasks = targetSeries.tasks;
-                            visibleTasks = tasksForDate(allTasks, chore, safeSelectedDate, queueOf(targetSeries.series));
+                            visibleTasks = tasksForDate(allTasks, chore, safeSelectedDate, seriesQueue(targetSeries.series, today));
                         }
 
                         const taskSeriesProgressValue = taskSeriesProgress(visibleTasks, allTasks);
@@ -947,7 +948,7 @@ function ChoreList({
                         }
 
                         // 3. Time Activity Check
-                        const isActive = isSeriesActiveForDate(tasks, chore, safeSelectedDate, queueOf(series));
+                        const isActive = isSeriesActiveForDate(tasks, chore, safeSelectedDate, seriesQueue(series, today));
 
                         if (isActive) {
                             return (
@@ -1004,7 +1005,7 @@ function ChoreList({
                         return null;
                     }
 
-                    const tasks = tasksForDate(allTasks, chore, safeSelectedDate, queueOf(series));
+                    const tasks = tasksForDate(allTasks, chore, safeSelectedDate, seriesQueue(series, today));
                     const hasVisibleContent = hasVisibleTaskSeriesContent(tasks, allTasks);
                     const isUpForGrabsDisabled = chore.isUpForGrabs && upForGrabsCompletedByOther && ownerId && ownerId !== completerIdActual;
 
@@ -1129,7 +1130,7 @@ function ChoreList({
                                     </div>
                                 )}
 
-                                {(series.pullForwardCount || 0) > 0 && !shouldShowChore(chore) && (
+                                {isPulledForward(series, today) && !shouldShowChore(chore) && (
                                     <div className="mb-2 flex items-center gap-1.5 rounded bg-blue-50 border border-blue-200 px-2 py-1 text-xs text-blue-700">
                                         <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
                                         Pulled forward

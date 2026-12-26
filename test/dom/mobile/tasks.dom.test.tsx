@@ -217,7 +217,10 @@ describe('the Tasks tab on the phone', () => {
         await open(Tasks, dana, { memberId: ELI }, finishToday);
         await press(await screen.findByTestId(`tasks-tab-pull-${READING}`));
         expect(await screen.findByText(/^Reading: the tasks for .+ were pulled forward\.$/)).toBeInTheDocument();
-        expect(await device.rows(`SELECT pull_forward_count FROM task_series WHERE id = '${READING}'`)).toEqual([{ pull_forward_count: 1 }]);
+        expect(await device.rows(`SELECT pull_forward_count, pulled_forward_on FROM task_series WHERE id = '${READING}'`)).toEqual([{ pull_forward_count: 1, pulled_forward_on: TODAY }]);
+        // Tomorrow's sitting is today's now, and with it to do there is nothing more to pull.
+        expect(await screen.findByTestId(`tasks-task-${PAGE_THREE}`)).toBeInTheDocument();
+        expect(screen.queryByTestId(`tasks-tab-pull-${READING}`)).toBeNull();
         await press(screen.getByTestId('tasks-tab-undo-pull'));
         await waitFor(() => expect(screen.queryByTestId('tasks-tab-undo-pull')).toBeNull());
         expect(await device.rows(`SELECT pull_forward_count FROM task_series WHERE id = '${READING}'`)).toEqual([{ pull_forward_count: 0 }]);
@@ -351,7 +354,8 @@ describe('the page for one task', () => {
     it('lets a parent answer a response with a grade, and keeps the response where it was', async () => {
         await open(TaskPage, dana, { ...asked, review: '1' });
         await write(await screen.findByLabelText('Feedback'), 'Lovely');
-        await press(button('Add grade'));
+        // Once the family's grades have been read.
+        await press(await screen.findByRole('button', { name: 'Add grade' }));
         await write(screen.getByLabelText('Grade'), 'five');
         expect(screen.getByText('A grade is a number.')).toBeInTheDocument();
         await write(screen.getByLabelText('Grade'), '5');

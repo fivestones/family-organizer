@@ -126,12 +126,12 @@ describe('a series’ schedule', () => {
     it('brings a sitting forward and takes it back, and catches its planned end up', async () => {
         const device = await home.deviceFor(parent, { now: NOW });
         await saveTaskSeries(SERIES, details({ workAheadAllowed: true }), [task(1, 'One'), pause(2), task(3, 'Two')], { recordHistory: false });
-        await pullSeriesForward(SERIES, { originalScheduledDate: '2026-03-11', choreId: DISHES });
-        await pullSeriesForward(SERIES, { originalScheduledDate: '2026-03-12', choreId: DISHES });
+        await pullSeriesForward(SERIES, { day: '2026-03-11', place: 1 }, DISHES);
+        await pullSeriesForward(SERIES, { day: '2026-03-11', place: 2 }, DISHES);
         await undoSeriesPullForward(SERIES);
         await catchUpSeriesSchedule(SERIES, { newPlannedEndDate: '2026-03-20', currentDayBreakCount: 2, choreId: DISHES });
         expect(await home.sync(device)).toEqual([{ ok: true }, { ok: true }, { ok: true }, { ok: true }, { ok: true }]);
-        expect(await onServer(`SELECT pull_forward_count, planned_end_date, baseline_day_break_count FROM task_series`)).toEqual([{ pull_forward_count: 1, planned_end_date: '2026-03-20', baseline_day_break_count: 2 }]);
+        expect(await onServer(`SELECT pull_forward_count, pulled_forward_on, planned_end_date, baseline_day_break_count FROM task_series`)).toEqual([{ pull_forward_count: 1, pulled_forward_on: '2026-03-10', planned_end_date: '2026-03-20', baseline_day_break_count: 2 }]);
         expect((await onServer(`SELECT action_type FROM history_events ORDER BY occurred_at, action_type`)).map((row) => row.action_type)).toEqual([
             'task_series_catch_up',
             'task_series_pull_forward',

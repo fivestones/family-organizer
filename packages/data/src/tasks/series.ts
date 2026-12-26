@@ -9,7 +9,7 @@ import { deleteRow, insertRow, updateRow } from '../powersync/rows';
 import { all, first, sqlFor, type Writer } from '../powersync/sql';
 import type { Device } from '../powersync/device';
 import { isTaskActiveState, isTaskWorkflowState } from './progress';
-import { countTaskDayBlocks, plannedEndDate } from './schedule';
+import { countTaskDayBlocks, plannedEndDate, type NextSitting } from './schedule';
 import type { TaskFileInput } from './mutations';
 import type { Task, TaskResponseFieldType } from './types';
 
@@ -98,7 +98,7 @@ export async function saveTaskSeries(seriesId: string, input: TaskSeriesDetails,
         };
         let metadataChanged = false;
         if (!series) {
-            await insertRow(device, writer, 'task_series', { id: seriesId, ...metadata, pull_forward_count: 0, created_at: at, updated_at: at });
+            await insertRow(device, writer, 'task_series', { id: seriesId, ...metadata, pull_forward_count: 0, pulled_forward_on: null, created_at: at, updated_at: at });
         } else {
             const changed = (await updateRow(device, writer, 'task_series', seriesId, metadata)) ?? [];
             metadataChanged = changed.length > 0;
@@ -318,22 +318,21 @@ export async function removeResponseField(fieldId: string): Promise<void> {
     });
 }
 
-/** Brings the next sitting of a series forward to be done now, with its entry in the history. */
-export async function pullSeriesForward(seriesId: string, input: { originalScheduledDate: Day; choreId: string | null }): Promise<string> {
-    if (typeof seriesId !== 'string' || !seriesId || !DAY.test(input?.originalScheduledDate ?? '')) throw new TypeError('Pulling forward needs the series and the day it was due.');
+/** Brings a series' next sitting (`nextSitting`) forward to the family's today, with its entry in the history. */
+export async function pullSeriesForward(seriesId: string, next: NextSitting, choreId: string | null): Promise<string> {
+    if (typeof seriesId !== 'string' || !seriesId || !DAY.test(next?.day ?? '') || !(next.place > 0)) throw new TypeError('Pulling forward needs the series and its next sitting.');
     const device = currentDevice();
     return mutate(device, 'pullSeriesForward', async (writer) => {
-        const series = await first(writer, sqlFor.selectFrom('task_series').select('pull_forward_count').where('id', '=', seriesId));
-        if (!series) throw new Error('That task series no longer exists.');
-        const count = (series.pull_forward_count ?? 0) + 1;
-        await updateRow(device, writer, 'task_series', seriesId, { pull_forward_count: count, updated_at: device.now().toISOString() });
+        const now = device.now();
+        const changed = await updateRow(device, writer, 'task_series', seriesId, { pull_forward_count: next.place, pulled_forward_on: await familyDayAt(writer, now), updated_at: now.toISOString() });
+        if (changed === null) throw new Error('That task series no longer exists.');
         return recordHistory(device, writer, {
             domain: 'tasks',
             actionType: 'task_series_pull_forward',
-            summary: `Pulled forward tasks from ${input.originalScheduledDate}`,
+            summary: `Pulled forward tasks from ${next.day}`,
             taskSeriesId: seriesId,
-            choreId: input.choreId,
-            metadata: { originalScheduledDate: input.originalScheduledDate, pullForwardCount: count },
+            choreId,
+            metadata: { originalScheduledDate: next.day, pullForwardCount: next.place },
         });
     });
 }
@@ -408,6 +407,7 @@ export async function duplicateTaskSeries(seriesId: string): Promise<string> {
             baseline_day_break_count: null,
             work_ahead_allowed: source.work_ahead_allowed === 1,
             pull_forward_count: 0,
+            pulled_forward_on: null,
             break_type: source.break_type,
             break_start_date: source.break_start_date,
             break_delay_value: source.break_delay_value,

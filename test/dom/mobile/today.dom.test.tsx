@@ -38,7 +38,7 @@ const YESTERDAY = '2027-03-09';
 const at = (day: string, time: string) => new Date(`${day}T${time}`).toISOString();
 
 let device: TestDevice;
-async function open(principal: Principal) {
+async function open(principal: Principal, prepare?: () => Promise<void>) {
     device = await openScreenDevice(principal, { now: `${TODAY}T12:00:00` });
     const created_at = '2027-03-01T00:00:00.000Z';
     await device.receive('settings', [{ id: 'householdTimeZone', value: JSON.stringify(Intl.DateTimeFormat().resolvedOptions().timeZone) }, { id: 'mainCurrency', value: '"USD"' }]);
@@ -98,6 +98,7 @@ async function open(principal: Principal) {
     await device.receive('allowance_envelopes', [[71, ELI], [72, ELI], [73, FAY]].map(([n, member]) => ({ id: uuid(n as number), family_member_id: member, name: `Envelope ${n}` })));
     await device.receive('envelope_balances', [[71, 'USD', 5], [71, 'STARS', 3], [72, 'USD', 7.5], [73, 'USD', 100]].map(([n, currency, amount]) => ({ id: `${uuid(n as number)}.${currency}`, envelope_id: uuid(n as number), currency, amount })));
 
+    await prepare?.();
     render(<Phone manager={phoneSession(device, principal)}><Today /></Phone>);
     await screen.findByText(/left/, { selector: '[data-testid="today-chores"] *' });
     await waitFor(() => expect(within(screen.getByTestId('today-calendar')).queryByText('Loading…')).toBeNull());
@@ -133,6 +134,18 @@ describe('the Today tab on the phone', () => {
         expect(await screen.findByText('$12.50 · 3 stars')).toBeInTheDocument();
         // By title.
         expect(card('chores').getAllByRole('button', { name: /^Complete/ }).map((row) => row.getAttribute('aria-label'))).toEqual(['Complete Dishes', 'Complete Laundry']);
+    });
+
+    it('shows a sitting pulled forward to today, though the chore is not due', async () => {
+        // The tenth is a Wednesday.
+        const mondays = async () => {
+            await device.receive('chore_versions', [{ id: `${DISHES}.2027-03-02`, chore_id: DISHES, effective_from: '2027-03-02', rrule: 'FREQ=WEEKLY;BYDAY=MO', start_date: '2027-03-02', is_ended: 0, assignee_ids: JSON.stringify([ELI]), rotation_type: 'none', is_joint: 0, is_up_for_grabs: 0, reward_type: 'weight', weight: 2, changed_at: '2027-03-02T00:00:00.000Z' }]);
+            for (const id of [CHAPTER, PAGE_ONE, PAGE_TWO]) await device.receive('tasks', [{ id, task_series_id: READING, title: id, sort_order: 0, is_day_break: 0, workflow_state: 'done', completed_on: TODAY, created_at: '2027-03-01T00:00:00.000Z' }]);
+        };
+        await open(eli, mondays);
+        expect(card('tasks').queryByText('Reading')).toBeNull();
+        await act(async () => void (await device.receive('task_series', [{ id: READING, name: 'Reading', chore_id: DISHES, family_member_id: ELI, pull_forward_count: 1, pulled_forward_on: TODAY, created_at: '2027-03-01T00:00:00.000Z' }])));
+        expect(await card('tasks').findByText('Page three')).toBeInTheDocument();
     });
 
     it('shows the tasks of the next sitting under their heading, and not a series that is finished', async () => {

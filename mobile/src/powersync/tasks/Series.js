@@ -102,7 +102,7 @@ export function Series() {
     }
   }
   const pullForward = () => pull(async () => {
-    await pullSeriesForward(series.id, { originalScheduledDate: item.nextPullDate, choreId: chore?.id || null });
+    await pullSeriesForward(series.id, item.pullable, chore?.id || null);
     setPulledSeriesId(series.id);
   });
   const undoPull = () => pull(async () => {
@@ -180,7 +180,7 @@ export function Series() {
         <Text style={styles.body}>{[ownerName, chore?.title, shortDay(day)].filter(Boolean).join(' • ')}</Text>
         <View style={styles.line}>
           <Pill label={drift.label} tone={driftTone(drift)} />
-          {item.nextPullDate ? <Text style={styles.body}>Next {shortDay(item.nextPullDate)}</Text> : null}
+          {item.pullable ? <Text style={styles.body}>Next {shortDay(item.pullable.day)}</Text> : null}
         </View>
         <View style={styles.track}>
           <View style={[styles.fill, { width: `${Math.max(8, (item.completedBlocks / Math.max(item.totalBlocks, 1)) * 100)}%` }]} />
@@ -188,7 +188,7 @@ export function Series() {
         <Text style={styles.body}>
           Days {item.completedBlocks}/{item.totalBlocks}
           {item.plannedEnd ? ` • Planned ${shortDay(item.plannedEnd)}` : ''}
-          {item.liveEnd ? ` • Projected ${shortDay(item.liveEnd)}` : ''}
+          {item.projectedEnd ? ` • Projected ${shortDay(item.projectedEnd)}` : ''}
         </Text>
       </View>
       <View style={styles.card}>

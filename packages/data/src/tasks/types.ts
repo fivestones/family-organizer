@@ -32,8 +32,9 @@ export interface TaskSeries {
     plannedEndDate: Day | null;
     baselineDayBreakCount: number | null;
     workAheadAllowed: boolean;
-    /** How many days' tasks have been brought forward to be done early. */
+    /** How many sittings on from the day's own have been brought forward, and the family's day that was for: on any other it counts for nothing. */
     pullForwardCount: number;
+    pulledForwardOn: Day | null;
     breakType: string | null;
     breakStartDate: Day | null;
     breakDelayValue: number | null;
