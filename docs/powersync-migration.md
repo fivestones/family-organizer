@@ -30,6 +30,21 @@ Record each completed phase here, newest first, in the prose style the audits us
   **Not seen or tried.** Nobody has looked at the Settings list, the bars or the phone's part on a real device. The journal has run on InstantDB's client with no connection, and not against InstantDB itself. That is for the rehearsal.
 
   **Limits.** InstantDB does not know the household's devices, so until the move a removed device is stopped by the app, which shuts it out and ends its login, and not by InstantDB. Removing a device does not erase the copy of the family's data it already holds. Until the shared cookie ends, someone who deletes a removed browser's own cookies one by one could come back in with it. A device activated after this version needs activating again if the app goes back to an older one, or if the list of devices is lost.
+- **2026-12-26 — Phase 7, the phone's Calendar after David's first look.** He tried the round below on the iPhone and said that overall it works well. These are his changes to it.
+
+  **The month is two calendars at once.** Neither is the main one, so the weeks run on with [no break or label between months](../mobile/src/powersync/calendar/MonthView.js). The month being looked at in each calendar is named at the top, in a color its days have too: one color for the Gregorian month, one for the Bikram Samvat month, and a third where they overlap. The month being looked at is the one with the most days in sight, found for each calendar by itself. Both dates on a day are the same size.
+
+  **Without end.** [The weeks](../mobile/src/powersync/calendar/Weeks.js) go from 1900 to 2200, in place of two years back and three ahead. The converter knows Bikram Samvat from 1943 to April 13, 2034. Later days have only their Gregorian date, and the month view says so. Before 1943 it gives wrong dates without saying so, and the phone no longer shows those.
+
+  **Filters and settings leave the calendar in use.** [Both sheets](../mobile/src/powersync/calendar/PullSheet.js) are over the calendar and not in place of it. Their handle is pulled up for more, down for less, and to the bottom to put them away.
+
+  **A login comes back to where someone was.** It mounts the app afresh, and the phone's pages have no address to go back to, so it always landed on Today. [The place is now kept](../mobile/src/powersync/StayPut.js) through a login for every page. The Calendar also keeps its day, its scrolling and its search, and goes on to the new event if one was asked for. Logging out still starts from Today.
+
+  **Events.** The form has whom an event is for, with everyone when nobody is chosen, as on the web. While an event is dragged, the days or the time it would land on are marked, and what is carried says when that is.
+
+  **Checked.** Component tests with React Native stood in for, and the login against React Navigation's own code. That found one fault before it reached a phone: the second login in a row would have crashed the app. Laying out the weeks was timed on the phone's JavaScript engine, on the Mac. Nobody has seen any of it on a device.
+
+  **Not built.** Views for a phone on its side, and typing an event in plain words. David asked to hear how each would work first.
 - **2026-12-26 — Phase 7, the phone's Calendar, and pulling a sitting forward put right.** David asked for the two together and looks at both later.
 
   **Pull Forward.** The count of sittings pulled forward was never put back, so the day after one was done the next was passed over. It now goes with the day it was for ([migration 0031](../db/migrations/0031_pulled_forward_on.sql)) and means nothing on another. What is left of a series is laid over its chore's days in [one place](../packages/data/src/tasks/schedule.ts), and the next sitting, the projected end, how far ahead or behind it is and the editor's dates are all read from that. So the next sitting is no longer given as too far off once one is done, and the last can be pulled forward. The dashboards, Today and a chore's details show a sitting pulled forward to today. On the web's My Task Series only a parent is offered it.
