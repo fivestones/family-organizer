@@ -44,6 +44,8 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Checked.** Component tests with React Native stood in for, and the login against React Navigation's own code. That found one fault before it reached a phone: the second login in a row would have crashed the app. Laying out the weeks was timed on the phone's JavaScript engine, on the Mac. Nobody has seen any of it on a device.
 
+  **On the iPhone.** The build is installed on David's iPhone since 4:25 PM that day, from the branch `staging-calendar`. Only the phone's code changed, so staging's server is still `5b5478a`.
+
   **Not built.** Views for a phone on its side, and typing an event in plain words. David asked to hear how each would work first.
 - **2026-12-26 — Phase 7, the phone's Calendar, and pulling a sitting forward put right.** David asked for the two together and looks at both later.
 
