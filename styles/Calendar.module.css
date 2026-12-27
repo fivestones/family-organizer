@@ -896,6 +896,15 @@
     margin-top: 2px;
 }
 
+/* Beside the name of a month that begins here, which would lie over their titles. */
+.dayEventStackBesideMonth {
+    padding-left: min(1.75rem, 30%);
+}
+
+.dayEventStackBesideNepaliMonth {
+    padding-left: min(2.25rem, 30%);
+}
+
 .event {
     --calendar-chip-border: #a7f3d0;
     --calendar-chip-bg: linear-gradient(135deg, #d1fae5, #a7f3d0);

@@ -574,10 +574,13 @@ const Calendar = ({
     const calendarQuery = useCalendar();
     const choresQuery = useChores();
     const familyQuery = useFamilyMembers();
-    /** Every event there is, as it is stored. */
-    const storedItems = calendarQuery.data.items;
     const [calendarItems, setCalendarItems] = useState<CalendarItem[]>([]);
     const [optimisticItemsById, setOptimisticItemsById] = useState<Record<string, Partial<CalendarItem> & { id: string }>>({});
+    /** Every event there is, as it is stored, and as it was just changed: it can be changed again before this device has read back the last change. */
+    const storedItems = useMemo(
+        () => mergeCalendarItemsWithOptimistic(calendarQuery.data.items as unknown as CalendarItem[], optimisticItemsById).map(asStored),
+        [calendarQuery.data.items, optimisticItemsById]
+    );
     const [selectedDate, setSelectedDate] = useState<Date | null>(null);
     const [selectedEvent, setSelectedEvent] = useState<CalendarItem | null>(null);
     const [selectedEventKey, setSelectedEventKey] = useState<string | null>(null);
@@ -3850,9 +3853,12 @@ const Calendar = ({
 
                                                                             {dayItems.length > 0 ? (
                                                                                 <div
-                                                                                    className={`${styles.dayEventStack}${
-                                                                                        dayReservedHeight <= 0 ? ` ${styles.dayEventStackWithTopGap}` : ''
-                                                                                    }`}
+                                                                                    className={cn(
+                                                                                        styles.dayEventStack,
+                                                                                        dayReservedHeight <= 0 && styles.dayEventStackWithTopGap,
+                                                                                        displayMonthName && styles.dayEventStackBesideMonth,
+                                                                                        displayNepaliMonthName && styles.dayEventStackBesideNepaliMonth
+                                                                                    )}
                                                                                 >
                                                                                     {dayItems.map((item, index) => (
                                                                                         <DraggableCalendarEvent
