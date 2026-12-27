@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
-import { CalendarClock, ChevronDown, ChevronRight } from 'lucide-react';
+import { Fragment, useId, useRef, useState } from 'react';
+import { CalendarClock, ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { confirmNepaliCorrections, correctionNotice, useCorrectionsInWords, type CorrectionInWords } from '@/lib/data';
@@ -89,7 +89,7 @@ function Changes({ corrections, open, onClose }: { corrections: readonly Correct
             <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-xl" data-testid="nepali-dates">
                 <DialogHeader className="px-6 pb-4 pt-6">
                     <DialogTitle>Nepali dates corrected</DialogTitle>
-                    <DialogDescription>Two published Nepali calendars agree on other dates than the app had, so the app now goes by theirs.</DialogDescription>
+                    <DialogDescription>What moved, and what the days are called now.</DialogDescription>
                 </DialogHeader>
                 <div className="min-h-0 flex-1 space-y-8 overflow-y-auto border-t px-6 py-5">
                     {corrections.map((correction) => (
@@ -112,7 +112,7 @@ function Changes({ corrections, open, onClose }: { corrections: readonly Correct
 }
 
 function Correction({ correction }: { correction: CorrectionInWords }) {
-    const { years, isEstimate, isConfirmed, foundOn, months, moved, stayed } = correction;
+    const { years, because, canChange, isConfirmed, foundOn, months, moved, stayed } = correction;
     const confirmedBy = useConfirmedBy();
     const [showsStayed, setShowsStayed] = useState(false);
     const stayedId = useId();
@@ -120,11 +120,10 @@ function Correction({ correction }: { correction: CorrectionInWords }) {
         <article className="space-y-5 text-sm">
             <div className="space-y-1">
                 <h3 className="font-semibold">Dates for {years}</h3>
-                {isEstimate ? (
-                    <p className="text-muted-foreground">
-                        A year that has not begun is still an estimate until Nepal settles its calendar, usually around February. If it changes again, you will be told.
-                    </p>
-                ) : null}
+                <p className="text-muted-foreground">
+                    {because}
+                    {canChange ? ` ${canChange}` : null}
+                </p>
                 {isConfirmed ? (
                     <p className="text-muted-foreground">
                         {foundOn} · {confirmedBy(correction)}
@@ -139,8 +138,19 @@ function Correction({ correction }: { correction: CorrectionInWords }) {
                         {moved.map(({ itemId, title, dates }) => (
                             <li key={itemId} className="space-y-1.5 px-3 py-2.5">
                                 <p className="font-medium">{title}</p>
-                                {dates.map(({ key, nepali, was, now }) => (
-                                    <Changed key={key} name={nepali} was={was} now={now} />
+                                {dates.map(({ key, nepali, was, now, otherMonth }) => (
+                                    <Fragment key={key}>
+                                        <Changed name={nepali} was={was} now={now} />
+                                        {otherMonth ? (
+                                            <div data-testid="nepali-other-month" className="flex gap-2 rounded-md bg-amber-50 px-2.5 py-2 text-amber-950">
+                                                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+                                                <div>
+                                                    <p className="font-medium">Now in another month: {otherMonth.now}</p>
+                                                    <p className="text-xs leading-5">{otherMonth.why}</p>
+                                                </div>
+                                            </div>
+                                        ) : null}
+                                    </Fragment>
                                 ))}
                             </li>
                         ))}
@@ -189,7 +199,7 @@ function Changed({ name, was, now }: { name: string; was: string; now: string })
         <div className="flex items-baseline justify-between gap-4">
             <span className="text-muted-foreground">{name}</span>
             <span className="text-right">
-                <span className="font-medium">{now}</span> <span className="text-xs text-muted-foreground">was {was}</span>
+                <span className="font-medium">{now}</span> <span className="text-xs text-muted-foreground">{now === was ? 'the same day' : `was ${was}`}</span>
             </span>
         </div>
     );

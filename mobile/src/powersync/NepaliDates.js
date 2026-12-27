@@ -83,7 +83,7 @@ function Changes({ corrections, visible, isPaused, onClose }) {
   const change = (now, was) => (
     <View style={styles.change}>
       <Text style={styles.now}>{now}</Text>
-      <Text style={styles.was}>was {was}</Text>
+      <Text style={styles.was}>{now === was ? 'the same day' : `was ${was}`}</Text>
     </View>
   );
   return (
@@ -113,8 +113,8 @@ function Changes({ corrections, visible, isPaused, onClose }) {
         {corrections.map((correction) => (
           <View key={correction.id} style={styles.correction}>
             <Text style={styles.body}>
-              Two published Nepali calendars agree on other dates for {correction.years} than the app had, so the app now goes by theirs.
-              {correction.isEstimate ? ' A year that has not begun is still an estimate until Nepal settles its calendar, usually around February. If it changes again, you will be told.' : ''}
+              {correction.because}
+              {correction.canChange ? ` ${correction.canChange}` : ''}
             </Text>
             {correction.isConfirmed ? <Text style={styles.small}>{correction.foundOn} · {correction.confirmedBy ? `Confirmed by ${memberName(family, correction.confirmedBy)}` : 'Confirmed'}</Text> : null}
 
@@ -125,10 +125,21 @@ function Changes({ corrections, visible, isPaused, onClose }) {
                   <View key={itemId} style={[styles.row, index > 0 && styles.next]}>
                     <Text style={styles.eventTitle}>{title}</Text>
                     {dates.map((date) => (
-                      <View key={date.key} style={styles.date}>
-                        <Text style={styles.nepali}>{date.nepali}</Text>
-                        {change(date.now, date.was)}
-                      </View>
+                      <React.Fragment key={date.key}>
+                        <View style={styles.date}>
+                          <Text style={styles.nepali}>{date.nepali}</Text>
+                          {change(date.now, date.was)}
+                        </View>
+                        {date.otherMonth ? (
+                          <View style={styles.otherMonth} testID="nepali-other-month">
+                            <Ionicons name="alert-circle" size={18} color={colors.warning} />
+                            <View style={styles.flex}>
+                              <Text style={styles.otherMonthTitle}>Now in another month: {date.otherMonth.now}</Text>
+                              <Text style={styles.otherMonthWhy}>{date.otherMonth.why}</Text>
+                            </View>
+                          </View>
+                        ) : null}
+                      </React.Fragment>
                     ))}
                   </View>
                 ))}
@@ -200,6 +211,9 @@ const createStyles = (colors) =>
     eventTitle: { color: colors.ink, fontSize: 15, lineHeight: 20, fontWeight: '700' },
     date: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     nepali: { flexShrink: 1, color: colors.accentCalendar, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+    otherMonth: { flexDirection: 'row', gap: spacing.sm, marginTop: 4, padding: spacing.sm, borderRadius: radii.sm, backgroundColor: withAlpha(colors.warning, 0.14) },
+    otherMonthTitle: { color: colors.ink, fontSize: 14, lineHeight: 19, fontWeight: '700' },
+    otherMonthWhy: { color: colors.ink, fontSize: 13, lineHeight: 18 },
     on: { flexShrink: 1, color: colors.inkMuted, fontSize: 14, lineHeight: 20 },
     change: { flexShrink: 1, alignItems: 'flex-end' },
     now: { color: colors.ink, fontSize: 14, lineHeight: 19, fontWeight: '700' },

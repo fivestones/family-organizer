@@ -233,8 +233,9 @@ test.describe('Nepali dates', () => {
     });
 
     test('parents are told on every page what a corrected calendar moved, until one of them confirms', async ({ page, browser }) => {
-        const puja = '00000000-0000-4000-8000-000000000091';
+        const [puja, rent] = ['00000000-0000-4000-8000-000000000091', '00000000-0000-4000-8000-000000000092'];
         await query(`INSERT INTO calendar_items (id, title, start_date, end_date, nepali_start) VALUES ($1, 'Puja', '2026-11-17', '2026-11-18', '2083-08-01')`, [puja]);
+        await query(`INSERT INTO calendar_items (id, title, start_date, end_date, nepali_start) VALUES ($1, 'Rent', '2026-11-16', '2026-11-17', '2083-07-30')`, [rent]);
         await page.clock.setFixedTime(new Date('2026-11-10T06:00:00Z'));
         await openAs(page, 'Dana', '2468');
         await expect(on(page, '2026-11-17', 'Puja')).toBeVisible();
@@ -245,12 +246,16 @@ test.describe('Nepali dates', () => {
         await query(`UPDATE calendar_items SET start_date = '2026-11-16', end_date = '2026-11-17' WHERE id = $1`, [puja]);
         await query(`INSERT INTO nepali_corrections (id, changes) VALUES (gen_random_uuid(), $1)`, [
             JSON.stringify({
-                months: [{ year: 2083, month: 7, was: { first: '2026-11-17', length: 29 }, now: { first: '2026-11-16', length: 30 } }],
-                moved: [{ itemId: puja, nepali: '2083-08-01', was: '2026-11-17', now: '2026-11-16' }],
+                months: [{ year: 2083, month: 6, was: { first: '2026-10-18', length: 30 }, now: { first: '2026-10-18', length: 29 } }, { year: 2083, month: 7, was: { first: '2026-11-17', length: 29 }, now: { first: '2026-11-16', length: 30 } }],
+                settled: [],
+                moved: [
+                    { itemId: puja, keeps: '2083-08-01', nepaliWas: '2083-08-01', nepaliNow: '2083-08-01', was: '2026-11-17', now: '2026-11-16' },
+                    { itemId: rent, keeps: '2083-07-30', nepaliWas: '2083-07-30', nepaliNow: '2083-08-01', was: '2026-11-16', now: '2026-11-16' },
+                ],
                 stayed: [],
             }),
         ]);
-        const said = 'Nepali dates for 2083 were corrected. 1 event moved.';
+        const said = 'Nepali dates for 2083 were corrected. 2 events moved, 1 of them to another month.';
         await expect(page.getByTestId('nepali-dates-notice')).toContainText(said);
         await expect(on(page, '2026-11-16', 'Puja')).toBeVisible();
         await expect(page.locator('[data-calendar-cell-date="2026-11-16"]').getByText('मंसिर (Mangsir)')).toBeVisible();
@@ -267,6 +272,8 @@ test.describe('Nepali dates', () => {
         await page.getByRole('button', { name: 'See changes' }).click();
         const dialog = page.getByRole('dialog');
         await expect(dialog.getByRole('listitem').filter({ hasText: 'Puja' })).toContainText('मंसिर १, २०८३Mon, Nov 16 was Tue, Nov 17');
+        await expect(dialog.getByRole('listitem').filter({ hasText: 'Rent' })).toContainText('Now in another month: मंसिर १कात्तिक २०८३ has only 29 days, so this is now on मंसिर १.');
+        await expect(dialog.getByTestId('nepali-other-month')).toHaveCount(1);
         await dialog.getByRole('button', { name: 'Confirm' }).click();
         await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
         await expect(other.getByTestId('nepali-dates-notice')).toHaveCount(0);

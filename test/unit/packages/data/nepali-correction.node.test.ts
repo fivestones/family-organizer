@@ -15,6 +15,8 @@ const event = (fields: Partial<DatedEvent>): DatedEvent => ({
     recurringEventId: null, recurrenceId: null, status: 'confirmed', sourceType: null, sourceSyncStatus: null, ...fields,
 });
 const corrected = (...events: DatedEvent[]) => correctionOf(events, [], PUBLISHED, TODAY);
+/** One that is on its date before and after. */
+const moved = (keeps: string, was: string, now: string) => ({ itemId: 'event', keeps, nepaliWas: keeps, nepaliNow: keeps, was, now });
 
 describe('correcting the Nepali calendar', () => {
     it('names the months that begin on another day, or are of another length', () => {
@@ -25,13 +27,13 @@ describe('correcting the Nepali calendar', () => {
 
     it('says nothing changed when the published years are those it had', () => {
         const held = correctionOf([event({ nepaliStart: '2084-03-01', startDate: '2027-06-15', endDate: '2027-06-16' })], PUBLISHED, PUBLISHED, TODAY);
-        expect(held).toEqual({ changes: { months: [], moved: [], stayed: [] }, updates: [] });
+        expect(held).toEqual({ changes: { months: [], settled: [], moved: [], stayed: [] }, updates: [] });
     });
 
     it('moves an event that keeps to a Nepali date, whole', () => {
         const { changes, updates } = corrected(event({ nepaliStart: '2084-03-01', endDate: '2027-06-19' }));
         expect(updates).toEqual([{ id: 'event', fields: { isAllDay: true, startDate: '2027-06-15', endDate: '2027-06-18' } }]);
-        expect(changes.moved).toEqual([{ itemId: 'event', nepali: '2084-03-01', was: '2027-06-16', now: '2027-06-15' }]);
+        expect(changes.moved).toEqual([moved('2084-03-01', '2027-06-16', '2027-06-15')]);
         expect(changes.stayed).toEqual([]);
     });
 
@@ -45,7 +47,7 @@ describe('correcting the Nepali calendar', () => {
         const alone = event({ id: 'alone', startDate: '2027-08-20', endDate: '2027-08-21', recurringEventId: 'event', recurrenceId: '2027-08-18' });
         const { changes, updates } = corrected(rent, alone);
         // Asar's was taken out, and Bhadau's has a row of its own: only Asoj's is left to move.
-        expect(changes.moved).toEqual([{ itemId: 'event', nepali: '2084-06-01', was: '2027-09-18', now: '2027-09-17' }]);
+        expect(changes.moved).toEqual([moved('2084-06-01', '2027-09-18', '2027-09-17')]);
         expect(updates).toEqual([
             { id: 'event', fields: { rrule: 'FREQ=MONTHLY;UNTIL=20270917', exdates: ['2027-06-15'] } },
             { id: 'alone', fields: { recurrenceId: '2027-08-17' } },
@@ -56,16 +58,42 @@ describe('correcting the Nepali calendar', () => {
         const yearly = event({ startDate: '2026-06-15', endDate: '2026-06-16', nepaliStart: '2083-03-01', rrule: 'FREQ=YEARLY' });
         const { changes, updates } = corrected(yearly);
         expect(updates).toEqual([]);
-        expect(changes.moved).toEqual([{ itemId: 'event', nepali: '2084-03-01', was: '2027-06-16', now: '2027-06-15' }]);
+        expect(changes.moved).toEqual([moved('2084-03-01', '2027-06-16', '2027-06-15')]);
     });
 
     it('puts one on the 32nd there, once the month turns out to have one', () => {
-        // Asar has 31 days in the app's table, so an event for the 32nd was on the 31st.
-        const last = event({ startDate: '2027-07-16', endDate: '2027-07-17', nepaliStart: '2084-03-32' });
-        expect(corrected(last)).toMatchObject({ updates: [], changes: { moved: [] } });
-        // Jeth has 32 there, and 31 as published.
+        // Asar has 31 days in the app's table, so an event for the 32nd was on Saun 1.
+        const asar = event({ startDate: '2027-07-17', endDate: '2027-07-18', nepaliStart: '2084-03-32' });
+        expect(corrected(asar).updates).toEqual([{ id: 'event', fields: { isAllDay: true, startDate: '2027-07-16', endDate: '2027-07-17' } }]);
+        expect(corrected(asar).changes.moved).toEqual([{ itemId: 'event', keeps: '2084-03-32', nepaliWas: '2084-04-01', nepaliNow: '2084-03-32', was: '2027-07-17', now: '2027-07-16' }]);
+    });
+
+    it('puts one on the 32nd of a month that turns out to have 31 on the 1st of the next, and lists it though its day is the same', () => {
+        // Jeth has 32 days in the app's table, and 31 as published. The day after the 31st is what it was: June 15.
         const jeth = event({ startDate: '2027-06-15', endDate: '2027-06-16', nepaliStart: '2084-02-32' });
-        expect(corrected(jeth).changes.moved).toEqual([{ itemId: 'event', nepali: '2084-02-31', was: '2027-06-15', now: '2027-06-14' }]);
+        expect(corrected(jeth).updates).toEqual([]);
+        expect(corrected(jeth).changes.moved).toEqual([{ itemId: 'event', keeps: '2084-02-32', nepaliWas: '2084-02-32', nepaliNow: '2084-03-01', was: '2027-06-15', now: '2027-06-15' }]);
+    });
+
+    it('keeps one for the last day of the month on that', () => {
+        const last = event({ startDate: '2027-06-15', endDate: '2027-06-16', nepaliStart: '2084-02-last' });
+        expect(corrected(last).updates).toEqual([{ id: 'event', fields: { isAllDay: true, startDate: '2027-06-14', endDate: '2027-06-15' } }]);
+        expect(corrected(last).changes.moved).toEqual([{ itemId: 'event', keeps: '2084-02-last', nepaliWas: '2084-02-32', nepaliNow: '2084-02-31', was: '2027-06-15', now: '2027-06-14' }]);
+    });
+
+    it('leaves a Gregorian one that only happened to be on the 32nd where it is, with no more word than any other', () => {
+        const { changes, updates } = corrected(event({ startDate: '2027-06-15', endDate: '2027-06-16' }));
+        expect([updates, changes.moved]).toEqual([[], []]);
+        expect(changes.stayed).toEqual([{ itemId: 'event', day: '2027-06-15', was: '2084-02-32', now: '2084-03-01' }]);
+    });
+
+    it('takes along the dates taken out of one on the 32nd of every month', () => {
+        // From Jeth 32 on: Asar has 31 days in the app's table and so is on Saun 1, July 17, which was taken out. Jeth and
+        // Saun turn out to have 31 days, not 32.
+        const monthly = event({ startDate: '2027-06-15', endDate: '2027-06-16', nepaliStart: '2084-02-32', rrule: 'FREQ=MONTHLY;COUNT=3', exdates: ['2027-07-17'] });
+        const { changes, updates } = corrected(monthly);
+        expect(updates).toEqual([{ id: 'event', fields: { exdates: ['2027-07-16'] } }]);
+        expect(changes.moved.map(({ keeps, nepaliNow }) => [keeps, nepaliNow])).toEqual([['2084-02-32', '2084-03-01'], ['2084-04-32', '2084-05-01']]);
     });
 
     it('names the events that stay, and what their date is called now', () => {
@@ -83,7 +111,7 @@ describe('correcting the Nepali calendar', () => {
 
     it('puts right an event written by a device that had not heard, with no year to read', () => {
         const late = event({ nepaliStart: '2084-03-01' });
-        expect(correctionOf([late], PUBLISHED, [], TODAY)).toEqual({ changes: { months: [], moved: [], stayed: [] }, updates: [{ id: 'event', fields: { isAllDay: true, startDate: '2027-06-15', endDate: '2027-06-16' } }] });
+        expect(correctionOf([late], PUBLISHED, [], TODAY)).toEqual({ changes: { months: [], settled: [], moved: [], stayed: [] }, updates: [{ id: 'event', fields: { isAllDay: true, startDate: '2027-06-15', endDate: '2027-06-16' } }] });
     });
 
     it('leaves the first year after them where it was', () => {
@@ -97,13 +125,36 @@ describe('what a corrected calendar changed, in words', () => {
     it('names the months, the events that moved and those that stayed', () => {
         const { changes } = corrected(event({ id: 'puja', nepaliStart: '2084-03-01' }), event({ id: 'gone', nepaliStart: '2084-03-01' }), event({ id: 'dentist' }));
         const words = correctionInWords({ ...held, ...changes }, [{ id: 'puja', title: 'Puja' }, { id: 'dentist', title: 'Dentist' }], TODAY);
-        expect(words).toMatchObject({ years: '2084 and 2085', isEstimate: true, isConfirmed: false });
+        expect(words).toMatchObject({ years: '2084 and 2085', isConfirmed: false });
+        expect(words.because).toBe('Two published Nepali calendars agree on other dates for 2084 and 2085 than the app had, so the app now goes by theirs.');
+        expect(words.canChange).toBe('2084 and 2085 are still an estimate until Nepal settles its calendar, usually around February. If it changes again, you will be told.');
         expect(words.months[0]).toEqual({ key: '2084-2', name: 'असार २०८४', was: 'Wed, Jun 16, 2027', now: 'Tue, Jun 15, 2027' });
         expect(words.moved).toEqual([{ itemId: 'puja', title: 'Puja', dates: [expect.objectContaining({ nepali: 'असार १, २०८४', was: 'Wed, Jun 16, 2027', now: 'Tue, Jun 15, 2027', day: '2027-06-15' })] }]);
         expect(words.stayed).toEqual([expect.objectContaining({ title: 'Dentist', on: 'Wed, Jun 16, 2027', was: 'असार १', now: 'असार २' })]);
         expect(correctionNotice([words])).toBe('Nepali dates for 2084 and 2085 were corrected. 1 event moved.');
         expect(correctionNotice([words, { ...words, years: '2086', moved: [] }])).toBe('Nepali dates for 2084, 2085 and 2086 were corrected. 1 event moved.');
         expect(correctionNotice([{ ...words, moved: [] }])).toBe('Nepali dates for 2084 and 2085 were corrected. No events moved.');
+    });
+
+    it('names what is now in another month first, and says why', () => {
+        const { changes } = corrected(
+            event({ id: 'puja', nepaliStart: '2084-03-01' }),
+            event({ id: 'rent', startDate: '2027-06-15', endDate: '2027-06-16', nepaliStart: '2084-02-32' }),
+            event({ id: 'fair', startDate: '2027-07-17', endDate: '2027-07-18', nepaliStart: '2084-03-32' })
+        );
+        const words = correctionInWords({ ...held, ...changes }, [{ id: 'puja', title: 'Puja' }, { id: 'rent', title: 'Rent' }, { id: 'fair', title: 'Fair' }], TODAY);
+        expect(words.moved.map(({ title }) => title)).toEqual(['Rent', 'Fair', 'Puja']);
+        expect(words.moved[0]!.dates[0]).toMatchObject({ nepali: 'जेठ ३२, २०८४', was: 'Tue, Jun 15, 2027', now: 'Tue, Jun 15, 2027', otherMonth: { was: 'जेठ ३२', now: 'असार १', why: 'जेठ २०८४ has only 31 days, so this is now on असार १.' } });
+        expect(words.moved[1]!.dates[0]).toMatchObject({ otherMonth: { was: 'साउन १', now: 'असार ३२', why: 'असार २०८४ has 32 days after all, so this is back on असार ३२.' } });
+        expect(words.moved[2]!.dates[0]!.otherMonth).toBeNull();
+        expect(correctionNotice([words])).toBe('Nepali dates for 2084 and 2085 were corrected. 3 events moved, 2 of them to another month.');
+        expect(correctionNotice([{ ...words, moved: words.moved.slice(0, 1) }])).toBe('Nepali dates for 2084 and 2085 were corrected. 1 event moved to another month.');
+    });
+
+    it('says so when it is the committee’s own calendar, which will not change', () => {
+        const settled = (...years: number[]) => correctionInWords({ ...held, ...correctionOf([], [], PUBLISHED.map((year) => ({ ...year, isSettled: years.includes(year.year) })), TODAY).changes }, [], TODAY);
+        expect(settled(2084, 2085)).toMatchObject({ because: expect.stringContaining('Nepal’s calendar committee has published its calendar for 2084 and 2085'), canChange: null });
+        expect(settled(2084)).toMatchObject({ because: expect.stringContaining('Two published Nepali calendars'), canChange: expect.stringMatching(/^2085 is still an estimate/) });
     });
 });
 

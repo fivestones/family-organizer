@@ -1,7 +1,7 @@
 import { RRule, Weekday } from 'rrule';
 import { formatDay } from '../chores/family-day';
 import { clockAt, dayOf, zoneOf } from './clock';
-import { nepaliDayName, readNepali } from './nepali';
+import { NEPALI_MONTH_NAMES, nepaliDayName, readNepali } from './nepali';
 import { nepaliRepeatOf } from './nepali-repeat';
 import { readDates, readRule } from './occurrences';
 import type { CalendarItem } from './types';
@@ -32,7 +32,11 @@ export function repeatsInWords(item: Pick<CalendarItem, 'id' | 'rrule' | 'startD
     let words: string;
     if (keeps) {
         const every = new RRule({ freq: pattern.freq, interval: pattern.interval ?? 1 }).toText();
-        words = keeps.months % 12 === 0 ? `${every} on ${nepaliDayName(nepali)}` : `${every.replace('month', 'Nepali month')} on the ${ordinal(nepali.date)}`;
+        const isLast = nepali.date === 'last';
+        words =
+            keeps.months % 12 === 0
+                ? `${every} on ${isLast ? `the last day of ${NEPALI_MONTH_NAMES[nepali.month]}` : nepaliDayName(nepali)}`
+                : `${every.replace('month', 'Nepali month')} on the ${nepali.date === 'last' ? 'last day' : ordinal(nepali.date)}`;
     } else if (place && weekdays.length > 0) {
         // The library has no words for "the first of these days in the month".
         const which = weekdays.length === 1 ? formatDay(`2027-03-0${(weekdays[0] ?? 0) + 1}`, { weekday: 'long' }, 'en-US') : ANY_OF[weekdays.join(',')];

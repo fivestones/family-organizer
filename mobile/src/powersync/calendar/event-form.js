@@ -1,8 +1,8 @@
-import { addDays, commonRepeatOf, commonRule, daysBetween, readTyped, seriesOf, wallClock } from '../../lib/data';
+import { addDays, commonRepeatOf, commonRule, daysBetween, keepsToOf, readTyped, seriesOf, wallClock } from '../../lib/data';
 import { startOf } from './calendar-data';
 
 // What an event's form holds. `when` is its dates and times, the last one the last day it is on. `repeat` is its rule, and
-// the day that rule was made for. `keeps` is the calendar whose date it keeps to, should the two come to differ.
+// the day that rule was made for. `keeps` is which of its dates it keeps to, should they come to differ.
 
 const twoDigits = (value) => String(value).padStart(2, '0');
 const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
@@ -21,7 +21,7 @@ export function formFor(event, day, items, tags, calendars) {
     description: event.description || '',
     when: { ...when, ...dates },
     repeat: { rrule: seriesOf(event, items)?.rrule ?? null, on: dates.startDate },
-    keeps: event.nepaliStart ? 'nepali' : 'gregorian',
+    keeps: keepsToOf(event.nepaliStart),
     memberIds: event.pertainsTo.map((member) => member.id),
     tags,
     tagDraft: '',
@@ -63,12 +63,12 @@ export function ruleOn({ rrule, on }, day) {
 export function heardIn(words, context) {
   if (!words.trim()) return { parts: [] };
   const { title, dates, rrule, memberIds, tags, parts } = readTyped(words, context);
-  const { isNepali, ...when } = dates ?? {};
+  const { keeps, ...when } = dates ?? {};
   return {
     parts,
     title,
     ...(dates && { when }),
-    ...(isNepali && { keeps: 'nepali' }),
+    ...(keeps && { keeps }),
     ...(rrule && { repeat: { rrule, on: dates.startDate } }),
     ...(memberIds.length > 0 && { memberIds }),
     ...(tags.length > 0 && { tags }),

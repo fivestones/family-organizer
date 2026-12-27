@@ -821,12 +821,14 @@ describe('Nepali dates', () => {
         expect(await event('Puja')).toEqual({ start_date: TODAY, nepali_start: null, rrule: 'FREQ=YEARLY' });
     });
 
-    const correct = async () => {
+    const MOVED = { itemId: PARTY, keeps: '2084-03-01', nepaliWas: '2084-03-01', nepaliNow: '2084-03-01', was: '2027-06-16', now: '2027-06-15' };
+    const correct = async (moved = [MOVED]) => {
         await device.receive('nepali_corrections', [{
             id: CORRECTION, found_at: '2027-03-10T03:00:00.000Z', confirmed_by: null, confirmed_at: null,
             changes: JSON.stringify({
-                months: [{ year: 2084, month: 2, was: { first: '2027-06-16', length: 31 }, now: { first: '2027-06-15', length: 32 } }],
-                moved: [{ itemId: PARTY, nepali: '2084-03-01', was: '2027-06-16', now: '2027-06-15' }],
+                months: [{ year: 2084, month: 1, was: { first: '2027-05-15', length: 32 }, now: { first: '2027-05-15', length: 31 } }, { year: 2084, month: 2, was: { first: '2027-06-16', length: 31 }, now: { first: '2027-06-15', length: 32 } }],
+                settled: [],
+                moved,
                 stayed: [{ itemId: TRIP, day: '2027-06-20', was: '2084-03-05', now: '2084-03-06' }],
             }),
         }]);
@@ -862,6 +864,39 @@ describe('Nepali dates', () => {
         await press(await screen.findByRole('button', { name: /^Corrected dates for 2084/ }));
         expect(within(screen.getByTestId('nepali-dates')).getByText(/Confirmed by Dana$/)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    });
+
+    it('that put an event in another month are pointed out, before the others', async () => {
+        await open(dana);
+        await correct([MOVED, { itemId: TRIP, keeps: '2084-02-32', nepaliWas: '2084-02-32', nepaliNow: '2084-03-01', was: '2027-06-15', now: '2027-06-15' }]);
+        const notice = await screen.findByTestId('nepali-dates-notice');
+        expect(notice).toHaveTextContent('2 events moved, 1 of them to another month.');
+        await press(within(notice).getByRole('button', { name: 'See changes' }));
+        const sheet = within(screen.getByTestId('nepali-dates'));
+        const [trip, party] = [sheet.getByText('Camping trip'), sheet.getByText('Garden party')];
+        expect(trip.compareDocumentPosition(party) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(sheet.getAllByTestId('nepali-other-month')).toHaveLength(1);
+        expect(sheet.getByTestId('nepali-other-month')).toHaveTextContent('Now in another month: असार १जेठ २०८४ has only 31 days, so this is now on असार १.');
+        expect(sheet.getByText('the same day')).toBeInTheDocument();
+    });
+
+    it('can be the last day of their month, and are kept to as that', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Describe the event', 'Rent last day of every Nepali month');
+        // Phagun has 30 days, and its last is March 14.
+        expect(button('Last day of फागुन')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText(/however many days that has/)).toBeInTheDocument();
+        await save();
+        expect(await event('Rent')).toEqual({ start_date: '2027-03-14', nepali_start: '2083-11-last', rrule: 'FREQ=MONTHLY' });
+        // Kept to the date instead, it is on the 30th of every month.
+        await press(day('2027-03-14'));
+        await press(await screen.findByRole('button', { name: /^Rent/ }));
+        expect(screen.getByText(/^Last day of फागुन २०८३\. If Nepal/)).toBeInTheDocument();
+        await press(button('Edit this event'));
+        await press(button('फागुन ३०'));
+        await save();
+        expect(await event('Rent')).toEqual({ start_date: '2027-03-14', nepali_start: '2083-11-30', rrule: 'FREQ=MONTHLY' });
     });
 
     it('that were corrected are on the calendar at once, on what it was showing', async () => {

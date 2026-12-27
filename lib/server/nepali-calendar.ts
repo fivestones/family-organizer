@@ -10,12 +10,13 @@ import { getDb, jsonb, type AppDatabase } from './db';
 import { householdDay } from './family-day';
 import { recordHistory } from './history';
 import { servesFromPostgres, writesAreFrozen } from './installation';
-import { agreedYear, fetchPage, NEPALI_SOURCES, type GetPage, type NepaliSource, type PublishedYear } from './nepali-sources';
+import { agreedYear, fetchPage, NEPALI_SOURCES, NOT_OUT, type GetPage, type NepaliSource, type PublishedYear } from './nepali-sources';
 
 // Keeping Nepali dates right (docs/powersync-migration.md, "Nepali dates that stay right").
 //
 // Nepal's calendar committee settles a year shortly before it begins, and until then the app's table is a guess. The
-// server reads three published calendars, and takes a year as two of them agree on it. When that is not what the app had,
+// server reads three published calendars, and a table of the years that the committee has settled. It takes a year as the
+// committee has it, or before that as two of the calendars agree on it. When that is not what the app had,
 // the events that keep to a Nepali date move with it, in the same transaction, and what changed is written down for the
 // parents, who are shown it until one of them confirms.
 
@@ -56,8 +57,10 @@ export async function yearsDue(db: AppDatabase, now: Date): Promise<number[]> {
     });
 }
 
-/** What two calendars agree on, for the years they do. */
-async function readYears(years: readonly number[], held: readonly NepaliYear[], get: GetPage, sources: readonly NepaliSource[]): Promise<Array<PublishedYear & { year: number }>> {
+type TakenYear = PublishedYear & { year: number; isSettled?: boolean };
+
+/** What there is to go by, for the years there is. */
+async function readYears(years: readonly number[], held: readonly NepaliYear[], get: GetPage, sources: readonly NepaliSource[]): Promise<TakenYear[]> {
     const calendar = nepaliCalendarWith(held);
     const read = await Promise.all(
         sources.map(async (source) => {
@@ -65,17 +68,21 @@ async function readYears(years: readonly number[], held: readonly NepaliYear[], 
             for (const year of years) {
                 const expected = Array.from({ length: 12 }, (_, month) => calendar.fromNepali({ year, month, date: 1 })!);
                 try {
-                    said.set(year, await source.read(year, expected, get));
-                    if (!said.get(year)) console.warn(`[nepali-calendar] could not make sense of ${year} at ${source.name}`);
+                    const read = await source.read(year, expected, get);
+                    if (read !== NOT_OUT) said.set(year, read);
+                    if (!read) console.warn(`[nepali-calendar] could not make sense of ${year} at ${source.name}`);
                 } catch (error) {
                     console.warn(`[nepali-calendar] could not read ${year} at ${source.name}: ${error instanceof Error ? error.message : String(error)}`);
                 }
             }
-            return said;
+            return { isCommittees: source.isCommittees, said };
         })
     );
     return years.flatMap((year) => {
-        const agreed = agreedYear(read.map((said) => said.get(year) ?? null));
+        const saidBy = (committees: boolean) => read.filter((source) => Boolean(source.isCommittees) === committees).map(({ said }) => said.get(year) ?? null);
+        const committees = saidBy(true).find((said) => said !== null) ?? null;
+        const agreed = agreedYear(saidBy(false), committees);
+        if (committees && !agreed) console.warn(`[nepali-calendar] ${year} is published by the committee, and no other calendar has it so yet`);
         return agreed ? [{ year, ...agreed }] : [];
     });
 }
@@ -92,14 +99,14 @@ export async function checkNepaliCalendar(db: AppDatabase, { now = new Date(), g
 }
 
 /** Takes these years as they were published. Each has to begin where the one before it ends, or it is left for another day. */
-export async function correctNepaliCalendar(db: AppDatabase, published: ReadonlyArray<PublishedYear & { year: number }>, now: Date): Promise<number[]> {
+export async function correctNepaliCalendar(db: AppDatabase, published: readonly TakenYear[], now: Date): Promise<number[]> {
     return db.transaction().execute(async (trx) => {
         await sql`SELECT pg_advisory_xact_lock(${LOCK})`.execute(trx);
         if (await writesAreFrozen(trx)) return [];
         const held = await yearsHeld(trx);
-        const taken: NepaliYear[] = [];
-        for (const { year, first, lengths } of [...published].sort((left, right) => left.year - right.year)) {
-            if (nepaliCalendarWith([...held, ...taken]).fromNepali({ year, month: 0, date: 1 }) === first) taken.push({ year, lengths });
+        const taken: Array<NepaliYear & { isSettled?: boolean }> = [];
+        for (const { year, first, lengths, isSettled } of [...published].sort((left, right) => left.year - right.year)) {
+            if (nepaliCalendarWith([...held, ...taken]).fromNepali({ year, month: 0, date: 1 }) === first) taken.push({ year, lengths, isSettled });
             else console.warn(`[nepali-calendar] ${year} is not taken: it does not begin where ${year - 1} ends`);
         }
         for (const { year, lengths } of taken) {

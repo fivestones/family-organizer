@@ -58,8 +58,14 @@ export interface NepaliMonthSpan {
 /** What a correction did, as the server writes it into `nepali_corrections.changes`. Months count from 0. */
 export interface NepaliChanges {
     months: Array<{ year: number; month: number; was: NepaliMonthSpan; now: NepaliMonthSpan }>;
-    /** Dates of events that keep to a Nepali date, and so are on another day. A repeating event may have several. */
-    moved: Array<{ itemId: string; nepali: string; was: Day; now: Day }>;
+    /** Those of them whose calendar Nepal's committee has settled. The others can still change. */
+    settled: number[];
+    /**
+     * Dates of events that keep to a Nepali date, and are on another day for it, or in another Nepali month: what was on
+     * the 32nd of one that has 31 is on the 1st of the next. `keeps` is the date the event keeps to, and `nepaliWas` and
+     * `nepaliNow` the ones it was and is on. A repeating event may have several.
+     */
+    moved: Array<{ itemId: string; keeps: string; nepaliWas: string; nepaliNow: string; was: Day; now: Day }>;
     /** Events that keep to their Gregorian date, beside which another Nepali one is now shown. */
     stayed: Array<{ itemId: string; day: Day; was: string; now: string }>;
 }
@@ -88,6 +94,7 @@ export function useNepaliCorrections(options?: ReadOptions): QueryResult<NepaliC
                     confirmedBy: row.confirmed_by,
                     confirmedAt: row.confirmed_at,
                     months: listOf<NepaliChanges['months'][number]>(changes.months),
+                    settled: listOf<number>(changes.settled),
                     moved: listOf<NepaliChanges['moved'][number]>(changes.moved),
                     stayed: listOf<NepaliChanges['stayed'][number]>(changes.stayed),
                 };

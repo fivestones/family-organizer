@@ -2,9 +2,9 @@ import { RRule } from 'rrule';
 import { addDays, dayToDate } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { clockAt, dayOf, readWritten, zoneOf } from './clock';
-import { nepaliCalendarWith, writeNepali, type NepaliCalendar, type NepaliYear } from './nepali';
+import { nepaliCalendarWith, readNepali, writeNepali, type NepaliCalendar, type NepaliYear } from './nepali';
 import type { NepaliChanges } from './nepali-years';
-import { correctedDay } from './nepali-repeat';
+import { correctedDay, keptOn } from './nepali-repeat';
 import { readDates, readRule, replacedDates } from './occurrences';
 import { correctedEvent } from './series';
 import { isRemovedElsewhere, type CalendarItem, type CalendarItemFields } from './types';
@@ -39,17 +39,18 @@ function changedMonths(years: readonly number[], before: NepaliCalendar, after: 
 }
 
 /**
- * What changes when the calendar that had the years in `held` has those in `published`. Events are looked for in the
- * years of `published`, and only dates from `today` on are listed, though every event that keeps to a Nepali date is
- * put right.
+ * What changes when the calendar that had the years in `held` has those in `published`, of which `isSettled` are as
+ * Nepal's committee has them. Events are looked for in the years of `published`, and only dates from `today` on are
+ * listed, though every event that keeps to a Nepali date is put right.
  */
-export function correctionOf(events: readonly DatedEvent[], held: readonly NepaliYear[], published: readonly NepaliYear[], today: Day): Correction {
+export function correctionOf(events: readonly DatedEvent[], held: readonly NepaliYear[], published: ReadonlyArray<NepaliYear & { isSettled?: boolean }>, today: Day): Correction {
     const before = nepaliCalendarWith(held);
     const after = nepaliCalendarWith([...held, ...published]);
     const years = published.map(({ year }) => year).sort((left, right) => left - right);
     const months = changedMonths(years, before, after);
-    const updates = settled(events, before, after);
-    if (months.length === 0) return { changes: { months, moved: [], stayed: [] }, updates };
+    const settled = published.filter(({ year, isSettled }) => isSettled && months.some((month) => month.year === year)).map(({ year }) => year);
+    const updates = putRight(events, before, after);
+    if (months.length === 0) return { changes: { months, settled, moved: [], stayed: [] }, updates };
 
     const startOf = (year: number, calendar: NepaliCalendar) => calendar.fromNepali({ year, month: 0, date: 1 });
     const from = [today, startOf(years[0]!, before) ?? today].sort().at(-1)!;
@@ -69,11 +70,14 @@ export function correctionOf(events: readonly DatedEvent[], held: readonly Nepal
     const stayed: NepaliChanges['stayed'] = [];
     for (const event of events) {
         if (event.status === 'cancelled' || isRemovedElsewhere(event)) continue;
-        if (event.nepaliStart) {
+        const held = readNepali(event.nepaliStart);
+        if (held) {
             for (const was of daysOf(event)) {
-                const now = correctedDay(was, event.nepaliStart, before, after);
-                const nepali = after.toNepali(now);
-                if (now !== was && nepali && (now >= today || was >= today)) moved.push({ itemId: event.id, nepali: writeNepali(nepali), was, now });
+                const now = correctedDay(was, held, before, after);
+                const [kept, nepaliWas, nepaliNow] = [keptOn(was, held, before), before.toNepali(was), after.toNepali(now)];
+                if (!kept || !nepaliWas || !nepaliNow || (now < today && was < today)) continue;
+                if (now === was && nepaliNow.month === nepaliWas.month) continue;
+                moved.push({ itemId: event.id, keeps: writeNepali(kept), nepaliWas: writeNepali(nepaliWas), nepaliNow: writeNepali(nepaliNow), was, now });
             }
         } else if (happensRarely(event)) {
             for (const day of daysOf(event)) {
@@ -84,7 +88,7 @@ export function correctionOf(events: readonly DatedEvent[], held: readonly Nepal
     }
     moved.sort((left, right) => (left.now < right.now ? -1 : 1));
     stayed.sort((left, right) => (left.day < right.day ? -1 : 1));
-    return { changes: { months, moved, stayed: stayed.slice(0, MOST_STAYED) }, updates };
+    return { changes: { months, settled, moved, stayed: stayed.slice(0, MOST_STAYED) }, updates };
 }
 
 const addDaysTo = (day: Day, count: number) => dayToDate(addDays(day, count));
@@ -97,7 +101,7 @@ function happensRarely(event: DatedEvent): boolean {
 }
 
 /** Every event that keeps to a Nepali date and is not on it, as it should be. */
-function settled(events: readonly DatedEvent[], before: NepaliCalendar, after: NepaliCalendar): Correction['updates'] {
+function putRight(events: readonly DatedEvent[], before: NepaliCalendar, after: NepaliCalendar): Correction['updates'] {
     const byId = new Map(events.map((event) => [event.id, event]));
     return events.flatMap((event) => {
         const series = event.recurringEventId ? byId.get(event.recurringEventId) ?? null : null;

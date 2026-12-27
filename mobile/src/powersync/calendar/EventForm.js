@@ -9,7 +9,7 @@ import {
   splitCalendarTagDraft,
   toCalendarTagRecord,
 } from '../../../../lib/calendar-tags';
-import { eventAdded, eventDeleted, eventSaved, keepingNepali, makeEdit, scopesOf, wallClock } from '../../lib/data';
+import { eventAdded, eventDeleted, eventSaved, keepingNepali, keepsOtherwise, makeEdit, nepaliStartAs, scopesOf, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { Face } from '../CheckingOff';
@@ -87,11 +87,12 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
   // One date that was changed alone does not repeat, and its event is changed on its other dates.
   const isOneDate = Boolean(event?.recurringEventId);
   const chosenRule = ruleOn(form.repeat, form.when.startDate);
-  const nepali = keepingNepali(chosenRule, form.when.startDate, form.when.startDate === opened.when.startDate ? event?.nepaliStart : null);
-  const keepsNepali = form.keeps === 'nepali' && nepali !== null;
-  const rrule = keepsNepali ? nepali.rrule : chosenRule;
-  // On the other calendar's date, a repeating event is on other days.
-  const changesKeeping = Boolean(event) && keepsNepali !== Boolean(event.nepaliStart);
+  const isOnItsDay = form.when.startDate === opened.when.startDate;
+  const nepali = keepingNepali(chosenRule, form.when.startDate, isOnItsDay ? event?.nepaliStart : null);
+  const nepaliStart = nepaliStartAs(form.keeps, nepali);
+  const rrule = nepaliStart ? nepali.rrule : chosenRule;
+  // Keeping to another kind of date, a repeating event is on other days.
+  const changesKeeping = Boolean(event) && keepsOtherwise(event.nepaliStart, nepaliStart, !isOnItsDay);
   const changesRepeats = form.repeat.rrule !== opened.repeat.rrule || (changesKeeping && opened.repeat.rrule !== null && !isOneDate);
 
   /** A change to one date of a repeating event asks which dates it is for, unless there is only one answer. */
@@ -124,7 +125,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
     const tags = withTags(form.tags, draft ? [draft] : []);
     // Dates nobody touched are left as they are, to the second.
     const isMoved = !event || !isSame(form.when, opened.when);
-    const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), nepaliStart: keepsNepali ? nepali.start : null, ...(isMoved && dates) };
+    const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), nepaliStart, ...(isMoved && dates) };
     const repeats = changesRepeats ? { rrule } : undefined;
     const written = { fields, repeats, memberIds: form.memberIds, tags };
     const save = (edit) => void make(edit, 'Unable to save event', form.when.startDate);
@@ -201,8 +202,8 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
           <WhenFields
             when={form.when}
             rrule={rrule}
-            keeps={nepali && (calendars.includes('nepali') || keepsNepali) ? form.keeps : null}
-            nepaliStart={nepali?.start ?? null}
+            keeping={calendars.includes('nepali') || nepaliStart ? nepali : null}
+            nepaliStart={nepaliStart}
             today={today}
             calendars={calendars}
             disabled={saving}

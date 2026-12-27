@@ -2,8 +2,8 @@ import { RRule } from 'rrule';
 import { addDays, dayToDate, daysBetween } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf, type Written } from './clock';
-import { nepaliCalendar, readNepali } from './nepali';
-import { nepaliDates, nepaliRepeatOf, nepaliStartOn } from './nepali-repeat';
+import { nepaliCalendar, readNepali, writeNepali } from './nepali';
+import { keptOn, nepaliDates, nepaliRepeatOf } from './nepali-repeat';
 import { isRemovedElsewhere, type CalendarItem } from './types';
 
 // When a repeating event happens.
@@ -102,8 +102,12 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
     const start = item.isAllDay ? dayToDate(item.startDate) : clockAt(new Date(item.startDate), zone);
     const length = item.isAllDay ? Math.max(1, daysBetween(item.startDate, item.endDate)) * DAY_MS : Math.max(0, new Date(item.endDate).getTime() - new Date(item.startDate).getTime());
     const dates = readDates(item, start, zone);
-    /** Which Nepali date it is, for one that keeps to its own. */
-    const nepaliOn = (day: Day) => (item.nepaliStart && nepaliStartOn(day, nepaliCalendar())) || null;
+    /** Which Nepali date each is, for one that keeps to its own. */
+    const held = readNepali(item.nepaliStart);
+    const nepaliOn = (day: Day) => {
+        const kept = held && keptOn(day, held, nepaliCalendar());
+        return kept && writeNepali(kept);
+    };
 
     // Its own first date always counts, whether or not the rule gives it. A day either side of the window leaves room
     // for the clocks changing within it.
@@ -120,7 +124,7 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
         .filter((time) => !without.has(dayOf(new Date(time))))
         .map((time) => {
             const clock = new Date(time);
-            const nepali = item.nepaliStart ? { nepaliStart: nepaliOn(dayOf(clock)) } : null;
+            const nepali = held ? { nepaliStart: nepaliOn(dayOf(clock)) } : null;
             if (item.isAllDay) return { ...item, ...nepali, startDate: dayOf(clock), endDate: addDays(dayOf(clock), length / DAY_MS), occurrenceKey: `${item.id}:${dayOf(clock)}` };
             const startsAt = time === start.getTime() ? new Date(item.startDate) : momentAt(clock, zone);
             return { ...item, ...nepali, startDate: startsAt.toISOString(), endDate: new Date(startsAt.getTime() + length).toISOString(), occurrenceKey: `${item.id}:${startsAt.toISOString()}` };

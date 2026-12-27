@@ -2,12 +2,10 @@
 
 import { Label } from '@/components/ui/label';
 import { formatCommonBsMonthLabel, toDevanagariDigits } from '@/lib/calendar-display';
-import { fromNepaliDay, monthDayName, nepaliDayName, nepaliMonthLength, NEPALI_MONTH_NAMES, NEPALI_YEARS, readNepali, toNepaliDay, type Day, type NepaliDay } from '@/lib/data';
+import { fromNepaliDay, keepsToChoices, keepsToHint, keepsToOf, nepaliMonthLength, NEPALI_MONTH_NAMES, NEPALI_YEARS, toNepaliDay, type Day, type KeepsTo, type NepaliDay, type NepaliKeeping } from '@/lib/data';
 import { cn } from '@/lib/utils';
 
 // A Nepali date in the event form: the day it starts on, chosen in Bikram Samvat, and whether that is the date it keeps to.
-
-export type KeepsTo = 'gregorian' | 'nepali';
 
 const YEARS = Array.from({ length: NEPALI_YEARS[1] - NEPALI_YEARS[0] + 1 }, (_, index) => NEPALI_YEARS[0] + index);
 const SELECT = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -52,29 +50,29 @@ export function NepaliStartDate({ day, onPick }: { day: Day; onPick: (day: Day) 
     );
 }
 
-/** Which of its two dates an event keeps to, should they come to differ. */
-export function KeepsToChoice({ day, nepaliStart, keeps, onKeep }: { day: Day; nepaliStart: string; keeps: KeepsTo; onKeep: (keeps: KeepsTo) => void }) {
-    const nepali = readNepali(nepaliStart);
-    if (!nepali) return null;
-    const choices: Array<[KeepsTo, string]> = [['gregorian', monthDayName(day)], ['nepali', nepaliDayName(nepali)]];
+/** Which of its dates an event keeps to, should they come to differ. `nepaliStart` is the Nepali one it does keep to, if it does. */
+export function KeepsToChoice({ day, keeping, nepaliStart, onKeep }: { day: Day; keeping: NepaliKeeping; nepaliStart: string | null; onKeep: (keeps: KeepsTo) => void }) {
+    const kept = keepsToOf(nepaliStart);
+    const choices = keepsToChoices(day, keeping);
     return (
         <fieldset className="space-y-1.5">
             <legend className="text-sm font-medium leading-none">Keeps to</legend>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-                {choices.map(([calendar, name]) => (
+            <div className={cn('grid gap-2 pt-1', choices.length > 2 ? 'grid-cols-2 sm:grid-cols-[1fr_1fr_1.5fr]' : 'grid-cols-2')}>
+                {choices.map(({ keeps, name }) => (
                     <label
-                        key={calendar}
+                        key={keeps}
                         className={cn(
                             'relative flex h-10 cursor-pointer items-center justify-center rounded-md border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
-                            keeps === calendar ? 'border-primary bg-primary/10 font-medium' : 'border-input bg-background text-muted-foreground hover:bg-accent'
+                            keeps === kept ? 'border-primary bg-primary/10 font-medium' : 'border-input bg-background text-muted-foreground hover:bg-accent',
+                            keeps === 'nepaliLast' && 'col-span-2 sm:col-span-1'
                         )}
                     >
-                        <input type="radio" name="keepsTo" value={calendar} checked={keeps === calendar} onChange={() => onKeep(calendar)} className="sr-only" />
+                        <input type="radio" name="keepsTo" value={keeps} checked={keeps === kept} onChange={() => onKeep(keeps)} className="sr-only" />
                         {name}
                     </label>
                 ))}
             </div>
-            {keeps === 'nepali' ? <p className="text-xs text-muted-foreground">If Nepal’s calendar turns out different, this moves with it.</p> : null}
+            {nepaliStart ? <p className="text-xs text-muted-foreground">{keepsToHint(nepaliStart)}</p> : null}
         </fieldset>
     );
 }

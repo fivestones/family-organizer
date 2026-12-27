@@ -2,8 +2,8 @@ import { addDays, dayToDate, daysBetween, isDay, weekdayOf } from '../chores/fam
 import type { Day } from '../chores/types';
 import { currentDevice, newId } from '../powersync/current';
 import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf } from './clock';
-import { nepaliCalendar, readNepali, writeNepali, type NepaliCalendar, type NepaliDay } from './nepali';
-import { canKeepNepali, correctedDay, nepaliMonthsOn, nepaliRepeatOf, nepaliStartOn } from './nepali-repeat';
+import { nepaliCalendar, readNepali, writeNepali, type KeptNepali, type NepaliCalendar } from './nepali';
+import { canKeepNepali, correctedDay, keptOn, monthOf, nepaliMonthsOn, nepaliRepeatOf, nepaliStartOn } from './nepali-repeat';
 import { readDates } from './occurrences';
 import type { CalendarChange, CalendarItem, CalendarItemFields } from './types';
 
@@ -90,34 +90,34 @@ interface Move {
     /** What it is once moved. */
     isAllDay: boolean;
     changesKind: boolean;
-    /** For an event that keeps to a Nepali date: how many months on it is, and the date it has there. */
-    nepali: { months: number; date: number } | null;
+    /** For an event that keeps to a Nepali date, the one it kept to and the one it does now, when that is another. */
+    nepali: { from: KeptNepali; to: KeptNepali } | null;
 }
 
 function moveOf(item: CalendarItem, next: CalendarItem): Move {
     const [was, zone] = [zoneOf(item), zoneOf(next)];
     const [before, after] = [startOn(item, was), startOn(next, zone)];
     const [from, to] = [dayOf(before), dayOf(after)];
-    return { zone, was, from, to, days: daysBetween(from, to), ms: after.getTime() - before.getTime(), isAllDay: next.isAllDay, changesKind: item.isAllDay !== next.isAllDay, nepali: nepaliMove(item, next, from, to) };
+    return { zone, was, from, to, days: daysBetween(from, to), ms: after.getTime() - before.getTime(), isAllDay: next.isAllDay, changesKind: item.isAllDay !== next.isAllDay, nepali: nepaliMove(item, next) };
 }
-function nepaliMove(item: CalendarItem, next: CalendarItem, from: Day, to: Day): Move['nepali'] {
-    if (from === to || !item.nepaliStart || !next.nepaliStart || (item.rrule && !nepaliRepeatOf(item.rrule))) return null;
-    const [was, is] = [nepaliCalendar().toNepali(from), nepaliCalendar().toNepali(to)];
-    return was && is && { months: (is.year - was.year) * 12 + is.month - was.month, date: is.date };
+function nepaliMove(item: CalendarItem, next: CalendarItem): Move['nepali'] {
+    if (item.nepaliStart === next.nepaliStart || (item.rrule && !nepaliRepeatOf(item.rrule))) return null;
+    const [from, to] = [readNepali(item.nepaliStart), readNepali(next.nepaliStart)];
+    return from && to && { from, to };
 }
 /** A date of the event once it has moved. */
 function movedDay(day: Day, { days, nepali }: Move): Day {
-    const was = nepali && nepaliCalendar().toNepali(day);
-    return (was && nepaliCalendar().nearest(nepaliMoved(was, nepali))) || addDays(day, days);
+    const kept = nepali && keptOn(day, nepali.from, nepaliCalendar());
+    return (kept && nepaliCalendar().keeping(nepaliMoved(kept, nepali!))) || addDays(day, days);
 }
-const nepaliMoved = (nepali: NepaliDay, { months, date }: { months: number; date: number }): NepaliDay => nepaliMonthsOn({ ...nepali, date }, months);
+const nepaliMoved = (kept: KeptNepali, { from, to }: NonNullable<Move['nepali']>): KeptNepali => nepaliMonthsOn({ ...kept, date: to.date }, monthOf(to) - monthOf(from));
 /** The Nepali date a row keeps to once it is on another day: the one it had, if it is still on that. */
 function nepaliStartFor(item: CalendarItem, startsOn: Day): string | null {
     const held = readNepali(item.nepaliStart);
     if (!held) return null;
-    return nepaliCalendar().nearest(held) === startsOn ? item.nepaliStart : nepaliStartOn(startsOn, nepaliCalendar());
+    return nepaliCalendar().keeping(held) === startsOn ? item.nepaliStart : nepaliStartOn(startsOn, nepaliCalendar());
 }
-const isStill = ({ ms, was, zone }: Move) => ms === 0 && was === zone;
+const isStill = ({ ms, was, zone, nepali }: Move) => ms === 0 && was === zone && nepali === null;
 
 function datesFrom(clock: Date, length: number, { isAllDay, zone }: Pick<Move, 'isAllDay' | 'zone'>): CalendarItemFields {
     if (isAllDay) return { isAllDay, startDate: dayOf(clock), endDate: addDays(dayOf(clock), Math.round(length / DAY_MS)) };
@@ -419,16 +419,13 @@ export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], 
     }
 
     if (scope === 'following' && !isFirstDate(item, series)) {
-        // From the last of a month too short for its date, it goes on with the date it means.
-        const [on, held] = [readNepali(nepaliStart), readNepali(series.nepaliStart)];
-        const keepsTo = on && held && nepaliStart === item.nepaliStart ? writeNepali({ ...on, date: held.date }) : nepaliStart;
         const itemId = newId();
         const { ended, rest } = endBefore(series, item);
         const goingOn: CalendarItemFields = {
             ...carried(series, `split-${itemId}`),
             ...fields,
             ...datesFrom(startOn(next, move.zone), lengthOf(next), move),
-            nepaliStart: keepsTo,
+            nepaliStart,
             ...patternAfter(series, rest, move, repeats, move.from < move.to ? move.from : move.to),
         };
         return {
@@ -493,10 +490,12 @@ export function correctedEvent(
     after: NepaliCalendar
 ): CalendarItemFields | null {
     const zone = zoneOf(item);
-    const corrected = (day: Day) => correctedDay(day, item.nepaliStart, before, after);
+    const nepali = readNepali(item.nepaliStart);
+    const corrected = (day: Day) => (nepali ? correctedDay(day, nepali, before, after) : day);
     const correctedDate = (written: string, on: Pick<CalendarItem, 'nepaliStart' | 'timeZone' | 'isAllDay'>) => {
         const date = readWritten(written, zoneOf(on));
-        const day = date && correctedDay(dayOf(date.clock), on.nepaliStart, before, after);
+        const held = readNepali(on.nepaliStart);
+        const day = date && held && correctedDay(dayOf(date.clock), held, before, after);
         if (!date || !day || day === dayOf(date.clock)) return written;
         return date.isDay || on.isAllDay ? day : momentAt(new Date(date.clock.getTime() + daysBetween(dayOf(date.clock), day) * DAY_MS), zoneOf(on)).toISOString();
     };
@@ -511,9 +510,8 @@ export function correctedEvent(
     };
 
     const changed: CalendarItemFields = {};
-    const nepali = readNepali(item.nepaliStart);
     const clock = startOn(item, zone);
-    const day = nepali && after.nearest(nepali);
+    const day = nepali && after.keeping(nepali);
     if (day && day !== dayOf(clock)) Object.assign(changed, datesFrom(new Date(clock.getTime() + daysBetween(dayOf(clock), day) * DAY_MS), lengthOf(item), { isAllDay: item.isAllDay, zone }));
     if (nepali && item.rrule && nepaliRepeatOf(item.rrule)) {
         const [rrule, rdates, exdates] = [correctedUntil(item.rrule), item.rdates.map((written) => correctedDate(written, item)), item.exdates.map((written) => correctedDate(written, item))];

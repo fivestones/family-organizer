@@ -1,6 +1,8 @@
 import { addDays, daysBetween, isDay, weekdayOf } from '../chores/family-day';
 import type { Day } from '../chores/types';
-import { fromNepaliDay, nepaliMonthLength, toNepaliDay } from './nepali';
+import { fromNepaliDay, nepaliCalendar, nepaliMonthLength, toNepaliDay, type KeptNepali } from './nepali';
+import type { KeepsTo } from './nepali-keeps';
+import { nepaliMonthsOn } from './nepali-repeat';
 import { ruleOf, type Repeat } from './repeat';
 
 // Reads an event written in plain words: "Dentist Friday at 3 for Eli" is titled "Dentist", on Friday from 3 to 4 PM, for
@@ -37,8 +39,8 @@ export interface TypedDates {
     endDate: Day;
     startTime: string;
     endTime: string;
-    /** The first day was written as a Nepali date. */
-    isNepali?: true;
+    /** The first day was written as a Nepali date, or as the last of a Nepali month. */
+    keeps?: Exclude<KeepsTo, 'gregorian'>;
 }
 
 export interface TypedEvent {
@@ -70,6 +72,7 @@ const YEAR = '(?:\\s*,)?\\s+\\d{4}';
 const FULL = '\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}(?:\\s*(?:bs|ad))?';
 const MONTH_FIRST = `${MONTH}\\s+${NUMBERED}(?![:\\d])(?:${YEAR})?`;
 const DAY_FIRST = `${NUMBERED}\\s+(?:of\\s+)?${MONTH}(?:${YEAR})?`;
+const LAST_DAY = `last\\s+day\\s+(?:of|in)\\s+${MONTH}(?:${YEAR})?`;
 /** Not the half of anything. */
 const SLASHED = '(?:\\d{1,2}/\\d{1,2}/\\d{2,4}|\\d{1,2}/\\d{1,2}(?!\\s*(?:/|day|hour|off|price|inch|mile|cup)))';
 const RELATIVE = `(?:(?:the\\s+)?day\\s+after\\s+tomorrow|today|tomorrow|tmrw?|yesterday|(?:this|next|coming)\\s+${WEEKDAY}|${WEEKDAY})`;
@@ -216,6 +219,22 @@ const monthFrom = (word: string): { month: number; isNepali: boolean } | null =>
     return nepali >= 0 ? { month: nepali, isNepali: true } : null;
 };
 
+/** The last day of a month that is named, the next there is unless its year is given: "last day of Asar". */
+function lastDayFrom(text: string, today: Day): Day | null {
+    const [, name, year] = /(?:of|in)\s+(\D+?)(?:\s*,?\s+(\d{4}))?$/i.exec(text.trim()) ?? [];
+    const month = name ? monthFrom(name) : null;
+    if (!month) return null;
+    const first = month.isNepali ? toNepaliDay(today)?.year : Number(today.slice(0, 4));
+    if (first === undefined) return null;
+    const inYear = (value: number) => {
+        if (month.isNepali) return nepaliCalendar().keeping({ year: value, month: month.month, date: 'last' });
+        const begins = inMonth(value, month.month + 1, 1);
+        return begins && addDays(later(begins, 1, 'month')!, -1);
+    };
+    const day = inYear(year ? Number(year) : first);
+    return !year && day && day < today ? inYear(first + 1) : day;
+}
+
 /** Whether a date is written in Bikram Samvat, by its month or by its year. */
 function isNepaliDate(text: string, today: Day): boolean {
     const year = /(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:\s*(bs|ad))?/i.exec(text);
@@ -301,6 +320,7 @@ function readDays(words: Words, today: Day, day: Day): Span | null {
     });
     return (
         weekend ??
+        words.take('date', `${on}(?:the\\s+)?(?<day>${LAST_DAY})`, ({ day: found }) => one(lastDayFrom(found!, today))) ??
         // March 19-21, 19-21 March
         words.take('date', `${on}(?:from\\s+)?(?<month>${MONTH})\\s+(?<first>${NUMBERED})${TO}(?<last>${NUMBERED})(?![:\\d]|\\s*[ap]m)(?<year>${YEAR})?`, ({ month, first, last, year = '' }) => spanFrom(`${month} ${first}${year}`, `${month} ${last}${year}`, today)) ??
         words.take('date', `${on}(?:from\\s+)?(?<first>${NUMBERED})${TO}(?<last>${NUMBERED})\\s+(?:of\\s+)?(?<month>${MONTH})(?<year>${YEAR})?`, ({ month, first, last, year = '' }) => spanFrom(`${month} ${first}${year}`, `${month} ${last}${year}`, today)) ??
@@ -463,6 +483,28 @@ function weekdaysFrom(list: string): number[] {
 }
 const intervalOf = (word: string | undefined) => (!word ? 1 : /^(?:other|second)$/i.test(word.trim()) ? 2 : /^third$/i.test(word.trim()) ? 3 : numberOf(word));
 
+/** Every so many Nepali months, on a date of theirs or on their last day: "last day of every Nepali month". */
+function readNepaliMonths(words: Words): { repeat: Repeat; date: KeptNepali['date'] } | null {
+    const months = `(?:every|each)\\s+(?<often>(?:other|second|third|${SMALL})\\s+)?(?:nepali|bs)\\s+months?`;
+    const on = `(?:the\\s+)?(?:(?<last>last\\s+day)|(?<nth>${NTH}))`;
+    const read = ({ often, last, nth }: Groups) => {
+        const date: KeptNepali['date'] = last ? 'last' : parseInt(nth!, 10);
+        return date === 'last' || (date >= 1 && date <= 32) ? { repeat: { freq: 'MONTHLY' as const, interval: intervalOf(often) }, date } : null;
+    };
+    return words.take('repeat', `(?:on\\s+)?${on}\\s+(?:of|in)\\s+${months}`, read) ?? words.take('repeat', `${months}(?:\\s+on)?\\s+${on}`, read);
+}
+/** The first day from one on that has a date of its Nepali month. */
+function nextInNepali(from: Day, date: KeptNepali['date']): Day | null {
+    const nepali = toNepaliDay(from);
+    // The 32nd may be some months off.
+    for (let by = 0; nepali && by <= 12; by += 1) {
+        const kept = nepaliMonthsOn({ ...nepali, date }, by);
+        const day = kept.date === 'last' ? nepaliCalendar().keeping(kept) : fromNepaliDay({ ...kept, date: kept.date });
+        if (day && day >= from) return day;
+    }
+    return null;
+}
+
 function readRepeat(words: Words): Repeat | null {
     const list = `${WEEKDAY}s?(?:${AND}${WEEKDAY}s?)*`;
     const range = `${WEEKDAY}s?${TO}${WEEKDAY}s?`;
@@ -483,7 +525,7 @@ function readRepeat(words: Words): Repeat | null {
         words.take('repeat', `${monthly}\\s+on\\s+(?:the\\s+)?${nth}`, byDate) ??
         words.take('repeat', `${each}\\s+${nth}(?:\\s+of\\s+(?:the|each|every)\\s+month)?(?!\\s+(?:${MONTH}|${WEEKDAY}|${UNIT})\\b)`, byDate) ??
         // Which month and date it is on is left for the date.
-        words.take('repeat', `${each}(?=\\s+(?:${MONTH_FIRST}|${DAY_FIRST}))`, () => ({ freq: 'YEARLY', interval: 1 })) ??
+        words.take('repeat', `${each}(?=\\s+(?:${MONTH_FIRST}|${DAY_FIRST}|${LAST_DAY}))`, () => ({ freq: 'YEARLY', interval: 1 })) ??
         words.take('repeat', `(?:weekly|${each}\\s+${often}weeks?)\\s+on\\s+(?<days>${range}|${list}|weekdays|weekends)`, ({ often: word, days }) => ({ freq: 'WEEKLY', interval: intervalOf(word), weekdays: anyDays(days!) })) ??
         words.take('repeat', `(?:biweekly|bi-weekly)(?:\\s+on\\s+(?<days>${list}))?`, ({ days }) => ({ freq: 'WEEKLY', interval: 2, ...(days && { weekdays: weekdaysFrom(days) }) })) ??
         words.take('repeat', `${each}\\s+(?<often>(?:other|second|third)\\s+)?(?<days>${range}|${list}|weekdays?|weekends?)`, ({ often: word, days }) => ({ freq: 'WEEKLY', interval: intervalOf(word), weekdays: anyDays(days!) })) ??
@@ -578,7 +620,8 @@ export function readTyped(written: string, context: TypedContext): TypedEvent {
 
     const tags = readTags(words, known);
     const memberIds = readPeople(words, context);
-    const repeat = readRepeat(words);
+    const nepaliMonths = readNepaliMonths(words);
+    const repeat = nepaliMonths?.repeat ?? readRepeat(words);
     const stop = repeat && readStop(words);
 
     // An event over days that begins and ends at a time: "Friday 5pm to Sunday 3pm".
@@ -612,17 +655,20 @@ export function readTyped(written: string, context: TypedContext): TypedEvent {
     // With no day named it is the one it is being added to, or tomorrow when that is today and the time has passed.
     const isPast = times !== null && day === today && times.start <= minute;
     const from = days?.first ?? (isPast ? addDays(day, 1) : day);
-    const startDate = repeat ? firstOn(repeat, from) : from;
+    const startDate = (nepaliMonths && nextInNepali(from, nepaliMonths.date)) ?? (repeat ? firstOn(repeat, from) : from);
     const last = days ? addDays(startDate, daysBetween(days.first, days.last) + (goesOn ?? 0)) : startDate;
     const start = times?.start ?? 600;
     const end = times?.end ?? start + (length ?? USUAL_LENGTH);
+    const inNepali = words.parts.find(({ kind, text }) => kind === 'date' && isNepaliDate(plainDigits(text), today));
+    const isLastDay = nepaliMonths ? nepaliMonths.date === 'last' : /last\s+day/i.test(inNepali?.text ?? '');
+    const keeps = nepaliMonths || inNepali ? (isLastDay ? 'nepaliLast' : 'nepali') : null;
     const dates: TypedDates = {
         isAllDay: times === null,
         startDate,
         endDate: times === null ? last : addDays(last, Math.floor(end / 1440)),
         startTime: clockOf(start),
         endTime: clockOf(end % 1440),
-        ...(words.parts.some(({ kind, text }) => kind === 'date' && isNepaliDate(plainDigits(text), today)) && { isNepali: true as const }),
+        ...(keeps && { keeps }),
     };
     return { ...said, dates, rrule: repeat && ruleOf({ ...repeat, ...stopOf(stop, startDate, today) }, startDate) };
 }

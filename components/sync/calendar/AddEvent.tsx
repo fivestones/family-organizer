@@ -28,6 +28,10 @@ import {
     eventSaved,
     isDay,
     keepingNepali,
+    keepsOtherwise,
+    keepsToOf,
+    nepaliStartAs,
+    type KeepsTo,
     readTyped,
     repeatsInWords,
     scopesOf,
@@ -50,7 +54,7 @@ import {
     sortCalendarTagRecords,
     splitCalendarTagDraft,
 } from '@/lib/calendar-tags';
-import { KeepsToChoice, NepaliStartDate, type KeepsTo } from './NepaliDateFields';
+import { KeepsToChoice, NepaliStartDate } from './NepaliDateFields';
 import { TypedEventField } from './TypedEventField';
 import { useDateScope } from './useDateScope';
 
@@ -142,7 +146,7 @@ interface EventFormData {
     startTime: string;
     endTime: string;
     isAllDay: boolean;
-    /** The calendar whose date it keeps to, should the two come to differ. */
+    /** Which of its dates it keeps to, should they come to differ. */
     keeps: KeepsTo;
     status: string;
     location: string;
@@ -1387,12 +1391,12 @@ const AddEventForm = ({
         () => (isDay(formData.startDate) ? keepingNepali(ruleOf(recurrenceUi, formData.startDate), formData.startDate, loaded?.formData.startDate === formData.startDate ? selectedEvent?.nepaliStart : null) : null),
         [formData.startDate, loaded, recurrenceUi, selectedEvent]
     );
-    const keepsNepali = formData.keeps === 'nepali' && nepali !== null;
+    const nepaliStart = nepaliStartAs(formData.keeps, nepali);
     const recurrenceSummaryText = useMemo(() => {
         const day = formData.startDate;
-        const inNepali = keepsNepali && nepali ? repeatsInWords({ id: '', isAllDay: true, startDate: day, endDate: day, timeZone: null, rrule: nepali.rrule, nepaliStart: nepali.start }) : null;
+        const inNepali = nepaliStart && nepali ? repeatsInWords({ id: '', isAllDay: true, startDate: day, endDate: day, timeZone: null, rrule: nepali.rrule, nepaliStart }) : null;
         return inNepali ?? recurrenceSummary(recurrenceUi, day || format(new Date(), 'yyyy-MM-dd'));
-    }, [formData.startDate, keepsNepali, nepali, recurrenceUi]);
+    }, [formData.startDate, nepali, nepaliStart, recurrenceUi]);
     const expandedExceptionDates = useMemo(
         () => (exceptionsEnabled ? buildDateListFromRows(recurrenceExceptions) : []),
         [exceptionsEnabled, recurrenceExceptions]
@@ -1630,7 +1634,7 @@ const AddEventForm = ({
                 startTime,
                 endTime,
                 isAllDay: selectedEvent.isAllDay,
-                keeps: selectedEvent.nepaliStart ? 'nepali' : 'gregorian',
+                keeps: keepsToOf(selectedEvent.nepaliStart),
                 status: String(selectedEvent.status || DEFAULT_EVENT_STATUS),
                 location: String(selectedEvent.location || ''),
                 timeZone: eventTimeZone,
@@ -1899,7 +1903,7 @@ const AddEventForm = ({
                 next.when = keepsTimes ? { isAllDay: false, startDate, endDate, startTime: opened.startTime, endTime: opened.endTime } : { isAllDay, startDate, endDate, startTime, endTime };
             }
             if (read.rrule) next.rrule = read.rrule;
-            if (read.dates?.isNepali) next.keeps = 'nepali';
+            if (read.dates?.keeps) next.keeps = read.dates.keeps;
             if (read.memberIds.length > 0) next.memberIds = read.memberIds;
             if (read.tags.length > 0) next.tags = read.tags;
         }
@@ -1972,7 +1976,7 @@ const AddEventForm = ({
         const repeats = recurrenceUi.mode !== 'never';
         const ruleFor = (state: RecurrenceUiState) => {
             const rule = ruleOf(state, formData.startDate);
-            return (keepsNepali && keepingNepali(rule, formData.startDate)?.rrule) || rule || '';
+            return (nepaliStart && keepingNepali(rule, formData.startDate)?.rrule) || rule || '';
         };
         const now = {
             rrule: ruleFor(recurrenceUi),
@@ -1983,8 +1987,8 @@ const AddEventForm = ({
             ? { rrule: ruleFor(followStart(loaded.recurrenceUi, loaded.formData.startDate, formData.startDate)), takenOut: loaded.takenOut, added: loaded.added }
             : { rrule: '', takenOut: [], added: [] };
         const isSame = (part: keyof typeof now) => JSON.stringify(now[part]) === JSON.stringify(before[part]);
-        // On the other calendar's date, a repeating event is on other days.
-        const changesKeeping = Boolean(loaded) && repeats && keepsNepali !== Boolean(selectedEvent?.nepaliStart);
+        // Keeping to another kind of date, a repeating event is on other days.
+        const changesKeeping = loaded !== null && repeats && keepsOtherwise(selectedEvent?.nepaliStart, nepaliStart, loaded.formData.startDate !== formData.startDate);
         if (isSame('rrule') && isSame('takenOut') && isSame('added') && !changesKeeping) return undefined;
         // Lists nobody touched move along with the event.
         return { rrule: now.rrule || null, ...(!isSame('takenOut') && { takenOut: now.takenOut }), ...(!isSame('added') && { added: now.added }) };
@@ -2028,7 +2032,7 @@ const AddEventForm = ({
             status: (formData.status.trim().toLowerCase() || DEFAULT_EVENT_STATUS) as CalendarItemStatus,
             location: formData.location.trim(),
             timeZone: formData.timeZone.trim() || getLocalTimeZone(),
-            nepaliStart: keepsNepali ? nepali!.start : null,
+            nepaliStart,
             travelDurationBeforeMinutes: parseOptionalInt(formData.travelDurationBeforeMinutes) ?? null,
             travelDurationAfterMinutes: parseOptionalInt(formData.travelDurationAfterMinutes) ?? null,
             // Dates nobody touched are left as they are, to the second.
@@ -2203,9 +2207,9 @@ const AddEventForm = ({
                 <Label htmlFor="startDate">Start Date</Label>
                 <Input type="date" id="startDate" name="startDate" value={formData.startDate} onChange={(event) => changeStartDate(event.target.value, 'gregorian')} required />
             </div>
-            {showsNepali || keepsNepali ? <NepaliStartDate day={formData.startDate} onPick={(day) => changeStartDate(day, 'nepali')} /> : null}
-            {nepali && (showsNepali || keepsNepali) ? (
-                <KeepsToChoice day={formData.startDate} nepaliStart={nepali.start} keeps={formData.keeps} onKeep={(keeps) => setFormData((previous) => ({ ...previous, keeps }))} />
+            {showsNepali || nepaliStart ? <NepaliStartDate day={formData.startDate} onPick={(day) => changeStartDate(day, 'nepali')} /> : null}
+            {nepali && (showsNepali || nepaliStart) ? (
+                <KeepsToChoice day={formData.startDate} keeping={nepali} nepaliStart={nepaliStart} onKeep={(keeps) => setFormData((previous) => ({ ...previous, keeps }))} />
             ) : null}
             {!formData.isAllDay && (
                 <div>

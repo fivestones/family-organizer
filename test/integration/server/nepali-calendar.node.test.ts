@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays } from '@family-organizer/data/chores/family-day';
 import { nepaliCalendarWith } from '@family-organizer/data/calendar/nepali';
 import { checkNepaliCalendar, correctNepaliCalendar, forgetWhatWasAsked, nepaliCalendarConcern, yearsDue } from '@/lib/server/nepali-calendar';
-import { agreedYear, ashesh, fetchPage, hamroPatro, monthOf, NEPALI_SOURCES, rat32, type PublishedYear } from '@/lib/server/nepali-sources';
+import { agreedYear, ashesh, fetchPage, hamroPatro, monthOf, NEPALI_SOURCES, NOT_OUT, rat32, sambat, type PublishedYear } from '@/lib/server/nepali-sources';
 import { seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
@@ -21,8 +21,8 @@ const firstsOf = (first: string, lengths: readonly number[]) => lengths.map((_, 
 const inDevanagari = (value: number) => String(value).replace(/\d/g, (digit) => '०१२३४५६७८९'[Number(digit)]!);
 const datesOf = (first: string, length: number) => Array.from({ length }, (_, index) => ({ date: index + 1, day: addDays(first, index) }));
 
-/** The three sites, each saying what it is given of a year. */
-function sites(said: { hamro?: Record<number, readonly number[]>; rat32?: Record<number, readonly number[]>; ashesh?: Record<number, readonly number[]> }) {
+/** The three sites, each saying what it is given of a year, and the table of those the committee has settled. */
+function sites(said: { hamro?: Record<number, readonly number[]>; rat32?: Record<number, readonly number[]>; ashesh?: Record<number, readonly number[]>; committees?: Record<number, readonly number[]> }) {
     const firstOf = (year: number, by: Record<number, readonly number[]>) => {
         let first = AS_EXPECTED.fromNepali({ year: 2083, month: 0, date: 1 })!;
         for (let before = 2083; before < year; before += 1) first = addDays(first, (by[before] ?? lengthsHeld(before)).reduce((sum, length) => sum + length, 0));
@@ -34,6 +34,10 @@ function sites(said: { hamro?: Record<number, readonly number[]>; rat32?: Record
     };
     return vi.fn(async (url: string) => {
         const { hostname, pathname, searchParams } = new URL(url);
+        if (hostname === 'raw.githubusercontent.com') {
+            if (!said.committees) throw new Error('down');
+            return tableOf(Object.entries(said.committees).map(([year, lengths]) => `${year},${firstOf(Number(year), said.committees!)},${lengths.join(',')},verified,npns-panchang-${year} open-datasets,read month by month`));
+        }
         if (hostname === 'www.hamropatro.com') {
             if (!said.hamro) throw new Error('down');
             const [year, middle] = pathname.split('/').slice(-2).map(Number) as [number, number];
@@ -55,13 +59,14 @@ function sites(said: { hamro?: Record<number, readonly number[]>; rat32?: Record
         return month(year, index, said.ashesh).map(({ date, day }) => `<div class='date_np' style='color: red'>${date}</div><div class='tithi'>Astami</div><div class='date_en'>${Number(day.slice(8))}</div></td>`).join('');
     });
 }
+const tableOf = (rows: string[]) => ['bs_year,baisakh1_ad,m01,m02,m03,m04,m05,m06,m07,m08,m09,m10,m11,m12,evidence,sources,notes', ...rows, ''].join('\n');
 const PUBLISHED = { 2084: LENGTHS_2084, 2085: LENGTHS_2085 };
 
 describe('a published calendar', () => {
     it.each(NEPALI_SOURCES.map((source) => [source.name, source] as const))('%s is read a year at a time', async (_name, source) => {
-        const get = sites({ hamro: PUBLISHED, rat32: PUBLISHED, ashesh: PUBLISHED });
+        const get = sites({ hamro: PUBLISHED, rat32: PUBLISHED, ashesh: PUBLISHED, committees: PUBLISHED });
         expect(await source.read(2084, expectedMonths(2084), get)).toEqual({ first: FIRST_OF_2084, lengths: LENGTHS_2084 });
-        expect(get).toHaveBeenCalledTimes(source === hamroPatro ? 4 : 12);
+        expect(get).toHaveBeenCalledTimes(source === hamroPatro ? 4 : source === sambat ? 1 : 12);
     });
 
     it('is not believed when a page is for another month, or lacks a date', async () => {
@@ -77,9 +82,28 @@ describe('a published calendar', () => {
 
     it('counts where two say the same', () => {
         const [one, other]: PublishedYear[] = [{ first: FIRST_OF_2084, lengths: LENGTHS_2084 }, { first: FIRST_OF_2084, lengths: LENGTHS_2085 }];
-        expect(agreedYear([one!, other!, { ...one! }])).toEqual(one);
+        expect(agreedYear([one!, other!, { ...one! }])).toEqual({ ...one, isSettled: false });
         expect(agreedYear([one!, other!, null])).toBeNull();
         expect(agreedYear([null, null, null])).toBeNull();
+    });
+
+    it('gives way to the committee’s own, once one of the sites has that too', () => {
+        const [one, other]: PublishedYear[] = [{ first: FIRST_OF_2084, lengths: LENGTHS_2084 }, { first: FIRST_OF_2084, lengths: LENGTHS_2085 }];
+        expect(agreedYear([other!, { ...other! }, one!], { ...one! })).toEqual({ ...one, isSettled: true });
+        // Two that still have the old guess are not to be gone by either.
+        expect(agreedYear([other!, { ...other! }, null], one!)).toBeNull();
+    });
+
+    it('is the committee’s only for a year read off the committee’s own', async () => {
+        const read = (...rows: string[]) => sambat.read(2084, expectedMonths(2084), async () => tableOf(rows));
+        const row = (evidence: string, sources: string, first = FIRST_OF_2084, lengths = LENGTHS_2084) => `2084,${first},${lengths.join(',')},${evidence},${sources},`;
+        expect(await read(row('verified', 'npns-panchang-2084 open-datasets'))).toEqual({ first: FIRST_OF_2084, lengths: LENGTHS_2084 });
+        expect(await read(row('consensus', 'open-datasets'))).toBe(NOT_OUT);
+        expect(await read(row('verified', 'surya-panchanga-2084'))).toBe(NOT_OUT);
+        expect(await read()).toBe(NOT_OUT);
+        expect(await read(row('verified', 'npns-panchang-2084', '2027-05-14'))).toBeNull();
+        expect(await read(row('verified', 'npns-panchang-2084', FIRST_OF_2084, [33, ...LENGTHS_2084.slice(1)]))).toBeNull();
+        expect(await sambat.read(2084, expectedMonths(2084), async () => '<html>404</html>')).toBeNull();
     });
 
     it('is fetched without saying who asks, and not when it is no page', async () => {
@@ -138,6 +162,25 @@ describe('the server’s Nepali calendar', () => {
         forgetWhatWasAsked();
         expect(await checkNepaliCalendar(database.db, { now: new Date('2027-01-04T06:00:00.000Z'), get: sites(said) })).toEqual([]);
         expect(await rows(`SELECT id FROM nepali_corrections`)).toHaveLength(1);
+    });
+
+    it('goes by the committee’s calendar once it is out, and says that it is that', async () => {
+        await addEvent('Rent', { start_date: '2027-06-15', end_date: '2027-06-16', nepali_start: '2084-02-32' });
+        // Two of the sites still have what the app had. The one that has followed the committee settles it.
+        const said = { hamro: {}, rat32: {}, ashesh: { 2084: LENGTHS_2084 }, committees: { 2083: lengthsHeld(2083), 2084: LENGTHS_2084 } };
+        expect(await checkNepaliCalendar(database.db, { now: NOW, get: sites(said) })).toEqual([2084]);
+        expect(await rows(`SELECT year, month_lengths FROM nepali_years WHERE year = 2084`)).toEqual([{ year: 2084, month_lengths: LENGTHS_2084 }]);
+        const [{ changes }] = (await rows(`SELECT changes FROM nepali_corrections`)) as [{ changes: any }];
+        expect(changes.settled).toEqual([2084]);
+        // Jeth has 31 days, so what was on its 32nd is on Asar 1, which is the same day.
+        expect(changes.moved).toEqual([expect.objectContaining({ keeps: '2084-02-32', nepaliNow: '2084-03-01', was: '2027-06-15', now: '2027-06-15' })]);
+    });
+
+    it('waits when no site has what the committee published', async () => {
+        const said = { hamro: {}, rat32: {}, ashesh: {}, committees: { 2084: LENGTHS_2084 } };
+        expect(await checkNepaliCalendar(database.db, { now: NOW, get: sites(said) })).toEqual([]);
+        expect(await rows(`SELECT year FROM nepali_years ORDER BY year`)).toEqual([{ year: 2083 }, { year: 2085 }]);
+        expect(console.warn).toHaveBeenCalledWith('[nepali-calendar] 2084 is published by the committee, and no other calendar has it so yet');
     });
 
     it('changes nothing while no two say the same, and asks again the next day', async () => {

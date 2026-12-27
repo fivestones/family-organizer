@@ -1,11 +1,12 @@
 import { addDays, dayToDate } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { dayOf } from './clock';
-import { readNepali, toNepaliDay, writeNepali, type NepaliCalendar, type NepaliDay } from './nepali';
+import { nepaliMonthLength, readNepali, toNepaliDay, writeNepali, type KeptNepali, type NepaliCalendar } from './nepali';
 import { plainRule } from './repeat';
 
 // The dates of an event that keeps to a Nepali date. One that repeats does so every so many Nepali months or years, on
-// the date it began on, or on the last of a month too short to have that one.
+// the date it began on. In a month too short to have that date it is on the 1st of the next. One that keeps to the last
+// day of the month is on that, however many days there are.
 
 /** How many Nepali months apart its dates are: 12 for every year. */
 export interface NepaliRepeat {
@@ -35,33 +36,53 @@ export function nepaliRepeatOf(rrule: string): NepaliRepeat | null {
 /** Whether an event that repeats so, or not at all, can keep to a Nepali date. */
 export const canKeepNepali = (rrule: string | null): boolean => !rrule || nepaliRepeatOf(rrule) !== null;
 
-/**
- * How an event on `day` keeps to its Nepali date: its rule, less what only names its Gregorian one, and that date.
- * `held` is the one it has if it is still on that day, which may be the 32nd of a month with 31. `null` for one that
- * cannot, such as every week.
- */
-export function keepingNepali(rrule: string | null, day: Day, held?: string | null): { rrule: string | null; start: string } | null {
-    const rule = rrule ? plainRule(rrule, day) : null;
-    const nepali = toNepaliDay(day);
-    return nepali && canKeepNepali(rule) ? { rrule: rule, start: held ?? writeNepali(nepali) } : null;
+/** How an event on some day could keep to its Nepali date. */
+export interface NepaliKeeping {
+    /** Its rule, less what only names its Gregorian date. */
+    rrule: string | null;
+    /** By the date, and as the last day of its month where it is that. */
+    date: string;
+    last: string | null;
 }
 
-const monthOf = ({ year, month }: NepaliDay) => year * 12 + month;
-/** The date so many months on, the last of a month that is too short for it. */
-export function nepaliMonthsOn(nepali: NepaliDay, by: number): NepaliDay {
+/**
+ * How an event on `day` can keep to its Nepali date. `held` is the one it has if it is still on that day, which is the
+ * 32nd of the month before for one that a month with 31 put on the 1st. `null` for an event that cannot, such as every week.
+ */
+export function keepingNepali(rrule: string | null, day: Day, held?: string | null): NepaliKeeping | null {
+    const rule = rrule ? plainRule(rrule, day) : null;
+    const nepali = toNepaliDay(day);
+    if (!nepali || !canKeepNepali(rule)) return null;
+    const isLast = nepaliMonthLength(nepali.year, nepali.month) === nepali.date;
+    return { rrule: rule, date: held && readNepali(held)?.date !== 'last' ? held : writeNepali(nepali), last: isLast ? writeNepali({ ...nepali, date: 'last' }) : null };
+}
+
+export const monthOf = ({ year, month }: Pick<KeptNepali, 'year' | 'month'>) => year * 12 + month;
+/** The same date so many months on, whether or not that month has it. */
+export function nepaliMonthsOn({ date, ...nepali }: KeptNepali, by: number): KeptNepali {
     const month = monthOf(nepali) + by;
-    return { year: Math.floor(month / 12), month: month % 12, date: nepali.date };
+    return { year: Math.floor(month / 12), month: month % 12, date };
+}
+
+/**
+ * Which date an event that keeps to one like `held` is on with `day`: that date of the month the day is in, or of the
+ * one before, when that is too short for it. The day's own for an event that was put on another.
+ */
+export function keptOn(day: Day, held: KeptNepali, calendar: NepaliCalendar): KeptNepali | null {
+    const nepali = calendar.toNepali(day);
+    const kept = nepali && [0, -1].map((by) => nepaliMonthsOn({ ...nepali, date: held.date }, by)).find((date) => calendar.keeping(date) === day);
+    return kept ?? nepali;
 }
 
 /** Its dates between two, soonest first, each with which of them all it is, counted from 0. */
-export function nepaliDatesOf(start: NepaliDay, { months, count }: NepaliRepeat, calendar: NepaliCalendar, from: Day, to: Day): Array<{ index: number; day: Day }> {
+export function nepaliDatesOf(start: KeptNepali, { months, count }: NepaliRepeat, calendar: NepaliCalendar, from: Day, to: Day): Array<{ index: number; day: Day }> {
     const found: Array<{ index: number; day: Day }> = [];
-    const begins = calendar.nearest(start);
+    const begins = calendar.keeping(start);
     if (begins === null || begins > to) return found;
     const near = from > begins ? calendar.toNepali(from) : start;
     if (near === null) return found;
     for (let index = Math.max(0, Math.floor((monthOf(near) - monthOf(start)) / months) - 1); !count || index < count; index += 1) {
-        const day = calendar.nearest(nepaliMonthsOn(start, index * months));
+        const day = calendar.keeping(nepaliMonthsOn(start, index * months));
         if (day === null || day > to) break;
         if (day >= from) found.push({ index, day });
     }
@@ -69,7 +90,7 @@ export function nepaliDatesOf(start: NepaliDay, { months, count }: NepaliRepeat,
 }
 
 /** The same in the terms of an event's rule: on its clock, as though that were UTC, from `start` to its last date. */
-export function nepaliDates(nepali: NepaliDay, repeat: NepaliRepeat, start: Date, until: Date | null, calendar: NepaliCalendar) {
+export function nepaliDates(nepali: KeptNepali, repeat: NepaliRepeat, start: Date, until: Date | null, calendar: NepaliCalendar) {
     const time = start.getTime() - dayToDate(dayOf(start)).getTime();
     return {
         between(from: Date, to: Date): Date[] {
@@ -87,14 +108,8 @@ export function nepaliStartOn(day: Day, calendar: NepaliCalendar): string | null
     return nepali && writeNepali(nepali);
 }
 
-/**
- * The day an event's date is on once the calendar has been corrected. `keeps` is the Nepali date the event keeps to:
- * what was the last of a month too short for it is that date again in one that turns out to be long enough.
- */
-export function correctedDay(day: Day, keeps: string | null, before: NepaliCalendar, after: NepaliCalendar): Day {
-    const nepali = before.toNepali(day);
-    if (!nepali) return day;
-    const held = readNepali(keeps);
-    const date = held && before.nearest({ ...nepali, date: held.date }) === day ? held.date : nepali.date;
-    return after.nearest({ ...nepali, date }) ?? day;
+/** The day an event's date is on once the calendar has been corrected. `held` is the Nepali date the event keeps to. */
+export function correctedDay(day: Day, held: KeptNepali, before: NepaliCalendar, after: NepaliCalendar): Day {
+    const kept = keptOn(day, held, before);
+    return (kept && after.keeping(kept)) ?? day;
 }

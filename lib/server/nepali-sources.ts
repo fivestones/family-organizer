@@ -1,11 +1,13 @@
 import 'server-only';
 
-import { addDays, daysBetween } from '@family-organizer/data/chores/family-day';
+import { addDays, daysBetween, isDay } from '@family-organizer/data/chores/family-day';
 import type { Day } from '@family-organizer/data/chores/types';
 
-// The published Nepali calendars the server reads. Nobody publishes the committee's calendar as data, so these are the
-// pages people look at, each kept by somebody else. A page is only believed as far as it holds together: every date of
-// the month once, each on the day after the one before, and each month beginning where the last one ended.
+// The published Nepali calendars the server reads. The committee, the Nepal Panchanga Nirnayak Bikas Samiti, publishes its
+// calendar as a printed one in a PDF (npns.gov.np) and not as data. So there are three sites that people look at, each kept
+// by somebody else and each with its own guess at the years to come, and one table that has only the years somebody has
+// checked against the committee's PDF. A page is only believed as far as it holds together: every date of the month once,
+// each on the day after the one before, and each month beginning where the last one ended.
 
 /** What a published calendar says of a year. */
 export interface PublishedYear {
@@ -15,13 +17,18 @@ export interface PublishedYear {
     lengths: number[];
 }
 
+/** What a source that has only settled years says of one that is not out yet. */
+export const NOT_OUT = 'not out';
+
 /** Gets a page as text. Throws when it cannot be had. */
 export type GetPage = (url: string) => Promise<string>;
 
 export interface NepaliSource {
     name: string;
+    /** It has a year only once that has been checked against the committee's own calendar. */
+    isCommittees?: true;
     /** `expected` is where the app has each month begin, from 0 to 11. `null` when the pages do not make sense. */
-    read(year: number, expected: readonly Day[], get: GetPage): Promise<PublishedYear | null>;
+    read(year: number, expected: readonly Day[], get: GetPage): Promise<PublishedYear | typeof NOT_OUT | null>;
 }
 
 /** A date in a month's page: the Nepali one, and which day of its own month the Gregorian one is. */
@@ -107,12 +114,40 @@ export const ashesh: NepaliSource = {
     },
 };
 
-export const NEPALI_SOURCES: readonly NepaliSource[] = [hamroPatro, rat32, ashesh];
+/**
+ * The table of github.com/rjach/sambat, whose rows say how each was checked: "verified", with the committee's calendar
+ * among its sources, for a year read off that month by month. A year that the committee has not published is not in it.
+ */
+export const sambat: NepaliSource = {
+    name: 'sambat',
+    isCommittees: true,
+    async read(year, expected, get) {
+        const [header, ...rows] = (await get('https://raw.githubusercontent.com/rjach/sambat/main/data/calendar.csv')).trim().split(/\r?\n/).map((row) => row.split(','));
+        const at = (name: string) => header!.indexOf(name);
+        const months = Array.from({ length: 12 }, (_, month) => at(`m${String(month + 1).padStart(2, '0')}`));
+        const [bsYear, begins, evidence, sources] = ['bs_year', 'baisakh1_ad', 'evidence', 'sources'].map(at) as [number, number, number, number];
+        if ([bsYear, begins, evidence, sources, ...months].includes(-1)) return null;
+        const row = rows.find((cells) => Number(cells[bsYear]) === year);
+        if (!row || row[evidence] !== 'verified' || !row[sources]?.split(' ').some((source) => source.startsWith('npns-'))) return NOT_OUT;
+        const [first, lengths] = [row[begins]!, months.map((month) => Number(row[month]))];
+        if (!isDay(first) || Math.abs(daysBetween(expected[0]!, first)) > FURTHEST_DAYS || lengths.some((length) => !Number.isInteger(length) || length < 29 || length > 32)) return null;
+        return { first, lengths };
+    },
+};
 
-/** What at least two of them say. `null` when no two say the same. */
-export function agreedYear(said: ReadonlyArray<PublishedYear | null>): PublishedYear | null {
-    const same = (left: PublishedYear, right: PublishedYear) => left.first === right.first && left.lengths.join() === right.lengths.join();
-    return said.find((one, index) => one !== null && said.some((other, at) => at > index && other !== null && same(one, other))) ?? null;
+export const NEPALI_SOURCES: readonly NepaliSource[] = [hamroPatro, rat32, ashesh, sambat];
+
+const isSameYear = (left: PublishedYear, right: PublishedYear) => left.first === right.first && left.lengths.join() === right.lengths.join();
+
+/**
+ * What to go by: the committee's calendar once it is out and one of the sites has it too, which is enough to know that
+ * nobody made a slip, and until then what two of the sites say. `null` when there is neither. The sites may take a while
+ * to follow the committee, and while none has, what they say to each other is not believed either.
+ */
+export function agreedYear(sites: ReadonlyArray<PublishedYear | null>, committees: PublishedYear | null = null): (PublishedYear & { isSettled: boolean }) | null {
+    const said = sites.filter((site) => site !== null);
+    const agreed = committees ? (said.some((site) => isSameYear(site, committees)) ? committees : null) : said.find((one, index) => said.some((other, at) => at > index && isSameYear(one, other)));
+    return agreed ? { ...agreed, isSettled: committees !== null } : null;
 }
 
 // Fetching them, as a considerate visitor: one page at a time with a pause between, and giving up on one that is slow or

@@ -73,19 +73,44 @@ describe('an event that keeps to a Nepali date', () => {
         expect(await shown()).toEqual(['2026-06-19 null']);
     });
 
+    // Asar has 32 days in 2083, and 31 in the two years after it, whose Saun 1 is on July 17, 2027, and July 16, 2028.
+    const ON_THE_32ND = ['2026-07-16 2083-03-32', '2027-07-17 2084-03-32', '2028-07-16 2085-03-32'];
+    const lastOfAsar = () => puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=YEARLY' });
+
     it('still means the 32nd when it is changed in a year without one', async () => {
-        await puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=YEARLY' });
-        expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
-        await change(await on('2027-07-16'), 'all', { title: 'Last of Asar' });
+        await lastOfAsar();
+        expect(await shown()).toEqual(ON_THE_32ND);
+        await change(await on('2027-07-17'), 'all', { title: 'Last of Asar' });
         expect((await events()).map((item) => item.nepaliStart)).toEqual(['2083-03-32']);
-        expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
+        expect(await shown()).toEqual(ON_THE_32ND);
     });
 
     it('goes on meaning it from a year without one', async () => {
-        await puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=YEARLY' });
-        await change(await on('2027-07-16'), 'following', { title: 'Last of Asar' });
+        await lastOfAsar();
+        await change(await on('2027-07-17'), 'following', { title: 'Last of Asar' });
         expect((await events()).map((item) => item.nepaliStart).sort()).toEqual(['2083-03-32', '2084-03-32']);
-        expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
+        expect(await shown()).toEqual(ON_THE_32ND);
+    });
+
+    it('is moved from the date it means, and not from the 1st it was put on', async () => {
+        await lastOfAsar();
+        // From Asar 32, on Saun 1, to Saun 5: a month on, and to the 5th.
+        await change(await on('2027-07-17'), 'all', allDay('2027-07-21', '2027-07-22'));
+        expect((await shown()).map((date) => date.slice(11))).toEqual(['2083-04-05', '2084-04-05', '2085-04-05']);
+    });
+
+    it('is on the last day of the month from now on, on every date of it', async () => {
+        await puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=MONTHLY;COUNT=4', exdates: ['2026-09-17'] });
+        // Bhadau, with 31 days, is taken out on Asoj 1.
+        expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2026-08-17 2083-04-32', '2026-10-18 2083-06-32']);
+        await change(await on('2026-07-16'), 'all', { nepaliStart: '2083-03-last' });
+        expect(await shown()).toEqual(['2026-07-16 2083-03-last', '2026-08-16 2083-04-last', '2026-10-17 2083-06-last']);
+        await home.sync(device);
+        expect((await server.sql.query(`SELECT nepali_start, exdates FROM calendar_items`)).rows).toEqual([{ nepali_start: '2083-03-last', exdates: ['2026-09-16'] }]);
+        // One of them moved by itself keeps to where it was put.
+        await change(await on('2026-08-16'), 'single', allDay('2026-08-15', '2026-08-16'));
+        await change(await on('2026-10-17'), 'following', { title: 'Rent' });
+        expect(await shown()).toEqual(['2026-07-16 2083-03-last', '2026-08-15 2083-04-30', '2026-10-17 2083-06-last']);
     });
 
     it('moves on the Nepali calendar, each year of it', async () => {

@@ -14,6 +14,13 @@ export interface NepaliDay {
     date: number;
 }
 
+/** A date an event keeps to: a day of its month, or the last, however many it has. */
+export interface KeptNepali {
+    year: number;
+    month: number;
+    date: number | 'last';
+}
+
 /** How long the months of a year are, from Baisakh to Chait. */
 export interface NepaliYear {
     year: number;
@@ -40,6 +47,8 @@ export interface NepaliCalendar {
     fromNepali(nepali: NepaliDay): Day | null;
     /** The same, with a date its month is too short for on the month's last day: the 32nd of one with 31. */
     nearest(nepali: NepaliDay): Day | null;
+    /** The day an event that keeps to a date is on. The 32nd of a month with 31 is the 1st of the next. */
+    keeping(kept: KeptNepali): Day | null;
     /** How many days a month has, or `null` for one there is no table for. */
     monthLength(year: number, month: number): number | null;
 }
@@ -59,6 +68,7 @@ export function nepaliCalendarWith(published: readonly NepaliYear[]): NepaliCale
         if (length === null || date < 1 || date > length) return null;
         return addDays(FIRST_DAY, begins[(year - FIRST_YEAR) * 12 + month]! + date - 1);
     };
+    const nearest = (nepali: NepaliDay) => fromNepali({ ...nepali, date: Math.min(nepali.date, monthLength(nepali.year, nepali.month) ?? 0) });
     return {
         toNepali(day) {
             if (day < FIRST_DAY || day > lastDay) return null;
@@ -72,7 +82,13 @@ export function nepaliCalendarWith(published: readonly NepaliYear[]): NepaliCale
             return { year: FIRST_YEAR + Math.floor(low / 12), month: low % 12, date: passed - begins[low]! + 1 };
         },
         fromNepali,
-        nearest: (nepali) => fromNepali({ ...nepali, date: Math.min(nepali.date, monthLength(nepali.year, nepali.month) ?? 0) }),
+        nearest,
+        keeping({ year, month, date }) {
+            const length = monthLength(year, month);
+            if (length === null) return null;
+            if (date === 'last') return nearest({ year, month, date: length });
+            return date <= length ? fromNepali({ year, month, date }) : fromNepali({ year: month === 11 ? year + 1 : year, month: (month + 1) % 12, date: 1 });
+        },
         monthLength,
     };
 }
@@ -112,19 +128,20 @@ export const fromNepaliDay = (nepali: NepaliDay): Day | null => current.fromNepa
 // As it is written.
 
 const twoDigits = (value: number) => String(value).padStart(2, '0');
-/** A Nepali date as an event keeps it: `2084-03-01` for Asar 1. */
-export const writeNepali = ({ year, month, date }: NepaliDay): string => `${year}-${twoDigits(month + 1)}-${twoDigits(date)}`;
-export function readNepali(text: string | null | undefined): NepaliDay | null {
-    const [, year, month, date] = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text ?? '') ?? [];
-    const read = { year: Number(year), month: Number(month) - 1, date: Number(date) };
-    return year && read.month >= 0 && read.month < 12 && read.date >= 1 && read.date <= 32 ? read : null;
+/** A Nepali date as an event keeps it: `2084-03-01` for Asar 1, and `2084-03-last` for the last day of Asar. */
+export const writeNepali = ({ year, month, date }: KeptNepali): string => `${year}-${twoDigits(month + 1)}-${date === 'last' ? date : twoDigits(date)}`;
+export function readNepali(text: string | null | undefined): KeptNepali | null {
+    const [, year, month, date] = /^(\d{4})-(\d{2})-(\d{2}|last)$/.exec(text ?? '') ?? [];
+    const read: KeptNepali = { year: Number(year), month: Number(month) - 1, date: date === 'last' ? date : Number(date) };
+    return year && read.month >= 0 && read.month < 12 && (read.date === 'last' || (read.date >= 1 && read.date <= 32)) ? read : null;
 }
 
 /** The months as everybody calls them. */
 export const NEPALI_MONTH_NAMES = ['वैशाख', 'जेठ', 'असार', 'साउन', 'भदौ', 'असोज', 'कात्तिक', 'मंसिर', 'पुष', 'माघ', 'फागुन', 'चैत'] as const;
 export const inDevanagari = (value: string | number): string => String(value).replace(/\d/g, (digit) => '०१२३४५६७८९'[Number(digit)]!);
-/** "असार १", or with its year "असार १, २०८४". */
-export function nepaliDayName({ year, month, date }: NepaliDay, { withYear = false } = {}): string {
+/** "असार १", or with its year "असार १, २०८४". "Last day of असार" for an event that keeps to that. */
+export function nepaliDayName({ year, month, date }: KeptNepali, { withYear = false } = {}): string {
+    if (date === 'last') return `Last day of ${NEPALI_MONTH_NAMES[month]}${withYear ? ` ${inDevanagari(year)}` : ''}`;
     return `${NEPALI_MONTH_NAMES[month]} ${inDevanagari(date)}${withYear ? `, ${inDevanagari(year)}` : ''}`;
 }
 /** "असार २०८४" */

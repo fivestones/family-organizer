@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
-import { nepaliDayName, readNepali } from '@family-organizer/data/calendar/nepali';
+import { keptInWords } from '@family-organizer/data/calendar/nepali-keeps';
+import { wallClock } from '@family-organizer/data/chores/family-day';
 import { repeatsInWords } from '@family-organizer/data/calendar/repeats';
 
 interface FamilyMember {
@@ -199,7 +200,7 @@ function describeTravelBuffers(event: CalendarItem): string[] {
 }
 
 export default function CalendarEventDetailDialog({ event, open, onOpenChange, onEdit }: CalendarEventDetailDialogProps) {
-    const nepali = readNepali(event?.nepaliStart);
+    const kept = event ? keptInWords(event.nepaliStart, event.isAllDay ? event.startDate : wallClock(new Date(event.startDate)).day) : null;
     const detail = useMemo(() => {
         if (!event) return null;
 
@@ -451,7 +452,17 @@ export default function CalendarEventDetailDialog({ event, open, onOpenChange, o
                             <Section title="Schedule">
                                 <MetaRow label="Repeats" value={detail.recurrence.summary} />
                                 <MetaRow label="Repeat end" value={detail.recurrence.repeatEnd} />
-                                {nepali ? <MetaRow label="Keeps to" value={nepaliDayName(nepali, { withYear: true })} /> : null}
+                                {kept ? (
+                                    <MetaRow
+                                        label="Keeps to"
+                                        value={
+                                            <>
+                                                {kept.name}
+                                                {kept.note ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{kept.note}</span> : null}
+                                            </>
+                                        }
+                                    />
+                                ) : null}
                                 {detail.exdateCount > 0 ? (
                                     <MetaRow label="Exception dates" value={`${detail.exdateCount} skipped`} />
                                 ) : null}

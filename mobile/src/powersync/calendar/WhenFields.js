@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, monthDayName, nepaliDayName, readNepali, repeatsInWords, untilOf, withUntil } from '../../lib/data';
+import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, keepsToChoices, keepsToHint, keepsToOf, nepaliDayName, repeatsInWords, untilOf, withUntil } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { clockTime, nepaliDay, startOf } from './calendar-data';
@@ -20,11 +20,11 @@ const timeName = (time) => {
 };
 
 /**
- * `rrule` is how it repeats, on the day it is on now. Without `onRepeat` there is no saying how. `keeps` is the calendar
- * whose date it keeps to, or `null` where there is no choice, and `nepaliStart` its date in the Nepali one. `onWhen` is
- * given that calendar with a day chosen in it. `onReveal` is given how far down these fields to scroll to.
+ * `rrule` is how it repeats, on the day it is on now. Without `onRepeat` there is no saying how. `keeping` is how it could
+ * keep to its Nepali date, or `null` where there is no choice, and `nepaliStart` the one it does keep to, if it does.
+ * `onWhen` is given the calendar a day was chosen in. `onReveal` is given how far down these fields to scroll to.
  */
-export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, disabled, onWhen, onRepeat, onKeep, onReveal }) {
+export function WhenFields({ when, rrule, keeping, nepaliStart, today, calendars, disabled, onWhen, onRepeat, onKeep, onReveal }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [open, setOpen] = useState(null);
@@ -33,7 +33,7 @@ export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, 
   const isBackward = datesOf(when) === null;
   const until = rrule ? untilOf(rrule) : null;
   const common = rrule ? commonRepeatOf(rrule, startDate) : null;
-  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay: true, startDate, endDate: startDate, timeZone: null, nepaliStart: keeps === 'nepali' ? nepaliStart : null }) ?? 'On its own schedule' : 'Never';
+  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay: true, startDate, endDate: startDate, timeZone: null, nepaliStart }) ?? 'On its own schedule' : 'Never';
   // The end is on a line of its own.
   const pattern = inWords.replace(/, (?:until .*|\d+ times?)$/, '');
   const count = /, (\d+ times?)$/.exec(inWords)?.[1];
@@ -68,7 +68,7 @@ export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, 
       day={day}
       today={today}
       calendars={calendars}
-      calendar={calendars.includes(keeps) ? keeps : calendars[0]}
+      calendar={nepaliStart && calendars.includes('nepali') ? 'nepali' : calendars[0]}
       onPick={(picked, calendar) => {
         setOpen(null);
         pick(picked, calendar);
@@ -110,7 +110,7 @@ export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, 
           {isAllDay ? null : value('startTime', 'start', 'Event start time', timeName(startTime))}
         </View>
       </View>
-      {open === 'startDate' ? picksDay(startDate, (day, calendar) => change({ startDate: day }, keeps && calendar)) : null}
+      {open === 'startDate' ? picksDay(startDate, (day, calendar) => change({ startDate: day }, keeping && calendar)) : null}
       {open === 'startTime' ? <TimePicker time={startTime} onPick={(time) => change({ startTime: time })} /> : null}
 
       <View style={[styles.row, styles.next]} {...row('end')}>
@@ -124,16 +124,15 @@ export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, 
       {open === 'endDate' ? picksDay(endDate, (day) => change({ endDate: day })) : null}
       {open === 'endTime' ? <TimePicker time={endTime} onPick={(time) => change({ endTime: time })} /> : null}
 
-      {keeps ? (
+      {keeping ? (
         <View style={styles.next}>
           <View style={styles.row}>
             <Text style={styles.label}>Keeps to</Text>
             <View style={styles.values}>
-              {choice('gregorian', monthDayName(startDate), keeps === 'gregorian', () => onKeep('gregorian'))}
-              {choice('nepali', nepaliDayName(readNepali(nepaliStart)), keeps === 'nepali', () => onKeep('nepali'))}
+              {keepsToChoices(startDate, keeping).map(({ keeps, name }) => choice(keeps, name, keeps === keepsToOf(nepaliStart), () => onKeep(keeps)))}
             </View>
           </View>
-          {keeps === 'nepali' ? <Text style={styles.hint}>If Nepal’s calendar turns out different, this moves with it.</Text> : null}
+          {nepaliStart ? <Text style={styles.hint}>{keepsToHint(nepaliStart)}</Text> : null}
         </View>
       ) : null}
 
