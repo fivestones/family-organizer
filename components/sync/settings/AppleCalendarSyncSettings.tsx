@@ -8,125 +8,24 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/components/ui/use-toast';
 import { sessionHeaders } from '@/lib/powersync/session-token';
-import { momentName } from '@/lib/data';
+import {
+    formatDateWithRelative,
+    formatDurationMs,
+    pollReasonLabel,
+    runTriggerLabel,
+    summaryOf,
+    type AppleSyncCalendar as SyncCalendarRow,
+    type AppleSyncStatus as SyncStatus,
+    type SyncTone,
+} from '@/lib/apple-sync-status';
 
-interface SyncCalendarRow {
-    id?: string;
-    remoteCalendarId: string;
-    displayName: string;
-    isEnabled?: boolean;
-}
-
-interface SyncStatus {
-    configured: boolean;
-    serverNow?: string;
-    account: null | {
-        id: string;
-        status?: string;
-        username?: string;
-        accountLabel?: string;
-        lastAttemptedSyncAt?: string;
-        lastSuccessfulSyncAt?: string;
-        lastErrorAt?: string;
-        /** What Apple's server answered with, as `401` for a password it did not accept. */
-        lastErrorCode?: string;
-        lastErrorMessage?: string;
-    };
-    calendars: SyncCalendarRow[];
-    lastRun: null | {
-        status?: string;
-        errorMessage?: string;
-        startedAt?: string;
-        finishedAt?: string;
-        trigger?: string;
-    };
-    polling: null | {
-        due?: boolean;
-        lastSuccessfulPollAt?: string;
-        nextPollAt?: string;
-        nextPollInMs?: number;
-        pollIntervalMs?: number;
-        pollReason?: string;
-        quietStreak?: number;
-        failureStreak?: number;
-    };
-}
-
-function isPollingHeartbeatOverdue(polling: SyncStatus['polling'], nowMs = Date.now()) {
-    if (!polling?.lastSuccessfulPollAt) return false;
-    const lastPollMs = new Date(polling.lastSuccessfulPollAt).getTime();
-    if (Number.isNaN(lastPollMs)) return false;
-
-    const nextPollMs = new Date(polling.nextPollAt || '').getTime();
-    if (!Number.isNaN(nextPollMs)) {
-        return nowMs > nextPollMs + 60_000;
-    }
-
-    const intervalMs = Math.max(15_000, Number(polling.pollIntervalMs) || 0);
-    return nowMs - lastPollMs > intervalMs + 60_000;
-}
-
-function formatRelativeDate(value: string | undefined | null, nowMs = Date.now()) {
-    if (!value) return 'Never';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Unknown';
-    const diffMs = date.getTime() - nowMs;
-    const absMs = Math.abs(diffMs);
-    const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-    if (absMs < 60_000) return rtf.format(Math.round(diffMs / 1000), 'second');
-    if (absMs < 3_600_000) return rtf.format(Math.round(diffMs / 60_000), 'minute');
-    if (absMs < 86_400_000) return rtf.format(Math.round(diffMs / 3_600_000), 'hour');
-    return rtf.format(Math.round(diffMs / 86_400_000), 'day');
-}
-
-function formatDateWithRelative(value: string | undefined | null, nowMs = Date.now()) {
-    if (!value) return 'Never';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return 'Unknown';
-    return `${momentName(date, 'short')} (${formatRelativeDate(value, nowMs)})`;
-}
-
-function formatDurationMs(value: number | undefined | null) {
-    if (!value || value <= 0) return 'Right away';
-    if (value < 60_000) return `${Math.round(value / 1000)}s`;
-    if (value < 3_600_000) return `${Math.round(value / 60_000)}m`;
-    if (value < 86_400_000) return `${Math.round(value / 3_600_000)}h`;
-    return `${Math.round(value / 86_400_000)}d`;
-}
-
-function pollReasonLabel(value: string | undefined) {
-    switch (value) {
-        case 'recent_changes':
-            return 'Active polling after recent changes';
-        case 'idle_backoff':
-            return 'Light backoff while calendars stay quiet';
-        case 'idle_backoff_deep':
-            return 'Deep backoff while calendars stay quiet';
-        case 'error_backoff':
-            return 'Retry backoff after recent errors';
-        case 'first_run':
-            return 'Waiting for the first poll';
-        case 'manual':
-            return 'Manual sync requested';
-        case 'repair':
-            return 'Repair scan requested';
-        default:
-            return 'Standard polling cadence';
-    }
-}
-
-function runTriggerLabel(value: string | undefined) {
-    switch (value) {
-        case 'manual':
-            return 'Manual sync';
-        case 'repair':
-            return 'Sync and rewrite';
-        case 'cron':
-            return 'Background sync';
-        default:
-            return 'Sync run';
-    }
-}
+const TONES: Record<SyncTone, string> = {
+    quiet: 'bg-slate-100 text-slate-700',
+    waiting: 'bg-amber-100 text-amber-700',
+    busy: 'bg-sky-100 text-sky-700',
+    bad: 'bg-rose-100 text-rose-700',
+    good: 'bg-emerald-100 text-emerald-700',
+};
 
 async function parseJson(response: Response) {
     const body = await response.json().catch(() => ({}));
@@ -171,14 +70,6 @@ export default function AppleCalendarSyncSettings() {
     });
 
     const selectedCount = form.selectedCalendarIds.length;
-    const savedSelectedCalendarIdsKey = useMemo(
-        () => [...savedSelectedCalendarIds].sort().join('|'),
-        [savedSelectedCalendarIds]
-    );
-    const formSelectedCalendarIdsKey = useMemo(
-        () => [...form.selectedCalendarIds].sort().join('|'),
-        [form.selectedCalendarIds]
-    );
     const calendars = useMemo(() => {
         const seen = new Set<string>();
         return (status?.calendars || [])
@@ -282,79 +173,7 @@ export default function AppleCalendarSyncSettings() {
         }
     }, [status?.configured]);
 
-    const syncSummary = useMemo(() => {
-        if (!status?.configured) {
-            return {
-                tone: 'bg-slate-100 text-slate-700',
-                label: 'Not connected',
-                body: 'Connect Apple Calendar to start importing events.',
-            };
-        }
-        if (isPending) {
-            return {
-                tone: 'bg-amber-100 text-amber-700',
-                label: 'Working',
-                body: 'Refreshing status or running a sync now.',
-            };
-        }
-        if (status?.lastRun?.status === 'running') {
-            return {
-                tone: 'bg-sky-100 text-sky-700',
-                label: 'Sync in progress',
-                body: 'The server is currently processing Apple calendar changes.',
-            };
-        }
-        if (status?.account?.lastErrorCode === '401') {
-            return {
-                tone: 'bg-rose-100 text-rose-700',
-                label: 'Apple password needs updating',
-                body: status.account.lastErrorMessage || 'Apple did not accept the app-specific password.',
-            };
-        }
-        if (status?.lastRun?.status === 'failed' || status?.account?.lastErrorMessage) {
-            return {
-                tone: 'bg-rose-100 text-rose-700',
-                label: 'Needs attention',
-                body: status?.account?.lastErrorMessage || status?.lastRun?.errorMessage || 'The most recent sync failed.',
-            };
-        }
-        if (isPollingHeartbeatOverdue(status?.polling, referenceNowMs)) {
-            return {
-                tone: 'bg-amber-100 text-amber-700',
-                label: 'Polling overdue',
-                body: 'The background poller has not checked in on schedule. Near-real-time sync only works while the worker or cron is running.',
-            };
-        }
-        if (status?.polling?.pollReason === 'error_backoff') {
-            return {
-                tone: 'bg-amber-100 text-amber-700',
-                label: 'Retry backoff',
-                body: 'Polling is active, but the server is spacing checks out after recent errors.',
-            };
-        }
-        if (status?.polling?.pollReason?.startsWith('idle_backoff')) {
-            return {
-                tone: 'bg-emerald-100 text-emerald-700',
-                label: 'Healthy',
-                body: 'Polling is healthy and backing off because Apple calendars have been quiet.',
-            };
-        }
-        return {
-            tone: 'bg-emerald-100 text-emerald-700',
-            label: 'Healthy',
-            body: 'Polling is healthy and ready to pick up new Apple changes quickly.',
-        };
-    }, [
-        isPending,
-        status?.account?.lastErrorCode,
-        status?.account?.lastErrorMessage,
-        status?.configured,
-        status?.lastRun?.errorMessage,
-        status?.lastRun?.status,
-        status?.polling,
-        status?.polling?.pollReason,
-        referenceNowMs,
-    ]);
+    const syncSummary = useMemo(() => summaryOf(status, { isWorking: isPending, nowMs: referenceNowMs }), [isPending, referenceNowMs, status]);
 
     async function handleConnect() {
         startTransition(async () => {
@@ -380,46 +199,6 @@ export default function AppleCalendarSyncSettings() {
                 toast({
                     title: 'Connection failed',
                     description: error?.message || 'Please check your Apple ID and app-specific password.',
-                    variant: 'destructive',
-                });
-            }
-        });
-    }
-
-    async function handleSaveCalendars() {
-        if (!status?.account?.id) return;
-        startTransition(async () => {
-            try {
-                const selectedCalendarIds = [...form.selectedCalendarIds];
-                await parseJson(
-                    await fetch('/api/calendar-sync/apple/settings', {
-                        method: 'POST',
-                        headers: calendarSyncHeaders({ 'Content-Type': 'application/json' }),
-                        body: JSON.stringify({
-                            accountId: status.account?.id,
-                            selectedCalendarIds,
-                            enabled: true,
-                        }),
-                    })
-                );
-                setCalendarSelectionDirty(false);
-                setSavedSelectedCalendarIds(selectedCalendarIds);
-                setStatus((current) => {
-                    if (!current) return current;
-                    return {
-                        ...current,
-                        calendars: (current.calendars || []).map((calendar) => ({
-                            ...calendar,
-                            isEnabled: selectedCalendarIds.includes(calendar.remoteCalendarId),
-                        })),
-                    };
-                });
-                toast({ title: 'Calendar selection saved' });
-                void loadStatus({ silent: true });
-            } catch (error: any) {
-                toast({
-                    title: 'Could not save calendars',
-                    description: error?.message || 'Please try again.',
                     variant: 'destructive',
                 });
             }
@@ -461,6 +240,9 @@ export default function AppleCalendarSyncSettings() {
                 void loadStatus({ silent: true });
             } catch (error: any) {
                 if (calendarSelectionSaveSeqRef.current !== saveSeq) return;
+                // The boxes go back to what the server has.
+                setForm((current) => ({ ...current, selectedCalendarIds: savedSelectedCalendarIds }));
+                setCalendarSelectionDirty(false);
                 toast({
                     title: 'Could not save calendars',
                     description: error?.message || 'Please try again.',
@@ -472,7 +254,7 @@ export default function AppleCalendarSyncSettings() {
                 }
             }
         })();
-    }, [loadStatus, status?.account?.id, toast]);
+    }, [loadStatus, savedSelectedCalendarIds, status?.account?.id, toast]);
 
     async function handleRunSync(trigger: 'manual' | 'repair') {
         if (!status?.account?.id) return;
@@ -656,7 +438,7 @@ export default function AppleCalendarSyncSettings() {
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <div className={`rounded-full px-3 py-1 text-xs font-semibold ${syncSummary.tone}`}>
+                            <div className={`rounded-full px-3 py-1 text-xs font-semibold ${TONES[syncSummary.tone]}`}>
                                 {syncSummary.label}
                             </div>
                             <div className="rounded-full bg-orange-100 px-3 py-1 text-xs font-semibold text-orange-700">
@@ -739,13 +521,11 @@ export default function AppleCalendarSyncSettings() {
                                         <Checkbox
                                             checked={checked}
                                             onCheckedChange={(nextChecked) => {
-                                                setCalendarSelectionDirty(true);
-                                                setForm((current) => ({
-                                                    ...current,
-                                                    selectedCalendarIds: nextChecked
-                                                        ? [...current.selectedCalendarIds, calendar.remoteCalendarId]
-                                                        : current.selectedCalendarIds.filter((item) => item !== calendar.remoteCalendarId),
-                                                }));
+                                                const selectedCalendarIds = nextChecked
+                                                    ? [...form.selectedCalendarIds, calendar.remoteCalendarId]
+                                                    : form.selectedCalendarIds.filter((item) => item !== calendar.remoteCalendarId);
+                                                setForm((current) => ({ ...current, selectedCalendarIds }));
+                                                persistCalendarSelection(selectedCalendarIds);
                                             }}
                                         />
                                         <span className="truncate font-medium">{calendar.displayName}</span>

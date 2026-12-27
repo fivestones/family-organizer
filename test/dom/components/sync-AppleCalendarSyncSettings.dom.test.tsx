@@ -59,4 +59,33 @@ describe('the Apple calendar settings', () => {
         expect(screen.getAllByText(message)).toHaveLength(1);
         expect(screen.getByText('Finished, but not for every calendar')).toBeInTheDocument();
     });
+
+    it('save which calendars to import as each is checked, and go back to what was saved if that fails', async () => {
+        status.calendars.push({ id: 'b', remoteCalendarId: 'work', displayName: 'Work', isEnabled: false });
+        const saved: unknown[] = [];
+        let refuses = false;
+        vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+            if (!url.endsWith('/settings')) return new Response(JSON.stringify(status), { status: 200 });
+            if (refuses) return new Response(JSON.stringify({ error: 'No' }), { status: 500 });
+            const { selectedCalendarIds } = JSON.parse(String(init!.body));
+            saved.push(selectedCalendarIds);
+            status = { ...status, calendars: status.calendars.map((calendar: any) => ({ ...calendar, isEnabled: selectedCalendarIds.includes(calendar.remoteCalendarId) })) };
+            return new Response('{}', { status: 200 });
+        }));
+        const user = userEvent.setup();
+        render(<AppleCalendarSyncSettings />);
+        const work = () => screen.getByRole('checkbox', { name: 'Work' });
+        await screen.findByRole('checkbox', { name: 'Work' });
+
+        await user.click(work());
+        await waitFor(() => expect(saved).toEqual([['home', 'work']]));
+        expect(await screen.findByText('Saved')).toBeInTheDocument();
+        expect(work()).toBeChecked();
+
+        refuses = true;
+        await user.click(work());
+        await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Could not save calendars' })));
+        expect(work()).toBeChecked();
+        expect(screen.getByText('Saved')).toBeInTheDocument();
+    });
 });
