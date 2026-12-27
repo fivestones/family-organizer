@@ -23,7 +23,9 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Pull Forward** was only to be seen once a day's tasks were done, and nothing said so. A parent is now told on the series, on the phone and the web.
 
-  **Checked.** The rules against a real Postgres, the reader on its own cases, and the phone's Calendar in component tests with React Native stood in for. The website's changing, dragging, deleting and typing of events pass in Chromium, Firefox and WebKit against the real sync service. Nobody has seen any of it on a phone.
+  **Checked.** The rules against a real Postgres, the reader on its own cases, and the phone's Calendar in component tests with React Native stood in for. The website's changing, dragging, deleting and typing of events pass in Chromium, Firefox and WebKit against the real sync service. The reader gives the same answers in the phone's JavaScript engine, on the Mac, in a fraction of a millisecond. Nobody has seen any of it on a phone.
+
+  **On staging.** The server runs `f029198` of the branch `staging-calendar` since December 27, 9:16 AM. The phone's build is signed and was not installed that morning, with the iPhone out of the Mac's reach. It is a new bundle in the same native app, which is now also allowed to turn.
 
   **Known.** The reader takes "January 5, 6 and 7" as the first of those days, and "every morning and evening" as once a day. An event can still not be tied to a Bikram Samvat date, and the lengths of the Bikram Samvat months after 2083 are the converter's estimates. Two other tables, which agree with each other, start seven months of 2084 a day earlier. What to do about both is David's to decide.
 
