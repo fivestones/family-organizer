@@ -18,21 +18,29 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { format, addHours, addDays, parse, parseISO } from 'date-fns';
-import { RecurrenceScopeDialog, type RecurrenceEditScope, type RecurrenceSeriesScopeMode } from '@/components/RecurrenceScopeDialog';
 import { useSession } from '@/components/sync/session';
 import {
-    changeCalendar,
+    addDays as addDaysTo,
     dayName,
+    daysBetween,
+    eventAdded,
+    eventDeleted,
+    eventSaved,
     isDay,
-    newId,
+    readTyped,
+    scopesOf,
     useCalendarTags,
     useFamilyMembers,
-    type CalendarChange,
-    type CalendarHistory,
+    wallClock,
+    type CalendarEdit,
+    type CalendarItem as StoredCalendarItem,
+    type CalendarItemFields,
     type CalendarItemStatus,
-    type CalendarItemTransparency,
+    type DateScope,
+    type DayRun,
+    type Repeats,
+    type TypedPart,
 } from '@/lib/data';
-import { buildCalendarHistoryMetadata, buildCalendarHistorySnapshot } from '@/lib/calendar-history';
 import {
     dedupeCalendarTagRecords,
     normalizeCalendarTagKey,
@@ -40,6 +48,8 @@ import {
     sortCalendarTagRecords,
     splitCalendarTagDraft,
 } from '@/lib/calendar-tags';
+import { TypedEventField } from './TypedEventField';
+import { useDateScope } from './useDateScope';
 
 interface FamilyMember {
     id: string;
@@ -108,10 +118,12 @@ interface AddEventFormProps {
     selectedDate: Date | null;
     selectedEvent: CalendarItem | null;
     initialDraft?: CalendarDraftSelection | null;
-    allCalendarItems?: CalendarItem[];
+    /** Every event there is, as it is stored. */
+    storedItems: readonly StoredCalendarItem[];
     onClose: () => void;
     defaultStartTime?: string;
-    onOptimisticUpsert?: (item: CalendarItem) => (() => void) | void;
+    /** Does what the form comes to, and shows it at once. */
+    onMake: (edit: CalendarEdit) => Promise<void>;
 }
 
 // RENAMED: Changed from FormData to EventFormData to avoid conflict with built-in Browser FormData
@@ -445,8 +457,7 @@ function parseUntilToInputValue(value: string | undefined): string {
 
 function buildUntilToken(untilDate: string): string {
     const datePart = String(untilDate || '').replace(/-/g, '');
-    if (!/^\d{8}$/.test(datePart)) return '';
-    return `${datePart}T235959Z`;
+    return /^\d{8}$/.test(datePart) ? datePart : '';
 }
 
 function getDefaultRecurrenceUiState(startDateValue: string): RecurrenceUiState {
@@ -1022,26 +1033,6 @@ function normalizeRrule(value: string): string {
     return trimmed.toUpperCase().startsWith('RRULE:') ? trimmed : `RRULE:${trimmed}`;
 }
 
-function getRecurringSeriesLinkKeys(masterEvent: CalendarItem | null | undefined): string[] {
-    const keys: string[] = [];
-    const pushKey = (value: unknown) => {
-        const next = String(value || '').trim();
-        if (!next || keys.includes(next)) return;
-        keys.push(next);
-    };
-
-    pushKey(masterEvent?.id);
-    pushKey((masterEvent as any)?.sourceExternalId);
-
-    return keys;
-}
-
-function isRecurringChildOfMaster(item: CalendarItem | null | undefined, masterEvent: CalendarItem | null | undefined) {
-    const parentId = String(item?.recurringEventId || '').trim();
-    if (!parentId) return false;
-    return getRecurringSeriesLinkKeys(masterEvent).includes(parentId);
-}
-
 function parseCsvList(value: string): string[] {
     return value
         .split(',')
@@ -1166,35 +1157,28 @@ function normalizeStoredRecurrenceExceptionRows(value: unknown): StoredRecurrenc
     return rows;
 }
 
-function serializeRecurrenceExceptionRows(rows: RecurrenceExceptionRow[]): StoredRecurrenceExceptionRow[] {
-    const serialized: StoredRecurrenceExceptionRow[] = [];
+/** The days a list in the form names: one, or a run of them. Rows still missing a date are left out. */
+function dayRunsOf(rows: RecurrenceExceptionRow[]): DayRun[] {
+    return rows.flatMap(({ mode, date, rangeStart, rangeEnd }) => {
+        const [first, last] = mode === 'date' ? [date, date] : [rangeStart || rangeEnd, rangeEnd || rangeStart].sort();
+        return isDay(first) && isDay(last) ? [{ mode, first, last }] : [];
+    });
+}
 
-    for (const row of rows) {
-        if (row.mode === 'range') {
-            const start = parseExdateTokenToDateOnly(row.rangeStart);
-            const end = parseExdateTokenToDateOnly(row.rangeEnd);
-            if (!start || !end) continue;
-            const [rangeStart, rangeEnd] = start.localeCompare(end) <= 0 ? [start, end] : [end, start];
-            serialized.push({
-                mode: 'range',
-                date: rangeStart,
-                rangeStart,
-                rangeEnd,
-            });
-            continue;
-        }
-
-        const date = parseExdateTokenToDateOnly(row.date);
-        if (!date) continue;
-        serialized.push({
-            mode: 'date',
-            date,
-            rangeStart: date,
-            rangeEnd: date,
-        });
-    }
-
-    return serialized;
+/** The repeat settings after the event's day changed: those that said only what day it was on say the new one. */
+function followStart(state: RecurrenceUiState, from: string, to: string): RecurrenceUiState {
+    if (from === to || !isDay(from) || !isDay(to)) return state;
+    const [before, after] = [getDefaultRecurrenceUiState(from), getDefaultRecurrenceUiState(to)];
+    const next: RecurrenceUiState = { ...state };
+    const follow = <Key extends keyof RecurrenceUiState>(key: Key) => {
+        if (JSON.stringify(state[key]) === JSON.stringify(before[key])) next[key] = after[key];
+    };
+    follow('customWeekDays');
+    follow('customMonthDays');
+    follow('customMonthWeekday');
+    follow('customYearMonths');
+    follow('customYearWeekday');
+    return next;
 }
 
 function parseOptionalInt(value: string): number | undefined {
@@ -1214,159 +1198,6 @@ function toDatetimeLocalValue(value?: string): string {
     const hour = String(parsed.getHours()).padStart(2, '0');
     const minute = String(parsed.getMinutes()).padStart(2, '0');
     return `${year}-${month}-${day}T${hour}:${minute}`;
-}
-
-function parseRecurrenceDateToken(token: string): Date | null {
-    const trimmed = token.trim();
-    if (!trimmed) return null;
-
-    const compactDate = trimmed.match(/^(\d{4})(\d{2})(\d{2})$/);
-    if (compactDate) {
-        const [, year, month, day] = compactDate;
-        const parsed = parseISO(`${year}-${month}-${day}`);
-        return Number.isNaN(parsed.getTime()) ? null : parsed;
-    }
-
-    const compactUtcDateTime = trimmed.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
-    if (compactUtcDateTime) {
-        const [, year, month, day, hours, minutes, seconds] = compactUtcDateTime;
-        const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hours), Number(minutes), Number(seconds)));
-        return Number.isNaN(parsed.getTime()) ? null : parsed;
-    }
-
-    const compactLocalDateTime = trimmed.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/);
-    if (compactLocalDateTime) {
-        const [, year, month, day, hours, minutes, seconds] = compactLocalDateTime;
-        const parsed = new Date(Number(year), Number(month) - 1, Number(day), Number(hours), Number(minutes), Number(seconds));
-        return Number.isNaN(parsed.getTime()) ? null : parsed;
-    }
-
-    const isoParsed = parseISO(trimmed);
-    if (!Number.isNaN(isoParsed.getTime())) {
-        return isoParsed;
-    }
-
-    const nativeParsed = new Date(trimmed);
-    return Number.isNaN(nativeParsed.getTime()) ? null : nativeParsed;
-}
-
-function formatIcsDateTimeUtc(value: Date): string {
-    const year = value.getUTCFullYear();
-    const month = String(value.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(value.getUTCDate()).padStart(2, '0');
-    const hours = String(value.getUTCHours()).padStart(2, '0');
-    const minutes = String(value.getUTCMinutes()).padStart(2, '0');
-    const seconds = String(value.getUTCSeconds()).padStart(2, '0');
-    return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
-}
-
-function capRruleBeforeOccurrence(rruleValue: string, occurrenceStart: Date, isAllDay: boolean): string {
-    const normalized = normalizeRrule(rruleValue);
-    if (!normalized) return '';
-
-    const rawParts = normalized
-        .replace(/^RRULE:/i, '')
-        .split(';')
-        .map((entry) => entry.trim())
-        .filter(Boolean);
-
-    if (rawParts.length === 0) return normalized;
-
-    const withoutEndParts = rawParts.filter((entry) => {
-        const upper = entry.toUpperCase();
-        return !upper.startsWith('COUNT=') && !upper.startsWith('UNTIL=');
-    });
-    if (withoutEndParts.length === 0) return normalized;
-
-    const untilDate = isAllDay ? addDays(new Date(occurrenceStart), -1) : new Date(occurrenceStart.getTime() - 1000);
-    const untilToken = isAllDay ? format(untilDate, 'yyyyMMdd') : formatIcsDateTimeUtc(untilDate);
-    return `RRULE:${[...withoutEndParts, `UNTIL=${untilToken}`].join(';')}`;
-}
-
-function normalizeRecurrenceTokens(tokens: string[]): string[] {
-    const deduped = Array.from(new Set(tokens.map((entry) => String(entry || '').trim()).filter(Boolean)));
-    return deduped.sort((left, right) => {
-        const leftDate = parseRecurrenceDateToken(left);
-        const rightDate = parseRecurrenceDateToken(right);
-        if (leftDate && rightDate) {
-            const diff = leftDate.getTime() - rightDate.getTime();
-            if (diff !== 0) return diff;
-        }
-        if (leftDate && !rightDate) return -1;
-        if (!leftDate && rightDate) return 1;
-        return left.localeCompare(right);
-    });
-}
-
-function partitionRecurrenceTokensByBoundary(tokens: string[], boundary: Date, isAllDay: boolean): { before: string[]; onOrAfter: string[] } {
-    const before: string[] = [];
-    const onOrAfter: string[] = [];
-    const boundaryTime = isAllDay ? parseISO(`${format(boundary, 'yyyy-MM-dd')}T00:00:00`).getTime() : boundary.getTime();
-
-    for (const token of normalizeRecurrenceTokens(tokens)) {
-        const parsed = parseRecurrenceDateToken(token);
-        if (!parsed) {
-            before.push(token);
-            continue;
-        }
-        const tokenTime = isAllDay ? parseISO(`${format(parsed, 'yyyy-MM-dd')}T00:00:00`).getTime() : parsed.getTime();
-        if (tokenTime < boundaryTime) {
-            before.push(token);
-        } else {
-            onOrAfter.push(token);
-        }
-    }
-
-    return {
-        before: normalizeRecurrenceTokens(before),
-        onOrAfter: normalizeRecurrenceTokens(onOrAfter),
-    };
-}
-
-function splitRecurrenceRowsAtBoundary(rows: StoredRecurrenceExceptionRow[], boundaryDateOnly: string) {
-    const before: StoredRecurrenceExceptionRow[] = [];
-    const onOrAfter: StoredRecurrenceExceptionRow[] = [];
-
-    for (const row of rows) {
-        if (row.mode === 'date') {
-            if (row.date.localeCompare(boundaryDateOnly) < 0) {
-                before.push(row);
-            } else {
-                onOrAfter.push(row);
-            }
-            continue;
-        }
-
-        const start = row.rangeStart;
-        const end = row.rangeEnd;
-        if (end.localeCompare(boundaryDateOnly) < 0) {
-            before.push(row);
-            continue;
-        }
-        if (start.localeCompare(boundaryDateOnly) >= 0) {
-            onOrAfter.push(row);
-            continue;
-        }
-
-        const boundaryDate = parseISO(`${boundaryDateOnly}T00:00:00`);
-        if (Number.isNaN(boundaryDate.getTime())) continue;
-        const dayBeforeBoundary = format(addDays(boundaryDate, -1), 'yyyy-MM-dd');
-
-        before.push({
-            mode: 'range',
-            date: start,
-            rangeStart: start,
-            rangeEnd: dayBeforeBoundary,
-        });
-        onOrAfter.push({
-            mode: 'range',
-            date: boundaryDateOnly,
-            rangeStart: boundaryDateOnly,
-            rangeEnd: end,
-        });
-    }
-
-    return { before, onOrAfter };
 }
 
 function deriveAlarmDefaults(selectedEvent: CalendarItem | null) {
@@ -1413,24 +1244,59 @@ function deriveAlarmDefaults(selectedEvent: CalendarItem | null) {
     };
 }
 
+const ALARM_FIELDS = [
+    'alarmEnabled',
+    'alarmAction',
+    'alarmTriggerMode',
+    'alarmTriggerMinutesBefore',
+    'alarmTriggerAt',
+    'alarmRepeatCount',
+    'alarmRepeatDurationMinutes',
+    'alarmRepeatUntilAcknowledged',
+] as const satisfies ReadonlyArray<keyof EventFormData>;
+
+interface LoadedEvent {
+    formData: EventFormData;
+    recurrenceUi: RecurrenceUiState;
+    takenOut: DayRun[];
+    added: DayRun[];
+}
+
+/** What someone's words gave the form, by its parts. */
+interface Heard {
+    title?: string;
+    when?: Pick<EventFormData, 'isAllDay' | 'startDate' | 'endDate' | 'startTime' | 'endTime'>;
+    rrule?: string;
+    memberIds?: string[];
+    tags?: string[];
+}
+interface TypedWords {
+    words: string;
+    leftOut: string[];
+    parts: TypedPart[];
+    heard: Heard;
+}
+const NOTHING_TYPED: TypedWords = { words: '', leftOut: [], parts: [], heard: {} };
+
 const AddEventForm = ({
     selectedDate,
     selectedEvent,
     initialDraft = null,
-    allCalendarItems = [],
+    storedItems,
     onClose,
     defaultStartTime = '10:00',
-    onOptimisticUpsert,
+    onMake,
 }: AddEventFormProps) => {
     // Who is signed in is the session's to say, from the first render.
     const { principal } = useSession();
     const [formData, setFormData] = useState<EventFormData>(() => buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime));
-    const titleInputRef = useRef<HTMLInputElement>(null);
+    const typedInputRef = useRef<HTMLInputElement>(null);
+    /** A title someone wrote stays, whatever the words above it say. */
+    const isTitleOwnRef = useRef(false);
     const submitLockRef = useRef(false);
     const isMountedRef = useRef(true);
     const recurrenceExceptionIdRef = useRef(1);
     const recurrenceRdateIdRef = useRef(1);
-    const recurrenceScopeResolverRef = useRef<((scope: RecurrenceEditScope) => void) | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [recurrenceUi, setRecurrenceUi] = useState<RecurrenceUiState>(() =>
         getDefaultRecurrenceUiState(buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime).startDate)
@@ -1440,9 +1306,10 @@ const AddEventForm = ({
     const [rdatesEnabled, setRdatesEnabled] = useState(false);
     const [recurrenceRdates, setRecurrenceRdates] = useState<RecurrenceExceptionRow[]>([]);
     const [selectedFamilyMemberIds, setSelectedFamilyMemberIds] = useState<string[]>([]);
-    const [recurrenceScopeDialogOpen, setRecurrenceScopeDialogOpen] = useState(false);
-    const [recurrenceScopeDialogAction, setRecurrenceScopeDialogAction] = useState<'edit' | 'drag' | 'delete'>('edit');
-    const [recurrenceScopeDialogMode, setRecurrenceScopeDialogMode] = useState<RecurrenceSeriesScopeMode>('following');
+    const { ask: askWhichDates, dialog: whichDatesDialog } = useDateScope();
+    /** The event as it was when the form opened on it, for telling what was changed. */
+    const [loaded, setLoaded] = useState<LoadedEvent | null>(null);
+    const [typed, setTyped] = useState<TypedWords>(NOTHING_TYPED);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [selectedTags, setSelectedTags] = useState<CalendarTag[]>([]);
     const [tagDraft, setTagDraft] = useState('');
@@ -1462,19 +1329,12 @@ const AddEventForm = ({
         [availableCalendarTags]
     );
     const selectedMasterEvent = (((selectedEvent as any)?.__masterEvent as CalendarItem | undefined) || selectedEvent) ?? null;
-    const selectedMasterRrule = normalizeRrule(String(selectedMasterEvent?.rrule || ''));
     const isImportedEvent = Boolean(
         selectedEvent &&
             (selectedEvent.sourceReadOnly || String(selectedEvent.sourceType || '').trim().toLowerCase() === 'apple-caldav')
     );
-    const isSelectedRecurringOverride = Boolean(
-        selectedEvent &&
-            selectedMasterEvent &&
-            selectedEvent.id !== selectedMasterEvent.id &&
-            isRecurringChildOfMaster(selectedEvent, selectedMasterEvent) &&
-            !normalizeRrule(String(selectedEvent.rrule || '')) &&
-            selectedMasterRrule
-    );
+    /** One date of a repeating event that was changed by itself, and so has nothing to say of how it repeats. */
+    const isOneDate = Boolean(selectedEvent?.recurringEventId);
 
     const selectedFamilyMembersById = useMemo(() => {
         const byId = new Map<string, FamilyMember>();
@@ -1501,35 +1361,7 @@ const AddEventForm = ({
             .filter((tag) => !draftKey || String(tag.normalizedName || '').includes(draftKey))
             .slice(0, 8);
     }, [availableCalendarTags, selectedTagKeys, tagDraft]);
-    /** What the family's history records of a change to the calendar; the device's clock says when. */
-    const calendarHistory = useCallback(
-        (input: {
-            occurredAt: string;
-            actionType: string;
-            summary: string;
-            calendarItemId?: string | null;
-            affectedMemberIds?: Iterable<string>;
-            title?: string;
-            beforeSnapshot?: ReturnType<typeof buildCalendarHistorySnapshot>;
-            afterSnapshot?: ReturnType<typeof buildCalendarHistorySnapshot>;
-            metadata?: Record<string, unknown>;
-        }): CalendarHistory | null => {
-            if (!principal.familyMemberId) return null;
-            return {
-                actionType: input.actionType,
-                summary: input.summary,
-                affectedMemberIds: Array.from(new Set(Array.from(input.affectedMemberIds || []).filter(Boolean))),
-                calendarItemId: input.calendarItemId || null,
-                metadata: buildCalendarHistoryMetadata({
-                    title: input.title || null,
-                    before: input.beforeSnapshot || null,
-                    after: input.afterSnapshot || null,
-                    extra: input.metadata || null,
-                }),
-            };
-        },
-        [principal.familyMemberId]
-    );
+    const canRepeat = !isOneDate && recurrenceUi.mode !== 'never';
     const canEditImportedTags = !isSubmitting;
     const detailsReadOnly = false;
 
@@ -1595,7 +1427,7 @@ const AddEventForm = ({
             lines.push('All day');
         }
 
-        lines.push(summarizeRecurrenceForEvent(recurrenceSummaryText, recurrenceUi.mode));
+        lines.push(isOneDate ? 'One date of a repeating event' : summarizeRecurrenceForEvent(recurrenceSummaryText, recurrenceUi.mode));
 
         if (selectedFamilyMemberIds.length === 0) {
             lines.push('Pertains to everyone');
@@ -1616,6 +1448,7 @@ const AddEventForm = ({
         formData.isAllDay,
         formData.startDate,
         formData.startTime,
+        isOneDate,
         localTimeZone,
         recurrenceSummaryText,
         recurrenceUi.mode,
@@ -1623,47 +1456,9 @@ const AddEventForm = ({
         selectedFamilyMembersById,
     ]);
 
-    const requestRecurrenceScope = useCallback(
-        (action: 'edit' | 'drag' | 'delete', scopeMode: RecurrenceSeriesScopeMode = 'following') => {
-        return new Promise<RecurrenceEditScope>((resolve) => {
-            recurrenceScopeResolverRef.current = resolve;
-            setRecurrenceScopeDialogAction(action);
-            setRecurrenceScopeDialogMode(scopeMode);
-            setRecurrenceScopeDialogOpen(true);
-        });
-        },
-        []
-    );
-
-    const resolveRecurrenceScope = useCallback((scope: RecurrenceEditScope) => {
-        setRecurrenceScopeDialogOpen(false);
-        const resolver = recurrenceScopeResolverRef.current;
-        recurrenceScopeResolverRef.current = null;
-        resolver?.(scope);
-    }, []);
-
-    const isOriginalSeriesOccurrence = useCallback((item: CalendarItem, masterEvent: CalendarItem) => {
-        const occurrenceReferenceToken =
-            typeof item.recurrenceId === 'string' && item.recurrenceId.trim() ? item.recurrenceId : item.startDate;
-        const occurrenceReferenceDate =
-            parseRecurrenceDateToken(String(occurrenceReferenceToken || '')) || parseRecurrenceDateToken(String(item.startDate || ''));
-        const masterStartDate = parseRecurrenceDateToken(String(masterEvent.startDate || ''));
-        if (!occurrenceReferenceDate || !masterStartDate) return false;
-
-        if (item.isAllDay || masterEvent.isAllDay) {
-            return format(occurrenceReferenceDate, 'yyyy-MM-dd') === format(masterStartDate, 'yyyy-MM-dd');
-        }
-
-        return occurrenceReferenceDate.getTime() === masterStartDate.getTime();
-    }, []);
-
     useEffect(() => {
         return () => {
             isMountedRef.current = false;
-            if (recurrenceScopeResolverRef.current) {
-                recurrenceScopeResolverRef.current('cancel');
-                recurrenceScopeResolverRef.current = null;
-            }
         };
     }, []);
 
@@ -1731,7 +1526,7 @@ const AddEventForm = ({
         }
 
         const raf = window.requestAnimationFrame(() => {
-            titleInputRef.current?.focus();
+            typedInputRef.current?.focus();
         });
 
         return () => {
@@ -1746,7 +1541,7 @@ const AddEventForm = ({
                 return;
             }
             lastLoadedSourceRef.current = selectedSourceKey;
-            const recurrenceSourceEvent = isSelectedRecurringOverride && selectedMasterEvent ? selectedMasterEvent : selectedEvent;
+            const recurrenceSourceEvent = selectedMasterEvent ?? selectedEvent;
             const eventTimeZone = resolveTimeZone(selectedEvent.timeZone || getLocalTimeZone());
             const startInstant = parseISO(selectedEvent.startDate);
             const endInstantForInputs = parseISO(selectedEvent.endDate);
@@ -1802,7 +1597,7 @@ const AddEventForm = ({
                           rangeEnd: dateOnly,
                       }));
 
-            setFormData({
+            const nextFormState: EventFormData = {
                 id: selectedEvent.id,
                 title: selectedEvent.title,
                 description: selectedEvent.description || '',
@@ -1825,33 +1620,23 @@ const AddEventForm = ({
                 travelDurationAfterMinutes:
                     typeof selectedEvent.travelDurationAfterMinutes === 'number' ? String(selectedEvent.travelDurationAfterMinutes) : '',
                 ...alarmDefaults,
-            });
+            };
+            setFormData(nextFormState);
+            setTyped(NOTHING_TYPED);
             const recurrenceSourceStartDate = recurrenceSourceEvent.isAllDay
                 ? recurrenceSourceEvent.startDate
                 : format(parseISO(recurrenceSourceEvent.startDate), 'yyyy-MM-dd');
-            setRecurrenceUi(parseRecurrenceUiStateFromRrule(recurrenceSourceEvent.rrule || '', recurrenceSourceStartDate));
+            const nextRecurrenceUi = parseRecurrenceUiStateFromRrule(recurrenceSourceEvent.rrule || '', recurrenceSourceStartDate);
+            setRecurrenceUi(nextRecurrenceUi);
+            const nextExceptions: RecurrenceExceptionRow[] = exceptionRowsToRender.map((row, index) => ({ ...row, rowId: `recurrence-exception-loaded-${index + 1}` }));
+            const nextRdates: RecurrenceExceptionRow[] = rdateRowsToRender.map((row, index) => ({ ...row, rowId: `recurrence-rdate-loaded-${index + 1}` }));
+            setLoaded({ formData: nextFormState, recurrenceUi: nextRecurrenceUi, takenOut: dayRunsOf(nextExceptions), added: dayRunsOf(nextRdates) });
             recurrenceExceptionIdRef.current = Math.max(recurrenceExceptionIdRef.current, exceptionRowsToRender.length + 1);
             recurrenceRdateIdRef.current = Math.max(recurrenceRdateIdRef.current, rdateRowsToRender.length + 1);
             setExceptionsEnabled(exceptionRowsToRender.length > 0);
-            setRecurrenceExceptions(
-                exceptionRowsToRender.map((row, index) => ({
-                    rowId: `recurrence-exception-loaded-${index + 1}`,
-                    mode: row.mode,
-                    date: row.date,
-                    rangeStart: row.rangeStart,
-                    rangeEnd: row.rangeEnd,
-                }))
-            );
+            setRecurrenceExceptions(nextExceptions);
             setRdatesEnabled(rdateRowsToRender.length > 0);
-            setRecurrenceRdates(
-                rdateRowsToRender.map((row, index) => ({
-                    rowId: `recurrence-rdate-loaded-${index + 1}`,
-                    mode: row.mode,
-                    date: row.date,
-                    rangeStart: row.rangeStart,
-                    rangeEnd: row.rangeEnd,
-                }))
-            );
+            setRecurrenceRdates(nextRdates);
             setSelectedFamilyMemberIds((selectedEvent.pertainsTo || []).map((member) => member.id));
             setSelectedTags(sortCalendarTagRecords(dedupeCalendarTagRecords(selectedEvent.tags || [])));
             setTagDraft('');
@@ -1864,6 +1649,9 @@ const AddEventForm = ({
             const nextFormState = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime);
             setFormData(nextFormState);
             setRecurrenceUi(getDefaultRecurrenceUiState(nextFormState.startDate));
+            setLoaded(null);
+            setTyped(NOTHING_TYPED);
+            isTitleOwnRef.current = false;
             recurrenceExceptionIdRef.current = 1;
             recurrenceRdateIdRef.current = 1;
             setExceptionsEnabled(false);
@@ -1874,12 +1662,19 @@ const AddEventForm = ({
             setSelectedTags([]);
             setTagDraft('');
         }
-    }, [defaultStartTime, initialDraft, isSelectedRecurringOverride, selectedDate, selectedEvent, selectedMasterEvent]);
+    }, [defaultStartTime, initialDraft, selectedDate, selectedEvent, selectedMasterEvent]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
+        if (name === 'title') isTitleOwnRef.current = true;
+        if (name === 'startDate') setRecurrenceUi((previous) => followStart(previous, formData.startDate, value));
         setFormData((prevState) => {
             const newState = { ...prevState, [name]: value } as EventFormData;
+
+            // A later start takes the end along, so that the event is as long as it was.
+            if (name === 'startDate' && isDay(value) && isDay(prevState.startDate) && isDay(prevState.endDate)) {
+                newState.endDate = addDaysTo(prevState.endDate, daysBetween(prevState.startDate, value));
+            }
 
             if (name === 'startTime' && !prevState.isAllDay) {
                 const startDateTime = parse(value, 'HH:mm', new Date());
@@ -2041,783 +1836,200 @@ const AddEventForm = ({
         });
     }, [exceptionsEnabled, formData.startDate, makeDefaultExceptionRow]);
 
-    const handleDeleteByScope = useCallback(
-        async (scope: RecurrenceEditScope) => {
-            if (!selectedEvent) return;
-
-            if (submitLockRef.current) return;
-            submitLockRef.current = true;
-            setIsSubmitting(true);
-            const abortDelete = () => {
-                submitLockRef.current = false;
-                if (isMountedRef.current) {
-                    setIsSubmitting(false);
-                }
-            };
-
-            const nowIso = new Date().toISOString();
-            const masterEvent = (((selectedEvent as any).__masterEvent as CalendarItem | undefined) || selectedEvent) as CalendarItem;
-            const masterRrule = normalizeRrule(String(masterEvent?.rrule || ''));
-            const masterId = String(masterEvent?.id || selectedEvent.id);
-            const masterLinkKeys = getRecurringSeriesLinkKeys(masterEvent);
-            const hasRecurringContext = Boolean(masterRrule || String(selectedEvent.recurringEventId || '').trim());
-            const selectedAffectedIds = new Set((selectedEvent?.pertainsTo || []).map((member) => member.id));
-
-            if (!hasRecurringContext) {
-                try {
-                    await changeCalendar([{ type: 'remove', id: selectedEvent.id }], calendarHistory({
-                            occurredAt: nowIso,
-                            actionType: 'calendar_event_deleted',
-                            summary: `Deleted event "${selectedEvent.title || 'Untitled event'}"`,
-                            calendarItemId: selectedEvent.id,
-                            affectedMemberIds: selectedAffectedIds,
-                            title: selectedEvent.title || 'Untitled event',
-                            beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        })
-                    );
-                    onClose();
-                } catch (error) {
-                    console.error('Unable to delete event:', error);
-                    window.alert('Unable to delete event. Please try again.');
-                    abortDelete();
-                    return;
-                }
-
-                submitLockRef.current = false;
-                return;
+    /**
+     * Reads the words again, and puts what they say into the form. What was changed by hand stays, until the words say
+     * something else of that part of it.
+     */
+    const hear = ({ words = typed.words, leftOut = typed.leftOut }: { words?: string; leftOut?: string[] }) => {
+        if (!words.trim() && !typed.words.trim()) {
+            if (words !== typed.words) setTyped({ ...NOTHING_TYPED, words });
+            return;
+        }
+        const opened = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime);
+        const now = wallClock(new Date());
+        const read = words.trim()
+            ? readTyped(words, {
+                  today: now.day,
+                  minute: now.minute,
+                  day: opened.startDate,
+                  people: familyMembers,
+                  me: principal.familyMemberId,
+                  tags: availableCalendarTags.map((tag) => tag.name),
+                  leaveOut: leftOut,
+              })
+            : null;
+        const next: Heard = {};
+        if (read) {
+            next.title = read.title;
+            if (read.dates) {
+                const { isAllDay, startDate, endDate, startTime, endTime } = read.dates;
+                // Dragged out on the day view it has its times, until the words give others.
+                const keepsTimes = isAllDay && !opened.isAllDay && startDate === endDate && !read.parts.some((part) => part.kind === 'time');
+                next.when = keepsTimes ? { isAllDay: false, startDate, endDate, startTime: opened.startTime, endTime: opened.endTime } : { isAllDay, startDate, endDate, startTime, endTime };
             }
+            if (read.rrule) next.rrule = read.rrule;
+            if (read.memberIds.length > 0) next.memberIds = read.memberIds;
+            if (read.tags.length > 0) next.tags = read.tags;
+        }
+        const isNew = (part: keyof Heard) => JSON.stringify(next[part]) !== JSON.stringify(typed.heard[part]);
 
-            const referenceTokenRaw = String((selectedEvent as any).recurrenceId || selectedEvent.startDate || '').trim();
-            const referenceDate = parseRecurrenceDateToken(referenceTokenRaw) || parseRecurrenceDateToken(String(selectedEvent.startDate || ''));
-            if (!referenceDate) {
-                window.alert('Unable to identify the recurrence instance for deletion.');
-                abortDelete();
-                return;
-            }
-            const referenceToken = selectedEvent.isAllDay ? format(referenceDate, 'yyyy-MM-dd') : referenceDate.toISOString();
-            const boundaryDateOnly = format(referenceDate, 'yyyy-MM-dd');
+        const { isAllDay, startDate, endDate, startTime, endTime } = next.when ?? opened;
+        const day = isNew('when') ? startDate : formData.startDate;
+        setFormData((previous) => ({
+            ...previous,
+            ...(!isTitleOwnRef.current && { title: next.title ?? '' }),
+            ...(isNew('when') && { isAllDay, startDate, endDate, startTime, endTime }),
+        }));
+        setRecurrenceUi((previous) => (isNew('rrule') ? parseRecurrenceUiStateFromRrule(next.rrule, day) : followStart(previous, formData.startDate, day)));
+        if (isNew('memberIds')) setSelectedFamilyMemberIds(next.memberIds ?? []);
+        if (isNew('tags')) setSelectedTags(sortCalendarTagRecords(dedupeCalendarTagRecords(next.tags ?? [], availableCalendarTagByKey)));
+        setTyped({ words, leftOut: read ? leftOut : [], parts: read?.parts ?? [], heard: next });
+    };
 
-            if (!masterRrule) {
-                if (scope !== 'single') {
-                    window.alert('Unable to delete following events because the recurrence series was not found.');
-                    abortDelete();
-                    return;
-                }
-                try {
-                    await changeCalendar([{ type: 'remove', id: selectedEvent.id }], calendarHistory({
-                            occurredAt: nowIso,
-                            actionType: 'calendar_event_deleted',
-                            summary: `Deleted event "${selectedEvent.title || 'Untitled event'}"`,
-                            calendarItemId: selectedEvent.id,
-                            affectedMemberIds: selectedAffectedIds,
-                            title: selectedEvent.title || 'Untitled event',
-                            beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        })
-                    );
-                    onClose();
-                } catch (error) {
-                    console.error('Unable to delete recurrence override:', error);
-                    window.alert('Unable to delete event. Please try again.');
-                    abortDelete();
-                    return;
-                }
-                submitLockRef.current = false;
-                return;
-            }
+    // The family and the tags may arrive after someone has begun to type.
+    const hearAgainRef = useRef(hear);
+    hearAgainRef.current = hear;
+    useEffect(() => hearAgainRef.current({}), [familyMembers, availableCalendarTagByKey]);
 
-            const masterExdates = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.exdates) ? masterEvent.exdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'EXDATE'),
-            ]);
-            const masterRdates = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.rdates) ? masterEvent.rdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'RDATE'),
-            ]);
-            const masterSequence = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-            const masterXProps =
-                masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                    ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                    : {};
-
-            const txOps: CalendarChange[] = [];
-            const selectedIsOverride =
-                selectedEvent.id !== masterId && isRecurringChildOfMaster(selectedEvent, masterEvent) && !normalizeRrule(String(selectedEvent.rrule || ''));
-            const collectRelatedOverrideIds = (boundaryTime?: number) => {
-                const overrideIds = new Set<string>();
-                for (const candidate of allCalendarItems) {
-                    const parentId = String(candidate.recurringEventId || '').trim();
-                    if (!parentId || !masterLinkKeys.includes(parentId)) continue;
-
-                    if (boundaryTime == null) {
-                        overrideIds.add(candidate.id);
-                        continue;
-                    }
-
-                    const recurrenceRefToken =
-                        typeof candidate.recurrenceId === 'string' && candidate.recurrenceId.trim()
-                            ? candidate.recurrenceId
-                            : candidate.startDate;
-                    const recurrenceRefDate = parseRecurrenceDateToken(String(recurrenceRefToken || ''));
-                    if (!recurrenceRefDate) continue;
-                    const recurrenceTime = candidate.isAllDay
-                        ? parseISO(`${format(recurrenceRefDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                        : recurrenceRefDate.getTime();
-                    if (recurrenceTime >= boundaryTime) {
-                        overrideIds.add(candidate.id);
-                    }
-                }
-
-                if (selectedIsOverride) {
-                    overrideIds.add(selectedEvent.id);
-                }
-
-                return overrideIds;
-            };
-
-            if (scope === 'single') {
-                const nextExdates = normalizeRecurrenceTokens([...masterExdates, referenceToken]);
-                const nextExceptionRows = normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows);
-                if (
-                    !nextExceptionRows.some((row) =>
-                        row.mode === 'date'
-                            ? row.date === boundaryDateOnly
-                            : row.rangeStart.localeCompare(boundaryDateOnly) <= 0 && row.rangeEnd.localeCompare(boundaryDateOnly) >= 0
-                    )
-                ) {
-                    nextExceptionRows.push({
-                        mode: 'date',
-                        date: boundaryDateOnly,
-                        rangeStart: boundaryDateOnly,
-                        rangeEnd: boundaryDateOnly,
-                    });
-                }
-                const nextMasterPatch = {
-                    exdates: nextExdates,
-                    updatedAt: nowIso,
-                    dtStamp: nowIso,
-                    lastModified: nowIso,
-                    sequence: masterSequence + 1,
-                    xProps: {
-                        ...masterXProps,
-                        recurrenceExceptionRows: nextExceptionRows,
-                    },
-                };
-                txOps.push({ type: 'save', id: masterId, fields: nextMasterPatch });
-                if (selectedIsOverride) {
-                    txOps.push({ type: 'remove', id: selectedEvent.id });
-                }
-            } else if (scope === 'all') {
-                txOps.push({ type: 'remove', id: masterId });
-
-                for (const overrideId of Array.from(collectRelatedOverrideIds())) {
-                    txOps.push({ type: 'remove', id: overrideId });
-                }
-            } else {
-                const boundaryTime = selectedEvent.isAllDay
-                    ? parseISO(`${boundaryDateOnly}T00:00:00`).getTime()
-                    : referenceDate.getTime();
-                const masterStartReferenceDate = parseRecurrenceDateToken(String(masterEvent.startDate || ''));
-                const masterStartTime = masterStartReferenceDate
-                    ? selectedEvent.isAllDay
-                        ? parseISO(`${format(masterStartReferenceDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                        : masterStartReferenceDate.getTime()
-                    : Number.NaN;
-                const deletingFromFirstOccurrence = Number.isFinite(masterStartTime) && boundaryTime <= masterStartTime;
-
-                if (deletingFromFirstOccurrence) {
-                    txOps.push({ type: 'remove', id: masterId });
-                } else {
-                    const cappedMasterRrule = capRruleBeforeOccurrence(masterRrule, referenceDate, selectedEvent.isAllDay);
-                    const splitExdates = partitionRecurrenceTokensByBoundary(masterExdates, referenceDate, selectedEvent.isAllDay);
-                    const splitRdates = partitionRecurrenceTokensByBoundary(masterRdates, referenceDate, selectedEvent.isAllDay);
-                    const splitExceptionRows = splitRecurrenceRowsAtBoundary(
-                        normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                        boundaryDateOnly
-                    );
-                    const splitRdateRows = splitRecurrenceRowsAtBoundary(
-                        normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                        boundaryDateOnly
-                    );
-                    const patchedMasterXProps = { ...masterXProps };
-                    if (splitExceptionRows.before.length > 0) {
-                        patchedMasterXProps.recurrenceExceptionRows = splitExceptionRows.before;
-                    } else {
-                        delete patchedMasterXProps.recurrenceExceptionRows;
-                    }
-                    if (splitRdateRows.before.length > 0) {
-                        patchedMasterXProps.recurrenceRdateRows = splitRdateRows.before;
-                    } else {
-                        delete patchedMasterXProps.recurrenceRdateRows;
-                    }
-
-                    txOps.push(
-                        { type: 'save', id: masterId, fields: {
-                            rrule: cappedMasterRrule,
-                            rdates: splitRdates.before,
-                            exdates: splitExdates.before,
-                            updatedAt: nowIso,
-                            dtStamp: nowIso,
-                            lastModified: nowIso,
-                            sequence: masterSequence + 1,
-                            xProps: patchedMasterXProps,
-                        } }
-                    );
-                }
-
-                const overrideIds = deletingFromFirstOccurrence ? collectRelatedOverrideIds() : collectRelatedOverrideIds(boundaryTime);
-                for (const overrideId of Array.from(overrideIds)) {
-                    txOps.push({ type: 'remove', id: overrideId });
-                }
-            }
-
-            try {
-                await changeCalendar(txOps, calendarHistory({
-                        occurredAt: nowIso,
-                        actionType: 'calendar_event_deleted',
-                        summary: `Deleted event "${selectedEvent.title || 'Untitled event'}"`,
-                        calendarItemId: selectedEvent.id,
-                        affectedMemberIds: selectedAffectedIds,
-                        title: selectedEvent.title || 'Untitled event',
-                        beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                    })
-                );
-                onClose();
-            } catch (error) {
-                console.error('Unable to delete recurring event:', error);
-                window.alert('Unable to delete event. Please try again.');
-                abortDelete();
-                return;
-            }
-
+    /** Closes the form at once, and says so if what it did could not be kept. */
+    const makeAndClose = async (edit: CalendarEdit, failure: string) => {
+        onClose();
+        try {
+            await onMake(edit);
+        } catch (error) {
+            console.error(failure, error);
+            window.alert(`${failure} Please try again.`);
+        } finally {
             submitLockRef.current = false;
-        },
-        [allCalendarItems, calendarHistory, onClose, selectedEvent]
-    );
+            if (isMountedRef.current) setIsSubmitting(false);
+        }
+    };
 
-    const handleDeleteClick = useCallback(async () => {
+    const deleteEvent = (scope: DateScope | null) => {
+        if (!selectedEvent) return;
+        void makeAndClose(eventDeleted({ event: selectedEvent as unknown as StoredCalendarItem, items: storedItems, scope }), 'Unable to delete event.');
+    };
+    const handleDeleteClick = async () => {
         if (!selectedEvent || isSubmitting) return;
-        const masterEvent = (((selectedEvent as any).__masterEvent as CalendarItem | undefined) || selectedEvent) as CalendarItem;
-        const masterRrule = normalizeRrule(String(masterEvent?.rrule || ''));
-        const isRecurringContext = Boolean(masterRrule || String(selectedEvent.recurringEventId || '').trim());
-
-        if (!isRecurringContext) {
+        const scopes = scopesOf(selectedEvent as unknown as StoredCalendarItem, storedItems);
+        if (scopes.length === 0) {
             setDeleteConfirmOpen(true);
             return;
         }
+        const scope = await askWhichDates('delete', scopes);
+        if (scope !== 'cancel') deleteEvent(scope);
+    };
 
-        const scope = await requestRecurrenceScope(
-            'delete',
-            selectedEvent && masterEvent && isOriginalSeriesOccurrence(selectedEvent, masterEvent) ? 'all' : 'following'
-        );
-        if (scope === 'cancel') return;
-        await handleDeleteByScope(scope);
-    }, [handleDeleteByScope, isOriginalSeriesOccurrence, isSubmitting, requestRecurrenceScope, selectedEvent]);
+    /** When the event is, as it is kept, or `null` when it would end before it starts. */
+    const readDates = (): Pick<CalendarItemFields, 'isAllDay' | 'startDate' | 'endDate'> | null => {
+        const { isAllDay, startDate, endDate, startTime, endTime } = formData;
+        if (isAllDay) {
+            return isDay(startDate) && isDay(endDate) && endDate >= startDate ? { isAllDay, startDate, endDate: addDaysTo(endDate, 1) } : null;
+        }
+        // Times are the event's own time zone's.
+        const [start, end] = [parseZonedDateTime(startDate, startTime, effectiveEventTimeZone), parseZonedDateTime(endDate, endTime, effectiveEventTimeZone)];
+        if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return null;
+        return { isAllDay, startDate: start.toISOString(), endDate: end.toISOString() };
+    };
+
+    /** How the event is to repeat, when that was changed. */
+    const readRepeats = (): Repeats | undefined => {
+        if (isOneDate) return undefined;
+        const ruleFor = (state: RecurrenceUiState) => serializeRecurrenceToRrule(state, formData.startDate).replace(/^RRULE:/i, '');
+        const repeats = recurrenceUi.mode !== 'never';
+        const now = {
+            rrule: ruleFor(recurrenceUi),
+            takenOut: repeats && exceptionsEnabled ? dayRunsOf(recurrenceExceptions) : [],
+            added: repeats && rdatesEnabled ? dayRunsOf(recurrenceRdates) : [],
+        };
+        const before = loaded
+            ? { rrule: ruleFor(followStart(loaded.recurrenceUi, loaded.formData.startDate, formData.startDate)), takenOut: loaded.takenOut, added: loaded.added }
+            : { rrule: '', takenOut: [], added: [] };
+        const isSame = (part: keyof typeof now) => JSON.stringify(now[part]) === JSON.stringify(before[part]);
+        if (isSame('rrule') && isSame('takenOut') && isSame('added')) return undefined;
+        // Lists nobody touched move along with the event.
+        return { rrule: now.rrule || null, ...(!isSame('takenOut') && { takenOut: now.takenOut }), ...(!isSame('added') && { added: now.added }) };
+    };
+
+    const readAlarms = () => {
+        if (!formData.alarmEnabled) return [];
+        const isAbsolute = formData.alarmTriggerMode === 'absolute';
+        const repeatsUntilAcknowledged = formData.alarmAction === 'audioUntilAck';
+        return [
+            {
+                action: String((repeatsUntilAcknowledged ? 'audio' : formData.alarmAction) || DEFAULT_ALARM_ACTION).toUpperCase(),
+                triggerType: formData.alarmTriggerMode,
+                triggerAt: isAbsolute && formData.alarmTriggerAt ? new Date(formData.alarmTriggerAt).toISOString() : '',
+                triggerOffsetMinutesBeforeStart: isAbsolute ? 0 : Math.max(0, parseOptionalInt(formData.alarmTriggerMinutesBefore) ?? 15),
+                repeatCount: parseOptionalInt(formData.alarmRepeatCount) ?? 0,
+                repeatDurationMinutes: parseOptionalInt(formData.alarmRepeatDurationMinutes) ?? 0,
+                repeatUntilAcknowledged: Boolean(formData.alarmRepeatUntilAcknowledged) || repeatsUntilAcknowledged,
+            },
+        ];
+    };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (submitLockRef.current) return;
-        submitLockRef.current = true;
-        setIsSubmitting(true);
-        const abortSubmit = () => {
-            submitLockRef.current = false;
-            if (isMountedRef.current) {
-                setIsSubmitting(false);
-            }
-        };
-        const draftTagName = normalizeCalendarTagName(tagDraft);
-        const nextTags = sortCalendarTagRecords(
-            dedupeCalendarTagRecords(draftTagName ? [...selectedTags, draftTagName] : selectedTags, availableCalendarTagByKey)
-        );
-        if (draftTagName) {
-            setSelectedTags(nextTags);
-            setTagDraft('');
-        }
-        // A tag nobody has used yet is made; the event's tags become exactly those chosen.
-        const buildTagTxOps = () => {
-            const txOps: CalendarChange[] = [];
-            const resolvedNextTags = nextTags.map((tag) => {
-                const normalizedName = String(tag.normalizedName || normalizeCalendarTagKey(tag.name)).trim();
-                const existingTag = availableCalendarTagByKey.get(normalizedName);
-                const tagId = existingTag?.id || tag.id || newId();
-
-                if (!existingTag?.id && !tag.id) {
-                    txOps.push({ type: 'saveTag', id: tagId, name: existingTag?.name || tag.name });
-                }
-
-                return {
-                    id: tagId,
-                    name: existingTag?.name || tag.name,
-                    normalizedName,
-                };
-            });
-
-            return {
-                optimisticTags: resolvedNextTags,
-                txOps,
-                tagIds: Array.from(new Set(resolvedNextTags.map((tag) => tag.id).filter(Boolean))),
-            };
-        };
-        let startDateObj, endDateObj;
-
-        if (formData.isAllDay) {
-            // For all-day events, use floating time (no timezone)
-            startDateObj = parseISO(`${formData.startDate}T00:00:00`);
-            endDateObj = parseISO(`${formData.endDate}T00:00:00`);
-            endDateObj = addDays(endDateObj, 1); // End date is exclusive
-        } else {
-            // Timed event inputs are interpreted in the event's configured timezone.
-            startDateObj = parseZonedDateTime(formData.startDate, formData.startTime, effectiveEventTimeZone);
-            endDateObj = parseZonedDateTime(formData.endDate, formData.endTime, effectiveEventTimeZone);
-        }
-
-        if (Number.isNaN(startDateObj.getTime()) || Number.isNaN(endDateObj.getTime()) || endDateObj.getTime() <= startDateObj.getTime()) {
-            abortSubmit();
+        const dates = readDates();
+        if (!dates) {
             window.alert('Please provide a valid start/end date range.');
             return;
         }
+        submitLockRef.current = true;
+        setIsSubmitting(true);
 
-        const eventId = formData.id || newId();
-        const nowIso = new Date().toISOString();
-        const masterEvent = selectedMasterEvent;
-        const masterRrule = selectedMasterRrule;
-        const isOverrideEdit = Boolean(
-            selectedEvent &&
-                !normalizeRrule(String(selectedEvent.rrule || '')) &&
-                String(selectedEvent.recurringEventId || '').trim()
-        );
-        // The form offers only the three statuses an event can have.
-        const normalizedStatus = (formData.status.trim().toLowerCase() || DEFAULT_EVENT_STATUS) as CalendarItemStatus;
-        const normalizedRrule = normalizeRrule(
-            serializeRecurrenceToRrule(recurrenceUi, formData.startDate || format(new Date(), 'yyyy-MM-dd'))
-        );
-        const rdates = recurrenceUi.mode !== 'never' && rdatesEnabled ? expandedRdates : [];
-        const storedRdateRows = recurrenceUi.mode !== 'never' && rdatesEnabled ? serializeRecurrenceExceptionRows(recurrenceRdates) : [];
-        const exdates = recurrenceUi.mode !== 'never' && exceptionsEnabled ? expandedExceptionDates : [];
-        const storedExceptionRows =
-            recurrenceUi.mode !== 'never' && exceptionsEnabled ? serializeRecurrenceExceptionRows(recurrenceExceptions) : [];
-        const sequenceBase = typeof selectedEvent?.sequence === 'number' ? selectedEvent.sequence : 0;
-        const travelDurationBeforeMinutes = parseOptionalInt(formData.travelDurationBeforeMinutes);
-        const travelDurationAfterMinutes = parseOptionalInt(formData.travelDurationAfterMinutes);
-        const alarmTriggerAtIso = formData.alarmTriggerAt ? new Date(formData.alarmTriggerAt).toISOString() : '';
-        const alarmAction = formData.alarmAction === 'audioUntilAck' ? 'audio' : formData.alarmAction;
-        const alarmRepeatCount = parseOptionalInt(formData.alarmRepeatCount);
-        const alarmRepeatDurationMinutes = parseOptionalInt(formData.alarmRepeatDurationMinutes);
-        const alarmDefinitions = formData.alarmEnabled
-            ? [
-                  {
-                      action: String(alarmAction || DEFAULT_ALARM_ACTION).toUpperCase(),
-                      triggerType: formData.alarmTriggerMode,
-                      triggerAt: formData.alarmTriggerMode === 'absolute' ? alarmTriggerAtIso : '',
-                      triggerOffsetMinutesBeforeStart:
-                          formData.alarmTriggerMode === 'relative' ? Math.max(0, parseOptionalInt(formData.alarmTriggerMinutesBefore) ?? 15) : 0,
-                      repeatCount: alarmRepeatCount ?? 0,
-                      repeatDurationMinutes: alarmRepeatDurationMinutes ?? 0,
-                      repeatUntilAcknowledged:
-                          Boolean(formData.alarmRepeatUntilAcknowledged) || formData.alarmAction === 'audioUntilAck',
-                  },
-              ]
-            : [];
-
-        const legacyEventData = {
-            title: formData.title,
+        const isChanged = (...names: Array<keyof EventFormData>) => !loaded || names.some((name) => loaded.formData[name] !== formData[name]);
+        const syncFields = (['recurrenceId', 'recurrenceIdRange', 'recurringEventId'] as const).filter((name) => formData[name] !== (loaded?.formData[name] ?? ''));
+        const repeats = readRepeats();
+        const fields: CalendarItemFields = {
+            title: formData.title.trim(),
             description: formData.description,
-            startDate: formData.isAllDay ? format(startDateObj, 'yyyy-MM-dd') : startDateObj.toISOString(),
-            endDate: formData.isAllDay ? format(endDateObj, 'yyyy-MM-dd') : endDateObj.toISOString(),
-            isAllDay: formData.isAllDay,
-            year: startDateObj.getFullYear(),
-            month: startDateObj.getMonth() + 1,
-            dayOfMonth: startDateObj.getDate(),
-        };
-
-        const baseXProps =
-            selectedEvent?.xProps && typeof selectedEvent.xProps === 'object' && !Array.isArray(selectedEvent.xProps)
-                ? { ...(selectedEvent.xProps as Record<string, unknown>) }
-                : {};
-        if (storedExceptionRows.length > 0) {
-            baseXProps.recurrenceExceptionRows = storedExceptionRows;
-        } else {
-            delete baseXProps.recurrenceExceptionRows;
-        }
-        if (storedRdateRows.length > 0) {
-            baseXProps.recurrenceRdateRows = storedRdateRows;
-        } else {
-            delete baseXProps.recurrenceRdateRows;
-        }
-        const overrideBaseXProps = { ...baseXProps };
-        delete overrideBaseXProps.recurrenceExceptionRows;
-        delete overrideBaseXProps.recurrenceRdateRows;
-        const preservedRecurrenceId = isOverrideEdit ? String(selectedEvent?.recurrenceId || '').trim() : formData.recurrenceId.trim();
-        const preservedRecurringEventId = isOverrideEdit
-            ? String(selectedEvent?.recurringEventId || '').trim()
-            : formData.recurringEventId.trim();
-        const preservedRecurrenceIdRange = isOverrideEdit
-            ? String(selectedEvent?.recurrenceIdRange || '').trim()
-            : formData.recurrenceIdRange.trim();
-
-        const extendedEventPatch = {
-            uid: selectedEvent?.uid || eventId,
-            sequence: formData.id ? sequenceBase + 1 : sequenceBase,
-            status: normalizedStatus,
-            createdAt: selectedEvent?.createdAt || nowIso,
-            updatedAt: nowIso,
-            dtStamp: nowIso,
-            lastModified: nowIso,
+            // The form offers only the three statuses an event can have.
+            status: (formData.status.trim().toLowerCase() || DEFAULT_EVENT_STATUS) as CalendarItemStatus,
             location: formData.location.trim(),
             timeZone: formData.timeZone.trim() || getLocalTimeZone(),
-            rrule: isOverrideEdit ? '' : normalizedRrule,
-            rdates: isOverrideEdit ? [] : rdates,
-            exdates: isOverrideEdit ? [] : exdates,
-            recurrenceId: preservedRecurrenceId,
-            recurringEventId: preservedRecurringEventId,
-            recurrenceIdRange: preservedRecurrenceIdRange,
-            alarms: alarmDefinitions,
-            eventType: String(selectedEvent?.eventType || 'default'),
-            visibility: String(selectedEvent?.visibility || 'default'),
-            transparency: String(selectedEvent?.transparency || (formData.isAllDay ? 'transparent' : 'opaque')) as CalendarItemTransparency,
-            xProps: isOverrideEdit ? overrideBaseXProps : baseXProps,
-            ...(travelDurationBeforeMinutes != null ? { travelDurationBeforeMinutes } : {}),
-            ...(travelDurationAfterMinutes != null ? { travelDurationAfterMinutes } : {}),
+            travelDurationBeforeMinutes: parseOptionalInt(formData.travelDurationBeforeMinutes) ?? null,
+            travelDurationAfterMinutes: parseOptionalInt(formData.travelDurationAfterMinutes) ?? null,
+            // Dates nobody touched are left as they are, to the second.
+            ...(isChanged('isAllDay', 'startDate', 'endDate', 'startTime', 'endTime', 'timeZone') && dates),
+            // So are alarms, of which the form shows only the first.
+            ...(isChanged(...ALARM_FIELDS) && { alarms: readAlarms() }),
+            ...Object.fromEntries(syncFields.map((name) => [name, formData[name].trim() || null])),
         };
-        const eventData = {
-            ...legacyEventData,
-            ...extendedEventPatch,
-        };
-        const isRecurringSeriesEdit = Boolean(formData.id && selectedEvent && masterEvent && masterRrule && !isOverrideEdit);
-        const recurrenceReferenceTokenRaw =
-            String((selectedEvent as any)?.recurrenceId || '').trim() || String(selectedEvent?.startDate || '').trim();
-        const recurrenceReferenceDate = parseRecurrenceDateToken(recurrenceReferenceTokenRaw);
-        const recurrenceBoundaryDateOnly = recurrenceReferenceDate ? format(recurrenceReferenceDate, 'yyyy-MM-dd') : '';
+        // A tag still being typed counts.
+        const draftTagName = normalizeCalendarTagName(tagDraft);
+        const tags = dedupeCalendarTagRecords(draftTagName ? [...selectedTags, draftTagName] : selectedTags, availableCalendarTagByKey);
+        const written = { fields, repeats, memberIds: selectedFamilyMemberIds, tags };
 
-        let recurrenceScope: RecurrenceEditScope = 'following';
-        if (isRecurringSeriesEdit) {
-            recurrenceScope = await requestRecurrenceScope(
-                'edit',
-                selectedEvent && masterEvent && isOriginalSeriesOccurrence(selectedEvent, masterEvent) ? 'all' : 'following'
-            );
-            if (recurrenceScope === 'cancel') {
-                abortSubmit();
-                return;
-            }
+        if (!selectedEvent) {
+            const isNew = { eventType: 'default', visibility: 'default', transparency: formData.isAllDay ? ('transparent' as const) : ('opaque' as const) };
+            await makeAndClose(eventAdded({ ...written, fields: { ...fields, ...isNew } }), 'Unable to save event.');
+            return;
         }
-
-        const rollbackOptimisticHandlers: Array<() => void> = [];
-        const registerOptimistic = (item: CalendarItem) => {
-            const rollback = onOptimisticUpsert?.(item);
-            if (typeof rollback === 'function') {
-                rollbackOptimisticHandlers.push(rollback);
-            }
-        };
-        const rollbackAllOptimistic = () => {
-            while (rollbackOptimisticHandlers.length > 0) {
-                const rollback = rollbackOptimisticHandlers.pop();
-                try {
-                    rollback?.();
-                } catch (error) {
-                    console.error('Unable to rollback optimistic calendar save:', error);
-                }
-            }
-        };
-
-        const nextMemberIds = new Set(selectedFamilyMemberIds);
-        const optimisticPertainsTo = Array.from(nextMemberIds).map((memberId) => ({
-            id: memberId,
-            name: selectedFamilyMembersById.get(memberId)?.name || null,
-        }));
-        const baseTagMutation = buildTagTxOps();
-
-        if (isRecurringSeriesEdit && recurrenceScope === 'single') {
-            if (!masterEvent || !recurrenceReferenceDate) {
-                abortSubmit();
-                window.alert('Unable to identify this occurrence in the recurrence. Please try again.');
-                return;
-            }
-
-            const masterExdateTokens = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.exdates) ? masterEvent.exdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'EXDATE'),
-            ]);
-            const masterRdateTokens = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.rdates) ? masterEvent.rdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'RDATE'),
-            ]);
-            const referenceToken = masterEvent.isAllDay ? format(recurrenceReferenceDate, 'yyyy-MM-dd') : recurrenceReferenceDate.toISOString();
-            const nextMasterExdates = normalizeRecurrenceTokens([...masterExdateTokens, referenceToken]);
-            const masterSequenceBase = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-            const masterXProps =
-                masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                    ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                    : {};
-            const existingMasterExceptionRows = normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows);
-            const referenceDateOnly = format(recurrenceReferenceDate, 'yyyy-MM-dd');
-            if (
-                existingMasterExceptionRows.length > 0 &&
-                !existingMasterExceptionRows.some((row) =>
-                    row.mode === 'date'
-                        ? row.date === referenceDateOnly
-                        : row.rangeStart.localeCompare(referenceDateOnly) <= 0 && row.rangeEnd.localeCompare(referenceDateOnly) >= 0
-                )
-            ) {
-                existingMasterExceptionRows.push({
-                    mode: 'date',
-                    date: referenceDateOnly,
-                    rangeStart: referenceDateOnly,
-                    rangeEnd: referenceDateOnly,
-                });
-                masterXProps.recurrenceExceptionRows = existingMasterExceptionRows;
-            }
-
-            const masterPatch = {
-                exdates: nextMasterExdates,
-                updatedAt: nowIso,
-                dtStamp: nowIso,
-                lastModified: nowIso,
-                sequence: masterSequenceBase + 1,
-                xProps: masterXProps,
-            };
-
-            const overrideId = newId();
-            const overrideXProps = {
-                ...(baseXProps || {}),
-            } as Record<string, unknown>;
-            delete overrideXProps.recurrenceExceptionRows;
-            delete overrideXProps.recurrenceRdateRows;
-            const overridePatch = {
-                ...extendedEventPatch,
-                uid: `${String(masterEvent.uid || masterEvent.id)}-${referenceToken}`,
-                sequence: 0,
-                createdAt: nowIso,
-                updatedAt: nowIso,
-                dtStamp: nowIso,
-                lastModified: nowIso,
-                rrule: '',
-                rdates: [],
-                exdates: [],
-                recurrenceId: referenceToken,
-                recurringEventId: String(masterEvent.id),
-                recurrenceIdRange: '',
-                xProps: overrideXProps,
-            };
-            const overrideData = {
-                ...legacyEventData,
-                ...overridePatch,
-            };
-            const overrideTagMutation = buildTagTxOps();
-
-            registerOptimistic({
-                ...masterEvent,
-                ...masterPatch,
-                id: masterEvent.id,
-            } as CalendarItem);
-            registerOptimistic({
-                ...eventData,
-                ...overrideData,
-                id: overrideId,
-                pertainsTo: optimisticPertainsTo,
-                tags: overrideTagMutation.optimisticTags,
-            } as CalendarItem);
-            onClose();
-
-            const txOps: CalendarChange[] = [
-                ...overrideTagMutation.txOps,
-                { type: 'save', id: masterEvent.id, fields: masterPatch },
-                { type: 'save', id: overrideId, fields: overrideData, memberIds: Array.from(nextMemberIds), tagIds: overrideTagMutation.tagIds },
-            ];
-
-            try {
-                await changeCalendar(txOps, calendarHistory({
-                        occurredAt: nowIso,
-                        actionType: 'calendar_event_updated',
-                        summary: `Updated event "${formData.title || 'Untitled event'}"`,
-                        calendarItemId: overrideId,
-                        affectedMemberIds: nextMemberIds,
-                        title: formData.title || 'Untitled event',
-                        beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        afterSnapshot: buildCalendarHistorySnapshot(overrideData),
-                    })
-                );
-            } catch (error) {
-                rollbackAllOptimistic();
-                console.error('Unable to save single recurring exception:', error);
-                window.alert('Unable to save event. Please try again.');
-                abortSubmit();
-                return;
-            }
-
+        const event = selectedEvent as unknown as StoredCalendarItem;
+        const scope = await askWhichDates('edit', scopesOf(event, storedItems, { changesRepeats: Boolean(repeats) }));
+        if (scope === 'cancel') {
             submitLockRef.current = false;
+            if (isMountedRef.current) setIsSubmitting(false);
             return;
         }
-
-        if (isRecurringSeriesEdit && recurrenceScope === 'following' && masterEvent && recurrenceReferenceDate) {
-            const masterStartDate = parseRecurrenceDateToken(masterEvent.startDate);
-            const boundaryTime = masterEvent.isAllDay
-                ? parseISO(`${format(recurrenceReferenceDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                : recurrenceReferenceDate.getTime();
-            const masterStartTime = masterStartDate
-                ? masterEvent.isAllDay
-                    ? parseISO(`${format(masterStartDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                    : masterStartDate.getTime()
-                : Number.NaN;
-            const splittingAfterStart = Number.isFinite(masterStartTime) && boundaryTime > masterStartTime;
-
-            if (splittingAfterStart) {
-                const partitionedExdates = partitionRecurrenceTokensByBoundary(exdates, recurrenceReferenceDate, masterEvent.isAllDay);
-                const partitionedRdates = partitionRecurrenceTokensByBoundary(rdates, recurrenceReferenceDate, masterEvent.isAllDay);
-                const splitExceptionRows = splitRecurrenceRowsAtBoundary(storedExceptionRows, recurrenceBoundaryDateOnly);
-                const splitRdateRows = splitRecurrenceRowsAtBoundary(storedRdateRows, recurrenceBoundaryDateOnly);
-                const cappedMasterRrule = capRruleBeforeOccurrence(masterRrule, recurrenceReferenceDate, masterEvent.isAllDay);
-                const masterSequenceBase = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-                const masterXProps =
-                    masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                        ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                        : {};
-                const oldSeriesXProps = { ...masterXProps };
-                const newSeriesXProps = { ...masterXProps };
-                if (splitExceptionRows.before.length > 0) {
-                    oldSeriesXProps.recurrenceExceptionRows = splitExceptionRows.before;
-                } else {
-                    delete oldSeriesXProps.recurrenceExceptionRows;
-                }
-                if (splitExceptionRows.onOrAfter.length > 0) {
-                    newSeriesXProps.recurrenceExceptionRows = splitExceptionRows.onOrAfter;
-                } else {
-                    delete newSeriesXProps.recurrenceExceptionRows;
-                }
-                if (splitRdateRows.before.length > 0) {
-                    oldSeriesXProps.recurrenceRdateRows = splitRdateRows.before;
-                } else {
-                    delete oldSeriesXProps.recurrenceRdateRows;
-                }
-                if (splitRdateRows.onOrAfter.length > 0) {
-                    newSeriesXProps.recurrenceRdateRows = splitRdateRows.onOrAfter;
-                } else {
-                    delete newSeriesXProps.recurrenceRdateRows;
-                }
-
-                const oldSeriesPatch = {
-                    rrule: cappedMasterRrule,
-                    rdates: partitionedRdates.before,
-                    exdates: partitionedExdates.before,
-                    updatedAt: nowIso,
-                    dtStamp: nowIso,
-                    lastModified: nowIso,
-                    sequence: masterSequenceBase + 1,
-                    xProps: oldSeriesXProps,
-                };
-
-                const newSeriesId = newId();
-                const newSeriesPatch = {
-                    ...extendedEventPatch,
-                    uid: `${String(masterEvent.uid || masterEvent.id)}-split-${newSeriesId}`,
-                    sequence: 0,
-                    createdAt: nowIso,
-                    updatedAt: nowIso,
-                    dtStamp: nowIso,
-                    lastModified: nowIso,
-                    rrule: normalizedRrule,
-                    rdates: partitionedRdates.onOrAfter,
-                    exdates: partitionedExdates.onOrAfter,
-                    recurrenceId: '',
-                    recurringEventId: '',
-                    recurrenceIdRange: '',
-                    xProps: newSeriesXProps,
-                };
-                const newSeriesData = {
-                    ...legacyEventData,
-                    ...newSeriesPatch,
-                };
-                const newSeriesTagMutation = buildTagTxOps();
-
-                registerOptimistic({
-                    ...masterEvent,
-                    ...oldSeriesPatch,
-                    id: masterEvent.id,
-                } as CalendarItem);
-                registerOptimistic({
-                    ...eventData,
-                    ...newSeriesData,
-                    id: newSeriesId,
-                    pertainsTo: optimisticPertainsTo,
-                    tags: newSeriesTagMutation.optimisticTags,
-                } as CalendarItem);
-                onClose();
-
-                const txOps: CalendarChange[] = [
-                    ...newSeriesTagMutation.txOps,
-                    { type: 'save', id: masterEvent.id, fields: oldSeriesPatch },
-                    { type: 'save', id: newSeriesId, fields: newSeriesData, memberIds: Array.from(nextMemberIds), tagIds: newSeriesTagMutation.tagIds },
-                ];
-
-                try {
-                    await changeCalendar(txOps, calendarHistory({
-                            occurredAt: nowIso,
-                            actionType: 'calendar_event_updated',
-                            summary: `Updated following events for "${formData.title || 'Untitled event'}"`,
-                            calendarItemId: newSeriesId,
-                            affectedMemberIds: nextMemberIds,
-                            title: formData.title || 'Untitled event',
-                            beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                            afterSnapshot: buildCalendarHistorySnapshot(newSeriesData),
-                        })
-                    );
-                } catch (error) {
-                    rollbackAllOptimistic();
-                    console.error('Unable to split recurring event series:', error);
-                    window.alert('Unable to save event. Please try again.');
-                    abortSubmit();
-                    return;
-                }
-
-                submitLockRef.current = false;
-                return;
-            }
-        }
-
-        const buildTxOps = (payload: Record<string, any>) => ({
-            changes: [
-                ...baseTagMutation.txOps,
-                { type: 'save', id: eventId, fields: payload, memberIds: Array.from(nextMemberIds), tagIds: baseTagMutation.tagIds },
-            ] as CalendarChange[],
-            history: calendarHistory({
-                occurredAt: nowIso,
-                actionType: selectedEvent ? 'calendar_event_updated' : 'calendar_event_created',
-                summary: `${selectedEvent ? 'Updated' : 'Created'} event "${formData.title || 'Untitled event'}"`,
-                calendarItemId: eventId,
-                affectedMemberIds: nextMemberIds,
-                title: formData.title || 'Untitled event',
-                beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                afterSnapshot: buildCalendarHistorySnapshot(payload),
-            }),
-        });
-
-        registerOptimistic({
-            id: eventId,
-            ...eventData,
-            pertainsTo: optimisticPertainsTo,
-            tags: baseTagMutation.optimisticTags,
-        } as CalendarItem);
-        onClose();
-
-        try {
-            const { changes, history } = buildTxOps(eventData);
-            await changeCalendar(changes, history);
-        } catch (error) {
-            rollbackAllOptimistic();
-            console.error('Unable to save event:', error);
-            window.alert('Unable to save event. Please try again.');
-            abortSubmit();
-            return;
-        }
-        submitLockRef.current = false;
+        await makeAndClose(eventSaved({ event, items: storedItems, scope, ...written }), 'Unable to save event.');
     };
 
     return (
         <form onSubmit={handleSubmit} className="space-y-4">
-            <RecurrenceScopeDialog
-                open={recurrenceScopeDialogOpen}
-                action={recurrenceScopeDialogAction}
-                scopeMode={recurrenceScopeDialogMode}
-                onSelect={resolveRecurrenceScope}
-            />
+            {whichDatesDialog}
+            {selectedEvent ? null : (
+                <TypedEventField
+                    words={typed.words}
+                    parts={typed.parts}
+                    inputRef={typedInputRef}
+                    disabled={isSubmitting}
+                    onChange={(words) => hear({ words })}
+                    onLeaveOut={(text) => hear({ leftOut: [...typed.leftOut, text] })}
+                />
+            )}
             <div>
                 <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
                     <p className="text-base font-semibold text-slate-900">{formData.title.trim() || 'Untitled event'}</p>
@@ -2831,7 +2043,6 @@ const AddEventForm = ({
                 </div>
                 <Label htmlFor="title">Title</Label>
                 <Input
-                    ref={titleInputRef}
                     type="text"
                     id="title"
                     name="title"
@@ -2968,351 +2179,355 @@ const AddEventForm = ({
                     <Input type="time" id="endTime" name="endTime" value={formData.endTime} onChange={handleChange} min={formData.startTime} required />
                 </div>
             )}
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <Label>Repeat</Label>
-                    <p className="text-xs text-muted-foreground">{recurrenceSummaryText}</p>
-                </div>
-                <div>
-                    <Label htmlFor="repeatMode">Repeat</Label>
-                    <select
-                        id="repeatMode"
-                        value={recurrenceUi.mode}
-                        onChange={(event) => {
-                            const nextMode = event.target.value as RepeatMode;
-                            setRecurrenceUi((prev) => ({
-                                ...prev,
-                                mode: nextMode,
-                                customExpanded: nextMode === 'custom' ? true : prev.customExpanded,
-                                unsupportedRrule: nextMode === 'rrule' ? prev.unsupportedRrule : false,
-                            }));
-                        }}
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    >
-                        <option value="never">Never</option>
-                        <option value="daily">Every day</option>
-                        <option value="weekly">Every week</option>
-                        <option value="biweekly">Every 2 weeks</option>
-                        <option value="monthly">Every month</option>
-                        <option value="yearly">Every year</option>
-                        <option value="custom">Custom</option>
-                        <option value="rrule">Custom RRULE string</option>
-                    </select>
-                </div>
-                {recurrenceUi.mode === 'custom' ? (
-                    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
-                        <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
-                            <div>
-                                <Label htmlFor="customInterval">Every</Label>
-                                <Input
-                                    id="customInterval"
-                                    type="number"
-                                    min={1}
-                                    max={1000}
-                                    value={String(recurrenceUi.customInterval)}
-                                    onChange={(event) => {
-                                        const parsed = clampRecurrenceNumber(Number(event.target.value || 1), 1, 1000);
-                                        setRecurrenceUi((prev) => ({ ...prev, customInterval: parsed }));
-                                    }}
-                                />
+            {isOneDate ? (
+                <p className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-sm text-slate-600">This is one date of a repeating event, changed by itself.</p>
+            ) : (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <Label>Repeat</Label>
+                        <p className="text-xs text-muted-foreground">{recurrenceSummaryText}</p>
+                    </div>
+                    <div>
+                        <Label htmlFor="repeatMode">Repeat</Label>
+                        <select
+                            id="repeatMode"
+                            value={recurrenceUi.mode}
+                            onChange={(event) => {
+                                const nextMode = event.target.value as RepeatMode;
+                                setRecurrenceUi((prev) => ({
+                                    ...prev,
+                                    mode: nextMode,
+                                    customExpanded: nextMode === 'custom' ? true : prev.customExpanded,
+                                    unsupportedRrule: nextMode === 'rrule' ? prev.unsupportedRrule : false,
+                                }));
+                            }}
+                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                            <option value="never">Never</option>
+                            <option value="daily">Every day</option>
+                            <option value="weekly">Every week</option>
+                            <option value="biweekly">Every 2 weeks</option>
+                            <option value="monthly">Every month</option>
+                            <option value="yearly">Every year</option>
+                            <option value="custom">Custom</option>
+                            <option value="rrule">Custom RRULE string</option>
+                        </select>
+                    </div>
+                    {recurrenceUi.mode === 'custom' ? (
+                        <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+                            <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
+                                <div>
+                                    <Label htmlFor="customInterval">Every</Label>
+                                    <Input
+                                        id="customInterval"
+                                        type="number"
+                                        min={1}
+                                        max={1000}
+                                        value={String(recurrenceUi.customInterval)}
+                                        onChange={(event) => {
+                                            const parsed = clampRecurrenceNumber(Number(event.target.value || 1), 1, 1000);
+                                            setRecurrenceUi((prev) => ({ ...prev, customInterval: parsed }));
+                                        }}
+                                    />
+                                </div>
+                                <div>
+                                    <Label htmlFor="customUnit">Unit</Label>
+                                    <select
+                                        id="customUnit"
+                                        value={recurrenceUi.customUnit}
+                                        onChange={(event) =>
+                                            setRecurrenceUi((prev) => {
+                                                const nextUnit = event.target.value as CustomUnit;
+                                                const fallbackStartMonth = monthOfDate(formData.startDate || format(new Date(), 'yyyy-MM-dd'));
+                                                return {
+                                                    ...prev,
+                                                    customUnit: nextUnit,
+                                                    customYearMonths:
+                                                        nextUnit === 'year' && prev.customYearMonths.length === 0
+                                                            ? [fallbackStartMonth]
+                                                            : prev.customYearMonths,
+                                                };
+                                            })
+                                        }
+                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                    >
+                                        <option value="day">{recurrenceUi.customInterval === 1 ? 'day' : 'days'}</option>
+                                        <option value="week">{recurrenceUi.customInterval === 1 ? 'week' : 'weeks'}</option>
+                                        <option value="month">{recurrenceUi.customInterval === 1 ? 'month' : 'months'}</option>
+                                        <option value="year">{recurrenceUi.customInterval === 1 ? 'year' : 'years'}</option>
+                                    </select>
+                                </div>
                             </div>
-                            <div>
-                                <Label htmlFor="customUnit">Unit</Label>
-                                <select
-                                    id="customUnit"
-                                    value={recurrenceUi.customUnit}
-                                    onChange={(event) =>
-                                        setRecurrenceUi((prev) => {
-                                            const nextUnit = event.target.value as CustomUnit;
-                                            const fallbackStartMonth = monthOfDate(formData.startDate || format(new Date(), 'yyyy-MM-dd'));
-                                            return {
-                                                ...prev,
-                                                customUnit: nextUnit,
-                                                customYearMonths:
-                                                    nextUnit === 'year' && prev.customYearMonths.length === 0
-                                                        ? [fallbackStartMonth]
-                                                        : prev.customYearMonths,
-                                            };
-                                        })
-                                    }
-                                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="text-sm text-slate-700">{recurrenceSummaryText}</p>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setRecurrenceUi((prev) => ({ ...prev, customExpanded: !prev.customExpanded }))}
                                 >
-                                    <option value="day">{recurrenceUi.customInterval === 1 ? 'day' : 'days'}</option>
-                                    <option value="week">{recurrenceUi.customInterval === 1 ? 'week' : 'weeks'}</option>
-                                    <option value="month">{recurrenceUi.customInterval === 1 ? 'month' : 'months'}</option>
-                                    <option value="year">{recurrenceUi.customInterval === 1 ? 'year' : 'years'}</option>
-                                </select>
+                                    {recurrenceUi.customExpanded ? 'Hide details' : 'Edit details'}
+                                </Button>
                             </div>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                            <p className="text-sm text-slate-700">{recurrenceSummaryText}</p>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setRecurrenceUi((prev) => ({ ...prev, customExpanded: !prev.customExpanded }))}
-                            >
-                                {recurrenceUi.customExpanded ? 'Hide details' : 'Edit details'}
-                            </Button>
-                        </div>
-                        {recurrenceUi.customExpanded ? (
-                            <div className="space-y-3">
-                                {recurrenceUi.customUnit === 'week' ? (
-                                    <div className="space-y-2">
-                                        <Label>Days of week</Label>
-                                        <div className="flex flex-wrap gap-2">
-                                            {WEEKDAY_CHIPS.map((weekday) => {
-                                                const selected = recurrenceUi.customWeekDays.includes(weekday.code);
-                                                return (
-                                                    <button
-                                                        key={weekday.code}
-                                                        type="button"
-                                                        onClick={() =>
-                                                            setRecurrenceUi((prev) => {
-                                                                const exists = prev.customWeekDays.includes(weekday.code);
-                                                                const nextDays = exists
-                                                                    ? prev.customWeekDays.filter((entry) => entry !== weekday.code)
-                                                                    : [...prev.customWeekDays, weekday.code];
-                                                                return { ...prev, customWeekDays: sortWeekdayCodes(nextDays) };
-                                                            })
-                                                        }
-                                                        className={`rounded-md border px-3 py-1 text-xs ${
-                                                            selected ? 'border-primary bg-primary/10 text-primary' : 'border-slate-300 bg-white text-slate-700'
-                                                        }`}
-                                                    >
-                                                        {weekday.label}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ) : null}
-                                {recurrenceUi.customUnit === 'month' ? (
-                                    <div className="space-y-3">
-                                        <div className="flex flex-wrap gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => setRecurrenceUi((prev) => ({ ...prev, customMonthMode: 'days' }))}
-                                                className={`rounded-md border px-3 py-1 text-xs ${
-                                                    recurrenceUi.customMonthMode === 'days'
-                                                        ? 'border-primary bg-primary/10 text-primary'
-                                                        : 'border-slate-300 bg-white text-slate-700'
-                                                }`}
-                                            >
-                                                On days
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setRecurrenceUi((prev) => ({ ...prev, customMonthMode: 'week' }))}
-                                                className={`rounded-md border px-3 py-1 text-xs ${
-                                                    recurrenceUi.customMonthMode === 'week'
-                                                        ? 'border-primary bg-primary/10 text-primary'
-                                                        : 'border-slate-300 bg-white text-slate-700'
-                                                }`}
-                                            >
-                                                On week
-                                            </button>
-                                        </div>
-                                        {recurrenceUi.customMonthMode === 'days' ? (
-                                            <div className="space-y-2">
-                                                <Label>Month days</Label>
-                                                <div className="grid grid-cols-7 gap-1">
-                                                    {MONTH_DAY_CHOICES.map((dayValue) => {
-                                                        const selected = recurrenceUi.customMonthDays.includes(dayValue);
-                                                        const text = dayValue === -1 ? 'Last' : String(dayValue);
-                                                        return (
-                                                            <button
-                                                                key={dayValue}
-                                                                type="button"
-                                                                onClick={() =>
+                            {recurrenceUi.customExpanded ? (
+                                <div className="space-y-3">
+                                    {recurrenceUi.customUnit === 'week' ? (
+                                        <div className="space-y-2">
+                                            <Label>Days of week</Label>
+                                            <div className="flex flex-wrap gap-2">
+                                                {WEEKDAY_CHIPS.map((weekday) => {
+                                                    const selected = recurrenceUi.customWeekDays.includes(weekday.code);
+                                                    return (
+                                                        <button
+                                                            key={weekday.code}
+                                                            type="button"
+                                                            onClick={() =>
                                                                 setRecurrenceUi((prev) => {
-                                                                    const exists = prev.customMonthDays.includes(dayValue);
-                                                                    const next = exists
-                                                                        ? prev.customMonthDays.filter((entry) => entry !== dayValue)
-                                                                        : [...prev.customMonthDays, dayValue];
-                                                                    return { ...prev, customMonthDays: sortMonthDays(next) };
+                                                                    const exists = prev.customWeekDays.includes(weekday.code);
+                                                                    const nextDays = exists
+                                                                        ? prev.customWeekDays.filter((entry) => entry !== weekday.code)
+                                                                        : [...prev.customWeekDays, weekday.code];
+                                                                    return { ...prev, customWeekDays: sortWeekdayCodes(nextDays) };
                                                                 })
                                                             }
+                                                            className={`rounded-md border px-3 py-1 text-xs ${
+                                                                selected ? 'border-primary bg-primary/10 text-primary' : 'border-slate-300 bg-white text-slate-700'
+                                                            }`}
+                                                        >
+                                                            {weekday.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    ) : null}
+                                    {recurrenceUi.customUnit === 'month' ? (
+                                        <div className="space-y-3">
+                                            <div className="flex flex-wrap gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setRecurrenceUi((prev) => ({ ...prev, customMonthMode: 'days' }))}
+                                                    className={`rounded-md border px-3 py-1 text-xs ${
+                                                        recurrenceUi.customMonthMode === 'days'
+                                                            ? 'border-primary bg-primary/10 text-primary'
+                                                            : 'border-slate-300 bg-white text-slate-700'
+                                                    }`}
+                                                >
+                                                    On days
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setRecurrenceUi((prev) => ({ ...prev, customMonthMode: 'week' }))}
+                                                    className={`rounded-md border px-3 py-1 text-xs ${
+                                                        recurrenceUi.customMonthMode === 'week'
+                                                            ? 'border-primary bg-primary/10 text-primary'
+                                                            : 'border-slate-300 bg-white text-slate-700'
+                                                    }`}
+                                                >
+                                                    On week
+                                                </button>
+                                            </div>
+                                            {recurrenceUi.customMonthMode === 'days' ? (
+                                                <div className="space-y-2">
+                                                    <Label>Month days</Label>
+                                                    <div className="grid grid-cols-7 gap-1">
+                                                        {MONTH_DAY_CHOICES.map((dayValue) => {
+                                                            const selected = recurrenceUi.customMonthDays.includes(dayValue);
+                                                            const text = dayValue === -1 ? 'Last' : String(dayValue);
+                                                            return (
+                                                                <button
+                                                                    key={dayValue}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                    setRecurrenceUi((prev) => {
+                                                                        const exists = prev.customMonthDays.includes(dayValue);
+                                                                        const next = exists
+                                                                            ? prev.customMonthDays.filter((entry) => entry !== dayValue)
+                                                                            : [...prev.customMonthDays, dayValue];
+                                                                        return { ...prev, customMonthDays: sortMonthDays(next) };
+                                                                    })
+                                                                }
+                                                                    className={`rounded border px-2 py-1 text-xs ${
+                                                                        selected
+                                                                            ? 'border-primary bg-primary/10 text-primary'
+                                                                            : 'border-slate-300 bg-white text-slate-700'
+                                                                    }`}
+                                                                >
+                                                                    {text}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                    <div>
+                                                        <Label htmlFor="customMonthOrdinal">Week</Label>
+                                                        <select
+                                                            id="customMonthOrdinal"
+                                                            value={String(recurrenceUi.customMonthOrdinal)}
+                                                            onChange={(event) =>
+                                                                setRecurrenceUi((prev) => ({ ...prev, customMonthOrdinal: Number(event.target.value) }))
+                                                            }
+                                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                                        >
+                                                            <option value="1">1st</option>
+                                                            <option value="2">2nd</option>
+                                                            <option value="3">3rd</option>
+                                                            <option value="4">4th</option>
+                                                            <option value="5">5th</option>
+                                                            <option value="-1">Last</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <Label htmlFor="customMonthWeekday">Day</Label>
+                                                        <select
+                                                            id="customMonthWeekday"
+                                                            value={recurrenceUi.customMonthWeekday}
+                                                            onChange={(event) =>
+                                                                setRecurrenceUi((prev) => ({ ...prev, customMonthWeekday: event.target.value as WeekdayToken }))
+                                                            }
+                                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                                        >
+                                                            <option value="SU">Sunday</option>
+                                                            <option value="MO">Monday</option>
+                                                            <option value="TU">Tuesday</option>
+                                                            <option value="WE">Wednesday</option>
+                                                            <option value="TH">Thursday</option>
+                                                            <option value="FR">Friday</option>
+                                                            <option value="SA">Saturday</option>
+                                                            <option value="DAY">Day</option>
+                                                            <option value="WEEKDAY">Weekday</option>
+                                                            <option value="WEEKEND">Weekend Day</option>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : null}
+                                    {recurrenceUi.customUnit === 'year' ? (
+                                        <div className="space-y-3">
+                                            <div>
+                                                <Label>Months</Label>
+                                                <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                                                    {MONTH_OPTIONS.map((month) => {
+                                                        const selected = recurrenceUi.customYearMonths.includes(month.value);
+                                                        return (
+                                                            <button
+                                                                key={month.value}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setRecurrenceUi((prev) => {
+                                                                        const exists = prev.customYearMonths.includes(month.value);
+                                                                        const next = exists
+                                                                            ? prev.customYearMonths.filter((entry) => entry !== month.value)
+                                                                            : [...prev.customYearMonths, month.value];
+                                                                        return { ...prev, customYearMonths: sortMonthNumbers(next) };
+                                                                    })
+                                                                }
                                                                 className={`rounded border px-2 py-1 text-xs ${
                                                                     selected
                                                                         ? 'border-primary bg-primary/10 text-primary'
                                                                         : 'border-slate-300 bg-white text-slate-700'
                                                                 }`}
                                                             >
-                                                                {text}
+                                                                {month.label.slice(0, 3)}
                                                             </button>
                                                         );
                                                     })}
                                                 </div>
                                             </div>
-                                        ) : (
-                                            <div className="grid gap-3 sm:grid-cols-2">
-                                                <div>
-                                                    <Label htmlFor="customMonthOrdinal">Week</Label>
-                                                    <select
-                                                        id="customMonthOrdinal"
-                                                        value={String(recurrenceUi.customMonthOrdinal)}
-                                                        onChange={(event) =>
-                                                            setRecurrenceUi((prev) => ({ ...prev, customMonthOrdinal: Number(event.target.value) }))
-                                                        }
-                                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                                    >
-                                                        <option value="1">1st</option>
-                                                        <option value="2">2nd</option>
-                                                        <option value="3">3rd</option>
-                                                        <option value="4">4th</option>
-                                                        <option value="5">5th</option>
-                                                        <option value="-1">Last</option>
-                                                    </select>
-                                                </div>
-                                                <div>
-                                                    <Label htmlFor="customMonthWeekday">Day</Label>
-                                                    <select
-                                                        id="customMonthWeekday"
-                                                        value={recurrenceUi.customMonthWeekday}
-                                                        onChange={(event) =>
-                                                            setRecurrenceUi((prev) => ({ ...prev, customMonthWeekday: event.target.value as WeekdayToken }))
-                                                        }
-                                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                                    >
-                                                        <option value="SU">Sunday</option>
-                                                        <option value="MO">Monday</option>
-                                                        <option value="TU">Tuesday</option>
-                                                        <option value="WE">Wednesday</option>
-                                                        <option value="TH">Thursday</option>
-                                                        <option value="FR">Friday</option>
-                                                        <option value="SA">Saturday</option>
-                                                        <option value="DAY">Day</option>
-                                                        <option value="WEEKDAY">Weekday</option>
-                                                        <option value="WEEKEND">Weekend Day</option>
-                                                    </select>
-                                                </div>
+                                            <div className="flex items-center space-x-2">
+                                                <Switch
+                                                    id="customYearUseWeekday"
+                                                    checked={recurrenceUi.customYearUseWeekday}
+                                                    onCheckedChange={(checked) =>
+                                                        setRecurrenceUi((prev) => ({ ...prev, customYearUseWeekday: checked }))
+                                                    }
+                                                />
+                                                <Label htmlFor="customYearUseWeekday">On week</Label>
                                             </div>
-                                        )}
-                                    </div>
-                                ) : null}
-                                {recurrenceUi.customUnit === 'year' ? (
-                                    <div className="space-y-3">
-                                        <div>
-                                            <Label>Months</Label>
-                                            <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                                                {MONTH_OPTIONS.map((month) => {
-                                                    const selected = recurrenceUi.customYearMonths.includes(month.value);
-                                                    return (
-                                                        <button
-                                                            key={month.value}
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setRecurrenceUi((prev) => {
-                                                                    const exists = prev.customYearMonths.includes(month.value);
-                                                                    const next = exists
-                                                                        ? prev.customYearMonths.filter((entry) => entry !== month.value)
-                                                                        : [...prev.customYearMonths, month.value];
-                                                                    return { ...prev, customYearMonths: sortMonthNumbers(next) };
-                                                                })
+                                            {recurrenceUi.customYearUseWeekday ? (
+                                                <div className="grid gap-3 sm:grid-cols-2">
+                                                    <div>
+                                                        <Label htmlFor="customYearOrdinal">Week</Label>
+                                                        <select
+                                                            id="customYearOrdinal"
+                                                            value={String(recurrenceUi.customYearOrdinal)}
+                                                            onChange={(event) =>
+                                                                setRecurrenceUi((prev) => ({ ...prev, customYearOrdinal: Number(event.target.value) }))
                                                             }
-                                                            className={`rounded border px-2 py-1 text-xs ${
-                                                                selected
-                                                                    ? 'border-primary bg-primary/10 text-primary'
-                                                                    : 'border-slate-300 bg-white text-slate-700'
-                                                            }`}
+                                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                                                         >
-                                                            {month.label.slice(0, 3)}
-                                                        </button>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                        <div className="flex items-center space-x-2">
-                                            <Switch
-                                                id="customYearUseWeekday"
-                                                checked={recurrenceUi.customYearUseWeekday}
-                                                onCheckedChange={(checked) =>
-                                                    setRecurrenceUi((prev) => ({ ...prev, customYearUseWeekday: checked }))
-                                                }
-                                            />
-                                            <Label htmlFor="customYearUseWeekday">On week</Label>
-                                        </div>
-                                        {recurrenceUi.customYearUseWeekday ? (
-                                            <div className="grid gap-3 sm:grid-cols-2">
-                                                <div>
-                                                    <Label htmlFor="customYearOrdinal">Week</Label>
-                                                    <select
-                                                        id="customYearOrdinal"
-                                                        value={String(recurrenceUi.customYearOrdinal)}
-                                                        onChange={(event) =>
-                                                            setRecurrenceUi((prev) => ({ ...prev, customYearOrdinal: Number(event.target.value) }))
-                                                        }
-                                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                                    >
-                                                        <option value="1">1st</option>
-                                                        <option value="2">2nd</option>
-                                                        <option value="3">3rd</option>
-                                                        <option value="4">4th</option>
-                                                        <option value="5">5th</option>
-                                                        <option value="-1">Last</option>
-                                                    </select>
+                                                            <option value="1">1st</option>
+                                                            <option value="2">2nd</option>
+                                                            <option value="3">3rd</option>
+                                                            <option value="4">4th</option>
+                                                            <option value="5">5th</option>
+                                                            <option value="-1">Last</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <Label htmlFor="customYearWeekday">Day</Label>
+                                                        <select
+                                                            id="customYearWeekday"
+                                                            value={recurrenceUi.customYearWeekday}
+                                                            onChange={(event) =>
+                                                                setRecurrenceUi((prev) => ({ ...prev, customYearWeekday: event.target.value as WeekdayToken }))
+                                                            }
+                                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                                        >
+                                                            <option value="SU">Sunday</option>
+                                                            <option value="MO">Monday</option>
+                                                            <option value="TU">Tuesday</option>
+                                                            <option value="WE">Wednesday</option>
+                                                            <option value="TH">Thursday</option>
+                                                            <option value="FR">Friday</option>
+                                                            <option value="SA">Saturday</option>
+                                                            <option value="DAY">Day</option>
+                                                            <option value="WEEKDAY">Weekday</option>
+                                                            <option value="WEEKEND">Weekend Day</option>
+                                                        </select>
+                                                    </div>
                                                 </div>
-                                                <div>
-                                                    <Label htmlFor="customYearWeekday">Day</Label>
-                                                    <select
-                                                        id="customYearWeekday"
-                                                        value={recurrenceUi.customYearWeekday}
-                                                        onChange={(event) =>
-                                                            setRecurrenceUi((prev) => ({ ...prev, customYearWeekday: event.target.value as WeekdayToken }))
-                                                        }
-                                                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                                    >
-                                                        <option value="SU">Sunday</option>
-                                                        <option value="MO">Monday</option>
-                                                        <option value="TU">Tuesday</option>
-                                                        <option value="WE">Wednesday</option>
-                                                        <option value="TH">Thursday</option>
-                                                        <option value="FR">Friday</option>
-                                                        <option value="SA">Saturday</option>
-                                                        <option value="DAY">Day</option>
-                                                        <option value="WEEKDAY">Weekday</option>
-                                                        <option value="WEEKEND">Weekend Day</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        ) : null}
-                                    </div>
-                                ) : null}
-                            </div>
-                        ) : null}
-                    </div>
-                ) : null}
-                {recurrenceUi.mode === 'rrule' ? (
-                    <div className="space-y-2">
-                        <Label htmlFor="advancedRrule">RRULE</Label>
-                        <Input
-                            id="advancedRrule"
-                            value={recurrenceUi.advancedRrule}
-                            onChange={(event) =>
-                                setRecurrenceUi((prev) => ({
-                                    ...prev,
-                                    advancedRrule: event.target.value,
-                                    unsupportedRrule: false,
-                                }))
-                            }
-                            placeholder="FREQ=WEEKLY;BYDAY=MO,WE,FR"
-                        />
-                        {recurrenceUi.unsupportedRrule ? (
-                            <p className="text-xs text-amber-700">
-                                This existing rule uses options outside this simplified builder. Edit with RRULE string mode to preserve it.
-                            </p>
-                        ) : null}
-                    </div>
-                ) : null}
-                <input type="hidden" name="rrule" value={serializeRecurrenceToRrule(recurrenceUi, formData.startDate || format(new Date(), 'yyyy-MM-dd'))} />
-                <input type="hidden" name="rdatesCsv" value={recurrenceUi.mode !== 'never' && rdatesEnabled ? expandedRdates.join(', ') : ''} />
-                <input type="hidden" name="exdatesCsv" value={recurrenceUi.mode !== 'never' && exceptionsEnabled ? expandedExceptionDates.join(', ') : ''} />
-                <input type="hidden" name="recurrenceId" value={formData.recurrenceId} />
-                <input type="hidden" name="recurringEventId" value={formData.recurringEventId} />
-                <input type="hidden" name="recurrenceIdRange" value={formData.recurrenceIdRange} />
-            </div>
-            {recurrenceUi.mode !== 'never' ? (
+                                            ) : null}
+                                        </div>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    {recurrenceUi.mode === 'rrule' ? (
+                        <div className="space-y-2">
+                            <Label htmlFor="advancedRrule">RRULE</Label>
+                            <Input
+                                id="advancedRrule"
+                                value={recurrenceUi.advancedRrule}
+                                onChange={(event) =>
+                                    setRecurrenceUi((prev) => ({
+                                        ...prev,
+                                        advancedRrule: event.target.value,
+                                        unsupportedRrule: false,
+                                    }))
+                                }
+                                placeholder="FREQ=WEEKLY;BYDAY=MO,WE,FR"
+                            />
+                            {recurrenceUi.unsupportedRrule ? (
+                                <p className="text-xs text-amber-700">
+                                    This existing rule uses options outside this simplified builder. Edit with RRULE string mode to preserve it.
+                                </p>
+                            ) : null}
+                        </div>
+                    ) : null}
+                    <input type="hidden" name="rrule" value={serializeRecurrenceToRrule(recurrenceUi, formData.startDate || format(new Date(), 'yyyy-MM-dd'))} />
+                    <input type="hidden" name="rdatesCsv" value={recurrenceUi.mode !== 'never' && rdatesEnabled ? expandedRdates.join(', ') : ''} />
+                    <input type="hidden" name="exdatesCsv" value={recurrenceUi.mode !== 'never' && exceptionsEnabled ? expandedExceptionDates.join(', ') : ''} />
+                    <input type="hidden" name="recurrenceId" value={formData.recurrenceId} />
+                    <input type="hidden" name="recurringEventId" value={formData.recurringEventId} />
+                    <input type="hidden" name="recurrenceIdRange" value={formData.recurrenceIdRange} />
+                </div>
+            )}
+            {canRepeat ? (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                     <button type="button" onClick={toggleRdatesWidget} className="flex w-full items-center justify-between gap-3 text-left">
                         <span className="text-sm font-medium text-slate-900">One-off Days</span>
@@ -3412,7 +2627,7 @@ const AddEventForm = ({
                     ) : null}
                 </div>
             ) : null}
-            {recurrenceUi.mode !== 'never' ? (
+            {canRepeat ? (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                     <button type="button" onClick={toggleExceptionsWidget} className="flex w-full items-center justify-between gap-3 text-left">
                         <span className="text-sm font-medium text-slate-900">Exceptions</span>
@@ -3517,7 +2732,7 @@ const AddEventForm = ({
                     ) : null}
                 </div>
             ) : null}
-            {recurrenceUi.mode !== 'never' ? (
+            {canRepeat ? (
                 <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <Label htmlFor="repeatEndMode">Repeat End</Label>
@@ -3815,7 +3030,7 @@ const AddEventForm = ({
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             onClick={() => {
                                 setDeleteConfirmOpen(false);
-                                void handleDeleteByScope('single');
+                                deleteEvent(null);
                             }}
                             disabled={isSubmitting}
                         >

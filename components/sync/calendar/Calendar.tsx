@@ -21,6 +21,7 @@ import {
 } from 'date-fns';
 import NepaliDate from 'nepali-date-converter';
 import AddEventForm, { type CalendarDraftSelection } from './AddEvent';
+import { SCOPE_NAMES, useDateScope } from './useDateScope';
 import CalendarEventDetailDialog from '@/components/CalendarEventDetailDialog';
 import ChoreDetailDialog from '@/components/sync/chores/ChoreDetailDialog';
 import CalendarAgendaView, { type CalendarAgendaFocusRequest } from '@/components/CalendarAgendaView';
@@ -44,10 +45,11 @@ import { monitorForElements } from '@atlaskit/pragmatic-drag-and-drop/element/ad
 import { DroppableDayCell } from '@/components/DroppableDayCell'; // Import new component
 // Import the component and the interface
 import { DraggableCalendarEvent, CalendarItem } from '@/components/DraggableCalendarEvent';
-import { RecurrenceScopeDialog, type RecurrenceEditScope, type RecurrenceSeriesScopeMode } from '@/components/RecurrenceScopeDialog';
 import { useSession } from '@/components/sync/session';
-import { buildCalendarHistoryMetadata, buildCalendarHistorySnapshot } from '@/lib/calendar-history';
-import { assigneesOn, changeCalendar, choreOn, dayKey, termsOn, newId, occurrencesOf, replacedDates, useCalendar, useChores, useFamilyMembers, type CalendarChange, type CalendarHistory, type Chore } from '@/lib/data';
+import {
+    assigneesOn, choreOn, dayKey, eventDeleted, eventMoved, makeEdit, occurrencesOf, replacedDates, scopesOf, termsOn, useCalendar, useChores, useFamilyMembers,
+    type CalendarEdit, type CalendarItem as StoredCalendarItem, type Chore, type DateScope,
+} from '@/lib/data';
 import { useDashboardTheme } from '@/lib/freeform-dashboard/useDashboardTheme';
 import { useActiveDashboardTheme } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { cn } from '@/lib/utils';
@@ -180,8 +182,6 @@ interface PendingScrollAdjust {
     anchorSelector?: string | null;
     anchorOffset?: number | null;
 }
-
-type RecurrenceDragForcedScope = Exclude<RecurrenceEditScope, 'cancel'>;
 
 interface DragRecurrenceIndicatorState {
     x: number;
@@ -345,29 +345,6 @@ const assignWeekSpanLanes = (segments: CalendarWeekSpanSegment[]) => {
     return lanes;
 };
 
-const normalizeRruleString = (value: string) => String(value || '').trim().replace(/^RRULE:/i, '');
-const getRecurringSeriesLinkKeys = (masterEvent: CalendarItem | null | undefined) => {
-    const keys: string[] = [];
-    const pushKey = (value: unknown) => {
-        const next = String(value || '').trim();
-        if (!next || keys.includes(next)) return;
-        keys.push(next);
-    };
-
-    pushKey(masterEvent?.id);
-    pushKey((masterEvent as any)?.sourceExternalId);
-
-    return keys;
-};
-
-const isRecurringChildOfMaster = (item: CalendarItem | null | undefined, masterEvent: CalendarItem | null | undefined) => {
-    const parentId = String(item?.recurringEventId || '').trim();
-    if (!parentId) return false;
-    return getRecurringSeriesLinkKeys(masterEvent).includes(parentId);
-};
-const RRULE_WEEKDAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
-const RRULE_WEEKDAY_TOKEN_PATTERN = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/i;
-
 const parseRecurrenceDateToken = (token: string): Date | null => {
     const trimmed = token.trim();
     if (!trimmed) return null;
@@ -402,411 +379,8 @@ const parseRecurrenceDateToken = (token: string): Date | null => {
     return Number.isNaN(nativeParsed.getTime()) ? null : nativeParsed;
 };
 
-const splitDateTokens = (value: unknown): string[] => {
-    if (Array.isArray(value)) {
-        return value
-            .map((entry) => String(entry || '').trim())
-            .filter(Boolean);
-    }
-
-    if (typeof value === 'string') {
-        return value
-            .split(',')
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-    }
-
-    return [];
-};
-
-const collectRecurrenceLineTokens = (lines: unknown, prefix: 'RDATE' | 'EXDATE'): string[] => {
-    if (!Array.isArray(lines)) return [];
-
-    const tokens: string[] = [];
-    for (const line of lines) {
-        if (typeof line !== 'string') continue;
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        if (!trimmed.toUpperCase().startsWith(prefix)) continue;
-
-        const separatorIndex = trimmed.indexOf(':');
-        if (separatorIndex < 0) continue;
-
-        const valuePart = trimmed.slice(separatorIndex + 1);
-        tokens.push(
-            ...valuePart
-                .split(',')
-                .map((entry) => entry.trim())
-                .filter(Boolean)
-        );
-    }
-
-    return tokens;
-};
-
-type RecurrenceExceptionMode = 'date' | 'range';
-
-interface StoredRecurrenceExceptionRow {
-    mode: RecurrenceExceptionMode;
-    date: string;
-    rangeStart: string;
-    rangeEnd: string;
-}
-
-const parseDateOnlyToken = (token: string): string | null => {
-    const trimmed = token.trim();
-    if (!trimmed) return null;
-
-    const hyphenDateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (hyphenDateMatch) {
-        const parsed = parseISO(`${hyphenDateMatch[1]}T00:00:00`);
-        return Number.isNaN(parsed.getTime()) ? null : hyphenDateMatch[1];
-    }
-
-    const compactDateMatch = trimmed.match(/^(\d{4})(\d{2})(\d{2})/);
-    if (compactDateMatch) {
-        const normalized = `${compactDateMatch[1]}-${compactDateMatch[2]}-${compactDateMatch[3]}`;
-        const parsed = parseISO(`${normalized}T00:00:00`);
-        return Number.isNaN(parsed.getTime()) ? null : normalized;
-    }
-
-    const parsed = parseISO(trimmed);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return format(parsed, 'yyyy-MM-dd');
-};
-
-const formatIcsDateTimeUtc = (value: Date) => {
-    const year = value.getUTCFullYear();
-    const month = String(value.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(value.getUTCDate()).padStart(2, '0');
-    const hours = String(value.getUTCHours()).padStart(2, '0');
-    const minutes = String(value.getUTCMinutes()).padStart(2, '0');
-    const seconds = String(value.getUTCSeconds()).padStart(2, '0');
-    return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
-};
-
-const capRruleBeforeOccurrence = (rruleValue: string, occurrenceStart: Date, isAllDay: boolean) => {
-    const normalized = normalizeRruleString(rruleValue);
-    if (!normalized) return '';
-
-    const rawParts = normalized
-        .replace(/^RRULE:/i, '')
-        .split(';')
-        .map((entry) => entry.trim())
-        .filter(Boolean);
-
-    if (rawParts.length === 0) return normalized;
-
-    const withoutEndParts = rawParts.filter((entry) => {
-        const upper = entry.toUpperCase();
-        return !upper.startsWith('COUNT=') && !upper.startsWith('UNTIL=');
-    });
-
-    if (withoutEndParts.length === 0) return normalized;
-
-    const untilDate = isAllDay ? addDays(new Date(occurrenceStart), -1) : new Date(occurrenceStart.getTime() - 1000);
-    const untilToken = isAllDay ? format(untilDate, 'yyyyMMdd') : formatIcsDateTimeUtc(untilDate);
-
-    return `RRULE:${[...withoutEndParts, `UNTIL=${untilToken}`].join(';')}`;
-};
-
-const normalizeRecurrenceTokens = (tokens: string[]) => {
-    const deduped = Array.from(new Set(tokens.map((entry) => String(entry || '').trim()).filter(Boolean)));
-    return deduped.sort((left, right) => {
-        const leftDate = parseRecurrenceDateToken(left);
-        const rightDate = parseRecurrenceDateToken(right);
-        if (leftDate && rightDate) {
-            const diff = leftDate.getTime() - rightDate.getTime();
-            if (diff !== 0) return diff;
-        }
-        if (leftDate && !rightDate) return -1;
-        if (!leftDate && rightDate) return 1;
-        return left.localeCompare(right);
-    });
-};
-
-const partitionRecurrenceTokensByBoundary = (tokens: string[], boundary: Date, isAllDay: boolean) => {
-    const before: string[] = [];
-    const onOrAfter: string[] = [];
-    const boundaryTime = isAllDay ? parseISO(`${format(boundary, 'yyyy-MM-dd')}T00:00:00`).getTime() : boundary.getTime();
-
-    for (const token of normalizeRecurrenceTokens(tokens)) {
-        const parsed = parseRecurrenceDateToken(token);
-        if (!parsed) {
-            before.push(token);
-            continue;
-        }
-        const tokenTime = isAllDay ? parseISO(`${format(parsed, 'yyyy-MM-dd')}T00:00:00`).getTime() : parsed.getTime();
-        if (tokenTime < boundaryTime) {
-            before.push(token);
-        } else {
-            onOrAfter.push(token);
-        }
-    }
-
-    return {
-        before: normalizeRecurrenceTokens(before),
-        onOrAfter: normalizeRecurrenceTokens(onOrAfter),
-    };
-};
-
-const shiftWeekdayCode = (code: string, deltaDays: number) => {
-    const index = RRULE_WEEKDAY_CODES.indexOf(code as (typeof RRULE_WEEKDAY_CODES)[number]);
-    if (index < 0) return code;
-    const normalizedDelta = ((deltaDays % 7) + 7) % 7;
-    return RRULE_WEEKDAY_CODES[(index + normalizedDelta) % RRULE_WEEKDAY_CODES.length];
-};
-
-const getOrdinalWithinMonth = (value: Date, preferLast: boolean) => {
-    if (preferLast) {
-        const nextWeekSameWeekday = addDays(value, 7);
-        if (nextWeekSameWeekday.getMonth() !== value.getMonth()) {
-            return -1;
-        }
-    }
-
-    return Math.ceil(value.getDate() / 7);
-};
-
-const wrapMonthNumber = (value: number) => ((((value - 1) % 12) + 12) % 12) + 1;
-
-const shiftMonthDayValue = (rawValue: number, dayDelta: number, destinationDate: Date) => {
-    if (!Number.isFinite(rawValue)) {
-        return rawValue;
-    }
-    if (rawValue === -1) {
-        return destinationDate.getDate();
-    }
-    return Math.min(31, Math.max(1, Math.trunc(rawValue + dayDelta)));
-};
-
-const shiftRecurrenceTokenByDuration = (token: string, deltaMs: number, preferDateOnly: boolean) => {
-    const parsed = parseRecurrenceDateToken(token);
-    if (!parsed || deltaMs === 0) {
-        return token;
-    }
-
-    const shifted = addMilliseconds(parsed, deltaMs);
-    if (/^\d{8}$/.test(token.trim())) {
-        return format(shifted, 'yyyyMMdd');
-    }
-    if (/^\d{8}T\d{6}Z$/i.test(token.trim())) {
-        return formatIcsDateTimeUtc(shifted);
-    }
-    if (/^\d{8}T\d{6}$/i.test(token.trim())) {
-        return format(shifted, "yyyyMMdd'T'HHmmss");
-    }
-    if (preferDateOnly || /^\d{4}-\d{2}-\d{2}$/.test(token.trim())) {
-        return format(shifted, 'yyyy-MM-dd');
-    }
-    if (token.includes('T') || token.includes('Z')) {
-        return shifted.toISOString();
-    }
-    return format(shifted, 'yyyy-MM-dd');
-};
-
-const shiftRecurrenceTokenByDays = (token: string, dayDelta: number, preferDateOnly: boolean) =>
-    shiftRecurrenceTokenByDuration(token, dayDelta * 24 * 60 * 60 * 1000, preferDateOnly);
-
-const shiftStoredRecurrenceRowsByDays = (rows: StoredRecurrenceExceptionRow[], dayDelta: number) => {
-    if (dayDelta === 0) return rows;
-    return rows.map((row) => ({
-        ...row,
-        date: shiftRecurrenceTokenByDays(row.date, dayDelta, true),
-        rangeStart: shiftRecurrenceTokenByDays(row.rangeStart, dayDelta, true),
-        rangeEnd: shiftRecurrenceTokenByDays(row.rangeEnd, dayDelta, true),
-    }));
-};
-
-const shiftRruleForSeriesMove = (rruleValue: string, sourceStart: Date, destinationStart: Date) => {
-    const normalized = normalizeRruleString(rruleValue);
-    if (!normalized) return '';
-
-    const rawParts = normalized
-        .replace(/^RRULE:/i, '')
-        .split(';')
-        .map((entry) => entry.trim())
-        .filter(Boolean);
-    if (rawParts.length === 0) {
-        return normalized;
-    }
-
-    const partMap = new Map<string, string>();
-    for (const part of rawParts) {
-        const separatorIndex = part.indexOf('=');
-        if (separatorIndex < 0) continue;
-        const key = part.slice(0, separatorIndex).trim().toUpperCase();
-        const value = part.slice(separatorIndex + 1).trim();
-        if (!key || !value) continue;
-        partMap.set(key, value);
-    }
-
-    const weekdayDelta = destinationStart.getDay() - sourceStart.getDay();
-    const dayOfMonthDelta = destinationStart.getDate() - sourceStart.getDate();
-    const monthDelta = differenceInCalendarMonths(destinationStart, sourceStart);
-    const freq = String(partMap.get('FREQ') || '').toUpperCase();
-    const bydayValue = partMap.get('BYDAY');
-    const bysetposValue = partMap.get('BYSETPOS');
-    const bymonthdayValue = partMap.get('BYMONTHDAY');
-    const bymonthValue = partMap.get('BYMONTH');
-
-    if (bydayValue) {
-        const tokens = bydayValue
-            .split(',')
-            .map((entry) => entry.trim().toUpperCase())
-            .filter(Boolean);
-        const parsedTokens = tokens
-            .map((token) => {
-                const match = token.match(RRULE_WEEKDAY_TOKEN_PATTERN);
-                if (!match) return null;
-                return { ordinal: match[1] || '', weekday: match[2].toUpperCase() };
-            })
-            .filter(Boolean) as Array<{ ordinal: string; weekday: string }>;
-
-        if (parsedTokens.length === tokens.length && tokens.length > 0) {
-            if ((freq === 'MONTHLY' || freq === 'YEARLY') && (bysetposValue || parsedTokens.some((entry) => entry.ordinal))) {
-                const destinationWeekday = RRULE_WEEKDAY_CODES[destinationStart.getDay()];
-                if (bysetposValue) {
-                    const parsedBysetpos = Number(bysetposValue);
-                    const nextOrdinal = getOrdinalWithinMonth(destinationStart, parsedBysetpos === -1);
-                    partMap.set('BYDAY', destinationWeekday);
-                    partMap.set('BYSETPOS', String(nextOrdinal));
-                } else {
-                    const sourceOrdinal = Number(parsedTokens[0]?.ordinal || '1');
-                    const nextOrdinal = getOrdinalWithinMonth(destinationStart, sourceOrdinal === -1);
-                    partMap.set('BYDAY', `${nextOrdinal === -1 ? '-1' : String(nextOrdinal)}${destinationWeekday}`);
-                }
-            } else if (weekdayDelta !== 0) {
-                partMap.set(
-                    'BYDAY',
-                    parsedTokens.map((entry) => `${entry.ordinal}${shiftWeekdayCode(entry.weekday, weekdayDelta)}`).join(',')
-                );
-            }
-        }
-    }
-
-    if (bymonthdayValue && (freq === 'MONTHLY' || freq === 'YEARLY')) {
-        const shiftedMonthDays = bymonthdayValue
-            .split(',')
-            .map((entry) => Number(entry.trim()))
-            .filter((entry) => Number.isFinite(entry))
-            .map((entry) => shiftMonthDayValue(entry, dayOfMonthDelta, destinationStart))
-            .filter((entry, index, all) => all.indexOf(entry) === index)
-            .sort((left, right) => {
-                if (left === -1) return 1;
-                if (right === -1) return -1;
-                return left - right;
-            });
-        if (shiftedMonthDays.length > 0) {
-            partMap.set('BYMONTHDAY', shiftedMonthDays.join(','));
-        }
-    }
-
-    if (bymonthValue && monthDelta !== 0) {
-        const shiftedMonths = bymonthValue
-            .split(',')
-            .map((entry) => Number(entry.trim()))
-            .filter((entry) => Number.isFinite(entry))
-            .map((entry) => wrapMonthNumber(entry + monthDelta))
-            .filter((entry, index, all) => all.indexOf(entry) === index)
-            .sort((left, right) => left - right);
-        if (shiftedMonths.length > 0) {
-            partMap.set('BYMONTH', shiftedMonths.join(','));
-        }
-    }
-
-    const rebuiltParts = rawParts.map((part) => {
-        const separatorIndex = part.indexOf('=');
-        if (separatorIndex < 0) return part;
-        const key = part.slice(0, separatorIndex).trim().toUpperCase();
-        const nextValue = partMap.get(key);
-        return nextValue ? `${key}=${nextValue}` : part;
-    });
-
-    return `RRULE:${rebuiltParts.join(';')}`;
-};
-
-const normalizeStoredRecurrenceExceptionRows = (value: unknown): StoredRecurrenceExceptionRow[] => {
-    if (!Array.isArray(value)) return [];
-
-    const rows: StoredRecurrenceExceptionRow[] = [];
-    for (const row of value) {
-        if (!row || typeof row !== 'object') continue;
-        const source = row as Record<string, unknown>;
-        const mode = String(source.mode || '').toLowerCase();
-
-        if (mode === 'range') {
-            const start = parseDateOnlyToken(String(source.rangeStart || source.start || ''));
-            const end = parseDateOnlyToken(String(source.rangeEnd || source.end || ''));
-            if (!start || !end) continue;
-            const [rangeStart, rangeEnd] = start.localeCompare(end) <= 0 ? [start, end] : [end, start];
-            rows.push({
-                mode: 'range',
-                date: rangeStart,
-                rangeStart,
-                rangeEnd,
-            });
-            continue;
-        }
-
-        const date = parseDateOnlyToken(String(source.date || source.rangeStart || source.start || ''));
-        if (!date) continue;
-        rows.push({
-            mode: 'date',
-            date,
-            rangeStart: date,
-            rangeEnd: date,
-        });
-    }
-
-    return rows;
-};
-
-const splitRecurrenceRowsAtBoundary = (rows: StoredRecurrenceExceptionRow[], boundaryDateOnly: string) => {
-    const before: StoredRecurrenceExceptionRow[] = [];
-    const onOrAfter: StoredRecurrenceExceptionRow[] = [];
-
-    for (const row of rows) {
-        if (row.mode === 'date') {
-            if (row.date.localeCompare(boundaryDateOnly) < 0) {
-                before.push(row);
-            } else {
-                onOrAfter.push(row);
-            }
-            continue;
-        }
-
-        const start = row.rangeStart;
-        const end = row.rangeEnd;
-        if (end.localeCompare(boundaryDateOnly) < 0) {
-            before.push(row);
-            continue;
-        }
-        if (start.localeCompare(boundaryDateOnly) >= 0) {
-            onOrAfter.push(row);
-            continue;
-        }
-
-        const boundaryDate = parseISO(`${boundaryDateOnly}T00:00:00`);
-        if (Number.isNaN(boundaryDate.getTime())) continue;
-        const dayBeforeBoundary = format(addDays(boundaryDate, -1), 'yyyy-MM-dd');
-
-        before.push({
-            mode: 'range',
-            date: start,
-            rangeStart: start,
-            rangeEnd: dayBeforeBoundary,
-        });
-        onOrAfter.push({
-            mode: 'range',
-            date: boundaryDateOnly,
-            rangeStart: boundaryDateOnly,
-            rangeEnd: end,
-        });
-    }
-
-    return { before, onOrAfter };
-};
+/** An event as a view has it, for the data layer: the stored one, on the date it was drawn. */
+const asStored = (item: CalendarItem) => item as unknown as StoredCalendarItem;
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
     if (value == null || typeof value !== 'object' || Array.isArray(value)) {
@@ -997,6 +571,11 @@ const Calendar = ({
         () => new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate()),
         [currentDate]
     );
+    const calendarQuery = useCalendar();
+    const choresQuery = useChores();
+    const familyQuery = useFamilyMembers();
+    /** Every event there is, as it is stored. */
+    const storedItems = calendarQuery.data.items;
     const [calendarItems, setCalendarItems] = useState<CalendarItem[]>([]);
     const [optimisticItemsById, setOptimisticItemsById] = useState<Record<string, Partial<CalendarItem> & { id: string }>>({});
     const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -1010,9 +589,7 @@ const Calendar = ({
     const [everyoneSelected, setEveryoneSelected] = useState(true);
     const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
     const [memberFilterConfigured, setMemberFilterConfigured] = useState(false);
-    const [recurrenceScopeDialogOpen, setRecurrenceScopeDialogOpen] = useState(false);
-    const [recurrenceScopeDialogAction, setRecurrenceScopeDialogAction] = useState<'edit' | 'drag' | 'delete'>('drag');
-    const [recurrenceScopeDialogMode, setRecurrenceScopeDialogMode] = useState<RecurrenceSeriesScopeMode>('following');
+    const { ask: askWhichDates, dialog: whichDatesDialog } = useDateScope();
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [dragRecurrenceIndicator, setDragRecurrenceIndicator] = useState<DragRecurrenceIndicatorState | null>(null);
     const [showChores, setShowChores] = useState<boolean>(() => {
@@ -1052,36 +629,6 @@ const Calendar = ({
         return stored === 'year' || stored === 'day' || stored === 'agenda' ? stored : 'monthly';
     });
 
-    /** What the family's history records of a change to the calendar; the device's clock says when. */
-    const calendarHistory = useCallback(
-        (input: {
-            occurredAt: string;
-            actionType: string;
-            summary: string;
-            calendarItemId?: string | null;
-            affectedMemberIds?: Iterable<string>;
-            title?: string | null;
-            beforeSnapshot?: ReturnType<typeof buildCalendarHistorySnapshot>;
-            afterSnapshot?: ReturnType<typeof buildCalendarHistorySnapshot>;
-            metadata?: Record<string, unknown>;
-        }): CalendarHistory | null => {
-            if (!principal.familyMemberId) return null;
-
-            return {
-                actionType: input.actionType,
-                summary: input.summary,
-                affectedMemberIds: Array.from(new Set(Array.from(input.affectedMemberIds || []).filter(Boolean))),
-                calendarItemId: input.calendarItemId || null,
-                metadata: buildCalendarHistoryMetadata({
-                    title: input.title || null,
-                    before: input.beforeSnapshot || null,
-                    after: input.afterSnapshot || null,
-                    extra: input.metadata || null,
-                }),
-            };
-        },
-        [principal.familyMemberId]
-    );
     const [dayVisibleDays, setDayVisibleDays] = useState<number>(() => {
         if (typeof controlledDayVisibleDays === 'number') {
             return clampCalendarDayVisibleDays(controlledDayVisibleDays);
@@ -1304,7 +851,6 @@ const Calendar = ({
     const pendingScrollToDateRef = useRef<string | null>(initialCurrentDateStrRef.current);
     const pendingScrollBehaviorRef = useRef<ScrollBehavior>('auto');
     const pendingYearScrollToMonthOffsetRef = useRef<number | null>(0);
-    const recurrenceScopeResolverRef = useRef<((scope: RecurrenceEditScope) => void) | null>(null);
 
     const sanitizeControlledIds = useCallback(
         (value: string[] | undefined) =>
@@ -1944,390 +1490,31 @@ const Calendar = ({
         }
     };
 
-    const requestRecurrenceScope = useCallback((action: 'edit' | 'drag' | 'delete', scopeMode: RecurrenceSeriesScopeMode = 'following') => {
-        return new Promise<RecurrenceEditScope>((resolve) => {
-            recurrenceScopeResolverRef.current = resolve;
-            setRecurrenceScopeDialogAction(action);
-            setRecurrenceScopeDialogMode(scopeMode);
-            setRecurrenceScopeDialogOpen(true);
-        });
-    }, []);
-
-    const resolveRecurrenceScope = useCallback((scope: RecurrenceEditScope) => {
-        setRecurrenceScopeDialogOpen(false);
-        const resolver = recurrenceScopeResolverRef.current;
-        recurrenceScopeResolverRef.current = null;
-        resolver?.(scope);
-    }, []);
-
-    const isOriginalSeriesOccurrence = useCallback((item: CalendarItem, masterEvent: CalendarItem) => {
-        const occurrenceReferenceToken =
-            typeof item.recurrenceId === 'string' && item.recurrenceId.trim() ? item.recurrenceId : item.startDate;
-        const occurrenceReferenceDate =
-            parseRecurrenceDateToken(String(occurrenceReferenceToken || '')) || parseRecurrenceDateToken(String(item.startDate || ''));
-        const masterStartDate = parseRecurrenceDateToken(String(masterEvent.startDate || ''));
-        if (!occurrenceReferenceDate || !masterStartDate) return false;
-
-        if (item.isAllDay || masterEvent.isAllDay) {
-            return format(occurrenceReferenceDate, 'yyyy-MM-dd') === format(masterStartDate, 'yyyy-MM-dd');
-        }
-
-        return occurrenceReferenceDate.getTime() === masterStartDate.getTime();
-    }, []);
-
-    const handleDeleteByScope = useCallback(
-        async (scope: RecurrenceEditScope) => {
-            if (!selectedEvent) return;
-
-            const masterEvent = (((selectedEvent as any).__masterEvent as CalendarItem | undefined) || selectedEvent) as CalendarItem;
-            const masterRrule = normalizeRruleString(String(masterEvent?.rrule || ''));
-            const masterId = String(masterEvent?.id || selectedEvent.id);
-            const masterLinkKeys = getRecurringSeriesLinkKeys(masterEvent);
-            const hasRecurringContext = Boolean(masterRrule || String(selectedEvent.recurringEventId || '').trim());
-            const selectedAffectedMemberIds = Array.from(
-                new Set((Array.isArray(selectedEvent.pertainsTo) ? selectedEvent.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-            ) as string[];
-            const selectedTitle = String(selectedEvent.title || masterEvent.title || 'Untitled event');
-
-            if (!hasRecurringContext) {
-                await changeCalendar([{ type: 'remove', id: selectedEvent.id }], calendarHistory({
-                        occurredAt: new Date().toISOString(),
-                        actionType: 'calendar_event_deleted',
-                        summary: `Deleted event "${selectedTitle}"`,
-                        calendarItemId: selectedEvent.id,
-                        affectedMemberIds: selectedAffectedMemberIds,
-                        title: selectedTitle,
-                        beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        metadata: {
-                            scope: 'single',
-                        },
-                    })
-                );
-                clearCalendarSelection();
-                return;
-            }
-
-            const referenceTokenRaw = String((selectedEvent as any).recurrenceId || selectedEvent.startDate || '').trim();
-            const referenceDate = parseRecurrenceDateToken(referenceTokenRaw) || parseRecurrenceDateToken(String(selectedEvent.startDate || ''));
-            if (!referenceDate) {
-                window.alert('Unable to identify the recurrence instance for deletion.');
-                return;
-            }
-            const referenceToken = selectedEvent.isAllDay ? format(referenceDate, 'yyyy-MM-dd') : referenceDate.toISOString();
-            const boundaryDateOnly = format(referenceDate, 'yyyy-MM-dd');
-
-            if (!masterRrule) {
-                if (scope !== 'single') {
-                    window.alert('Unable to delete following events because the recurrence series was not found.');
-                    return;
-                }
-
-                await changeCalendar([{ type: 'remove', id: selectedEvent.id }], calendarHistory({
-                        occurredAt: new Date().toISOString(),
-                        actionType: 'calendar_event_deleted',
-                        summary: `Deleted event "${selectedTitle}"`,
-                        calendarItemId: selectedEvent.id,
-                        affectedMemberIds: selectedAffectedMemberIds,
-                        title: selectedTitle,
-                        beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        metadata: {
-                            scope: 'single',
-                        },
-                    })
-                );
-                clearCalendarSelection();
-                return;
-            }
-
-            const masterExdates = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.exdates) ? masterEvent.exdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'EXDATE'),
-            ]);
-            const masterRdates = normalizeRecurrenceTokens([
-                ...(Array.isArray(masterEvent.rdates) ? masterEvent.rdates.map((entry) => String(entry)) : []),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'RDATE'),
-            ]);
-            const masterSequence = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-            const masterXProps =
-                masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                    ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                    : {};
-
-            const txOps: CalendarChange[] = [];
-            const selectedIsOverride =
-                selectedEvent.id !== masterId &&
-                isRecurringChildOfMaster(selectedEvent, masterEvent) &&
-                !normalizeRruleString(String(selectedEvent.rrule || ''));
-
-            const collectRelatedOverrideIds = (boundaryTime?: number) => {
-                const overrideIds = new Set<string>();
-                for (const candidate of calendarItems) {
-                    const parentId = String(candidate.recurringEventId || '').trim();
-                    if (!parentId || !masterLinkKeys.includes(parentId)) continue;
-
-                    if (boundaryTime == null) {
-                        overrideIds.add(candidate.id);
-                        continue;
-                    }
-
-                    const recurrenceRefToken =
-                        typeof candidate.recurrenceId === 'string' && candidate.recurrenceId.trim()
-                            ? candidate.recurrenceId
-                            : candidate.startDate;
-                    const recurrenceRefDate = parseRecurrenceDateToken(String(recurrenceRefToken || ''));
-                    if (!recurrenceRefDate) continue;
-                    const recurrenceTime = candidate.isAllDay
-                        ? parseISO(`${format(recurrenceRefDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                        : recurrenceRefDate.getTime();
-                    if (recurrenceTime >= boundaryTime) {
-                        overrideIds.add(candidate.id);
-                    }
-                }
-
-                if (selectedIsOverride) {
-                    overrideIds.add(selectedEvent.id);
-                }
-
-                return overrideIds;
-            };
-
-            if (scope === 'single') {
-                const nextExdates = normalizeRecurrenceTokens([...masterExdates, referenceToken]);
-                const nextExceptionRows = normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows);
-                if (
-                    !nextExceptionRows.some((row) =>
-                        row.mode === 'date'
-                            ? row.date === boundaryDateOnly
-                            : row.rangeStart.localeCompare(boundaryDateOnly) <= 0 && row.rangeEnd.localeCompare(boundaryDateOnly) >= 0
-                    )
-                ) {
-                    nextExceptionRows.push({
-                        mode: 'date',
-                        date: boundaryDateOnly,
-                        rangeStart: boundaryDateOnly,
-                        rangeEnd: boundaryDateOnly,
-                    });
-                }
-
-                txOps.push(
-                    { type: 'save', id: masterId, fields: {
-                        exdates: nextExdates,
-                        updatedAt: new Date().toISOString(),
-                        dtStamp: new Date().toISOString(),
-                        lastModified: new Date().toISOString(),
-                        sequence: masterSequence + 1,
-                        xProps: {
-                            ...masterXProps,
-                            recurrenceExceptionRows: nextExceptionRows,
-                        },
-                    } }
-                );
-                if (selectedIsOverride) {
-                    txOps.push({ type: 'remove', id: selectedEvent.id });
-                }
-            } else if (scope === 'all') {
-                txOps.push({ type: 'remove', id: masterId });
-                for (const overrideId of Array.from(collectRelatedOverrideIds())) {
-                    txOps.push({ type: 'remove', id: overrideId });
-                }
-            } else {
-                const boundaryTime = selectedEvent.isAllDay
-                    ? parseISO(`${boundaryDateOnly}T00:00:00`).getTime()
-                    : referenceDate.getTime();
-                const masterStartReferenceDate = parseRecurrenceDateToken(String(masterEvent.startDate || ''));
-                const masterStartTime = masterStartReferenceDate
-                    ? selectedEvent.isAllDay
-                        ? parseISO(`${format(masterStartReferenceDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                        : masterStartReferenceDate.getTime()
-                    : Number.NaN;
-                const deletingFromFirstOccurrence = Number.isFinite(masterStartTime) && boundaryTime <= masterStartTime;
-
-                if (deletingFromFirstOccurrence) {
-                    txOps.push({ type: 'remove', id: masterId });
-                } else {
-                    const cappedMasterRrule = capRruleBeforeOccurrence(masterRrule, referenceDate, selectedEvent.isAllDay);
-                    const splitExdates = partitionRecurrenceTokensByBoundary(masterExdates, referenceDate, selectedEvent.isAllDay);
-                    const splitRdates = partitionRecurrenceTokensByBoundary(masterRdates, referenceDate, selectedEvent.isAllDay);
-                    const splitExceptionRows = splitRecurrenceRowsAtBoundary(
-                        normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                        boundaryDateOnly
-                    );
-                    const splitRdateRows = splitRecurrenceRowsAtBoundary(
-                        normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                        boundaryDateOnly
-                    );
-                    const patchedMasterXProps = { ...masterXProps };
-                    if (splitExceptionRows.before.length > 0) {
-                        patchedMasterXProps.recurrenceExceptionRows = splitExceptionRows.before;
-                    } else {
-                        delete patchedMasterXProps.recurrenceExceptionRows;
-                    }
-                    if (splitRdateRows.before.length > 0) {
-                        patchedMasterXProps.recurrenceRdateRows = splitRdateRows.before;
-                    } else {
-                        delete patchedMasterXProps.recurrenceRdateRows;
-                    }
-
-                    txOps.push(
-                        { type: 'save', id: masterId, fields: {
-                            rrule: cappedMasterRrule,
-                            rdates: splitRdates.before,
-                            exdates: splitExdates.before,
-                            updatedAt: new Date().toISOString(),
-                            dtStamp: new Date().toISOString(),
-                            lastModified: new Date().toISOString(),
-                            sequence: masterSequence + 1,
-                            xProps: patchedMasterXProps,
-                        } }
-                    );
-                }
-
-                const overrideIds = deletingFromFirstOccurrence ? collectRelatedOverrideIds() : collectRelatedOverrideIds(boundaryTime);
-                for (const overrideId of Array.from(overrideIds)) {
-                    txOps.push({ type: 'remove', id: overrideId });
-                }
-            }
-
-            try {
-                await changeCalendar(txOps, calendarHistory({
-                        occurredAt: new Date().toISOString(),
-                        actionType: 'calendar_event_deleted',
-                        summary:
-                            scope === 'all'
-                                ? `Deleted all events in "${selectedTitle}" series`
-                                : scope === 'following'
-                                  ? `Deleted following events in "${selectedTitle}" series`
-                                  : `Deleted occurrence of "${selectedTitle}"`,
-                        calendarItemId: scope === 'all' ? masterId : selectedEvent.id,
-                        affectedMemberIds: selectedAffectedMemberIds,
-                        title: selectedTitle,
-                        beforeSnapshot: buildCalendarHistorySnapshot(selectedEvent),
-                        metadata: {
-                            scope,
-                            recurring: true,
-                        },
-                    })
-                );
-                clearCalendarSelection();
-            } catch (error) {
-                console.error('Unable to delete recurring event:', error);
-                window.alert('Unable to delete event. Please try again.');
-            }
-        },
-        [calendarHistory, calendarItems, clearCalendarSelection, selectedEvent]
-    );
-
-    const handleDeleteSelectedEvent = useCallback(async () => {
-        if (!selectedEvent) return;
-
-        const masterEvent = (((selectedEvent as any).__masterEvent as CalendarItem | undefined) || selectedEvent) as CalendarItem;
-        const masterRrule = normalizeRruleString(String(masterEvent?.rrule || ''));
-        const isRecurringContext = Boolean(masterRrule || String(selectedEvent.recurringEventId || '').trim());
-
-        if (!isRecurringContext) {
-            setDeleteConfirmOpen(true);
-            return;
-        }
-
-        const scope = await requestRecurrenceScope(
-            'delete',
-            selectedEvent && masterEvent && isOriginalSeriesOccurrence(selectedEvent, masterEvent) ? 'all' : 'following'
-        );
-        if (scope === 'cancel') return;
-        await handleDeleteByScope(scope);
-    }, [handleDeleteByScope, isOriginalSeriesOccurrence, requestRecurrenceScope, selectedEvent]);
-
     const isEventSelected = useCallback(
         (item: CalendarItem) => (selectedEventKey ? getCalendarItemSelectionKey(item) === selectedEventKey : false),
         [selectedEventKey]
     );
 
-    useEffect(() => {
-        if (!selectedEventKey || isModalOpen) return;
-
-        const handleWindowKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Delete' && event.key !== 'Backspace') {
-                return;
-            }
-
-            const target = event.target as HTMLElement | null;
-            if (
-                target &&
-                (target.tagName === 'INPUT' ||
-                    target.tagName === 'TEXTAREA' ||
-                    target.tagName === 'SELECT' ||
-                    target.isContentEditable)
-            ) {
-                return;
-            }
-
-            event.preventDefault();
-            void handleDeleteSelectedEvent();
-        };
-
-        window.addEventListener('keydown', handleWindowKeyDown);
-        return () => window.removeEventListener('keydown', handleWindowKeyDown);
-    }, [handleDeleteSelectedEvent, isModalOpen, selectedEventKey]);
-
-    const getForcedRecurrenceScopeFromInput = useCallback(
-        (input: { altKey?: boolean; shiftKey?: boolean } | null | undefined, item: CalendarItem, masterEvent: CalendarItem): RecurrenceDragForcedScope | null => {
-            if (input?.altKey) {
-                return 'single';
-            }
-            if (input?.shiftKey) {
-                return isOriginalSeriesOccurrence(item, masterEvent) ? 'all' : 'following';
-            }
-            return null;
+    /** Which dates of a repeating event a drag is for, when a key that is held down says. */
+    const scopeFromKeys = useCallback(
+        (input: { altKey?: boolean; shiftKey?: boolean } | null | undefined, item: CalendarItem): DateScope | null => {
+            if (!input?.altKey && !input?.shiftKey) return null;
+            const scopes = scopesOf(asStored(item), storedItems);
+            if (scopes.length === 0) return null;
+            if (input.altKey) return 'single';
+            return scopes.includes('following') ? 'following' : 'all';
         },
-        [isOriginalSeriesOccurrence]
+        [storedItems]
     );
-
     const syncDragRecurrenceIndicator = useCallback(
-        (
-            input: { altKey?: boolean; shiftKey?: boolean; clientX?: number; clientY?: number } | null | undefined,
-            item: CalendarItem | null | undefined
-        ) => {
-            if (!item) {
-                setDragRecurrenceIndicator(null);
-                return null;
-            }
-
-            const masterEvent = (((item as any).__masterEvent as CalendarItem | undefined) || item) as CalendarItem;
-            const masterRrule = normalizeRruleString(String(masterEvent.rrule || ''));
-            const hasRecurringContext = Boolean(masterRrule || String(item.recurringEventId || '').trim());
-            if (!hasRecurringContext) {
-                setDragRecurrenceIndicator(null);
-                return null;
-            }
-
-            const forcedScope = getForcedRecurrenceScopeFromInput(input, item, masterEvent);
-            if (!forcedScope) {
-                setDragRecurrenceIndicator(null);
-                return null;
-            }
-
-            const indicatorLabel =
-                forcedScope === 'single' ? 'Only this event' : forcedScope === 'all' ? 'All events' : 'This and following events';
-            const hotkeyLabel = forcedScope === 'single' ? 'Alt' : 'Shift';
-            setDragRecurrenceIndicator({
-                x: Number(input?.clientX ?? 0),
-                y: Number(input?.clientY ?? 0),
-                label: indicatorLabel,
-                hotkeyLabel,
-            });
-            return forcedScope;
+        (input: { altKey?: boolean; shiftKey?: boolean; clientX?: number; clientY?: number } | null | undefined, item: CalendarItem) => {
+            const scope = scopeFromKeys(input, item);
+            setDragRecurrenceIndicator(
+                scope && { x: Number(input?.clientX ?? 0), y: Number(input?.clientY ?? 0), label: SCOPE_NAMES[scope], hotkeyLabel: scope === 'single' ? 'Alt' : 'Shift' }
+            );
         },
-        [getForcedRecurrenceScopeFromInput]
+        [scopeFromKeys]
     );
-
-    useEffect(() => {
-        return () => {
-            if (recurrenceScopeResolverRef.current) {
-                recurrenceScopeResolverRef.current('cancel');
-                recurrenceScopeResolverRef.current = null;
-            }
-        };
-    }, []);
 
     const applyOptimisticCalendarItem = useCallback(
         (item: CalendarItem) => {
@@ -2370,1278 +1557,106 @@ const Calendar = ({
         [calendarItems]
     );
 
-    const applyCalendarMoveUpdate = useCallback(
-        async ({
-            event,
-            nextStartDate,
-            nextEndDate,
-            input,
-        }: {
-            event: CalendarItem;
-            nextStartDate: string;
-            nextEndDate: string;
-            input?: { altKey?: boolean; shiftKey?: boolean } | null;
-        }) => {
-            const currentStart = parseISO(event.startDate);
-            const currentEnd = parseISO(event.endDate);
-            const nextStart = parseISO(nextStartDate);
-            const nextEnd = parseISO(nextEndDate);
+    /** Does something to the calendar, showing it before this device has written it. */
+    const makeShown = useCallback(
+        async (edit: CalendarEdit) => {
+            const tags = [...calendarQuery.data.tags, ...edit.changes.flatMap((change) => (change.type === 'saveTag' ? [change] : []))];
+            const undo = edit.changes.flatMap((change) => {
+                if (change.type !== 'save') return [];
+                const { id, fields, memberIds, tagIds } = change;
+                const item = {
+                    ...storedItems.find((stored) => stored.id === id),
+                    ...fields,
+                    id,
+                    updatedAt: fields.dtStamp,
+                    ...(memberIds && { pertainsTo: familyQuery.data.filter((member) => memberIds.includes(member.id)) }),
+                    ...(tagIds && { tags: tags.filter((tag) => tagIds.includes(tag.id)).map(({ id: tagId, name }) => ({ id: tagId, name })) }),
+                };
+                return [applyOptimisticCalendarItem(item as unknown as CalendarItem)];
+            });
+            try {
+                await makeEdit(edit);
+            } catch (error) {
+                undo.reverse().forEach((restore) => restore());
+                throw error;
+            }
+        },
+        [applyOptimisticCalendarItem, calendarQuery.data.tags, familyQuery.data, storedItems]
+    );
+
+    /** Moves an event, or makes it longer or shorter, as it was dragged. A repeating one asks which of its dates that is for. */
+    const moveCalendarEvent = useCallback(
+        async ({ event, nextStartDate, nextEndDate, input }: { event: CalendarItem; nextStartDate: string; nextEndDate: string; input?: { altKey?: boolean; shiftKey?: boolean } | null }) => {
+            const [start, end, nextStart, nextEnd] = [event.startDate, event.endDate, nextStartDate, nextEndDate].map((date) => parseISO(date).getTime());
+            if ([start, end, nextStart, nextEnd].some(Number.isNaN) || nextEnd < nextStart || (nextEnd === nextStart && end > start)) return;
+            if (start === nextStart && end === nextEnd) return;
+
+            const stored = asStored(event);
+            const scope = scopeFromKeys(input, event) ?? (await askWhichDates('drag', scopesOf(stored, storedItems)));
+            if (scope === 'cancel') return;
+            try {
+                await makeShown(eventMoved({ event: stored, items: storedItems, scope, dates: { startDate: nextStartDate, endDate: nextEndDate } }));
+            } catch (error) {
+                console.error('Unable to move event:', error);
+                window.alert('Unable to move event. Please try again.');
+            }
+        },
+        [askWhichDates, makeShown, scopeFromKeys, storedItems]
+    );
+
+    const deleteSelectedEvent = useCallback(
+        async (scope: DateScope | null) => {
+            if (!selectedEvent) return;
+            try {
+                await makeShown(eventDeleted({ event: asStored(selectedEvent), items: storedItems, scope }));
+                setEventDetailOpen(false);
+                clearCalendarSelection();
+            } catch (error) {
+                console.error('Unable to delete event:', error);
+                window.alert('Unable to delete event. Please try again.');
+            }
+        },
+        [clearCalendarSelection, makeShown, selectedEvent, storedItems]
+    );
+    const handleDeleteSelectedEvent = useCallback(async () => {
+        // A chore can be selected here too, and is not the calendar's to delete.
+        if (!selectedEvent || !storedItems.some((item) => item.id === selectedEvent.id)) return;
+        const scopes = scopesOf(asStored(selectedEvent), storedItems);
+        if (scopes.length === 0) {
+            setDeleteConfirmOpen(true);
+            return;
+        }
+        const scope = await askWhichDates('delete', scopes);
+        if (scope !== 'cancel') await deleteSelectedEvent(scope);
+    }, [askWhichDates, deleteSelectedEvent, selectedEvent, storedItems]);
+
+    useEffect(() => {
+        if (!selectedEventKey || isModalOpen) return;
+
+        const handleWindowKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== 'Delete' && event.key !== 'Backspace') {
+                return;
+            }
+
+            const target = event.target as HTMLElement | null;
             if (
-                Number.isNaN(currentStart.getTime()) ||
-                Number.isNaN(currentEnd.getTime()) ||
-                Number.isNaN(nextStart.getTime()) ||
-                Number.isNaN(nextEnd.getTime())
+                target &&
+                (target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable)
             ) {
                 return;
             }
-            if (currentStart.getTime() === nextStart.getTime() && currentEnd.getTime() === nextEnd.getTime()) {
-                return;
-            }
 
-            const masterEvent = (((event as any).__masterEvent as CalendarItem | undefined) || event) as CalendarItem;
-            const masterRrule = normalizeRruleString(String(masterEvent.rrule || ''));
-            const dayDelta = differenceInDays(startOfDayDate(nextStart), startOfDayDate(currentStart));
-            const deltaMs = nextStart.getTime() - currentStart.getTime();
-            const nowIso = new Date().toISOString();
-            const eventTitle = String(event.title || masterEvent.title || 'Untitled event');
-            const eventAffectedMemberIds = Array.from(
-                new Set((Array.isArray(event.pertainsTo) ? event.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-            ) as string[];
-            const masterAffectedMemberIds = Array.from(
-                new Set((Array.isArray(masterEvent.pertainsTo) ? masterEvent.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-            ) as string[];
-            const legacyPayload = {
-                startDate: nextStartDate,
-                endDate: nextEndDate,
-                year: nextStart.getFullYear(),
-                month: nextStart.getMonth() + 1,
-                dayOfMonth: nextStart.getDate(),
-            };
+            event.preventDefault();
+            void handleDeleteSelectedEvent();
+        };
 
-            const doSimpleMove = (targetEvent: CalendarItem) => {
-                const nextSequence = typeof targetEvent.sequence === 'number' ? targetEvent.sequence + 1 : 1;
-                const fullPayload = {
-                    ...legacyPayload,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: nextSequence,
-                };
-                const rollbackOptimisticMove = applyOptimisticCalendarItem({
-                    ...targetEvent,
-                    ...fullPayload,
-                    id: targetEvent.id,
-                } as CalendarItem);
+        window.addEventListener('keydown', handleWindowKeyDown);
+        return () => window.removeEventListener('keydown', handleWindowKeyDown);
+    }, [handleDeleteSelectedEvent, isModalOpen, selectedEventKey]);
 
-                void (async () => {
-                    try {
-                        await changeCalendar([{ type: 'save', id: targetEvent.id, fields: fullPayload }], calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_moved',
-                                summary: `Moved event "${String(targetEvent.title || eventTitle)}"`,
-                                calendarItemId: targetEvent.id,
-                                affectedMemberIds: Array.from(
-                                    new Set((Array.isArray(targetEvent.pertainsTo) ? targetEvent.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-                                ),
-                                title: String(targetEvent.title || eventTitle),
-                                beforeSnapshot: buildCalendarHistorySnapshot(event),
-                                afterSnapshot: buildCalendarHistorySnapshot({
-                                    startDate: nextStartDate,
-                                    endDate: nextEndDate,
-                                    isAllDay: targetEvent.isAllDay,
-                                    timeZone: targetEvent.timeZone || event.timeZone || null,
-                                }),
-                                metadata: {
-                                    scope: 'single',
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar move failed:', error);
-                        rollbackOptimisticMove();
-                    }
-                })();
-            };
-
-            if (!masterRrule) {
-                doSimpleMove(event);
-                return;
-            }
-
-            const forcedRecurrenceScope = getForcedRecurrenceScopeFromInput(input, event, masterEvent);
-            const recurrenceScope =
-                forcedRecurrenceScope ??
-                (await requestRecurrenceScope('drag', isOriginalSeriesOccurrence(event, masterEvent) ? 'all' : 'following'));
-            if (recurrenceScope === 'cancel') {
-                return;
-            }
-
-            const sourceStartForRecurrence = parseISO(event.startDate);
-            if (Number.isNaN(sourceStartForRecurrence.getTime())) {
-                return;
-            }
-            const destinationStartForRecurrence = parseISO(String(nextStartDate));
-            const recurrenceReferenceToken = event.isAllDay
-                ? format(sourceStartForRecurrence, 'yyyy-MM-dd')
-                : sourceStartForRecurrence.toISOString();
-            const boundaryDateOnly = format(sourceStartForRecurrence, 'yyyy-MM-dd');
-
-            const baseRdateTokens = normalizeRecurrenceTokens([
-                ...splitDateTokens(masterEvent.rdates),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'RDATE'),
-            ]);
-            const baseExdateTokens = normalizeRecurrenceTokens([
-                ...splitDateTokens(masterEvent.exdates),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'EXDATE'),
-            ]);
-            const masterSequence = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-
-            const rollbackOptimisticHandlers: Array<() => void> = [];
-            const registerRollback = (rollback: (() => void) | void) => {
-                if (typeof rollback === 'function') {
-                    rollbackOptimisticHandlers.push(rollback);
-                }
-            };
-            const rollbackAll = () => {
-                while (rollbackOptimisticHandlers.length > 0) {
-                    const rollback = rollbackOptimisticHandlers.pop();
-                    try {
-                        rollback?.();
-                    } catch (error) {
-                        console.error('Unable to rollback optimistic calendar update:', error);
-                    }
-                }
-            };
-
-            if (recurrenceScope === 'single') {
-                if (String(event.recurringEventId || '').trim()) {
-                    const overridePatch: Record<string, any> = {
-                        ...legacyPayload,
-                        updatedAt: nowIso,
-                        lastModified: nowIso,
-                        dtStamp: nowIso,
-                        sequence: typeof event.sequence === 'number' ? event.sequence + 1 : 1,
-                    };
-
-                    registerRollback(
-                        applyOptimisticCalendarItem({
-                            ...event,
-                            ...overridePatch,
-                            id: event.id,
-                        } as CalendarItem)
-                    );
-
-                    void (async () => {
-                        try {
-                            await changeCalendar([{ type: 'save', id: event.id, fields: overridePatch }], calendarHistory({
-                                    occurredAt: nowIso,
-                                    actionType: 'calendar_event_moved',
-                                    summary: `Moved occurrence of "${eventTitle}"`,
-                                    calendarItemId: event.id,
-                                    affectedMemberIds: eventAffectedMemberIds,
-                                    title: eventTitle,
-                                    beforeSnapshot: buildCalendarHistorySnapshot(event),
-                                    afterSnapshot: buildCalendarHistorySnapshot({
-                                        startDate: nextStartDate,
-                                        endDate: nextEndDate,
-                                        isAllDay: event.isAllDay,
-                                        timeZone: event.timeZone || masterEvent.timeZone || null,
-                                    }),
-                                    metadata: {
-                                        scope: 'single',
-                                        recurring: true,
-                                    },
-                                })
-                            );
-                        } catch (error) {
-                            console.error('Calendar recurring override move failed:', error);
-                            rollbackAll();
-                        }
-                    })();
-                    return;
-                }
-
-                const nextMasterExdates = normalizeRecurrenceTokens([...baseExdateTokens, recurrenceReferenceToken]);
-                const nextMasterPatch: Record<string, any> = {
-                    exdates: nextMasterExdates,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: masterSequence + 1,
-                };
-
-                const overrideId = newId();
-                const overrideMembers = Array.isArray(event.pertainsTo)
-                    ? event.pertainsTo
-                    : Array.isArray(masterEvent.pertainsTo)
-                      ? masterEvent.pertainsTo
-                      : [];
-                const overridePayload: Record<string, any> = {
-                    ...legacyPayload,
-                    title: String(event.title || masterEvent.title || ''),
-                    description: String(event.description || masterEvent.description || ''),
-                    isAllDay: event.isAllDay,
-                    startDate: nextStartDate,
-                    endDate: nextEndDate,
-                    uid: `${String(masterEvent.uid || masterEvent.id)}-${recurrenceReferenceToken}`,
-                    sequence: 0,
-                    status: String(event.status || masterEvent.status || 'confirmed'),
-                    createdAt: nowIso,
-                    updatedAt: nowIso,
-                    dtStamp: nowIso,
-                    lastModified: nowIso,
-                    location: String(event.location || masterEvent.location || ''),
-                    timeZone: String(event.timeZone || masterEvent.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                    rrule: '',
-                    rdates: [],
-                    exdates: [],
-                    recurrenceId: recurrenceReferenceToken,
-                    recurringEventId: String(masterEvent.id),
-                    recurrenceIdRange: '',
-                    alarms: event.alarms || masterEvent.alarms || [],
-                    eventType: String(event.eventType || masterEvent.eventType || 'default'),
-                    visibility: String(event.visibility || masterEvent.visibility || 'default'),
-                    transparency: String(event.transparency || masterEvent.transparency || (event.isAllDay ? 'transparent' : 'opaque')),
-                    ...(typeof event.travelDurationBeforeMinutes === 'number'
-                        ? { travelDurationBeforeMinutes: event.travelDurationBeforeMinutes }
-                        : typeof masterEvent.travelDurationBeforeMinutes === 'number'
-                          ? { travelDurationBeforeMinutes: masterEvent.travelDurationBeforeMinutes }
-                          : {}),
-                    ...(typeof event.travelDurationAfterMinutes === 'number'
-                        ? { travelDurationAfterMinutes: event.travelDurationAfterMinutes }
-                        : typeof masterEvent.travelDurationAfterMinutes === 'number'
-                          ? { travelDurationAfterMinutes: masterEvent.travelDurationAfterMinutes }
-                          : {}),
-                };
-
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...masterEvent,
-                        ...nextMasterPatch,
-                        id: masterEvent.id,
-                    } as CalendarItem)
-                );
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...(event as any),
-                        ...overridePayload,
-                        id: overrideId,
-                        pertainsTo: overrideMembers,
-                    } as CalendarItem)
-                );
-
-                const txOps: CalendarChange[] = [
-                    { type: 'save', id: masterEvent.id, fields: nextMasterPatch },
-                    { type: 'save', id: overrideId, fields: overridePayload, memberIds: overrideMembers.map((member) => member?.id).filter(Boolean) as string[] },
-                ];
-
-                void (async () => {
-                    try {
-                        await changeCalendar(txOps, calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_moved',
-                                summary: `Moved occurrence of "${eventTitle}"`,
-                                calendarItemId: overrideId,
-                                affectedMemberIds: overrideMembers.map((member) => member?.id).filter(Boolean) as string[],
-                                title: eventTitle,
-                                beforeSnapshot: buildCalendarHistorySnapshot(event),
-                                afterSnapshot: buildCalendarHistorySnapshot(overridePayload),
-                                metadata: {
-                                    scope: 'single',
-                                    recurring: true,
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar recurring single move failed:', error);
-                        rollbackAll();
-                    }
-                })();
-                return;
-            }
-
-            if (recurrenceScope === 'all') {
-                if (Number.isNaN(destinationStartForRecurrence.getTime())) {
-                    doSimpleMove(masterEvent);
-                    return;
-                }
-
-                const shiftedRrule = shiftRruleForSeriesMove(masterRrule, sourceStartForRecurrence, destinationStartForRecurrence);
-                const shiftedRdates = normalizeRecurrenceTokens(
-                    baseRdateTokens.map((token) =>
-                        event.isAllDay
-                            ? shiftRecurrenceTokenByDays(token, dayDelta, true)
-                            : shiftRecurrenceTokenByDuration(token, deltaMs, false)
-                    )
-                );
-                const shiftedExdates = normalizeRecurrenceTokens(
-                    baseExdateTokens.map((token) =>
-                        event.isAllDay
-                            ? shiftRecurrenceTokenByDays(token, dayDelta, true)
-                            : shiftRecurrenceTokenByDuration(token, deltaMs, false)
-                    )
-                );
-                const masterXProps =
-                    masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                        ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                        : {};
-                const shiftedExceptionRows = shiftStoredRecurrenceRowsByDays(
-                    normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                    dayDelta
-                );
-                const shiftedRdateRows = shiftStoredRecurrenceRowsByDays(
-                    normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                    dayDelta
-                );
-                if (shiftedExceptionRows.length > 0) {
-                    masterXProps.recurrenceExceptionRows = shiftedExceptionRows;
-                } else {
-                    delete masterXProps.recurrenceExceptionRows;
-                }
-                if (shiftedRdateRows.length > 0) {
-                    masterXProps.recurrenceRdateRows = shiftedRdateRows;
-                } else {
-                    delete masterXProps.recurrenceRdateRows;
-                }
-
-                const masterStartParsed = parseISO(masterEvent.startDate);
-                const masterEndParsed = parseISO(masterEvent.endDate);
-                const masterShiftedStart = event.isAllDay
-                    ? format(addDays(masterStartParsed, dayDelta), 'yyyy-MM-dd')
-                    : addMilliseconds(masterStartParsed, deltaMs).toISOString();
-                const masterShiftedEnd = event.isAllDay
-                    ? format(addDays(masterEndParsed, dayDelta), 'yyyy-MM-dd')
-                    : addMilliseconds(masterEndParsed, deltaMs).toISOString();
-                const masterShiftedAnchor = event.isAllDay ? addDays(masterStartParsed, dayDelta) : addMilliseconds(masterStartParsed, deltaMs);
-
-                const nextMasterPatch: Record<string, any> = {
-                    startDate: masterShiftedStart,
-                    endDate: masterShiftedEnd,
-                    year: masterShiftedAnchor.getFullYear(),
-                    month: masterShiftedAnchor.getMonth() + 1,
-                    dayOfMonth: masterShiftedAnchor.getDate(),
-                    rrule: shiftedRrule,
-                    rdates: shiftedRdates,
-                    exdates: shiftedExdates,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: masterSequence + 1,
-                    xProps: masterXProps,
-                };
-
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...masterEvent,
-                        ...nextMasterPatch,
-                        id: masterEvent.id,
-                    } as CalendarItem)
-                );
-
-                const txOps: CalendarChange[] = [{ type: 'save', id: masterEvent.id, fields: nextMasterPatch }];
-                const relatedOverrides = calendarItems.filter((candidate) => {
-                    return isRecurringChildOfMaster(candidate, masterEvent) && !normalizeRruleString(String(candidate.rrule || ''));
-                });
-                for (const overrideItem of relatedOverrides) {
-                    const overrideStartDate = parseISO(String(overrideItem.startDate));
-                    const overrideEndDate = parseISO(String(overrideItem.endDate));
-                    if (Number.isNaN(overrideStartDate.getTime()) || Number.isNaN(overrideEndDate.getTime())) {
-                        continue;
-                    }
-
-                    const shiftedOverrideStart = overrideItem.isAllDay
-                        ? format(addDays(overrideStartDate, dayDelta), 'yyyy-MM-dd')
-                        : addMilliseconds(overrideStartDate, deltaMs).toISOString();
-                    const shiftedOverrideEnd = overrideItem.isAllDay
-                        ? format(addDays(overrideEndDate, dayDelta), 'yyyy-MM-dd')
-                        : addMilliseconds(overrideEndDate, deltaMs).toISOString();
-                    const overrideDayAnchor = parseISO(overrideItem.isAllDay ? `${shiftedOverrideStart}T00:00:00` : shiftedOverrideStart);
-                    if (Number.isNaN(overrideDayAnchor.getTime())) {
-                        continue;
-                    }
-
-                    const nextOverridePatch: Record<string, any> = {
-                        startDate: shiftedOverrideStart,
-                        endDate: shiftedOverrideEnd,
-                        year: overrideDayAnchor.getFullYear(),
-                        month: overrideDayAnchor.getMonth() + 1,
-                        dayOfMonth: overrideDayAnchor.getDate(),
-                        recurrenceId: overrideItem.isAllDay
-                            ? shiftRecurrenceTokenByDays(String(overrideItem.recurrenceId || overrideItem.startDate || ''), dayDelta, true)
-                            : shiftRecurrenceTokenByDuration(String(overrideItem.recurrenceId || overrideItem.startDate || ''), deltaMs, false),
-                        updatedAt: nowIso,
-                        lastModified: nowIso,
-                        dtStamp: nowIso,
-                        sequence: typeof overrideItem.sequence === 'number' ? overrideItem.sequence + 1 : 1,
-                    };
-
-                    registerRollback(
-                        applyOptimisticCalendarItem({
-                            ...overrideItem,
-                            ...nextOverridePatch,
-                            id: overrideItem.id,
-                        } as CalendarItem)
-                    );
-                    txOps.push({ type: 'save', id: overrideItem.id, fields: nextOverridePatch });
-                }
-
-                void (async () => {
-                    try {
-                        await changeCalendar(txOps, calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_moved',
-                                summary: `Moved all events in "${eventTitle}" series`,
-                                calendarItemId: masterEvent.id,
-                                affectedMemberIds: masterAffectedMemberIds,
-                                title: eventTitle,
-                                beforeSnapshot: buildCalendarHistorySnapshot(event),
-                                afterSnapshot: buildCalendarHistorySnapshot({
-                                    startDate: nextStartDate,
-                                    endDate: nextEndDate,
-                                    isAllDay: event.isAllDay,
-                                    timeZone: event.timeZone || masterEvent.timeZone || null,
-                                }),
-                                metadata: {
-                                    scope: 'all',
-                                    recurring: true,
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar recurring series move failed:', error);
-                        rollbackAll();
-                    }
-                })();
-                return;
-            }
-
-            const masterStart = parseISO(masterEvent.startDate);
-            const isFirstOccurrence = !Number.isNaN(masterStart.getTime()) && masterStart.getTime() === sourceStartForRecurrence.getTime();
-
-            if (isFirstOccurrence) {
-                doSimpleMove(masterEvent);
-                return;
-            }
-
-            const cappedMasterRrule = capRruleBeforeOccurrence(masterRrule, sourceStartForRecurrence, event.isAllDay);
-            const oldSeriesRdates = partitionRecurrenceTokensByBoundary(baseRdateTokens, sourceStartForRecurrence, event.isAllDay);
-            const oldSeriesExdates = partitionRecurrenceTokensByBoundary(baseExdateTokens, sourceStartForRecurrence, event.isAllDay);
-            const masterXProps =
-                masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                    ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                    : {};
-            const oldExceptionRowsSplit = splitRecurrenceRowsAtBoundary(
-                normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                boundaryDateOnly
-            );
-            const oldRdateRowsSplit = splitRecurrenceRowsAtBoundary(
-                normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                boundaryDateOnly
-            );
-            const oldSeriesXProps = { ...masterXProps };
-            const newSeriesXProps = { ...masterXProps };
-            if (oldExceptionRowsSplit.before.length > 0) {
-                oldSeriesXProps.recurrenceExceptionRows = oldExceptionRowsSplit.before;
-            } else {
-                delete oldSeriesXProps.recurrenceExceptionRows;
-            }
-            if (oldExceptionRowsSplit.onOrAfter.length > 0) {
-                newSeriesXProps.recurrenceExceptionRows = oldExceptionRowsSplit.onOrAfter;
-            } else {
-                delete newSeriesXProps.recurrenceExceptionRows;
-            }
-            if (oldRdateRowsSplit.before.length > 0) {
-                oldSeriesXProps.recurrenceRdateRows = oldRdateRowsSplit.before;
-            } else {
-                delete oldSeriesXProps.recurrenceRdateRows;
-            }
-            if (oldRdateRowsSplit.onOrAfter.length > 0) {
-                newSeriesXProps.recurrenceRdateRows = oldRdateRowsSplit.onOrAfter;
-            } else {
-                delete newSeriesXProps.recurrenceRdateRows;
-            }
-
-            const oldSeriesPatch: Record<string, any> = {
-                rrule: cappedMasterRrule,
-                rdates: oldSeriesRdates.before,
-                exdates: oldSeriesExdates.before,
-                updatedAt: nowIso,
-                lastModified: nowIso,
-                dtStamp: nowIso,
-                sequence: masterSequence + 1,
-                xProps: oldSeriesXProps,
-            };
-
-            const newSeriesId = newId();
-            const newSeriesMembers = Array.isArray(masterEvent.pertainsTo) ? masterEvent.pertainsTo : [];
-            const shiftedSplitRrule = shiftRruleForSeriesMove(masterRrule, sourceStartForRecurrence, destinationStartForRecurrence);
-            const shiftedSplitRdates = normalizeRecurrenceTokens(
-                oldSeriesRdates.onOrAfter.map((token) =>
-                    event.isAllDay
-                        ? shiftRecurrenceTokenByDays(token, dayDelta, true)
-                        : shiftRecurrenceTokenByDuration(token, deltaMs, false)
-                )
-            );
-            const shiftedSplitExdates = normalizeRecurrenceTokens(
-                oldSeriesExdates.onOrAfter.map((token) =>
-                    event.isAllDay
-                        ? shiftRecurrenceTokenByDays(token, dayDelta, true)
-                        : shiftRecurrenceTokenByDuration(token, deltaMs, false)
-                )
-            );
-            const shiftedSplitExceptionRows = shiftStoredRecurrenceRowsByDays(oldExceptionRowsSplit.onOrAfter, dayDelta);
-            const shiftedSplitRdateRows = shiftStoredRecurrenceRowsByDays(oldRdateRowsSplit.onOrAfter, dayDelta);
-            if (shiftedSplitExceptionRows.length > 0) {
-                newSeriesXProps.recurrenceExceptionRows = shiftedSplitExceptionRows;
-            } else {
-                delete newSeriesXProps.recurrenceExceptionRows;
-            }
-            if (shiftedSplitRdateRows.length > 0) {
-                newSeriesXProps.recurrenceRdateRows = shiftedSplitRdateRows;
-            } else {
-                delete newSeriesXProps.recurrenceRdateRows;
-            }
-            const newSeriesPayload: Record<string, any> = {
-                ...legacyPayload,
-                title: String(event.title || masterEvent.title || ''),
-                description: String(event.description || masterEvent.description || ''),
-                isAllDay: event.isAllDay,
-                startDate: nextStartDate,
-                endDate: nextEndDate,
-                uid: `${String(masterEvent.uid || masterEvent.id)}-split-${newSeriesId}`,
-                sequence: 0,
-                status: String(event.status || masterEvent.status || 'confirmed'),
-                createdAt: nowIso,
-                updatedAt: nowIso,
-                dtStamp: nowIso,
-                lastModified: nowIso,
-                location: String(event.location || masterEvent.location || ''),
-                timeZone: String(event.timeZone || masterEvent.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                rrule: shiftedSplitRrule,
-                rdates: shiftedSplitRdates,
-                exdates: shiftedSplitExdates,
-                recurrenceId: '',
-                recurringEventId: '',
-                recurrenceIdRange: '',
-                alarms: event.alarms || masterEvent.alarms || [],
-                eventType: String(event.eventType || masterEvent.eventType || 'default'),
-                visibility: String(event.visibility || masterEvent.visibility || 'default'),
-                transparency: String(event.transparency || masterEvent.transparency || (event.isAllDay ? 'transparent' : 'opaque')),
-                xProps: newSeriesXProps,
-                ...(typeof event.travelDurationBeforeMinutes === 'number'
-                    ? { travelDurationBeforeMinutes: event.travelDurationBeforeMinutes }
-                    : typeof masterEvent.travelDurationBeforeMinutes === 'number'
-                      ? { travelDurationBeforeMinutes: masterEvent.travelDurationBeforeMinutes }
-                      : {}),
-                ...(typeof event.travelDurationAfterMinutes === 'number'
-                    ? { travelDurationAfterMinutes: event.travelDurationAfterMinutes }
-                    : typeof masterEvent.travelDurationAfterMinutes === 'number'
-                      ? { travelDurationAfterMinutes: masterEvent.travelDurationAfterMinutes }
-                      : {}),
-            };
-
-            const boundaryTime = event.isAllDay
-                ? parseISO(`${boundaryDateOnly}T00:00:00`).getTime()
-                : sourceStartForRecurrence.getTime();
-            const overridesToMove = calendarItems.filter((candidate) => {
-                if (!isRecurringChildOfMaster(candidate, masterEvent)) return false;
-                const recurrenceRefToken =
-                    typeof candidate.recurrenceId === 'string' && candidate.recurrenceId.trim()
-                        ? candidate.recurrenceId
-                        : candidate.startDate;
-                const recurrenceRefDate = parseRecurrenceDateToken(String(recurrenceRefToken || ''));
-                if (!recurrenceRefDate) return false;
-                const recurrenceTime = candidate.isAllDay
-                    ? parseISO(`${format(recurrenceRefDate, 'yyyy-MM-dd')}T00:00:00`).getTime()
-                    : recurrenceRefDate.getTime();
-                return recurrenceTime >= boundaryTime;
-            });
-
-            registerRollback(
-                applyOptimisticCalendarItem({
-                    ...masterEvent,
-                    ...oldSeriesPatch,
-                    id: masterEvent.id,
-                } as CalendarItem)
-            );
-            registerRollback(
-                applyOptimisticCalendarItem({
-                    ...masterEvent,
-                    ...newSeriesPayload,
-                    id: newSeriesId,
-                    pertainsTo: newSeriesMembers,
-                } as CalendarItem)
-            );
-
-            const txOps: CalendarChange[] = [
-                { type: 'save', id: masterEvent.id, fields: oldSeriesPatch },
-                { type: 'save', id: newSeriesId, fields: newSeriesPayload, memberIds: newSeriesMembers.map((member) => member?.id).filter(Boolean) as string[] },
-            ];
-            for (const override of overridesToMove) {
-                const overrideStartDate = parseISO(String(override.startDate));
-                const overrideEndDate = parseISO(String(override.endDate));
-                const shiftedOverrideStart =
-                    !Number.isNaN(overrideStartDate.getTime()) && !Number.isNaN(overrideEndDate.getTime())
-                        ? override.isAllDay
-                            ? format(addDays(overrideStartDate, dayDelta), 'yyyy-MM-dd')
-                            : addMilliseconds(overrideStartDate, deltaMs).toISOString()
-                        : override.startDate;
-                const shiftedOverrideEnd =
-                    !Number.isNaN(overrideStartDate.getTime()) && !Number.isNaN(overrideEndDate.getTime())
-                        ? override.isAllDay
-                            ? format(addDays(overrideEndDate, dayDelta), 'yyyy-MM-dd')
-                            : addMilliseconds(overrideEndDate, deltaMs).toISOString()
-                        : override.endDate;
-                const shiftedOverrideAnchor = parseISO(override.isAllDay ? `${shiftedOverrideStart}T00:00:00` : shiftedOverrideStart);
-                const overridePatch = {
-                    startDate: shiftedOverrideStart,
-                    endDate: shiftedOverrideEnd,
-                    year: Number.isNaN(shiftedOverrideAnchor.getTime()) ? override.year : shiftedOverrideAnchor.getFullYear(),
-                    month: Number.isNaN(shiftedOverrideAnchor.getTime()) ? override.month : shiftedOverrideAnchor.getMonth() + 1,
-                    dayOfMonth: Number.isNaN(shiftedOverrideAnchor.getTime()) ? override.dayOfMonth : shiftedOverrideAnchor.getDate(),
-                    recurrenceId: override.isAllDay
-                        ? shiftRecurrenceTokenByDays(String(override.recurrenceId || override.startDate || ''), dayDelta, true)
-                        : shiftRecurrenceTokenByDuration(String(override.recurrenceId || override.startDate || ''), deltaMs, false),
-                    recurringEventId: newSeriesId,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: typeof override.sequence === 'number' ? override.sequence + 1 : 1,
-                };
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...override,
-                        ...overridePatch,
-                        id: override.id,
-                    } as CalendarItem)
-                );
-                txOps.push({ type: 'save', id: override.id, fields: overridePatch });
-            }
-
-            void (async () => {
-                try {
-                    await changeCalendar(txOps, calendarHistory({
-                            occurredAt: nowIso,
-                            actionType: 'calendar_event_moved',
-                            summary: `Moved following events in "${eventTitle}" series`,
-                            calendarItemId: newSeriesId,
-                            affectedMemberIds: newSeriesMembers.map((member) => member?.id).filter(Boolean) as string[],
-                            title: eventTitle,
-                            beforeSnapshot: buildCalendarHistorySnapshot(event),
-                            afterSnapshot: buildCalendarHistorySnapshot(newSeriesPayload),
-                            metadata: {
-                                scope: 'following',
-                                recurring: true,
-                            },
-                        })
-                    );
-                } catch (error) {
-                    console.error('Calendar recurring split move failed:', error);
-                    rollbackAll();
-                }
-            })();
-        },
-        [
-            applyOptimisticCalendarItem,
-            calendarHistory,
-            calendarItems,
-            getForcedRecurrenceScopeFromInput,
-            isOriginalSeriesOccurrence,
-            requestRecurrenceScope,
-        ]
-    );
-
-    const applyCalendarTimedResizeUpdate = useCallback(
-        async ({
-            item,
-            nextStartDate,
-            nextEndDate,
-            input,
-        }: {
-            item: CalendarItem;
-            nextStartDate: string;
-            nextEndDate: string;
-            input?: { altKey?: boolean; shiftKey?: boolean } | null;
-        }) => {
-            const currentStart = parseISO(item.startDate);
-            const currentEnd = parseISO(item.endDate);
-            const nextStart = parseISO(nextStartDate);
-            const nextEnd = parseISO(nextEndDate);
-            if (
-                Number.isNaN(currentStart.getTime()) ||
-                Number.isNaN(currentEnd.getTime()) ||
-                Number.isNaN(nextStart.getTime()) ||
-                Number.isNaN(nextEnd.getTime()) ||
-                nextEnd.getTime() <= nextStart.getTime()
-            ) {
-                return;
-            }
-            if (currentStart.getTime() === nextStart.getTime() && currentEnd.getTime() === nextEnd.getTime()) {
-                return;
-            }
-
-            const startDeltaMs = nextStart.getTime() - currentStart.getTime();
-            const endDeltaMs = nextEnd.getTime() - currentEnd.getTime();
-            const dayDelta = differenceInDays(startOfDayDate(nextStart), startOfDayDate(currentStart));
-            const nowIso = new Date().toISOString();
-            const itemTitle = String(item.title || 'Untitled event');
-            const itemAffectedMemberIds = Array.from(
-                new Set((Array.isArray(item.pertainsTo) ? item.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-            ) as string[];
-            const legacyPayload = {
-                startDate: nextStartDate,
-                endDate: nextEndDate,
-                year: nextStart.getFullYear(),
-                month: nextStart.getMonth() + 1,
-                dayOfMonth: nextStart.getDate(),
-            };
-
-            const doSimpleResize = (targetEvent: CalendarItem) => {
-                const nextSequence = typeof targetEvent.sequence === 'number' ? targetEvent.sequence + 1 : 1;
-                const fullPayload = {
-                    ...legacyPayload,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: nextSequence,
-                };
-                const rollbackOptimisticMove = applyOptimisticCalendarItem({
-                    ...targetEvent,
-                    ...fullPayload,
-                    id: targetEvent.id,
-                } as CalendarItem);
-
-                void (async () => {
-                    try {
-                        await changeCalendar([{ type: 'save', id: targetEvent.id, fields: fullPayload }], calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_resized',
-                                summary: `Resized event "${String(targetEvent.title || itemTitle)}"`,
-                                calendarItemId: targetEvent.id,
-                                affectedMemberIds: Array.from(
-                                    new Set((Array.isArray(targetEvent.pertainsTo) ? targetEvent.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-                                ),
-                                title: String(targetEvent.title || itemTitle),
-                                beforeSnapshot: buildCalendarHistorySnapshot(item),
-                                afterSnapshot: buildCalendarHistorySnapshot({
-                                    startDate: nextStartDate,
-                                    endDate: nextEndDate,
-                                    isAllDay: targetEvent.isAllDay,
-                                    timeZone: targetEvent.timeZone || item.timeZone || null,
-                                }),
-                                metadata: {
-                                    scope: 'single',
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar resize failed:', error);
-                        rollbackOptimisticMove();
-                    }
-                })();
-            };
-
-            const masterEvent = (((item as any).__masterEvent as CalendarItem | undefined) || item) as CalendarItem;
-            const masterRrule = normalizeRruleString(String(masterEvent.rrule || ''));
-            if (!masterRrule) {
-                doSimpleResize(item);
-                return;
-            }
-
-            const forcedRecurrenceScope = getForcedRecurrenceScopeFromInput(input, item, masterEvent);
-            const recurrenceScope =
-                forcedRecurrenceScope ??
-                (await requestRecurrenceScope('drag', isOriginalSeriesOccurrence(item, masterEvent) ? 'all' : 'following'));
-            if (recurrenceScope === 'cancel') {
-                return;
-            }
-
-            const sourceStartForRecurrence = parseISO(item.startDate);
-            if (Number.isNaN(sourceStartForRecurrence.getTime())) {
-                return;
-            }
-            const recurrenceReferenceToken = sourceStartForRecurrence.toISOString();
-            const boundaryDateOnly = format(sourceStartForRecurrence, 'yyyy-MM-dd');
-            const baseRdateTokens = normalizeRecurrenceTokens([
-                ...splitDateTokens(masterEvent.rdates),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'RDATE'),
-            ]);
-            const baseExdateTokens = normalizeRecurrenceTokens([
-                ...splitDateTokens(masterEvent.exdates),
-                ...collectRecurrenceLineTokens(masterEvent.recurrenceLines, 'EXDATE'),
-            ]);
-            const masterSequence = typeof masterEvent.sequence === 'number' ? masterEvent.sequence : 0;
-
-            const rollbackOptimisticHandlers: Array<() => void> = [];
-            const registerRollback = (rollback: (() => void) | void) => {
-                if (typeof rollback === 'function') {
-                    rollbackOptimisticHandlers.push(rollback);
-                }
-            };
-            const rollbackAll = () => {
-                while (rollbackOptimisticHandlers.length > 0) {
-                    const rollback = rollbackOptimisticHandlers.pop();
-                    try {
-                        rollback?.();
-                    } catch (error) {
-                        console.error('Unable to rollback optimistic calendar resize:', error);
-                    }
-                }
-            };
-
-            if (recurrenceScope === 'single') {
-                if (String(item.recurringEventId || '').trim()) {
-                    const overridePatch: Record<string, any> = {
-                        ...legacyPayload,
-                        updatedAt: nowIso,
-                        lastModified: nowIso,
-                        dtStamp: nowIso,
-                        sequence: typeof item.sequence === 'number' ? item.sequence + 1 : 1,
-                    };
-
-                    registerRollback(
-                        applyOptimisticCalendarItem({
-                            ...item,
-                            ...overridePatch,
-                            id: item.id,
-                        } as CalendarItem)
-                    );
-
-                    void (async () => {
-                        try {
-                            await changeCalendar([{ type: 'save', id: item.id, fields: overridePatch }], calendarHistory({
-                                    occurredAt: nowIso,
-                                    actionType: 'calendar_event_resized',
-                                    summary: `Resized occurrence of "${itemTitle}"`,
-                                    calendarItemId: item.id,
-                                    affectedMemberIds: itemAffectedMemberIds,
-                                    title: itemTitle,
-                                    beforeSnapshot: buildCalendarHistorySnapshot(item),
-                                    afterSnapshot: buildCalendarHistorySnapshot({
-                                        startDate: nextStartDate,
-                                        endDate: nextEndDate,
-                                        isAllDay: item.isAllDay,
-                                        timeZone: item.timeZone || masterEvent.timeZone || null,
-                                    }),
-                                    metadata: {
-                                        scope: 'single',
-                                        recurring: true,
-                                    },
-                                })
-                            );
-                        } catch (error) {
-                            console.error('Calendar recurring override resize failed:', error);
-                            rollbackAll();
-                        }
-                    })();
-                    return;
-                }
-
-                const nextMasterExdates = normalizeRecurrenceTokens([...baseExdateTokens, recurrenceReferenceToken]);
-                const nextMasterPatch: Record<string, any> = {
-                    exdates: nextMasterExdates,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: masterSequence + 1,
-                };
-                const overrideId = newId();
-                const overrideMembers = Array.isArray(item.pertainsTo)
-                    ? item.pertainsTo
-                    : Array.isArray(masterEvent.pertainsTo)
-                      ? masterEvent.pertainsTo
-                      : [];
-                const overridePayload: Record<string, any> = {
-                    ...legacyPayload,
-                    title: String(item.title || masterEvent.title || ''),
-                    description: String(item.description || masterEvent.description || ''),
-                    isAllDay: false,
-                    startDate: nextStartDate,
-                    endDate: nextEndDate,
-                    uid: `${String(masterEvent.uid || masterEvent.id)}-${recurrenceReferenceToken}`,
-                    sequence: 0,
-                    status: String(item.status || masterEvent.status || 'confirmed'),
-                    createdAt: nowIso,
-                    updatedAt: nowIso,
-                    dtStamp: nowIso,
-                    lastModified: nowIso,
-                    location: String(item.location || masterEvent.location || ''),
-                    timeZone: String(item.timeZone || masterEvent.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                    rrule: '',
-                    rdates: [],
-                    exdates: [],
-                    recurrenceId: recurrenceReferenceToken,
-                    recurringEventId: String(masterEvent.id),
-                    recurrenceIdRange: '',
-                    alarms: item.alarms || masterEvent.alarms || [],
-                    eventType: String(item.eventType || masterEvent.eventType || 'default'),
-                    visibility: String(item.visibility || masterEvent.visibility || 'default'),
-                    transparency: String(item.transparency || masterEvent.transparency || 'opaque'),
-                };
-
-                registerRollback(applyOptimisticCalendarItem({ ...masterEvent, ...nextMasterPatch, id: masterEvent.id } as CalendarItem));
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...item,
-                        ...overridePayload,
-                        id: overrideId,
-                        pertainsTo: overrideMembers,
-                    } as CalendarItem)
-                );
-
-                const txOps: CalendarChange[] = [
-                    { type: 'save', id: masterEvent.id, fields: nextMasterPatch },
-                    { type: 'save', id: overrideId, fields: overridePayload, memberIds: overrideMembers.map((member) => member?.id).filter(Boolean) as string[] },
-                ];
-
-                void (async () => {
-                    try {
-                        await changeCalendar(txOps, calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_resized',
-                                summary: `Resized occurrence of "${itemTitle}"`,
-                                calendarItemId: overrideId,
-                                affectedMemberIds: overrideMembers.map((member) => member?.id).filter(Boolean) as string[],
-                                title: itemTitle,
-                                beforeSnapshot: buildCalendarHistorySnapshot(item),
-                                afterSnapshot: buildCalendarHistorySnapshot(overridePayload),
-                                metadata: {
-                                    scope: 'single',
-                                    recurring: true,
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar recurring single resize failed:', error);
-                        rollbackAll();
-                    }
-                })();
-                return;
-            }
-
-            if (recurrenceScope === 'all') {
-                const shiftedRdates = normalizeRecurrenceTokens(
-                    baseRdateTokens.map((token) => shiftRecurrenceTokenByDuration(token, startDeltaMs, false))
-                );
-                const shiftedExdates = normalizeRecurrenceTokens(
-                    baseExdateTokens.map((token) => shiftRecurrenceTokenByDuration(token, startDeltaMs, false))
-                );
-                const masterXProps =
-                    masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                        ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                        : {};
-                const shiftedExceptionRows = shiftStoredRecurrenceRowsByDays(
-                    normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                    dayDelta
-                );
-                const shiftedRdateRows = shiftStoredRecurrenceRowsByDays(
-                    normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                    dayDelta
-                );
-                if (shiftedExceptionRows.length > 0) {
-                    masterXProps.recurrenceExceptionRows = shiftedExceptionRows;
-                } else {
-                    delete masterXProps.recurrenceExceptionRows;
-                }
-                if (shiftedRdateRows.length > 0) {
-                    masterXProps.recurrenceRdateRows = shiftedRdateRows;
-                } else {
-                    delete masterXProps.recurrenceRdateRows;
-                }
-
-                const masterStartParsed = parseISO(masterEvent.startDate);
-                const masterEndParsed = parseISO(masterEvent.endDate);
-                const masterShiftedStart = addMilliseconds(masterStartParsed, startDeltaMs).toISOString();
-                const masterShiftedEnd = addMilliseconds(masterEndParsed, endDeltaMs).toISOString();
-                const masterShiftedAnchor = addMilliseconds(masterStartParsed, startDeltaMs);
-                const nextMasterPatch: Record<string, any> = {
-                    startDate: masterShiftedStart,
-                    endDate: masterShiftedEnd,
-                    year: masterShiftedAnchor.getFullYear(),
-                    month: masterShiftedAnchor.getMonth() + 1,
-                    dayOfMonth: masterShiftedAnchor.getDate(),
-                    rdates: shiftedRdates,
-                    exdates: shiftedExdates,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: masterSequence + 1,
-                    xProps: masterXProps,
-                };
-
-                registerRollback(applyOptimisticCalendarItem({ ...masterEvent, ...nextMasterPatch, id: masterEvent.id } as CalendarItem));
-
-                const txOps: CalendarChange[] = [{ type: 'save', id: masterEvent.id, fields: nextMasterPatch }];
-                const relatedOverrides = calendarItems.filter((candidate) => {
-                    return isRecurringChildOfMaster(candidate, masterEvent) && !normalizeRruleString(String(candidate.rrule || ''));
-                });
-                for (const overrideItem of relatedOverrides) {
-                    const overrideStartDate = parseISO(String(overrideItem.startDate));
-                    const overrideEndDate = parseISO(String(overrideItem.endDate));
-                    if (Number.isNaN(overrideStartDate.getTime()) || Number.isNaN(overrideEndDate.getTime())) {
-                        continue;
-                    }
-
-                    const shiftedOverrideStart = addMilliseconds(overrideStartDate, startDeltaMs).toISOString();
-                    const shiftedOverrideEnd = addMilliseconds(overrideEndDate, endDeltaMs).toISOString();
-                    const overrideAnchor = parseISO(shiftedOverrideStart);
-                    const nextOverridePatch: Record<string, any> = {
-                        startDate: shiftedOverrideStart,
-                        endDate: shiftedOverrideEnd,
-                        year: overrideAnchor.getFullYear(),
-                        month: overrideAnchor.getMonth() + 1,
-                        dayOfMonth: overrideAnchor.getDate(),
-                        recurrenceId: shiftRecurrenceTokenByDuration(
-                            String(overrideItem.recurrenceId || overrideItem.startDate || ''),
-                            startDeltaMs,
-                            false
-                        ),
-                        updatedAt: nowIso,
-                        lastModified: nowIso,
-                        dtStamp: nowIso,
-                        sequence: typeof overrideItem.sequence === 'number' ? overrideItem.sequence + 1 : 1,
-                    };
-                    registerRollback(
-                        applyOptimisticCalendarItem({
-                            ...overrideItem,
-                            ...nextOverridePatch,
-                            id: overrideItem.id,
-                        } as CalendarItem)
-                    );
-                    txOps.push({ type: 'save', id: overrideItem.id, fields: nextOverridePatch });
-                }
-
-                void (async () => {
-                    try {
-                        await changeCalendar(txOps, calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_resized',
-                                summary: `Resized all events in "${itemTitle}" series`,
-                                calendarItemId: masterEvent.id,
-                                affectedMemberIds: Array.from(
-                                    new Set((Array.isArray(masterEvent.pertainsTo) ? masterEvent.pertainsTo : []).map((member) => member?.id).filter(Boolean))
-                                ),
-                                title: itemTitle,
-                                beforeSnapshot: buildCalendarHistorySnapshot(item),
-                                afterSnapshot: buildCalendarHistorySnapshot({
-                                    startDate: nextStartDate,
-                                    endDate: nextEndDate,
-                                    isAllDay: item.isAllDay,
-                                    timeZone: item.timeZone || masterEvent.timeZone || null,
-                                }),
-                                metadata: {
-                                    scope: 'all',
-                                    recurring: true,
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar recurring series resize failed:', error);
-                        rollbackAll();
-                    }
-                })();
-                return;
-            }
-
-            const masterStart = parseISO(masterEvent.startDate);
-            const isFirstOccurrence = !Number.isNaN(masterStart.getTime()) && masterStart.getTime() === sourceStartForRecurrence.getTime();
-            if (isFirstOccurrence) {
-                doSimpleResize(masterEvent);
-                return;
-            }
-
-            const cappedMasterRrule = capRruleBeforeOccurrence(masterRrule, sourceStartForRecurrence, false);
-            const oldSeriesRdates = partitionRecurrenceTokensByBoundary(baseRdateTokens, sourceStartForRecurrence, false);
-            const oldSeriesExdates = partitionRecurrenceTokensByBoundary(baseExdateTokens, sourceStartForRecurrence, false);
-            const masterXProps =
-                masterEvent.xProps && typeof masterEvent.xProps === 'object' && !Array.isArray(masterEvent.xProps)
-                    ? { ...(masterEvent.xProps as Record<string, unknown>) }
-                    : {};
-            const oldExceptionRowsSplit = splitRecurrenceRowsAtBoundary(
-                normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceExceptionRows),
-                boundaryDateOnly
-            );
-            const oldRdateRowsSplit = splitRecurrenceRowsAtBoundary(
-                normalizeStoredRecurrenceExceptionRows((masterXProps as any)?.recurrenceRdateRows),
-                boundaryDateOnly
-            );
-            const oldSeriesXProps = { ...masterXProps };
-            const newSeriesXProps = { ...masterXProps };
-            if (oldExceptionRowsSplit.before.length > 0) {
-                oldSeriesXProps.recurrenceExceptionRows = oldExceptionRowsSplit.before;
-            } else {
-                delete oldSeriesXProps.recurrenceExceptionRows;
-            }
-            if (oldExceptionRowsSplit.onOrAfter.length > 0) {
-                newSeriesXProps.recurrenceExceptionRows = oldExceptionRowsSplit.onOrAfter;
-            } else {
-                delete newSeriesXProps.recurrenceExceptionRows;
-            }
-            if (oldRdateRowsSplit.before.length > 0) {
-                oldSeriesXProps.recurrenceRdateRows = oldRdateRowsSplit.before;
-            } else {
-                delete oldSeriesXProps.recurrenceRdateRows;
-            }
-            if (oldRdateRowsSplit.onOrAfter.length > 0) {
-                newSeriesXProps.recurrenceRdateRows = oldRdateRowsSplit.onOrAfter;
-            } else {
-                delete newSeriesXProps.recurrenceRdateRows;
-            }
-
-            const oldSeriesPatch: Record<string, any> = {
-                rrule: cappedMasterRrule,
-                rdates: oldSeriesRdates.before,
-                exdates: oldSeriesExdates.before,
-                updatedAt: nowIso,
-                lastModified: nowIso,
-                dtStamp: nowIso,
-                sequence: masterSequence + 1,
-                xProps: oldSeriesXProps,
-            };
-
-            const newSeriesId = newId();
-            const newSeriesMembers = Array.isArray(masterEvent.pertainsTo) ? masterEvent.pertainsTo : [];
-            const shiftedSplitRdates = normalizeRecurrenceTokens(
-                oldSeriesRdates.onOrAfter.map((token) => shiftRecurrenceTokenByDuration(token, startDeltaMs, false))
-            );
-            const shiftedSplitExdates = normalizeRecurrenceTokens(
-                oldSeriesExdates.onOrAfter.map((token) => shiftRecurrenceTokenByDuration(token, startDeltaMs, false))
-            );
-            const shiftedSplitExceptionRows = shiftStoredRecurrenceRowsByDays(oldExceptionRowsSplit.onOrAfter, dayDelta);
-            const shiftedSplitRdateRows = shiftStoredRecurrenceRowsByDays(oldRdateRowsSplit.onOrAfter, dayDelta);
-            if (shiftedSplitExceptionRows.length > 0) {
-                newSeriesXProps.recurrenceExceptionRows = shiftedSplitExceptionRows;
-            } else {
-                delete newSeriesXProps.recurrenceExceptionRows;
-            }
-            if (shiftedSplitRdateRows.length > 0) {
-                newSeriesXProps.recurrenceRdateRows = shiftedSplitRdateRows;
-            } else {
-                delete newSeriesXProps.recurrenceRdateRows;
-            }
-            const newSeriesPayload: Record<string, any> = {
-                ...legacyPayload,
-                title: String(item.title || masterEvent.title || ''),
-                description: String(item.description || masterEvent.description || ''),
-                isAllDay: false,
-                startDate: nextStartDate,
-                endDate: nextEndDate,
-                uid: `${String(masterEvent.uid || masterEvent.id)}-split-${newSeriesId}`,
-                sequence: 0,
-                status: String(item.status || masterEvent.status || 'confirmed'),
-                createdAt: nowIso,
-                updatedAt: nowIso,
-                dtStamp: nowIso,
-                lastModified: nowIso,
-                location: String(item.location || masterEvent.location || ''),
-                timeZone: String(item.timeZone || masterEvent.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
-                rrule: masterRrule,
-                rdates: shiftedSplitRdates,
-                exdates: shiftedSplitExdates,
-                recurrenceId: '',
-                recurringEventId: '',
-                recurrenceIdRange: '',
-                alarms: item.alarms || masterEvent.alarms || [],
-                eventType: String(item.eventType || masterEvent.eventType || 'default'),
-                visibility: String(item.visibility || masterEvent.visibility || 'default'),
-                transparency: String(item.transparency || masterEvent.transparency || 'opaque'),
-                xProps: newSeriesXProps,
-            };
-
-            const boundaryTime = sourceStartForRecurrence.getTime();
-            const overridesToMove = calendarItems.filter((candidate) => {
-                if (!isRecurringChildOfMaster(candidate, masterEvent)) return false;
-                const recurrenceRefToken =
-                    typeof candidate.recurrenceId === 'string' && candidate.recurrenceId.trim()
-                        ? candidate.recurrenceId
-                        : candidate.startDate;
-                const recurrenceRefDate = parseRecurrenceDateToken(String(recurrenceRefToken || ''));
-                return Boolean(recurrenceRefDate && recurrenceRefDate.getTime() >= boundaryTime);
-            });
-
-            registerRollback(applyOptimisticCalendarItem({ ...masterEvent, ...oldSeriesPatch, id: masterEvent.id } as CalendarItem));
-            registerRollback(
-                applyOptimisticCalendarItem({
-                    ...masterEvent,
-                    ...newSeriesPayload,
-                    id: newSeriesId,
-                    pertainsTo: newSeriesMembers,
-                } as CalendarItem)
-            );
-
-            const txOps: CalendarChange[] = [
-                { type: 'save', id: masterEvent.id, fields: oldSeriesPatch },
-                { type: 'save', id: newSeriesId, fields: newSeriesPayload, memberIds: newSeriesMembers.map((member) => member?.id).filter(Boolean) as string[] },
-            ];
-            for (const override of overridesToMove) {
-                const overrideStartDate = parseISO(String(override.startDate));
-                const overrideEndDate = parseISO(String(override.endDate));
-                if (Number.isNaN(overrideStartDate.getTime()) || Number.isNaN(overrideEndDate.getTime())) {
-                    continue;
-                }
-
-                const shiftedOverrideStart = addMilliseconds(overrideStartDate, startDeltaMs).toISOString();
-                const shiftedOverrideEnd = addMilliseconds(overrideEndDate, endDeltaMs).toISOString();
-                const shiftedOverrideAnchor = parseISO(shiftedOverrideStart);
-                const overridePatch = {
-                    startDate: shiftedOverrideStart,
-                    endDate: shiftedOverrideEnd,
-                    year: shiftedOverrideAnchor.getFullYear(),
-                    month: shiftedOverrideAnchor.getMonth() + 1,
-                    dayOfMonth: shiftedOverrideAnchor.getDate(),
-                    recurrenceId: shiftRecurrenceTokenByDuration(
-                        String(override.recurrenceId || override.startDate || ''),
-                        startDeltaMs,
-                        false
-                    ),
-                    recurringEventId: newSeriesId,
-                    updatedAt: nowIso,
-                    lastModified: nowIso,
-                    dtStamp: nowIso,
-                    sequence: typeof override.sequence === 'number' ? override.sequence + 1 : 1,
-                };
-                registerRollback(
-                    applyOptimisticCalendarItem({
-                        ...override,
-                        ...overridePatch,
-                        id: override.id,
-                    } as CalendarItem)
-                );
-                txOps.push({ type: 'save', id: override.id, fields: overridePatch });
-            }
-
-                void (async () => {
-                    try {
-                        await changeCalendar(txOps, calendarHistory({
-                                occurredAt: nowIso,
-                                actionType: 'calendar_event_resized',
-                                summary: `Resized following events in "${itemTitle}" series`,
-                                calendarItemId: newSeriesId,
-                                affectedMemberIds: newSeriesMembers.map((member) => member?.id).filter(Boolean) as string[],
-                                title: itemTitle,
-                                beforeSnapshot: buildCalendarHistorySnapshot(item),
-                                afterSnapshot: buildCalendarHistorySnapshot(newSeriesPayload),
-                                metadata: {
-                                    scope: 'following',
-                                    recurring: true,
-                                },
-                            })
-                        );
-                    } catch (error) {
-                        console.error('Calendar recurring split resize failed:', error);
-                        rollbackAll();
-                }
-            })();
-        },
-        [
-            applyOptimisticCalendarItem,
-            calendarHistory,
-            calendarItems,
-            getForcedRecurrenceScopeFromInput,
-            isOriginalSeriesOccurrence,
-            requestRecurrenceScope,
-        ]
-    );
 
     const setDayHeight = useCallback((nextHeight: number) => {
         const clampedHeight = clampNumber(Math.round(nextHeight), CALENDAR_DAY_HEIGHT_MIN, CALENDAR_DAY_HEIGHT_MAX);
@@ -4211,7 +2226,7 @@ const Calendar = ({
                             return;
                         }
 
-                        await applyCalendarMoveUpdate({
+                        await moveCalendarEvent({
                             event,
                             nextStartDate: moveTarget.nextStartDate,
                             nextEndDate: moveTarget.nextEndDate,
@@ -4225,7 +2240,7 @@ const Calendar = ({
         });
 
         return cleanup;
-    }, [applyCalendarMoveUpdate, buildCalendarMoveTargetFromDrop, canMutateCalendar, syncDragRecurrenceIndicator]);
+    }, [moveCalendarEvent, buildCalendarMoveTargetFromDrop, canMutateCalendar, syncDragRecurrenceIndicator]);
 
     useLayoutEffect(() => {
         const pendingAdjust = pendingTopScrollAdjustRef.current;
@@ -4971,9 +2986,6 @@ const Calendar = ({
         monthLabelRef.current = activeMonthLabel;
     }, [activeMonthLabel]);
 
-    const calendarQuery = useCalendar();
-    const choresQuery = useChores();
-    const familyQuery = useFamilyMembers();
     const isLoading = calendarQuery.isLoading || choresQuery.isLoading || familyQuery.isLoading;
     const error = calendarQuery.error || choresQuery.error || familyQuery.error;
     const data = useMemo(
@@ -5561,12 +3573,7 @@ const Calendar = ({
 
     return (
         <div className={cn(themeClass, isMiniInfinite && styles.miniCalendarShell, className)} style={style}>
-            <RecurrenceScopeDialog
-                open={recurrenceScopeDialogOpen}
-                action={recurrenceScopeDialogAction}
-                scopeMode={recurrenceScopeDialogMode}
-                onSelect={resolveRecurrenceScope}
-            />
+            {whichDatesDialog}
             {dragRecurrenceIndicator ? (
                 <div
                     className={styles.dragRecurrenceIndicator}
@@ -5657,8 +3664,8 @@ const Calendar = ({
                                         onEventClick={handleEventClick}
                                         onEventDoubleClick={handleEventDoubleClick}
                                         onTimedResize={({ item, nextStartDate, nextEndDate, input }) => {
-                                            void applyCalendarTimedResizeUpdate({
-                                                item,
+                                            void moveCalendarEvent({
+                                                event: item,
                                                 nextStartDate,
                                                 nextEndDate,
                                                 input,
@@ -5958,9 +3965,9 @@ const Calendar = ({
                         selectedDate={selectedDate}
                         selectedEvent={selectedEvent}
                         initialDraft={initialDraftSelection}
-                        allCalendarItems={calendarItems}
+                        storedItems={storedItems}
                         onClose={handleCloseModal}
-                        onOptimisticUpsert={applyOptimisticCalendarItem}
+                        onMake={makeShown}
                     />
                 </DialogContent>
             </Dialog>
@@ -5976,7 +3983,7 @@ const Calendar = ({
                             onClick={(event) => {
                                 event.preventDefault();
                                 setDeleteConfirmOpen(false);
-                                void handleDeleteByScope('single');
+                                void deleteSelectedEvent(null);
                             }}
                         >
                             Delete

@@ -14,9 +14,29 @@ import type { CalendarChange, CalendarItem, CalendarItemFields } from './types';
 
 export type DateScope = 'single' | 'following' | 'all';
 
-/** What an event is changed to. `memberIds` and `tagIds`, when given, become exactly whom it is for and its tags. */
+/** A day, or a run of them, as the web's event form lists the ones taken out of an event and added to it. */
+export interface DayRun {
+    mode: 'date' | 'range';
+    first: Day;
+    last: Day;
+}
+
+/** How an event is to repeat from now on, as a form leaves it. It is used as given, and does not move with the event. */
+export interface Repeats {
+    /** `null` for an event that happens once. */
+    rrule: string | null;
+    /** The days taken out of it and added to it. Left out, those it has stay. */
+    takenOut?: readonly DayRun[];
+    added?: readonly DayRun[];
+}
+
+/**
+ * What an event is changed to. `memberIds` and `tagIds`, when given, become exactly whom it is for and its tags.
+ * `repeats` is given only when that is changed too; without it the event's dates keep their pattern, moved with it.
+ */
 export interface EventChange {
     fields: CalendarItemFields;
+    repeats?: Repeats;
     memberIds?: readonly string[];
     tagIds?: readonly string[];
 }
@@ -34,11 +54,15 @@ export function seriesOf(item: CalendarItem, items: readonly CalendarItem[]): Ca
     return held?.rrule ? held : null;
 }
 
-/** Which dates a change can be for, when there is a choice. An event that happens once has none, nor has a date with a row of its own. */
-export function scopesOf(item: CalendarItem, items: readonly CalendarItem[]): DateScope[] {
+/**
+ * Which dates a change can be for, when there is a choice. An event that happens once has none, nor has a date with a
+ * row of its own. How an event repeats cannot be changed for one date alone.
+ */
+export function scopesOf(item: CalendarItem, items: readonly CalendarItem[], { changesRepeats = false } = {}): DateScope[] {
     const series = item.recurringEventId ? null : seriesOf(item, items);
     if (!series) return [];
-    return isFirstDate(item, series) ? ['single', 'all'] : ['single', 'following', 'all'];
+    const scopes: DateScope[] = isFirstDate(item, series) ? ['single', 'all'] : ['single', 'following', 'all'];
+    return changesRepeats ? scopes.filter((scope) => scope !== 'single') : scopes;
 }
 
 /** When an event starts, on its clock. */
@@ -50,11 +74,13 @@ const isFirstDate = (item: CalendarItem, series: CalendarItem) => dayOf(startOn(
 // How far a date moved, which is how far everything written about the event's dates goes with it.
 
 interface Move {
+    /** The zone of the event's clock, and the one it had. */
     zone: string | null;
+    was: string | null;
     from: Day;
     to: Day;
     days: number;
-    /** On the event's clock, so that a week later is the same time of day across a clock change. */
+    /** From one reading of the event's clock to another, so that a week later, or in another zone, is the same time of day. */
     ms: number;
     /** What it is once moved. */
     isAllDay: boolean;
@@ -62,11 +88,12 @@ interface Move {
 }
 
 function moveOf(item: CalendarItem, next: CalendarItem): Move {
-    const zone = zoneOf(next);
-    const [before, after] = [startOn(item, zone), startOn(next, zone)];
+    const [was, zone] = [zoneOf(item), zoneOf(next)];
+    const [before, after] = [startOn(item, was), startOn(next, zone)];
     const [from, to] = [dayOf(before), dayOf(after)];
-    return { zone, from, to, days: daysBetween(from, to), ms: after.getTime() - before.getTime(), isAllDay: next.isAllDay, changesKind: item.isAllDay !== next.isAllDay };
+    return { zone, was, from, to, days: daysBetween(from, to), ms: after.getTime() - before.getTime(), isAllDay: next.isAllDay, changesKind: item.isAllDay !== next.isAllDay };
 }
+const isStill = ({ ms, was, zone }: Move) => ms === 0 && was === zone;
 
 function datesFrom(clock: Date, length: number, { isAllDay, zone }: Pick<Move, 'isAllDay' | 'zone'>): CalendarItemFields {
     if (isAllDay) return { isAllDay, startDate: dayOf(clock), endDate: addDays(dayOf(clock), Math.round(length / DAY_MS)) };
@@ -75,14 +102,16 @@ function datesFrom(clock: Date, length: number, { isAllDay, zone }: Pick<Move, '
 }
 
 /** The dates of a row that has a date of the event to itself: as far on as the rest, at its own length. */
-function movedAlone(row: CalendarItem, { zone, days, ms, changesKind }: Move): CalendarItemFields {
+function movedAlone(row: CalendarItem, { days, ms, changesKind }: Move): CalendarItemFields {
+    const zone = zoneOf(row);
     const by = row.isAllDay || changesKind ? days * DAY_MS : ms;
     return datesFrom(new Date(startOn(row, zone).getTime() + by), lengthOf(row), { isAllDay: row.isAllDay, zone });
 }
 
 /** A date taken out, added or replaced, moved with the rest. */
-function movedDate(written: string, { zone, days, ms, isAllDay }: Move): string {
-    const date = ms === 0 ? null : readWritten(written, zone);
+function movedDate(written: string, move: Move): string {
+    const { zone, was, days, ms, isAllDay } = move;
+    const date = isStill(move) ? null : readWritten(written, was);
     if (!date) return written;
     return date.isDay || isAllDay ? addDays(dayOf(date.clock), days) : momentAt(new Date(date.clock.getTime() + ms), zone).toISOString();
 }
@@ -114,7 +143,7 @@ function placeInMonth(day: Day, fromTheEnd: boolean): number {
 }
 
 /** A rule once a date of it has moved: every Tuesday becomes every Wednesday, the 3rd becomes the 5th. */
-function movedRule(rule: string, { zone, from, to, days, ms, isAllDay, changesKind }: Move): string {
+function movedRule(rule: string, { zone, was, from, to, days, ms, isAllDay, changesKind }: Move): string {
     const parts = partsOf(rule);
     const isByMonth = ['MONTHLY', 'YEARLY'].includes(parts.get('FREQ')?.toUpperCase() ?? '');
     const weekdays = parts.get('BYDAY')?.toUpperCase().split(',').map((written) => /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(written.trim()));
@@ -139,8 +168,8 @@ function movedRule(rule: string, { zone, from, to, days, ms, isAllDay, changesKi
     // An end written to the minute goes with the time of day, or the last date could fall just past it.
     const until = parts.get('UNTIL');
     const later = ms - days * DAY_MS;
-    if (until?.includes('T') && later !== 0 && !isAllDay && !changesKind) {
-        const last = readWritten(until, zone);
+    if (until?.includes('T') && (later !== 0 || was !== zone) && !isAllDay && !changesKind) {
+        const last = readWritten(until, was);
         if (last) parts.set('UNTIL', compact(momentAt(new Date(last.clock.getTime() + later), zone)));
     }
     return ruleOf(parts);
@@ -168,13 +197,8 @@ function splitRule(series: CalendarItem, item: CalendarItem): { before: string; 
 
 const TAKEN_OUT = 'recurrenceExceptionRows';
 const ADDED = 'recurrenceRdateRows';
-interface Run {
-    mode: 'date' | 'range';
-    first: Day;
-    last: Day;
-}
 
-function runsOf(item: CalendarItem, key: string): Run[] {
+function runsOf(item: CalendarItem, key: string): DayRun[] {
     const rows = item.xProps?.[key];
     return (Array.isArray(rows) ? rows : []).flatMap((row: Record<string, unknown> | null) => {
         const first = String(row?.rangeStart || row?.start || row?.date || '').slice(0, 10);
@@ -183,21 +207,57 @@ function runsOf(item: CalendarItem, key: string): Run[] {
         return [{ mode: row?.mode === 'range' ? 'range' : 'date', first: first < last ? first : last, last: first < last ? last : first }];
     });
 }
-const splitRuns = (runs: Run[], day: Day) => ({
+const splitRuns = (runs: DayRun[], day: Day) => ({
     before: runs.filter((run) => run.first < day).map((run) => ({ ...run, last: run.last < day ? run.last : addDays(day, -1) })),
     after: runs.filter((run) => run.last >= day).map((run) => ({ ...run, first: run.first < day ? day : run.first })),
 });
-const movedRuns = (runs: Run[], days: number): Run[] => runs.map((run) => ({ ...run, first: addDays(run.first, days), last: addDays(run.last, days) }));
+const movedRuns = (runs: DayRun[], days: number): DayRun[] => runs.map((run) => ({ ...run, first: addDays(run.first, days), last: addDays(run.last, days) }));
 
-function withRuns(item: CalendarItem, takenOut: Run[], added: Run[]): Record<string, unknown> {
+function withRuns(item: Pick<CalendarItem, 'xProps'>, takenOut: readonly DayRun[], added: readonly DayRun[]): Record<string, unknown> {
     const { [TAKEN_OUT]: _out, [ADDED]: _in, ...rest } = item.xProps ?? {};
-    const rows = (runs: Run[]) => runs.map(({ mode, first, last }) => ({ mode, date: first, rangeStart: first, rangeEnd: last }));
+    const rows = (runs: readonly DayRun[]) => runs.map(({ mode, first, last }) => ({ mode, date: first, rangeStart: first, rangeEnd: last }));
     return { ...rest, ...(takenOut.length > 0 && { [TAKEN_OUT]: rows(takenOut) }), ...(added.length > 0 && { [ADDED]: rows(added) }) };
 }
 
 // The rows.
 
 const idsOf = (list: ReadonlyArray<{ id: string }>) => list.map(({ id }) => id);
+
+const daysIn = (runs: readonly DayRun[]): Day[] => {
+    const days = runs.flatMap(({ first, last }) => Array.from({ length: Math.max(0, daysBetween(first, last)) + 1 }, (_, index) => addDays(first, index)));
+    return Array.from(new Set(days)).sort();
+};
+
+/** What an event says of its dates. */
+interface Pattern {
+    rrule: string;
+    rdates: readonly string[];
+    exdates: readonly string[];
+    takenOut: DayRun[];
+    added: DayRun[];
+}
+const patternOf = (item: CalendarItem): Pattern => ({ rrule: item.rrule ?? '', rdates: item.rdates, exdates: item.exdates, takenOut: runsOf(item, TAKEN_OUT), added: runsOf(item, ADDED) });
+
+/** What it says of them once changed: as a form leaves them from `since` on, or else as they were, moved with it. */
+function patternAfter(item: CalendarItem, { rrule, rdates, exdates, takenOut, added }: Pattern, move: Move, repeats: Repeats | undefined, since: Day | null = null): CalendarItemFields {
+    const rule = repeats ? repeats.rrule : movedRule(rrule, move);
+    if (!rule) return { rrule: null, rdates: [], exdates: [], xProps: withRuns(item, [], []) };
+    const given = (runs: readonly DayRun[] | undefined) => runs && (since ? splitRuns([...runs], since).after : [...runs]);
+    const [out, extra] = [given(repeats?.takenOut), given(repeats?.added)];
+    return {
+        rrule: rule,
+        rdates: extra ? daysIn(extra) : rdates.map((written) => movedDate(written, move)),
+        exdates: out ? daysIn(out) : exdates.map((written) => movedDate(written, move)),
+        xProps: withRuns(item, out ?? movedRuns(takenOut, move.days), extra ?? movedRuns(added, move.days)),
+    };
+}
+
+/** What a new event says of its dates. */
+export function patternFor({ rrule, takenOut = [], added = [] }: Repeats): CalendarItemFields {
+    if (!rrule) return {};
+    const isListed = takenOut.length > 0 || added.length > 0;
+    return { rrule, ...(isListed && { rdates: daysIn(added), exdates: daysIn(takenOut), xProps: withRuns({ xProps: null }, takenOut, added) }) };
+}
 
 /** What the row's next version says of itself. */
 function stamped(item: CalendarItem): CalendarItemFields {
@@ -242,6 +302,27 @@ function rowsFrom(series: CalendarItem, items: readonly CalendarItem[], day: Day
     });
 }
 
+/** Whether an event has a date on a day of its clock, leaving out what is taken out of it. */
+function hasDateOn(event: CalendarItem, day: Day): boolean {
+    if (!event.rrule) return false;
+    const zone = zoneOf(event);
+    const start = startOn(event, zone);
+    if (dayOf(start) === day || event.rdates.some((written) => dayOf(readWritten(written, zone)?.clock ?? new Date(0)) === day)) return true;
+    const midnight = dayToDate(day);
+    return (readRule(event, start, zone)?.between(midnight, new Date(midnight.getTime() + DAY_MS - 1), true).length ?? 0) > 0;
+}
+
+/** What becomes of dates that have rows of their own as the event changes to `event`: they go along, or go away with a date it no longer has. */
+function rowsAlong(rows: readonly CalendarItem[], event: CalendarItem, move: Move, changesRepeats: boolean): CalendarChange[] {
+    return rows.flatMap((row): CalendarChange[] => {
+        const recurrenceId = row.recurrenceId && movedDate(row.recurrenceId, move);
+        const replaced = recurrenceId ? readWritten(recurrenceId, move.zone) : null;
+        if (!event.rrule || (changesRepeats && replaced && !hasDateOn(event, dayOf(replaced.clock)))) return [{ type: 'remove', id: row.id }];
+        if (isStill(move) && row.recurringEventId === event.id) return [];
+        return [{ type: 'save', id: row.id, fields: { ...stamped(row), ...movedAlone(row, move), recurringEventId: event.id, recurrenceId } }];
+    });
+}
+
 /** The event up to the day before one of its dates, with what is left over for one that goes on from there. */
 function endBefore(series: CalendarItem, item: CalendarItem) {
     const zone = zoneOf(series);
@@ -260,18 +341,23 @@ function endBefore(series: CalendarItem, item: CalendarItem) {
         exdates: series.exdates.filter(isBefore),
         xProps: withRuns(series, takenOut.before, added.before),
     };
-    return { ended, rest: { rrule: rule.after, rdates: series.rdates.filter(isAfter), exdates: series.exdates.filter(isAfter), takenOut: takenOut.after, added: added.after } };
+    const rest: Pattern = { rrule: rule.after, rdates: series.rdates.filter(isAfter), exdates: series.exdates.filter(isAfter), takenOut: takenOut.after, added: added.after };
+    return { ended, rest };
 }
 
 /**
  * Changes an event as a screen shows it: `item` is the date someone opened, and `items` every event there is. `scope`
  * is which dates the change is for, of the ones `scopesOf` gives; without a choice it is for the event itself.
  */
-export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], scope: DateScope | null, { fields, memberIds, tagIds }: EventChange): ChangedEvent {
-    const series = item.recurringEventId ? null : seriesOf(item, items);
-    if (!series) return { itemId: item.id, changes: [{ type: 'save', id: item.id, fields: { ...stamped(item), ...fields }, memberIds, tagIds }] };
-
+export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], scope: DateScope | null, { fields, repeats, memberIds, tagIds }: EventChange): ChangedEvent {
     const next: CalendarItem = { ...item, ...fields };
+    const move = moveOf(item, next);
+    const series = item.recurringEventId ? null : seriesOf(item, items);
+    if (!series) {
+        const pattern = repeats && !item.recurringEventId ? patternAfter(item, patternOf(item), move, repeats) : {};
+        return { itemId: item.id, changes: [{ type: 'save', id: item.id, fields: { ...stamped(item), ...fields, ...pattern }, memberIds, tagIds }] };
+    }
+
     const zone = zoneOf(series);
     const day = dayOf(startOn(item, zone));
     const people = memberIds ?? idsOf(item.pertainsTo);
@@ -296,9 +382,6 @@ export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], 
         return { itemId, changes: [takeOut(series, written, day), { type: 'save', id: itemId, fields: alone, memberIds: people, tagIds: labels }] };
     }
 
-    const move = moveOf(item, next);
-    const moved = (dates: readonly string[]) => dates.map((written) => movedDate(written, move));
-
     if (scope === 'following' && !isFirstDate(item, series)) {
         const itemId = newId();
         const { ended, rest } = endBefore(series, item);
@@ -306,37 +389,24 @@ export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], 
             ...carried(series, `split-${itemId}`),
             ...fields,
             ...datesFrom(startOn(next, move.zone), lengthOf(next), move),
-            rrule: movedRule(rest.rrule, move),
-            rdates: moved(rest.rdates),
-            exdates: moved(rest.exdates),
-            xProps: withRuns(series, movedRuns(rest.takenOut, move.days), movedRuns(rest.added, move.days)),
+            ...patternAfter(series, rest, move, repeats, move.from < move.to ? move.from : move.to),
         };
         return {
             itemId,
             changes: [
                 { type: 'save', id: series.id, fields: ended },
                 { type: 'save', id: itemId, fields: goingOn, memberIds: people, tagIds: labels },
-                ...rowsFrom(series, items, day).map((row): CalendarChange => ({ type: 'save', id: row.id, fields: { ...stamped(row), ...movedAlone(row, move), recurringEventId: itemId, recurrenceId: row.recurrenceId && movedDate(row.recurrenceId, move) } })),
+                ...rowsAlong(rowsFrom(series, items, day), { ...series, ...goingOn, id: itemId }, move, repeats !== undefined),
             ],
         };
     }
 
-    const whole: CalendarItemFields = {
-        ...stamped(series),
-        ...fields,
-        ...datesFrom(new Date(startOn(series, zone).getTime() + (move.isAllDay ? move.days * DAY_MS : move.ms)), lengthOf(next), move),
-        rrule: movedRule(series.rrule ?? '', move),
-        rdates: moved(series.rdates),
-        exdates: moved(series.exdates),
-        xProps: withRuns(series, movedRuns(runsOf(series, TAKEN_OUT), move.days), movedRuns(runsOf(series, ADDED), move.days)),
-    };
-    const own = move.ms === 0 ? [] : rowsFrom(series, items, null);
+    // One that no longer repeats is on the date that was open.
+    const start = repeats?.rrule === null ? startOn(next, move.zone) : new Date(startOn(series, zone).getTime() + (move.isAllDay ? move.days * DAY_MS : move.ms));
+    const whole: CalendarItemFields = { ...stamped(series), ...fields, ...datesFrom(start, lengthOf(next), move), ...patternAfter(series, patternOf(series), move, repeats) };
     return {
         itemId: series.id,
-        changes: [
-            { type: 'save', id: series.id, fields: whole, memberIds, tagIds },
-            ...own.map((row): CalendarChange => ({ type: 'save', id: row.id, fields: { ...stamped(row), ...movedAlone(row, move), recurrenceId: row.recurrenceId && movedDate(row.recurrenceId, move) } })),
-        ],
+        changes: [{ type: 'save', id: series.id, fields: whole, memberIds, tagIds }, ...rowsAlong(rowsFrom(series, items, null), { ...series, ...whole }, move, repeats !== undefined)],
     };
 }
 

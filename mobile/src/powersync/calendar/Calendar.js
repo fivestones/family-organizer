@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
-import { addDays, isDay, scopesOf, seriesOf, useCalendar, wallClock } from '../../lib/data';
+import { addDays, eventMoved, isDay, makeEdit, scopesOf, seriesOf, useCalendar, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
 import { useCheckingOff } from '../CheckingOff';
@@ -14,7 +14,6 @@ import { useNow, useShownDay } from '../time';
 import { ANY_WAY_UP, useWayUp } from '../turning';
 import { AgendaView } from './AgendaView';
 import { calendarDays, isLeftIn, isSameMonth, monthTitles, movedDates, startsAt, weekStart } from './calendar-data';
-import { moveEvent } from './changes';
 import { DayView } from './DayView';
 import { DragProvider } from './Drag';
 import { EventDetail } from './EventDetail';
@@ -103,6 +102,8 @@ export function Calendar() {
   const [openSheet, setOpenSheet] = useState(null);
   const [moving, setMoving] = useState({ visible: false, scopes: [] });
   const closeSheet = () => setSheet((previous) => ({ ...previous, visible: false }));
+  // A form with something in it asks before it goes.
+  const leavingForm = useRef(null);
 
   // What is left for the calendar after a login.
   const asked = useRef(null);
@@ -142,6 +143,8 @@ export function Calendar() {
   const titles = viewMode === 'month' ? [] : monthTitles(inView, settings);
   const isTodayShown = viewMode === 'day' ? firstDay <= today && today < addDays(firstDay, dayCount * rowCount) : scrolled?.isTodayIn ?? true;
 
+  /** The calendars a date can be chosen in. */
+  const calendars = [...(settings.showGregorian ? ['gregorian'] : []), ...(settings.showBs ? ['nepali'] : [])];
   // The calendar whose month's name was tapped, to go to another date in it.
   const [asksFor, setAsksFor] = useState(null);
 
@@ -173,7 +176,7 @@ export function Calendar() {
 
   async function move({ event, days: byDays, minutes }, scope) {
     try {
-      await moveEvent({ event, items, scope, dates: movedDates(event, byDays, minutes) });
+      await makeEdit(eventMoved({ event, items, scope, dates: movedDates(event, byDays, minutes) }));
     } catch (problem) {
       Alert.alert('Unable to move event', problem?.message || 'Please try again.');
     }
@@ -245,16 +248,20 @@ export function Calendar() {
         </View>
       </View>
 
-      <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={closeSheet} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
+      <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={() => (leavingForm.current ?? closeSheet)()} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
         {sheet.isForm ? (
           <EventForm
             key={sheet.opened}
             event={sheet.event}
             day={sheet.day}
+            today={today}
+            calendars={calendars}
             items={items}
             knownTags={tags}
             family={family}
+            memberId={member?.id}
             isPaused={frozen}
+            leaving={leavingForm}
             onSaved={showDay}
             onClose={closeSheet}
           />
@@ -276,7 +283,7 @@ export function Calendar() {
         day={selectedDay}
         opensAt={inView}
         today={today}
-        calendars={[...(settings.showGregorian ? ['gregorian'] : []), ...(settings.showBs ? ['nepali'] : [])]}
+        calendars={calendars}
         onGo={goTo}
         onClose={() => setAsksFor(null)}
       />

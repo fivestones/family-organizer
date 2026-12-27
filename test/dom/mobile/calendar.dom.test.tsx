@@ -131,6 +131,14 @@ const press = (element: HTMLElement) => act(async () => void fireEvent.click(ele
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const write = (label: string, value: string) => act(async () => void fireEvent.change(screen.getByLabelText(label), { target: { value } }));
 const answer = (label: string) => act(async () => Alert.alert.mock.calls.at(-1)![2].find((choice: { text: string }) => choice.text === label).onPress());
+/** Chooses a day in the event form, from the picker that opens under the one it has, a year or more away too. */
+async function pick(label: string, day: string) {
+    await press(screen.getByLabelText(label));
+    await press(button(/Choose another month$/));
+    await write('Year', day.slice(0, 4));
+    await press(within(screen.getByTestId('date-picker')).getByRole('button', { name: new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) }));
+    await press(screen.getByTestId(`date-picker-${day}`));
+}
 /** The months named at the top, one for each calendar. */
 const months = () => within(screen.getByTestId('calendar-months')).getAllByRole('header').map((name) => name.textContent);
 /** Scrolls the weeks by so many, from where they are. */
@@ -488,10 +496,14 @@ describe('an event', () => {
         await press(button('Save calendar event'));
         expect(Alert.alert).toHaveBeenLastCalledWith('Missing title', expect.any(String));
         await write('Calendar event title', ' Science night ');
-        await write('Event start date', '2027-03-12');
+        await pick('Event end date', '2027-03-09');
+        expect(screen.getByText('It ends before it starts.')).toBeInTheDocument();
         await press(button('Save calendar event'));
         expect(Alert.alert).toHaveBeenLastCalledWith('Invalid range', expect.any(String));
-        await write('Event end date', '2027-03-13');
+        await pick('Event end date', '2027-03-11');
+        // A later start takes the end along.
+        await pick('Event start date', '2027-03-12');
+        expect(screen.getByLabelText('Event end date')).toHaveTextContent('Sat, Mar 13');
         await write('Calendar event tags', 'school, Volunteers');
         await press(button('Save calendar event'));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -531,8 +543,8 @@ describe('an event', () => {
         await open(dana);
         await press(button('Add event for selected day'));
         await write('Calendar event title', 'Reunion');
-        await write('Event start date', '2031-08-02');
-        await write('Event end date', '2031-08-02');
+        await pick('Event start date', '2031-08-02');
+        expect(screen.getByLabelText('Event end date')).toHaveTextContent('Sat, Aug 2, 2031');
         await press(button('Save calendar event'));
         await waitFor(() => expect(panel().getByText('Reunion')).toBeInTheDocument());
         expect(months()[0]).toBe('August 2031');
@@ -542,12 +554,14 @@ describe('an event', () => {
         await open(dana);
         await press(button('Add event for selected day'));
         await write('Calendar event title', 'Haircut');
-        await press(screen.getByRole('switch'));
-        await write('Event start time', '25:00');
-        await press(button('Save calendar event'));
-        expect(Alert.alert).toHaveBeenLastCalledWith('Invalid date/time', expect.any(String));
-        await write('Event start time', '13:30');
-        await write('Event end time', '14:15');
+        await press(screen.getByLabelText('All-day event'));
+        await press(screen.getByLabelText('Event start time'));
+        for (const name of ['PM', '1 o’clock', '30 minutes past']) await press(button(name));
+        // It is an hour long until something else is said.
+        expect(screen.getByLabelText('Event end time')).toHaveTextContent('2:30 PM');
+        await press(screen.getByLabelText('Event end time'));
+        expect(screen.getAllByTestId('time-picker')).toHaveLength(1);
+        await press(button('15 minutes past'));
         await press(button('Save calendar event'));
         await waitFor(() => expect(panel().getByText('Haircut')).toBeInTheDocument());
         expect((await device.rows("SELECT starts_at, ends_at, transparency FROM calendar_items WHERE title = 'Haircut'"))[0]).toEqual({ starts_at: at('2027-03-10T13:30:00'), ends_at: at('2027-03-10T14:15:00'), transparency: 'opaque' });
@@ -557,7 +571,7 @@ describe('an event', () => {
         await open(dana);
         await press(button(/^Dentist/));
         await press(button('Edit this event'));
-        expect(screen.getByLabelText('Event start time')).toHaveValue('09:10');
+        expect(screen.getByLabelText('Event start time')).toHaveTextContent('9:10 AM');
         await write('Calendar event title', 'Dentist for Fay');
         await press(button('Remove tag Health'));
         await press(button('Save calendar event'));
@@ -596,7 +610,7 @@ describe('an event', () => {
         await press(button('Delete calendar event'));
         expect(within(screen.getByTestId('calendar-scope')).queryByText('This and following events')).toBeNull();
         await press(within(screen.getByTestId('calendar-scope')).getByText('Cancel'));
-        await press(button('Close event editor'));
+        await press(button('Cancel event editing'));
 
         await press(day('2027-03-17'));
         await press(button(/^Piano lesson/));
@@ -609,12 +623,124 @@ describe('an event', () => {
         expect(await history()).toEqual([{ summary: 'Deleted following events in "Piano lesson" series' }]);
     });
 
+    it('starts to repeat, and stops, on the dates that are chosen for it', async () => {
+        await open(dana);
+        const edit = async (name: RegExp) => {
+            await press(button(name));
+            await press(button('Edit this event'));
+        };
+        await edit(/^Dentist/);
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Never');
+        expect(screen.queryByLabelText('Last day it repeats')).toBeNull();
+        await press(screen.getByLabelText('How the event repeats'));
+        await press(button('Every 2 weeks'));
+        await pick('Last day it repeats', '2027-04-07');
+        // On whichever weekday the event is moved to.
+        await pick('Event start date', '2027-03-11');
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every 2 weeks on Thursday');
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(panel().getByText('Thursday, March 11')).toBeInTheDocument());
+        expect((await row(DENTIST))!.rrule).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20270407');
+        await waitFor(async () => expect(await inDay('2027-03-25')).toEqual([expect.stringMatching(/^Dentist, 9:10/)]));
+        expect(await inDay('2027-04-08')).toEqual([]);
+
+        // How it repeats is never for one date alone.
+        await press(day('2027-03-25'));
+        await edit(/^Dentist/);
+        await press(screen.getByLabelText('How the event repeats'));
+        await press(button('Never'));
+        await press(button('Save calendar event'));
+        const choices = within(screen.getByTestId('calendar-scope'));
+        expect(choices.queryByText('This event only')).toBeNull();
+        await press(choices.getByRole('button', { name: 'This and following events' }));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(async () => expect(await device.rows("SELECT rrule FROM calendar_items WHERE title = 'Dentist' ORDER BY starts_at")).toEqual([{ rrule: expect.stringContaining('UNTIL=') }, { rrule: null }]));
+        expect(await inDay('2027-03-11')).toEqual([expect.stringMatching(/^Dentist/)]);
+        expect(await inDay('2027-03-25')).toEqual([expect.stringMatching(/^Dentist/)]);
+    });
+
+    it('asks before what was filled in is lost, however the form is left', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        const pullDown = () => drag(screen.getByTestId('calendar-event-form-top'), [200, 300], [200, 460]);
+        await write('Calendar event title', 'Picnic');
+        await pullDown();
+        expect(Alert.alert).toHaveBeenLastCalledWith('Discard this event?', undefined, expect.any(Array));
+        expect(screen.getByLabelText('Calendar event title')).toHaveValue('Picnic');
+        await press(button('Cancel event editing'));
+        await answer('Discard');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        // With nothing in it there is nothing to ask.
+        const asked = Alert.alert.mock.calls.length;
+        await press(button('Add event for selected day'));
+        await pullDown();
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(Alert.alert).toHaveBeenCalledTimes(asked);
+    });
+
     it('is not changed while the server takes no changes', async () => {
         await open(dana, { frozen: true });
         await press(button('Add event for selected day'));
         expect(screen.queryByRole('dialog')).toBeNull();
         await press(button(/^Dentist/));
         expect(screen.getByText('Changes are paused on the family server.')).toBeInTheDocument();
+    });
+});
+
+describe('an event in plain words', () => {
+    const say = (words: string) => write('Describe the event', words);
+    const parts = () => within(screen.getByTestId('calendar-typed-parts')).getAllByRole('button').map((part) => part.textContent);
+
+    it('fills in the form, and is added as it says', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await say('swim practice for Eli every other fri 4-5:30pm #school #pool');
+        expect(parts().sort()).toEqual(['#pool', '#school', '4-5:30pm', 'every other fri', 'for Eli']);
+        expect(screen.getByLabelText('Calendar event title')).toHaveValue('Swim practice');
+        expect(screen.getByLabelText('Event start date')).toHaveTextContent('Fri, Mar 12');
+        expect(screen.getByLabelText('Event start time')).toHaveTextContent('4:00 PM');
+        expect(screen.getByLabelText('Event end time')).toHaveTextContent('5:30 PM');
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every 2 weeks on Friday');
+        expect(screen.getByRole('checkbox', { name: 'Eli' })).toHaveAttribute('aria-checked', 'true');
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(panel().getByText('Swim practice')).toBeInTheDocument());
+        const [made] = (await device.rows("SELECT * FROM calendar_items WHERE title = 'Swim practice'")) as Array<Record<string, unknown>>;
+        expect(made).toMatchObject({ starts_at: at('2027-03-12T16:00:00'), ends_at: at('2027-03-12T17:30:00'), rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR', transparency: 'opaque' });
+        expect(await device.rows(`SELECT t.name FROM calendar_item_tags j JOIN calendar_tags t ON t.id = j.tag_id WHERE j.calendar_item_id = '${made!.id}' ORDER BY t.name`)).toEqual([{ name: 'School' }, { name: 'pool' }]);
+        expect(await inDay('2027-03-26')).toEqual([expect.stringMatching(/^Swim practice/)]);
+    });
+
+    it('gives back to the title what was not meant', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await say('Black friday sales');
+        expect(screen.getByLabelText('Event start date')).toHaveTextContent('Fri, Mar 12');
+        await press(button('Leave “friday” in the title'));
+        expect(screen.getByLabelText('Calendar event title')).toHaveValue('Black friday sales');
+        expect(screen.getByLabelText('Event start date')).toHaveTextContent('Wed, Mar 10');
+    });
+
+    it('leaves what was changed by hand, until the words say something else of it', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await say('Dentist friday at 3');
+        await write('Calendar event title', 'Dentist, upstairs');
+        await press(screen.getByLabelText('Event start time'));
+        await press(button('4 o’clock'));
+        await say('Dentist friday at 3 for Fay');
+        expect(screen.getByLabelText('Event start time')).toHaveTextContent('4:00 PM');
+        expect(screen.getByRole('checkbox', { name: 'Fay' })).toHaveAttribute('aria-checked', 'true');
+        await say('Dentist saturday at 3 for Fay');
+        expect(screen.getByLabelText('Event start time')).toHaveTextContent('3:00 PM');
+        expect(screen.getByLabelText('Event start date')).toHaveTextContent('Sat, Mar 13');
+        expect(screen.getByLabelText('Calendar event title')).toHaveValue('Dentist, upstairs');
+    });
+
+    it('is only for a new one', async () => {
+        await open(dana);
+        await press(button(/^Dentist/));
+        await press(button('Edit this event'));
+        expect(screen.queryByLabelText('Describe the event')).toBeNull();
     });
 });
 
@@ -650,8 +776,8 @@ describe('logging a parent in', () => {
         await press(button('Next days'));
         await press(screen.getByTestId('calendar-add-on-2027-03-20'));
         await logIn(shown);
-        expect(await screen.findByLabelText('Event start date')).toHaveValue('2027-03-20');
-        await press(button('Close event editor'));
+        expect(await screen.findByLabelText('Event start date')).toHaveTextContent('Sat, Mar 20');
+        await press(button('Cancel event editing'));
         expect(screen.getByTestId('calendar-hours-2027-03-20')).toBeInTheDocument();
         // Once.
         cleanup();
@@ -815,6 +941,6 @@ describe('the agenda', () => {
         await toAgenda(dana, { empty: true });
         expect(screen.getByText('No events')).toBeInTheDocument();
         await press(button('Add event'));
-        expect(screen.getByLabelText('Event start date')).toHaveValue(TODAY);
+        expect(screen.getByLabelText('Event start date')).toHaveTextContent('Wed, Mar 10');
     });
 });

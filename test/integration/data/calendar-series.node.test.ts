@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { changeCalendar, changeEvent, occurrencesOf, removeEvent, repeatsInWords, replacedDates, scopesOf, type CalendarItem, type CalendarItemFields, type DateScope, type Principal } from '@family-organizer/data';
+import { changeCalendar, changeEvent, occurrencesOf, removeEvent, repeatsInWords, replacedDates, scopesOf, type CalendarItem, type CalendarItemFields, type DateScope, type Principal, type Repeats } from '@family-organizer/data';
 import { readCalendar, toCalendar } from '@family-organizer/data/calendar/reads';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
@@ -198,6 +198,13 @@ describe('every date', () => {
         expect(await on('2027-03-02')).toMatchObject({ startDate: '2027-03-01', endDate: '2027-03-03' });
     });
 
+    it('keeps its time of day in another time zone', async () => {
+        await lesson({ rrule: 'FREQ=WEEKLY;BYDAY=TH;UNTIL=20270325T210000Z', exdates: ['2027-03-11T22:00:00.000Z'] });
+        // 4 PM in Kathmandu, a quarter past 5 in the morning in Chicago, which its clocks do not change for.
+        await change(await on('2027-03-18'), 'all', { timeZone: 'Asia/Kathmandu', ...at('2027-03-18T16:00:00+05:45') });
+        expect(await shown()).toEqual(['2027-03-04 04:15 Lesson', '2027-03-18 05:15 Lesson', '2027-03-25 05:15 Lesson']);
+    });
+
     it('is removed with the changed ones, and an event that happens once is just changed and removed', async () => {
         await lesson();
         await change(await on('2027-03-11'), 'single', { title: 'Swim test' });
@@ -210,6 +217,51 @@ describe('every date', () => {
         expect(await on('2027-03-04')).toMatchObject({ id: LESSON, sequence: 1 });
         await remove(await on('2027-03-04'), null);
         expect(await events()).toEqual([]);
+    });
+});
+
+describe('how it repeats', () => {
+    const repeat = async (item: CalendarItem, scope: DateScope | null, repeats: Repeats, fields: CalendarItemFields = {}) => changeCalendar(changeEvent(item, await events(), scope, { fields, repeats }).changes);
+
+    it('is changed for every date, or for one and those after it, and never for one alone', async () => {
+        await lesson();
+        expect(scopesOf(await on('2027-03-11'), await events(), { changesRepeats: true })).toEqual(['following', 'all']);
+        expect(scopesOf(await on('2027-03-04'), await events(), { changesRepeats: true })).toEqual(['all']);
+        await repeat(await on('2027-03-18'), 'following', { rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH' });
+        expect(await shown('2027-03-01', '2027-04-20')).toEqual(['2027-03-04 16:00 Lesson', '2027-03-11 16:00 Lesson', '2027-03-18 16:00 Lesson', '2027-04-01 16:00 Lesson', '2027-04-15 16:00 Lesson']);
+        await repeat(await on('2027-03-11'), 'all', { rrule: 'FREQ=DAILY;COUNT=3' });
+        expect(await shown('2027-03-01', '2027-03-17')).toEqual(['2027-03-04 16:00 Lesson', '2027-03-05 16:00 Lesson', '2027-03-06 16:00 Lesson']);
+    });
+
+    it('drops a changed date it no longer has, and keeps one it does', async () => {
+        await lesson();
+        await change(await on('2027-03-11'), 'single', { title: 'Swim test' });
+        await change(await on('2027-03-18'), 'single', { title: 'Diving test' });
+        await repeat(await on('2027-03-04'), 'all', { rrule: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20270401' });
+        expect(await shown()).toEqual(['2027-03-04 16:00 Lesson', '2027-03-18 16:00 Diving test', '2027-04-01 16:00 Lesson']);
+    });
+
+    it('can start, and can stop at the date that was open', async () => {
+        await lesson({ rrule: null });
+        await repeat(await on('2027-03-04'), null, { rrule: 'FREQ=WEEKLY;BYDAY=TH' });
+        await change(await on('2027-03-11'), 'single', { title: 'Swim test' });
+        await change(await on('2027-04-01'), 'single', { title: 'Diving test' });
+        await repeat(await on('2027-03-25'), 'following', { rrule: null });
+        expect(await shown()).toEqual(['2027-03-04 16:00 Lesson', '2027-03-11 16:00 Swim test', '2027-03-18 16:00 Lesson', '2027-03-25 16:00 Lesson']);
+        await repeat(await on('2027-03-18'), 'all', { rrule: null }, { title: 'Lesson, once' });
+        expect(await shown()).toEqual(['2027-03-18 16:00 Lesson, once', '2027-03-25 16:00 Lesson']);
+    });
+
+    it('takes the days a form lists as they are, while the event moves', async () => {
+        await camp({ rrule: 'FREQ=DAILY;COUNT=9', endDate: '2027-03-02' });
+        const days = (first: string, last: string) => ({ mode: 'range' as const, first, last });
+        await repeat(await on('2027-03-01'), 'all', { rrule: 'FREQ=DAILY;COUNT=5', takenOut: [days('2027-03-03', '2027-03-05')], added: [days('2027-03-20', '2027-03-20')] }, { startDate: '2027-03-02', endDate: '2027-03-03' });
+        expect(await shown()).toEqual(['2027-03-02 Camp', '2027-03-06 Camp', '2027-03-20 Camp']);
+        expect(await on('2027-03-02')).toMatchObject({ exdates: ['2027-03-03', '2027-03-04', '2027-03-05'], xProps: { recurrenceExceptionRows: [{ mode: 'range', date: '2027-03-03', rangeStart: '2027-03-03', rangeEnd: '2027-03-05' }] } });
+        // Only its later days, for an event that goes on from one of them.
+        await repeat(await on('2027-03-06'), 'following', { rrule: 'FREQ=DAILY;COUNT=3', takenOut: [days('2027-03-03', '2027-03-05'), days('2027-03-07', '2027-03-07')] });
+        expect(await on('2027-03-06')).toMatchObject({ exdates: ['2027-03-07'], rrule: 'FREQ=DAILY;COUNT=3' });
+        expect(await shown()).toEqual(['2027-03-02 Camp', '2027-03-06 Camp', '2027-03-08 Camp', '2027-03-20 Camp']);
     });
 });
 

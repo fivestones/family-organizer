@@ -90,4 +90,98 @@ test.describe('in Chicago', () => {
         await expect(page.getByText('Thu, Nov 12, 4:00 PM')).toBeVisible();
         await expect(page.getByText('Mon, Nov 16 · All day')).toBeVisible();
     });
+
+    /** A lesson each Thursday from October 8 at 4 PM, which was 21:00 in UTC until the clocks went back on November 1. */
+    const addPiano = () => query(`INSERT INTO calendar_items (id, title, starts_at, ends_at, time_zone, rrule) VALUES (gen_random_uuid(), 'Piano', '2026-10-08T21:00:00Z', '2026-10-08T22:00:00Z', 'America/Chicago', 'FREQ=WEEKLY')`);
+    const lessons = () => query(`SELECT title, to_char(starts_at AT TIME ZONE 'America/Chicago', 'YYYY-MM-DD HH24:MI') AS starts, rrule FROM calendar_items ORDER BY starts_at`);
+    const on = (page: Page, day: string, title: string) => page.locator(`[data-calendar-cell-date="${day}"]`).getByText(title, { exact: true });
+    const edit = async (page: Page, day: string, title: string) => {
+        await on(page, day, title).dblclick();
+        await page.getByRole('dialog').getByRole('button', { name: /^edit/i }).click();
+    };
+    const choices = (page: Page) => page.getByRole('dialog', { name: /Repeating Event$/ });
+
+    test('a repeating event is changed on the dates that are chosen', async ({ page }) => {
+        await page.clock.setFixedTime(new Date('2026-11-10T18:00:00Z'));
+        await addPiano();
+        await openAs(page, 'Dana', '2468');
+
+        // From one date on: the dates before it keep what they were, and those after it their time through the change of clocks.
+        await edit(page, '2026-11-19', 'Piano');
+        await page.getByLabel('Title').fill('Violin');
+        await page.getByRole('button', { name: /update event/i }).click();
+        await expect(choices(page).getByRole('button')).toContainText([/^Only this event/, /^This and following events/, /^All events/, /^Cancel/]);
+        await choices(page).getByRole('button', { name: 'This and following events' }).click();
+        await expect(on(page, '2026-11-26', 'Violin')).toBeVisible();
+        await expect(on(page, '2026-11-12', 'Piano')).toBeVisible();
+        await expect.poll(lessons).toEqual([
+            { title: 'Piano', starts: '2026-10-08 16:00', rrule: expect.stringMatching(/^FREQ=WEEKLY;UNTIL=2026111[2-9]/) },
+            { title: 'Violin', starts: '2026-11-19 16:00', rrule: 'FREQ=WEEKLY' },
+        ]);
+
+        // One date alone, with the Delete key.
+        await on(page, '2026-11-26', 'Violin').click();
+        await page.keyboard.press('Delete');
+        await choices(page).getByRole('button', { name: 'Only this event' }).click();
+        await expect(on(page, '2026-11-26', 'Violin')).toHaveCount(0);
+        await expect(on(page, '2026-12-03', 'Violin')).toBeVisible();
+
+        // How it repeats is never for one date alone.
+        await edit(page, '2026-11-19', 'Violin');
+        await page.locator('#repeatMode').selectOption('never');
+        await page.getByRole('button', { name: /update event/i }).click();
+        await expect(on(page, '2026-12-03', 'Violin')).toHaveCount(0);
+        await expect(on(page, '2026-11-19', 'Violin')).toBeVisible();
+        await expect.poll(async () => (await lessons()).map((row) => row.rrule)).toEqual([expect.stringContaining('UNTIL='), null]);
+    });
+
+    test('a repeating event is dragged to another day', async ({ page }) => {
+        await page.clock.setFixedTime(new Date('2026-11-10T18:00:00Z'));
+        await addPiano();
+        await openAs(page, 'Dana', '2468');
+
+        await on(page, '2026-11-12', 'Piano').dragTo(page.locator('[data-calendar-cell-date="2026-11-13"]'));
+        await expect(choices(page)).toBeVisible();
+        await choices(page).getByRole('button', { name: 'Only this event' }).click();
+        await expect(on(page, '2026-11-13', 'Piano')).toBeVisible();
+        await expect(on(page, '2026-11-12', 'Piano')).toHaveCount(0);
+        await expect(on(page, '2026-11-19', 'Piano')).toBeVisible();
+        await expect.poll(lessons).toEqual([
+            { title: 'Piano', starts: '2026-10-08 16:00', rrule: 'FREQ=WEEKLY' },
+            { title: 'Piano', starts: '2026-11-13 16:00', rrule: null },
+        ]);
+
+        // The date changed by itself moves without a question.
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await on(page, '2026-11-13', 'Piano').dragTo(page.locator('[data-calendar-cell-date="2026-11-14"]'));
+        await expect(on(page, '2026-11-14', 'Piano')).toBeVisible();
+        await expect.poll(async () => (await lessons())[1].starts).toBe('2026-11-14 16:00');
+    });
+
+    test('an event is added in plain words', async ({ page }) => {
+        await page.clock.setFixedTime(new Date('2026-11-10T18:00:00Z'));
+        await openAs(page, 'Dana', '2468');
+        await page.getByRole('button', { name: 'Add event' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Describe the event').fill('Friday club for Eli every thu 4-5:30pm #Music');
+        await dialog.getByRole('button', { name: 'Leave “Friday” as words' }).click();
+        await expect(dialog.getByRole('list', { name: 'Read from your words' }).getByRole('button')).toHaveText(['for Eli', 'every thu', '4-5:30pm', '#Music']);
+        await expect(dialog.getByLabel('Title')).toHaveValue('Friday club');
+        await expect(dialog.getByLabel('Start Date')).toHaveValue('2026-11-12');
+        await expect(dialog.getByLabel('Start Time')).toHaveValue('16:00');
+        await expect(dialog.getByLabel('End Time')).toHaveValue('17:30');
+        await expect(dialog.locator('#repeatMode')).toHaveValue('weekly');
+        await expect(dialog.getByRole('checkbox', { name: 'Eli' })).toBeChecked();
+
+        // What is changed by hand stays while the words say the same of it.
+        await dialog.getByLabel('End Time').fill('18:00');
+        await dialog.getByLabel('Describe the event').press('End');
+        await dialog.getByLabel('Describe the event').pressSequentially(' #Fun');
+        await expect(dialog.getByLabel('End Time')).toHaveValue('18:00');
+        await dialog.getByLabel('Describe the event').press('Enter');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(on(page, '2026-11-19', 'Friday club')).toBeVisible();
+        await expect.poll(lessons).toEqual([{ title: 'Friday club', starts: '2026-11-12 16:00', rrule: 'FREQ=WEEKLY;BYDAY=TH' }]);
+        await expect.poll(() => query(`SELECT name FROM calendar_tags ORDER BY name`)).toEqual([{ name: 'Fun' }, { name: 'Music' }]);
+    });
 });
