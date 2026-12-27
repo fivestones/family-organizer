@@ -12,6 +12,18 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Staging holds the family's data, is backed up every night, and can import from Apple again.** David said that all the data is in staging and that its functionality and content are to end up at the live address. So the move copies from staging, and a fresh import from InstantDB would lose what the family has done since.
+
+  **Compared, record by record.** A new read-only copy of InstantDB against staging, through the import's own mapping. Nobody had entered anything in the old app since the copy of October 12; only its import from Apple calendars had gone on. Missing on staging were 13 events and changes to 18 from that import, one event deleted there on purpose or in a test, and what had belonged to one child, who was removed and added again on staging in October. The 158 rows held back in October are still held back. Every uploaded file is there.
+
+  **The child's things are back** on the new record, in one transaction that stopped unless each count was right: a chore, two checkoffs, two events, two conversations, four dashboard cards and eight places in the history. The checkoffs have the ids the app itself would give them, and the conversation between two people has the key it is looked up by. Compared again afterwards, only the Apple events are missing.
+
+  **Backups.** The nightly script dumped the database and passed over the photos and attachments, which the database only names. `fo-backup-files` copies them. On feynman a systemd timer of David's own user runs the script at 02:30, into a folder on another disk than the app's, and keeps 60 days of dumps. Run once through the timer's service: 9 seconds. That dump, restored into an empty Postgres, gave the same 70 tables row for row, apart from the two the backup and the import had written to since.
+
+  **Apple calendars.** The worker had been switched off on staging since before Settings and the calendar were built there. It runs now. The saved Apple password was encrypted with a key that only the live server has, so staging cannot read it: the account is marked as wanting its password, and nothing is asked of Apple until it is entered.
+
+  **Left for David.** **(you)** Enter the Apple app-specific password in Settings on staging. **(you)** Say where a copy of the backups goes off the machine. Until then `/api/health` keeps asking.
+
 - **2026-12-27 — InstantDB is closed to further work.** David: "We are all done with instantdb, as it is closing, and we are using powersync only." This ends the one exception the plan had, that a fix could go into an old screen when the family could not wait for cutover.
 
   **What had gone into it.** The December audit's fixes for wrong PINs and for a failing Apple calendar were made in both versions, and the readiness build ran on both. All of it is in the PowerSync version, so nothing has to be carried over. The pieces that serve InstantDB alone have their counterparts there: the local database's upload queue does what the journal of unconfirmed changes does (`packages/data/src/instant/journal.ts`), and the app's own frames and Settings page have the notices and the device list that `InstantAppNotice` and the old Settings page were given. They are deleted with the rest in [Phase 9](#phase-9--cleanup).

@@ -497,6 +497,10 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - Built on December 26, 2026, on the web and the phone ([what it does, what was checked and its limits](docs/powersync-migration.md#implementation-log)). Each device now has a token of its own, so one can be removed in Settings without locking out the others.
 - [ ] **(you)** Deploy it weeks ahead, with Postgres beside the live app. Postgres holds only the list of devices and what the server tells them until the move.
 - [ ] **(you)** Install that phone build on every phone.
+- [x] Check that staging holds everything InstantDB does, and back it up every night, now that the family's data lives there.
+  - Done on December 27, 2026 ([log](docs/powersync-migration.md#implementation-log)). David wants staging's functionality and content at the live address, so the move copies from staging and not from InstantDB.
+  - **(you)** On staging's Settings page, under Apple Calendar, press Update Credentials and enter the app-specific password. The 13 events and 18 changes since October 12 come in with the first import.
+  - **(you)** Say where a copy of the backups goes off feynman.
 - [ ] A staging deployment against a self-hosted Instant loaded from a backup of the live app, and the whole cutover rehearsed on it, timed, with a stale tab, a device offline through the freeze, and a device holding unsent writes.
 - [ ] A restore of the nightly Postgres dump into an empty database, with PowerSync and devices holding older local databases.
 - [ ] **(you)** Use staging on the family's real devices for a few days — chores, a countdown run, a message thread, an allowance payout, offline and back.
