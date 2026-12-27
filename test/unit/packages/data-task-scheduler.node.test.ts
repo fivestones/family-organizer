@@ -50,9 +50,10 @@ describe('which tasks show on a day', () => {
         expect(ids(showing(tasks, skipping, on(12)))).toEqual(['b']);
     });
 
-    it('shows the first sitting today even when today is not a chore day, and goes on from the next one', () => {
+    it('shows nothing today when today is not a chore day, but what was done on it, and begins on the next one', () => {
         const tasks = [aTask({ id: 'a', sortOrder: 1 }), dayBreak('break', 2), aTask({ id: 'b', sortOrder: 3 })];
-        expect(ids(showing(tasks, weekly('MO,TH'), on(10)))).toEqual(['a']);
+        expect(showing(tasks, weekly('MO,TH'), on(10))).toEqual([]);
+        expect(ids(showing([doneTask('a', 1, '2026-03-10'), ...tasks.slice(1)], weekly('MO,TH'), on(10)))).toEqual(['a']);
         expect(ids(showing(tasks, weekly('MO,TH'), on(12)))).toEqual(['a']);
         expect(ids(showing(tasks, weekly('MO,TH'), on(16)))).toEqual(['b']);
     });
@@ -109,17 +110,23 @@ describe('which tasks show on a day', () => {
         const chore = weekly('MO,TH');
         expect(isActive(tasks, chore, on(10))).toBe(false);
         expect(ids(showing(tasks, chore, on(12)))).toEqual(['b']);
-        expect(ids(showing(tasks, chore, on(10), null, 1))).toEqual(['b']);
-        expect(isActive(tasks, chore, on(10), null, 1)).toBe(true);
-        expect(isActive(tasks, chore, on(11), null, 1)).toBe(false);
-        expect(ids(showing(tasks, chore, on(12), null, 1))).toEqual(['c']);
+        // The first of all was done today, and the second is brought forward after it.
+        expect(ids(showing(tasks, chore, on(10), null, 2))).toEqual(['b']);
+        expect(isActive(tasks, chore, on(10), null, 2)).toBe(true);
+        expect(isActive(tasks, chore, on(11), null, 2)).toBe(false);
+        expect(ids(showing(tasks, chore, on(12), null, 2))).toEqual(['c']);
+        // With none done, one brought forward is the first alone.
+        const [first, ...others] = threeBlocks();
+        expect(ids(showing([first!, ...others], chore, on(10), null, 1))).toEqual(['a']);
+        expect(ids(showing([doneTask('a', 1, '2026-03-10'), ...others], chore, on(10), null, 1))).toEqual(['a']);
+        expect(ids(showing([first!, ...others], chore, on(12), null, 1))).toEqual(['b']);
     });
 
     it('starts a series early when a sitting is pulled forward before its start day', () => {
         const tasks = [doneTask('a', 1, '2026-03-10'), dayBreak('br1', 2), aTask({ id: 'b', sortOrder: 3 }), dayBreak('br2', 4), aTask({ id: 'c', sortOrder: 5 })];
         expect(ids(showing(tasks, daily, on(12), '2026-03-12'))).toEqual(['b']);
-        expect(ids(showing(tasks, daily, on(10), '2026-03-12', 1))).toEqual(['b']);
-        expect(ids(showing(tasks, daily, on(12), '2026-03-12', 1))).toEqual(['c']);
+        expect(ids(showing(tasks, daily, on(10), '2026-03-12', 2))).toEqual(['b']);
+        expect(ids(showing(tasks, daily, on(12), '2026-03-12', 2))).toEqual(['c']);
     });
 
     it('goes on from what is left when a sitting was done for a day still to come', () => {

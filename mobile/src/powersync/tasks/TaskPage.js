@@ -15,6 +15,7 @@ import { openDiscussion, openSeries, openTaskHistory } from './open';
 import { Button, single, TaskPageMessage, useTaskStyles } from './pieces';
 import { PullForward } from './PullForward';
 import { useTaskSteps } from './steps';
+import { headingsOf } from './tasks-data';
 import { FileChips, UpdateHistory } from './Updates';
 
 // One task on one day: what it asks for, how it is going, and everything said about it. The old page, with its reads
@@ -52,6 +53,8 @@ export function TaskPage() {
   const ownerName = series.familyMemberId ? memberName(family, series.familyMemberId) : null;
   const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), seriesQueue(series, today)) : [];
   const latest = latestUpdate(task);
+  // What is given with a heading is for the tasks under it.
+  const headings = headingsOf(task, tasks).filter(({ notes, attachments }) => notes || attachments.length > 0);
   const facts = [
     ['Current State', taskStatusLabel(task.workflowState)],
     ['For Date', dayName(day, 'short', { today })],
@@ -120,8 +123,15 @@ export function TaskPage() {
             <View style={styles.card}>
               <Text style={styles.eyebrow}>Reference</Text>
               <Text style={styles.title}>Instructions and files</Text>
-              <Text style={styles.body}>{task.notes || 'No saved task notes yet.'}</Text>
+              {task.notes || (headings.length === 0 && task.attachments.length === 0) ? <Text style={styles.body}>{task.notes || 'No saved task notes yet.'}</Text> : null}
               <FileChips files={task.attachments} onOpenFile={setPreviewing} />
+              {headings.map((heading) => (
+                <View key={heading.id} testID={`task-heading-${heading.id}`} style={styles.row}>
+                  <Text style={styles.eyebrow}>{heading.title || 'Untitled'}</Text>
+                  {heading.notes ? <Text style={styles.body}>{heading.notes}</Text> : null}
+                  <FileChips files={heading.attachments} onOpenFile={setPreviewing} />
+                </View>
+              ))}
             </View>
             <View style={styles.card}>
               <Text style={styles.eyebrow}>History</Text>

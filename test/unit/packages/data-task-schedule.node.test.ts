@@ -74,9 +74,11 @@ describe('a series against its chore’s days', () => {
 
     it('says when the next sitting is due on the chore’s own days, and before the series starts', () => {
         const mondaysAndThursdays = { chore: aChore({ startDate: '2026-03-02', rrule: 'FREQ=WEEKLY;BYDAY=MO,TH' }), today: '2026-03-10' };
-        expect(nextSitting(mondaysAndThursdays, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 1 });
-        expect(nextSitting({ ...mondaysAndThursdays, pulledForward: 1 }, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 2 });
-        expect(nextSitting(daily('2026-03-20'), fourSittings())).toEqual({ day: '2026-03-20', place: 0 });
+        // The tenth is a Tuesday, with none of its own: bringing one forward is the first of all.
+        expect(nextSitting(mondaysAndThursdays, fourSittings())).toEqual({ day: '2026-03-12', place: 1 });
+        expect(nextSitting(mondaysAndThursdays, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 2 });
+        expect(nextSitting({ ...mondaysAndThursdays, pulledForward: 2 }, fourSittings({ a: '2026-03-10' }))).toEqual({ day: '2026-03-12', place: 3 });
+        expect(nextSitting(daily('2026-03-20'), fourSittings())).toEqual({ day: '2026-03-20', place: 1 });
     });
 
     it('projects the end from what is left, and brings it closer as sittings are pulled forward and done', () => {

@@ -144,7 +144,7 @@ describe('the Today tab on the phone', () => {
         };
         await open(eli, mondays);
         expect(card('tasks').queryByText('Reading')).toBeNull();
-        await act(async () => void (await device.receive('task_series', [{ id: READING, name: 'Reading', chore_id: DISHES, family_member_id: ELI, pull_forward_count: 1, pulled_forward_on: TODAY, created_at: '2027-03-01T00:00:00.000Z' }])));
+        await act(async () => void (await device.receive('task_series', [{ id: READING, name: 'Reading', chore_id: DISHES, family_member_id: ELI, pull_forward_count: 2, pulled_forward_on: TODAY, created_at: '2027-03-01T00:00:00.000Z' }])));
         expect(await card('tasks').findByText('Page three')).toBeInTheDocument();
     });
 

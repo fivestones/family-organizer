@@ -3,14 +3,14 @@ import { toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import type { Scheduled } from '../chores/versions';
 import { areTodayTasksFinished, nextSitting, type NextSitting } from './schedule';
-import { seriesQueue, sittingsToday, tasksForDate } from './scheduler';
+import { givenToday, hasStarted, seriesQueue, tasksForDate } from './scheduler';
 import type { Task, TaskSeries } from './types';
 
 // Doing a series' next tasks early: when it can be done, by whom, and how the screens that offer it say so.
 
 export interface PullForward {
     /**
-     * - `ready`: nothing is left of today's own tasks, so the next ones can be done today.
+     * - `ready`: nothing is left of today's own tasks, or it has none, so the next ones can be done today.
      * - `pulled`: they were brought forward and nobody has begun them, so they can go back.
      * - `later`: today's own tasks come first.
      */
@@ -34,20 +34,20 @@ export function pullForwardOf(series: TaskSeries, chore: Scheduled, tasks: reado
     if (!series.workAheadAllowed) return null;
     const queue = seriesQueue(series, today);
     const { pulledForward = 0 } = queue;
-    if (pulledForward > 0 && sittingsToday(tasks, today)[pulledForward]?.every((task) => task.workflowState === 'not_started')) {
+    if (pulledForward > 0 && givenToday(tasks, chore, queue).at(-1)?.every((task) => task.workflowState === 'not_started')) {
         const pulled = nextSitting({ chore, ...queue, pulledForward: pulledForward - 1 }, tasks);
         if (pulled?.place === pulledForward) {
             return { kind: 'pulled', next: pulled, title: `${asSentence(tasksFor(pulled.day, today, locale))} are part of today now.`, detail: 'The ones after them have moved up.', action: 'Put them back' };
         }
     }
     const next = nextSitting({ chore, ...queue }, tasks);
-    // At the head of the queue is a series that has not started.
-    if (!next || next.place === 0) return null;
+    if (!next || !hasStarted(queue)) return null;
     const theirs = tasksFor(next.day, today, locale);
-    if (!areTodayTasksFinished(tasksForDate(tasks, chore, toUtcDay(today), queue))) {
+    const showing = tasksForDate(tasks, chore, toUtcDay(today), queue);
+    if (showing.length > 0 && !areTodayTasksFinished(showing)) {
         return { kind: 'later', next, title: '', detail: `Once today’s tasks are done, ${theirs} can be done today too.`, action: null };
     }
-    return { kind: 'ready', next, title: 'That’s everything for today.', detail: `Want to get ahead? ${asSentence(theirs)} can be done now, and the ones after them move up.`, action: `Do ${theirs} today` };
+    return { kind: 'ready', next, title: showing.length > 0 ? 'That’s everything for today.' : 'No tasks today.', detail: `Want to get ahead? ${asSentence(theirs)} can be done now, and the ones after them move up.`, action: `Do ${theirs} today` };
 }
 
 /**

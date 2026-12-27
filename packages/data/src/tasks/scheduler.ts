@@ -6,7 +6,7 @@ import { isActionableTask, isTaskActiveState, isTaskDone, isTaskInActiveQueue, s
 import type { Task, TaskSeries } from './types';
 
 // Which of a series' tasks show on a day. A series is a rolling queue: its tasks move on as they are done, not
-// with the calendar. Today shows the next sitting's tasks; each later day the chore is due shows the sitting after,
+// with the calendar. Today, when the chore is due, shows the next sitting's tasks; each later day the chore is due shows the sitting after,
 // as though everything before it gets done; an earlier day shows what was done on it.
 
 /** A moment as the day it falls on by this device's clock, at UTC midnight. */
@@ -26,7 +26,7 @@ function doneOn(task: Task, day: Day): boolean {
 export interface SeriesQueue {
     today: Day;
     seriesStartDate?: Day | null;
-    /** How many sittings on from today's own have been brought forward to today. */
+    /** How many sittings have been brought forward to today: on from today's own, or from the first of all on a day it has none. */
     pulledForward?: number;
 }
 
@@ -55,20 +55,18 @@ export function sittingsToday(tasks: readonly Task[], today: Day): Task[][] {
         .filter((sitting) => sitting.length > 0);
 }
 
-/** Of today's own sitting and those brought forward, the first not finished, or the last when all are. */
-function showingToday(sittings: readonly Task[][], { today, pulledForward = 0 }: SeriesQueue): Task[] {
-    const given = sittings.slice(0, pulledForward + 1);
-    return given.find((sitting) => isWaiting(sitting, today)) ?? given[given.length - 1] ?? [];
-}
+/** Whether today has a sitting of its own: the chore is due, and the series has begun. */
+export const hasSittingToday = (schedule: Scheduled, { today, seriesStartDate }: SeriesQueue) => (!seriesStartDate || seriesStartDate <= today) && isDue(schedule, today);
 
-/**
- * The sittings that are today's: its own, when the chore is due, and those brought forward. On another day the first can be
- * done early, and is still due on the chore's next day.
- */
-export function givenToday(tasks: readonly Task[], schedule: Scheduled, queue: SeriesQueue): Task[][] {
-    const { today, pulledForward = 0 } = queue;
-    if (pulledForward === 0 && !(hasStarted(queue) && isDue(schedule, today))) return [];
-    return sittingsToday(tasks, today).slice(0, pulledForward + 1);
+/** How many of the sittings today holds are for today: its own, and those brought forward. */
+export const countGiven = (schedule: Scheduled, queue: SeriesQueue) => (queue.pulledForward ?? 0) + Number(hasSittingToday(schedule, queue));
+
+/** The sittings that are for today. On a day the chore is not due the first can be done early, and is still due on its next day. */
+export const givenToday = (tasks: readonly Task[], schedule: Scheduled, queue: SeriesQueue): Task[][] => sittingsToday(tasks, queue.today).slice(0, countGiven(schedule, queue));
+
+/** Of today's sittings the first not finished, or the last when all are. */
+function showingToday(given: readonly Task[][], today: Day): Task[] {
+    return given.find((sitting) => isWaiting(sitting, today)) ?? given[given.length - 1] ?? [];
 }
 
 export interface Sitting {
@@ -107,8 +105,9 @@ export function sittingsAhead(tasks: readonly Task[], schedule: Scheduled, queue
 /** The tasks of a series that show on `viewDate`: an empty list when the series has nothing for that day. */
 export function tasksForDate(tasks: readonly Task[], schedule: Scheduled, viewDate: Date, queue: SeriesQueue): Task[] {
     const day = dayKey(viewDate);
-    if (day === queue.today && hasStarted(queue)) return showingToday(sittingsToday(tasks, day), queue);
-    // Before the queue: what was done on the day.
+    const given = day === queue.today ? givenToday(tasks, schedule, queue) : [];
+    if (given.length > 0) return showingToday(given, day);
+    // Before the queue, and today when it has no tasks of its own: what was done on the day.
     if (day <= queue.today || (queue.seriesStartDate && day < queue.seriesStartDate)) return splitTaskDayBlocks(tasks).flat().filter((task) => doneOn(task, day));
     const last = sittingsAhead(tasks, schedule, queue, day).pop();
     return last?.day === day ? last.tasks : [];

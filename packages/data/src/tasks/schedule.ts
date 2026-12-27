@@ -4,7 +4,7 @@ import { dayKey, occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
 import { isTaskActiveState, isTaskDone, splitTaskDayBlocks } from './progress';
-import { givenToday, hasStarted, isWaiting, seriesQueue, sittingsAhead, sittingsToday, type SeriesQueue } from './scheduler';
+import { countGiven, givenToday, hasSittingToday, isWaiting, seriesQueue, sittingsAhead, sittingsToday, type SeriesQueue } from './scheduler';
 import type { Task, TaskSeries } from './types';
 
 // A series against its chore's calendar: the days its sittings were planned for, the days they now fall on, how far
@@ -89,20 +89,20 @@ export function scheduleDrift(planned: Day | null, live: Day | null, schedule: S
 export interface NextSitting {
     /** The day it is due. */
     day: Day;
-    /** How many sittings on from today's own it is, which is what bringing it forward takes. */
+    /** How many sittings are brought forward to today once this one is, too. */
     place: number;
 }
 
 /** The next sitting to do after today's, and after any already brought forward. */
 export function nextSitting(schedule: SeriesSchedule, tasks: readonly Task[]): NextSitting | null {
-    const { chore, today, pulledForward = 0 } = schedule;
+    const { chore, today } = schedule;
     if (!repeats(chore)) return null;
-    const first = hasStarted(schedule) ? pulledForward + 1 : 0;
+    const given = countGiven(chore, schedule);
     const sittings = sittingsToday(tasks, today);
-    const place = sittings.findIndex((sitting, index) => index >= first && isWaiting(sitting, today));
-    if (place === -1) return null;
-    const due = sittingsAhead(tasks, chore, schedule, horizon(laterOf(today, schedule.seriesStartDate))).find((sitting) => sitting.tasks.some((task) => sittings[place]!.includes(task)));
-    return due ? { day: due.day, place } : null;
+    const next = sittings.findIndex((sitting, index) => index >= given && isWaiting(sitting, today));
+    if (next === -1) return null;
+    const due = sittingsAhead(tasks, chore, schedule, horizon(laterOf(today, schedule.seriesStartDate))).find((sitting) => sitting.tasks.some((task) => sittings[next]!.includes(task)));
+    return due ? { day: due.day, place: next + 1 - Number(hasSittingToday(chore, schedule)) } : null;
 }
 
 export interface SeriesStanding {

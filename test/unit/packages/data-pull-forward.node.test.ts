@@ -43,6 +43,13 @@ describe('doing the next tasks early', () => {
         }
     });
 
+    it('is offered on a day with none, and takes just the first', () => {
+        expect(offer(sittings('not_started', 'not_started'), {}, twiceAWeek)).toMatchObject({ kind: 'ready', next: { day: '2026-03-12', place: 1 }, title: 'No tasks today.', action: 'Do Thursday’s tasks today' });
+        expect(offer(sittings('not_started', 'not_started'), pulled(1), twiceAWeek)).toMatchObject({ kind: 'pulled', title: 'Thursday’s tasks are part of today now.' });
+        expect(offer(sittings('in_progress', 'not_started'), pulled(1), twiceAWeek)).toMatchObject({ kind: 'later' });
+        expect(offer(sittings('done', 'not_started'), pulled(1), twiceAWeek)).toMatchObject({ kind: 'ready', next: { day: '2026-03-12', place: 2 }, title: 'That’s everything for today.' });
+    });
+
     it('is not offered where a parent has not allowed it, with nothing to come, or before a series starts', () => {
         expect(offer(sittings('done', 'not_started'), { workAheadAllowed: false })).toBeNull();
         expect(offer(sittings('done', 'done'))).toBeNull();
@@ -66,9 +73,9 @@ describe('doing the next tasks early', () => {
     });
 
     it('leaves tasks begun early and not finished on the day they were always for, and never late for it', () => {
-        // On Tuesday, Thursday's were brought forward and begun.
+        // On Tuesday, after Monday's were caught up on, Thursday's were brought forward and begun.
         const tasks = [doneTask('task-0', 0, TODAY), dayBreak('break', 1), aTask({ id: 'task-1', sortOrder: 2, workflowState: 'in_progress' }), dayBreak('break-2', 3), aTask({ id: 'task-2', sortOrder: 4 })];
-        const series = aSeries({ id: 'reading', workAheadAllowed: true, startDate: '2026-03-09', ...pulled(1) });
+        const series = aSeries({ id: 'reading', workAheadAllowed: true, startDate: '2026-03-09', ...pulled(2) });
         const showing = (day: string) => (isSeriesActiveForDate(tasks, twiceAWeek!, toUtcDay(day), seriesQueue(series, day)) ? tasksForDate(tasks, twiceAWeek!, toUtcDay(day), seriesQueue(series, day)).map((task) => task.id) : []);
         expect([TODAY, '2026-03-11', '2026-03-12'].map(showing)).toEqual([['task-1'], [], ['task-1']]);
 

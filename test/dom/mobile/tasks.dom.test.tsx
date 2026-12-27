@@ -275,8 +275,32 @@ describe('the Tasks tab on the phone', () => {
     });
 });
 
+/** What was given with the chapter, which is for the pages in it. */
+const giveSheet = async () => void (await device.receive('task_attachments', [{ id: uuid(71), task_id: CHAPTER, name: 'Exercises.pdf', type: 'application/pdf', url: 'files/exercises.pdf', created_at }]));
+
 describe('the page for one series', () => {
     const asked = { seriesId: READING, date: TODAY };
+
+    it('has no tasks on a day its chore is not due, and offers the next ones early', async () => {
+        await open(Series, eli, asked, async () => {
+            await device.receive('chore_versions', [{ id: `${DISHES}.2027-03-01`, chore_id: DISHES, effective_from: '2027-03-01', start_date: '2027-03-01', rrule: 'FREQ=WEEKLY;BYDAY=TH', is_ended: 0, assignee_ids: JSON.stringify([ELI]), rotation_type: 'none', is_joint: 0, is_up_for_grabs: 0, reward_type: 'weight', weight: 1, changed_at: created_at }]);
+        });
+        const active = inSeries('series-active');
+        expect(active.getByText('No active tasks are scheduled right now.')).toBeInTheDocument();
+        expect(active.queryByText('Page one')).toBeNull();
+        await press(active.getByRole('button', { name: 'Do tomorrow’s tasks today' }));
+        expect(await active.findByText('Page one')).toBeInTheDocument();
+        // Those, and no more than those.
+        expect(active.queryByText('Page three')).toBeNull();
+        await press(active.getByRole('button', { name: 'Put them back' }));
+        await waitFor(() => expect(active.queryByText('Page one')).toBeNull());
+    });
+
+    it('has the files given with a heading', async () => {
+        await open(Series, eli, asked, giveSheet);
+        await press(inSeries('series-active').getByRole('button', { name: 'Exercises.pdf' }));
+        expect(screen.getByRole('dialog')).toHaveTextContent('Showing Exercises.pdf');
+    });
 
     it('lists the day’s tasks under their heading, with their links, and the rest by where they are', async () => {
         await open(Series, eli, asked);
@@ -349,6 +373,14 @@ describe('the page for one series', () => {
 });
 
 describe('the page for one task', () => {
+    it('has what was given with the heading it is under', async () => {
+        await open(TaskPage, eli, { taskId: PAGE_TWO, seriesId: READING, date: TODAY }, giveSheet);
+        const heading = inSeries(`task-heading-${CHAPTER}`);
+        expect(heading.getByText('Chapter one')).toBeInTheDocument();
+        await press(heading.getByRole('button', { name: 'Open Exercises.pdf' }));
+        expect(screen.getByRole('dialog')).toHaveTextContent('Showing Exercises.pdf');
+    });
+
     const asked = { taskId: REPORT, seriesId: READING, date: TODAY };
     const save = () => press(button('Save task update'));
     const note = () => screen.getByLabelText('Note') as HTMLInputElement;

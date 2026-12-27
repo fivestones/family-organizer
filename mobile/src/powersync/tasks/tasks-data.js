@@ -77,14 +77,18 @@ export function memberSeries(allSeries, chores, memberId, day, today) {
     .sort((left, right) => STATUS_ORDER[left.status] - STATUS_ORDER[right.status] || shareDone(right) - shareDone(left));
 }
 
+/** The headings a task is under, the outermost first. What they say, and the files with them, are for every task under them. */
+export function headingsOf(task, tasks) {
+  const byId = new Map(tasks.map((each) => [each.id, each]));
+  const headings = [];
+  for (let parent = byId.get(task.parentId); parent && !headings.includes(parent); parent = byId.get(parent.parentId)) headings.unshift(parent);
+  return headings;
+}
+
 /** The tasks showing with every heading above them, in the series' order. A heading says how far along it is. */
 export function tasksWithHeadings(showing, tasks) {
-  const byId = new Map(tasks.map((task) => [task.id, task]));
   const showingIds = new Set(showing.map((task) => task.id));
-  const listed = new Set(showingIds);
-  for (const task of showing) {
-    for (let parent = byId.get(task.parentId); parent && !listed.has(parent.id); parent = byId.get(parent.parentId)) listed.add(parent.id);
-  }
+  const listed = new Set([...showingIds, ...showing.flatMap((task) => headingsOf(task, tasks).map(({ id }) => id))]);
   return tasks
     .filter((task) => listed.has(task.id))
     .sort((left, right) => left.sortOrder - right.sortOrder)

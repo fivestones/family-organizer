@@ -88,12 +88,24 @@ export function Series() {
     ]);
   }
 
+  /** The links in a task's words, and its files, to open. */
+  function linksRow(task) {
+    const links = taskLinks(task);
+    if (links.length === 0) return null;
+    return (
+      <View style={styles.line}>
+        {links.map((link) => <Chip key={link.key} label={link.label} onPress={() => (link.file ? setPreviewing(link.file) : void openLink(link.url))} />)}
+      </View>
+    );
+  }
+
   function headingRow({ task, percent }) {
     return (
       <View key={task.id} style={[styles.row, { marginLeft: task.indentationLevel * 14 }]}>
         <Text style={styles.title}>{task.title}</Text>
         {percent !== null ? <Text style={styles.body}>{percent}% complete</Text> : null}
         {task.notes ? <Text style={styles.body}>{task.notes}</Text> : null}
+        {linksRow(task)}
         <View style={styles.line}>
           <Button label="Open" accessibilityLabel={`Open ${task.title}`} onPress={() => open(task)} />
         </View>
@@ -105,7 +117,6 @@ export function Series() {
     const state = task.workflowState;
     const title = task.title || 'Untitled';
     const line = taskLine(task);
-    const links = taskLinks(task);
     const summary = responseSummary(task);
     const locked = Boolean(why) || busyTaskId === task.id;
     const pill = <Pill label={taskStatusLabel(state)} tone={state === 'in_progress' ? undefined : STATE_TONES[state]} />;
@@ -120,11 +131,7 @@ export function Series() {
           {line && isNarrow ? <Text style={styles.body}>{line}</Text> : null}
         </View>
         {isWide ? <Button label="Select" accessibilityLabel={`Select ${title}`} onPress={() => setSelectedTaskId(task.id)} /> : null}
-        {links.length > 0 ? (
-          <View style={styles.line}>
-            {links.map((link) => <Chip key={link.key} label={link.label} onPress={() => (link.file ? setPreviewing(link.file) : void openLink(link.url))} />)}
-          </View>
-        ) : null}
+        {linksRow(task)}
         {summary ? (
           <View style={styles.tinted}>
             <Text style={styles.tintedLabel}>Latest response</Text>
