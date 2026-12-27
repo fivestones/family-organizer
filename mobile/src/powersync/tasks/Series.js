@@ -26,7 +26,7 @@ import { useFamilyDay } from '../time';
 import { openDiscussion, openLink, openTask, openTaskHistory } from './open';
 import { Button, Chip, EmptyBox, Pill, single, STATE_TONES, TaskPageMessage, useIsNarrow, useTaskStyles } from './pieces';
 import { useTaskSteps } from './steps';
-import { driftTone, hasResponse, responseSummary, seriesOnDay, taskLine, taskLinks, tasksWithHeadings } from './tasks-data';
+import { driftTone, hasResponse, pullLater, responseSummary, seriesOnDay, taskLine, taskLinks, tasksWithHeadings } from './tasks-data';
 
 // One series on one day: what is to be done, what is stuck, waiting for a parent, passed over or done, and moving any of
 // it on. The old page, with its reads and writes on PowerSync.
@@ -65,6 +65,7 @@ export function Series() {
   if (!item) return <TaskPageMessage title="Task Series">The series could not be found. Open it from the Tasks tab and try again.</TaskPageMessage>;
 
   const { series, tasks, drift } = item;
+  const later = pullLater(item, day, today);
   const isParent = currentUser?.role === 'parent';
   const ownerId = series.familyMemberId || single(params.memberId);
   const ownerName = ownerId ? memberName(family, ownerId) : 'Unassigned';
@@ -202,6 +203,7 @@ export function Series() {
           {isParent && item.canPullNow ? <Button label="Pull Forward" kind="primary" disabled={isPulling || frozen} onPress={() => void pullForward()} /> : null}
           {pulledSeriesId ? <Button label="Undo Pull" disabled={isPulling || frozen} onPress={() => void undoPull()} /> : null}
         </View>
+        {isParent && later ? <Text style={styles.body}>{later}</Text> : null}
       </View>
       <View style={styles.card}>
         <Text style={styles.eyebrow}>Latest activity</Text>

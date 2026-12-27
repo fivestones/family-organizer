@@ -17,7 +17,7 @@ import { useFamilyDay, useShownDay } from '../time';
 import { useViewedMember } from '../viewed';
 import { openDiscussion, openSeries, openTask, openTaskHistory } from './open';
 import { Pill, single, useIsNarrow } from './pieces';
-import { driftTone, memberSeries } from './tasks-data';
+import { driftTone, memberSeries, pullLater } from './tasks-data';
 
 // The old Tasks tab, with its reads and writes on PowerSync.
 
@@ -173,6 +173,7 @@ export function Tasks() {
 
   function seriesCard(item) {
     const { series } = item;
+    const later = pullLater(item, day, today);
     const drift = <Pill label={item.drift.label} tone={driftTone(item.drift)} accent={colors.accentTasks} />;
     return (
       <View
@@ -229,6 +230,7 @@ export function Tasks() {
             ? actionButton('Pull Forward', () => void pullForward(item), { testID: `tasks-tab-pull-${series.id}`, primary: true, disabled: isPulling || frozen })
             : null}
         </View>
+        {later && currentUser?.role === 'parent' ? <Text style={styles.cardBody}>{later}</Text> : null}
       </View>
     );
   }

@@ -202,6 +202,19 @@ describe('the Tasks tab on the phone', () => {
         expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/task', params: { taskId: PAGE_TWO, seriesId: READING, date: TODAY, review: '' } });
     });
 
+    it('tells a parent, before the day’s tasks are done, that the next ones can be pulled forward after them', async () => {
+        const later = /^Once today’s tasks are done, you can pull the ones for .+ forward\.$/;
+        await open(Tasks, dana, { memberId: ELI });
+        expect(await screen.findByText(later)).toBeInTheDocument();
+        expect(screen.queryByTestId(`tasks-tab-pull-${READING}`)).toBeNull();
+
+        cleanup();
+        await device.close();
+        await open(Tasks, eli);
+        expect(cards()).toEqual([READING]);
+        expect(screen.queryByText(later)).toBeNull();
+    });
+
     it('lets a parent, and nobody else, pull the next tasks forward once the day’s are done, and undo it', async () => {
         const row = (id: string, title: string, sort_order: number, more = {}) => ({ id, task_series_id: READING, title, sort_order, is_day_break: 0, workflow_state: 'not_started', last_active_state: 'not_started', created_at, ...more });
         const finishToday = async () => {

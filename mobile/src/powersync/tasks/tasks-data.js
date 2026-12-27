@@ -5,6 +5,7 @@ import {
   choreStart,
   countCompletedTaskDayBlocks,
   countTaskDayBlocks,
+  dayName,
   dayToDate,
   hasFeedbackContent,
   isActionableTask,
@@ -49,6 +50,12 @@ export function seriesOnDay({ series, tasks }, chore, day, today) {
     // Today's own tasks come first: only when they are out of the way is there anything to bring forward.
     canPullNow: day === today && Boolean(pullable) && areTodayTasksFinished(scheduled),
   };
+}
+
+/** What a parent is told while the next sitting may be brought forward, but not until today's tasks are done. */
+export function pullLater({ pullable, canPullNow, scheduled }, day, today) {
+  if (!pullable || canPullNow || day !== today || scheduled.length === 0) return null;
+  return `Once today’s tasks are done, you can pull the ones for ${dayName(pullable.day, 'short', { today })} forward.`;
 }
 
 export const driftTone = (drift) => (drift.status === 'behind' ? 'warning' : drift.status === 'ahead' ? 'accent' : 'success');

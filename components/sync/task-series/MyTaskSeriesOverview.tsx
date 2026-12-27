@@ -374,6 +374,12 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                             </div>
                                         )}
 
+                                        {isParent && !item.todayTasksFinished && item.todayTasks.length > 0 && item.pullable && (
+                                            <p className="text-sm text-muted-foreground">
+                                                {`Once today’s tasks are done, you can pull the ones for ${dayName(item.pullable.day, 'full')} forward.`}
+                                            </p>
+                                        )}
+
                                         {/* Pull forward CTA when today has no tasks but series is active */}
                                         {item.todayTasks.length === 0 && item.pullable && item.status === 'active_now' && (
                                             <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-2">
