@@ -41,7 +41,7 @@ export {
     type TextPart,
     type ThreadInWords,
 } from './display';
-export { useOutbox, type Outbox, type OutboxFiles, type OutgoingMessage, type ShownMessage, type UnsentMessage } from './outbox';
+export { useOutbox, type Outbox, type OutboxPlatform, type OutgoingMessage, type ShownMessage, type UnsentMessage } from './outbox';
 export { useThreadPresence, type ThreadPeer, type ThreadPresence } from './presence';
 export type {
     Message,

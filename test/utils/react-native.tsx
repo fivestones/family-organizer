@@ -134,7 +134,16 @@ export const Keyboard = {
 /** The keyboard comes up with its top edge at `screenY`, or goes. */
 export const moveKeyboard = (screenY: number | null) =>
     screenY === null ? keyboardHeard.get('keyboardWillHide')?.({}) : keyboardHeard.get('keyboardWillChangeFrame')?.({ endCoordinates: { screenY, height: screen.height - screenY } });
-export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
+const heardOfApp = new Set<(state: string) => void>();
+export const AppState = {
+    currentState: 'active',
+    addEventListener: (_event: string, hear: (state: string) => void) => {
+        heardOfApp.add(hear);
+        return { remove: () => void heardOfApp.delete(hear) };
+    },
+    /** A test puts the app away, or back in front. */
+    change: (state: string) => heardOfApp.forEach((hear) => hear(state)),
+};
 export const Clipboard = { setString: vi.fn() };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */

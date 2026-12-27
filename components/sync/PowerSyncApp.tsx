@@ -26,6 +26,7 @@ import DashboardRouteViewPill from '@/components/dashboard/DashboardRouteViewPil
 import CalendarHeaderControls from './calendar/CalendarHeaderControls';
 import DashboardEditButton from './freeform-dashboard/DashboardEditButton';
 import { MessageNotificationBridge } from './messages/MessageNotificationBridge';
+import { OutboxProvider } from './messages/outbox';
 import { CheckingOffProvider } from './auth/CheckingOff';
 import { FirstParentSetup } from './auth/FirstParentSetup';
 import { useIdle } from './auth/useIdle';
@@ -289,11 +290,13 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
     return (
         <SessionProvider manager={manager} snapshot={snapshot}>
             <CheckingOffProvider>
-                <DeclinedProvider>
-                    {principal.familyMemberId ? app : (
-                        <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
-                    )}
-                </DeclinedProvider>
+                <OutboxProvider>
+                    <DeclinedProvider>
+                        {principal.familyMemberId ? app : (
+                            <FirstParentSetup hasParent={members.some((member) => member.role === 'parent')}>{app}</FirstParentSetup>
+                        )}
+                    </DeclinedProvider>
+                </OutboxProvider>
             </CheckingOffProvider>
         </SessionProvider>
     );

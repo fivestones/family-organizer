@@ -20,6 +20,12 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Left for David.** [Phase 8](#phase-8--rehearsal-and-cutover) was planned with InstantDB taking part: the readiness build deployed on it weeks ahead, and a rehearsal against a self-hosted copy. Both wait for his word.
 
+- **2026-12-27 — Phase 7, a message with no connection goes by itself.** David asked for it: written in airplane mode, a message said "Not sent", to be tried again or thrown away, and on the web it was gone once the page was closed.
+
+  [It now waits](../packages/data/src/messages/outbox.ts): "Not sent yet. It sends when you're back online", with Delete beside it. It goes when the connection is back, when the app comes to the front, and otherwise now and then, up to a minute apart. Those of one conversation go in the order they were written, whichever page is open. The same holds while the server is restarting or not taking changes. "Not sent" and Try again are left for what the server refuses, with its reason.
+
+  **It is kept on the device with its files**, in the browser's IndexedDB and beside the app's own files on the phone, by whoever wrote it. It is sent only as them: someone else who logs in on the same device does not send it, and it goes when its writer is back. It carries the same nonce however often it is tried, so it arrives once.
+
 - **2026-12-27 — Phase 7, a login shows what the last one left.** From David trying the faster logins on staging: did a person's data have to be emptied from the browser at every logout?
 
   **It no longer is.** What is kept, until when, and what that means for someone with the browser's own tools is in [One database per person](#one-database-per-person). [The session manager](../packages/data/src/session/manager.ts) is the phone's and the web's, so both keep it.

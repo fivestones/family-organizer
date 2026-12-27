@@ -73,7 +73,7 @@ export function BubbleFace({ message, isFirst, isLast, thread, people, isGroup, 
   const time = `${message.editedAt && !isGone ? 'Edited · ' : ''}${messageTime(message.createdAt, now)}`;
   const hasTime = isLast || Boolean(message.sending) || Boolean(message.editedAt && !isGone);
   const status = !isOwn || message.sending === 'failed' ? null
-    : message.sending ? { icon: 'time-outline', label: 'Sending' }
+    : message.sending ? { icon: 'time-outline', label: message.sending === 'later' ? 'Not sent yet' : 'Sending' }
     : read.length > 0 ? { icon: 'checkmark-done', label: thread.threadType === 'direct' ? 'Read' : `Read by ${read.map(people.called).join(', ')}` }
     : { icon: 'checkmark', label: 'Sent' };
   const ink = isOwn && !isGone ? c.onOwn : c.ink;
@@ -249,7 +249,15 @@ export const Bubble = memo(function Bubble(props) {
                 <Text style={[styles.failedText, styles.link]}>Try again</Text>
               </Pressable>
               <Pressable accessibilityRole="button" hitSlop={10} onPress={() => actions.discard(message)}>
-                <Text style={[styles.failedText, styles.link]}>Discard</Text>
+                <Text style={[styles.failedText, styles.link]}>Delete</Text>
+              </Pressable>
+            </View>
+          ) : message.sending === 'later' ? (
+            <View style={[styles.under, { justifyContent: 'flex-end' }]}>
+              <Ionicons name="cloud-offline-outline" size={15} color={c.soft} />
+              <Text style={[styles.underText, { flexShrink: 1 }]}>Not sent yet. It sends when you’re back online.</Text>
+              <Pressable accessibilityRole="button" hitSlop={10} onPress={() => actions.discard(message)}>
+                <Text style={[styles.underText, styles.link, { color: c.ink }]}>Delete</Text>
               </Pressable>
             </View>
           ) : null}

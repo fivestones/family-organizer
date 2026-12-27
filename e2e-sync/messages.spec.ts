@@ -21,6 +21,9 @@ async function openAs(page: Page, name: string, pin?: string, { path = '/message
     await expect(page.getByRole('heading', { name: opens, level: 2 })).toBeVisible({ timeout: 45_000 });
 }
 
+/** One dot. */
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
 const field = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const said = (page: Page, text: string) => page.getByTestId('message').filter({ hasText: text });
 /** Presses something of a message that is beside it while it is pointed at. */
@@ -118,18 +121,45 @@ test('a message is changed, answered, given a reaction and deleted', async ({ pa
     await expect(said(page, 'And after that')).toHaveCount(0);
 });
 
-test('what could not be sent stays in the conversation, to be sent once there is a connection', async ({ context, page }) => {
+test('what is written with no connection goes by itself once there is one', async ({ context, page }) => {
     await openAs(page, 'Eli');
     await expectSynced(page);
     await context.setOffline(true);
-    await field(page).fill('Nearly there');
+    for (const words of ['Nearly there', 'And I have the rope']) {
+        await field(page).fill(words);
+        await field(page).press('Enter');
+        await expect(said(page, words)).toContainText('Not sent yet. It sends when you’re back online.');
+    }
+    await field(page).fill('Never mind');
     await field(page).press('Enter');
-    await expect(said(page, 'Nearly there')).toContainText('Not sent');
+    await said(page, 'Never mind').getByRole('button', { name: 'Delete' }).click();
+    await expect(said(page, 'Never mind')).toHaveCount(0);
+
     await context.setOffline(false);
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(said(page, 'Nearly there').getByLabel('Sent')).toBeVisible();
-    await expect(said(page, 'Nearly there')).toHaveCount(1);
-    expect(await query(`SELECT body FROM messages`)).toEqual([{ body: 'Nearly there' }]);
+    for (const words of ['Nearly there', 'And I have the rope']) {
+        await expect(said(page, words).getByLabel('Sent', { exact: true })).toBeVisible();
+        await expect(said(page, words)).toHaveCount(1);
+    }
+    expect(await query(`SELECT body FROM messages ORDER BY created_at`)).toEqual([{ body: 'Nearly there' }, { body: 'And I have the rope' }]);
+});
+
+test('a message still on its way when the page is closed is sent when it is opened again, with its photo', async ({ context, page }) => {
+    await openAs(page, 'Eli');
+    await expectSynced(page);
+    await context.route('**/api/messages/messages', (route) => route.abort());
+    await page.locator('input[type="file"]').setInputFiles({ name: 'rope.png', mimeType: 'image/png', buffer: PICTURE });
+    await field(page).fill('Found it');
+    await field(page).press('Enter');
+    await expect(said(page, 'Found it')).toContainText('Not sent yet');
+    await page.close();
+
+    const again = await context.newPage();
+    // Any page of the app will do: it goes from wherever its writer is.
+    await again.goto('/chores');
+    await expect(again.getByRole('button', { name: /Eli/ }).first()).toBeVisible();
+    expect(await query(`SELECT body FROM messages`)).toEqual([]);
+    await context.unroute('**/api/messages/messages');
+    await expect.poll(() => query(`SELECT messages.body, message_attachments.name FROM messages JOIN message_attachments ON message_id = messages.id`), { timeout: 30_000 }).toEqual([{ body: 'Found it', name: 'rope.png' }]);
 });
 
 test('one button starts a conversation with one person or a group, whose people are named once', async ({ page }) => {

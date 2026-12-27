@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useState, type MouseEvent, type ReactNode } from 'react';
-import { AlertCircle, Check, CheckCheck, ClipboardCheck, Clock, Copy, Info, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, ClipboardCheck, Clock, CloudOff, Copy, Info, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
 import { getAttachmentKind } from '@family-organizer/shared-core';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -119,8 +119,8 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
 
     const time = messageTime(message.createdAt, now);
     const hasMeta = isLast || Boolean(message.sending) || (Boolean(message.editedAt) && !isDeleted);
-    const status = !isOwn ? null : message.sending === 'waiting' ? (
-        <Clock className="h-3 w-3" aria-label="Sending" />
+    const status = !isOwn ? null : message.sending === 'waiting' || message.sending === 'later' ? (
+        <Clock className="h-3 w-3" aria-label={message.sending === 'waiting' ? 'Sending' : 'Not sent yet'} />
     ) : message.sending === 'failed' ? null : read.length > 0 ? (
         <CheckCheck className="h-3.5 w-3.5" aria-label={thread.threadType === 'direct' ? 'Read' : `Read by ${read.map(people.called).join(', ')}`} />
     ) : (
@@ -235,7 +235,15 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                             Try again
                         </button>
                         <button type="button" onClick={() => actions.discard(message)} className="font-semibold underline underline-offset-2">
-                            Discard
+                            Delete
+                        </button>
+                    </div>
+                ) : message.sending === 'later' ? (
+                    <div className="mt-1 flex items-center justify-end gap-2 text-xs text-[#5E5E5E]">
+                        <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        Not sent yet. It sends when you’re back online.
+                        <button type="button" onClick={() => actions.discard(message)} className="font-semibold text-[#1B1B1B] underline underline-offset-2">
+                            Delete
                         </button>
                     </div>
                 ) : null}

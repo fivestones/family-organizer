@@ -111,7 +111,7 @@ function Inbox({ member, isInFront }) {
   const { isOnline } = useNetworkStatus();
   const { width } = useWindowDimensions();
   const people = usePeople();
-  const outbox = useOutbox(member.id);
+  const outbox = useOutbox();
   const now = useServerNow(isOnline);
   const keyboard = useKeyboardRoom();
   const isParent = member.role === 'parent';

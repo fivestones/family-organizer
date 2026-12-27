@@ -16,6 +16,7 @@ import { CheckingOffProvider } from './CheckingOff';
 import { Guard, outliveErrors } from './Guard';
 import { Loading } from './Loading';
 import { MessageNotices } from './messages/MessageNotices';
+import { OutboxProvider } from './messages/outbox';
 import { NepaliDatesNotice } from './NepaliDates';
 import { nativePlatform } from './platform';
 import { SessionProvider, useSession } from './session';
@@ -169,9 +170,11 @@ function SignedIn({ manager, frozen, names, children }) {
         <Names into={names} />
         <MessageNotices />
         <NepaliDatesNotice>
-          <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
-            <CheckingOffProvider>{children}</CheckingOffProvider>
-          </StayPut>
+          <OutboxProvider>
+            <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
+              <CheckingOffProvider>{children}</CheckingOffProvider>
+            </StayPut>
+          </OutboxProvider>
         </NepaliDatesNotice>
       </SessionProvider>
     </View>

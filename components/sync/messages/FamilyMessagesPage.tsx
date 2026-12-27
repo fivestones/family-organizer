@@ -96,7 +96,7 @@ function Messages({ me }: { me: FamilyMember }) {
     const linked = useSearchParams()!.get('threadId');
     const { toast } = useToast();
     const people = usePeople(me.id);
-    const outbox = useOutbox(me.id);
+    const outbox = useOutbox();
     const now = useServerNow();
     const isWide = useIsWide();
     const isParent = me.role === 'parent';

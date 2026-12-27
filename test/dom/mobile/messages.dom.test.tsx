@@ -7,17 +7,20 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
-import { Alert, Clipboard, screen as glass, scrollTo } from '@/test/utils/react-native';
+import { Alert, AppState, Clipboard, screen as glass, scrollTo } from '@/test/utils/react-native';
 import { Messages } from '../../../mobile/src/powersync/messages/Messages';
+import { OutboxProvider } from '../../../mobile/src/powersync/messages/outbox';
 
 // The phone's Messages tab, over a real local database. What only the server does is answered for by a stand-in that
 // writes down what it was asked. React Native is stood in for, so this is what the screen says and does, not how it looks.
 
-const { router, params, files, network, front, sound } = vi.hoisted(() => ({
+const { router, params, files, network, folders, front, sound } = vi.hoisted(() => ({
     router: { setParams: vi.fn() },
     params: { current: {} as Record<string, unknown> },
     files: { pick: vi.fn(), send: vi.fn() },
     network: { isOnline: true, isOffline: false },
+    /** Where the phone keeps files, by their addresses. */
+    folders: new Set<string>(),
     /** Whether the tab is the one being looked at. */
     front: { is: true, listeners: new Set<() => void>() },
     sound: { play: vi.fn(), pause: vi.fn(), status: { playing: false, currentTime: 0, duration: 0, isLoaded: false, didJustFinish: false } },
@@ -68,8 +71,32 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
         getItem: async (key: string) => localStorage.getItem(key),
         setItem: async (key: string, value: string) => localStorage.setItem(key, value),
         removeItem: async (key: string) => localStorage.removeItem(key),
+        getAllKeys: async () => Object.keys(localStorage),
+        multiGet: async (keys: string[]) => keys.map((key) => [key, localStorage.getItem(key)]),
     },
 }));
+vi.mock('expo-file-system', () => {
+    const address = (parts: Array<string | { uri: string }>) => parts.map((part) => (typeof part === 'string' ? part : part.uri)).join('/');
+    class Kept {
+        uri: string;
+        constructor(...parts: Array<string | { uri: string }>) {
+            this.uri = address(parts);
+        }
+        get exists() {
+            return folders.has(this.uri);
+        }
+        create() {
+            folders.add(this.uri);
+        }
+        copy(to: Kept) {
+            folders.add(to.uri);
+        }
+        delete() {
+            for (const each of Array.from(folders)) if (each.startsWith(this.uri)) folders.delete(each);
+        }
+    }
+    return { File: Kept, Directory: Kept, Paths: { document: { uri: 'file:///documents' } } };
+});
 vi.mock('../../../mobile/src/lib/attachments', () => ({
     pickAttachmentDocuments: files.pick, pickLibraryMedia: files.pick, captureCameraImage: files.pick, captureCameraVideo: files.pick, uploadPendingAttachments: files.send,
 }));
@@ -135,7 +162,7 @@ async function open(principal: Principal, wanted: Record<string, unknown> = {}, 
     ].filter(({ thread_id }) => threads.some(({ row }) => row.id === thread_id)));
     await prepare?.();
     const manager = phoneSession(device, principal);
-    render(<Phone manager={manager} frozen={frozen}><Messages /></Phone>);
+    render(<Phone manager={manager} frozen={frozen}><OutboxProvider><Messages /></OutboxProvider></Phone>);
     await screen.findAllByText(/./);
     await waitFor(() => expect(screen.queryByText(/^(Loading|Opening)/)).toBeNull());
     return manager;
@@ -543,49 +570,58 @@ describe('writing a message', () => {
         expect(screen.getAllByText('Found it')).toHaveLength(1);
     });
 
-    it('keeps in the conversation what could not be sent, even while the app is closed, and sends it again as the same message', async () => {
+    it('keeps one written with no connection, even while the app is closed, and sends it by itself as the same message', async () => {
         files.pick.mockResolvedValue([rope]);
-        answers['/messages/messages'] = () => { throw new Error('The line went dead.'); };
+        const waits = 'Not sent yet. It sends when you’re back online.';
+        const lose = () => { throw new Error('The line went dead.'); };
+        answers['/messages/messages'] = lose;
         await open(eli);
         await openThread(FAMILY);
         await press(button('Add photos and files'));
         await press(button('File'));
         await write('Message', 'On my way');
         await press(button('Send message'));
-        expect(await screen.findByText('Not sent')).toBeInTheDocument();
-        expect(Alert.alert).toHaveBeenCalledWith('Message not sent', expect.stringContaining('This needs a connection.'));
-        await press(button('Try again'));
-        await waitFor(() => expect(requests('/messages')).toHaveLength(2));
-        // Its files had gone up the first time.
-        expect(files.send).toHaveBeenCalledOnce();
-        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        expect(await screen.findByText(waits)).toBeInTheDocument();
+        // There is nothing for its writer to do.
+        expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+        expect(Alert.alert).not.toHaveBeenCalled();
         const [first] = requests('/messages');
 
         cleanup();
         await device.close();
         await open(eli);
         await openThread(FAMILY);
-        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        expect(await screen.findByText(waits)).toBeInTheDocument();
+        await waitFor(() => expect(requests('/messages')).toHaveLength(2));
+        // The photo is sent from the phone's own copy: where it was picked from has been emptied.
+        expect(files.send.mock.calls.at(-1)![0]).toEqual([expect.objectContaining({ name: 'rope.png', uri: expect.stringMatching(/^file:\/\/\/documents\/unsent-messages\/.*\.png$/) })]);
         answers = {};
-        await press(button('Try again'));
+        await act(async () => AppState.change('active'));
         await waitFor(() => expect(requests('/messages')).toHaveLength(3));
         const third = requests('/messages')[2];
         expect(third).toEqual({ ...first, attachments: third.attachments });
         await waitFor(() => expect(localStorage).toHaveLength(0));
+        expect(folders.size).toBe(0);
+        expect(screen.queryByText(waits)).toBeNull();
         // The same words said again later are another message.
         await write('Message', 'On my way');
         await press(button('Send message'));
         expect(requests('/messages')[3].clientNonce).not.toBe(first.clientNonce);
     });
 
-    it('lets go of what could not be sent when told to', async () => {
+    it('says why the server would not take one, to be tried again or deleted', async () => {
         answers['/messages/messages'] = () => ({ status: 403, body: { error: 'You are not in it.' } });
         await open(eli);
         await openThread(FAMILY);
         await write('Message', 'Hello?');
         await press(button('Send message'));
-        await press(await screen.findByRole('button', { name: 'Discard' }));
+        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        expect(Alert.alert).toHaveBeenCalledWith('Message not sent', expect.stringContaining('You are not in it.'));
+        await press(button('Try again'));
+        await waitFor(() => expect(requests('/messages')).toHaveLength(2));
+        await press(await screen.findByRole('button', { name: 'Delete' }));
         expect(screen.queryByText('Hello?')).toBeNull();
+        await waitFor(() => expect(localStorage).toHaveLength(0));
     });
 
     it('keeps a half-written one for its writer, in its conversation', async () => {
