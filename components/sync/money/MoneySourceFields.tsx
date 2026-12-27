@@ -3,20 +3,10 @@
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { spendable, startingCurrency, unitPrecision, type Envelope, type UnitDefinition } from '@/lib/data';
+import { spendable, unitPrecision, type Envelope, type UnitDefinition } from '@/lib/data';
 import { heldIn } from '@/lib/money';
+import { currencyAsked, type MoneyAsked } from '@/lib/money-asked';
 import { formatBalances } from '@/lib/money-format';
-
-/** What the person has said of the money to move. The currency is `null` until they choose one themselves. */
-export interface MoneyAsked {
-    currency: string | null;
-    amount: string;
-}
-
-export const NOTHING_ASKED: MoneyAsked = { currency: null, amount: '' };
-
-/** The currency that will be moved: the one chosen, or else the one the envelope starts on. */
-export const currencyAsked = (asked: MoneyAsked, from: Envelope | null | undefined, main: string): string | null => asked.currency ?? (from ? startingCurrency(from.balances, main) : null);
 
 interface MoneySourceFieldsProps {
     idPrefix: string;

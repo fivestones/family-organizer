@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExchangeRate, UnitDefinition } from '@family-organizer/data';
 import { claimRateRefresh, combineBalances, currencyLabel, formatReward, goalProgress, heldIn } from '@/lib/money';
-import { WAITING, whyNotAmount, whyNotMove } from '@/components/sync/money/why-not';
+import { WAITING, whyNotAmount, whyNotMove } from '@/lib/money-asked';
 
 const unit = (code: string, more: Partial<UnitDefinition> = {}): UnitDefinition => ({ id: code, code, name: code, symbol: '', isMonetary: true, symbolPlacement: null, symbolSpacing: null, decimalPlaces: null, ...more });
 const STARS = unit('STARS', { name: 'Stars', symbol: '⭐', isMonetary: false });

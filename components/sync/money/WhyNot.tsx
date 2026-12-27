@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { WAITING } from './why-not';
+import { WAITING } from '@/lib/money-asked';
 
 /** The line under a disabled button that moves money, saying what it is waiting for. Point the button's `aria-describedby` at its id. */
 export function WhyNot({ id, reason, className }: { id: string; reason: string | null; className?: string }) {

@@ -8,9 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { mainFirst, type Envelope, type UnitDefinition } from '@/lib/data';
+import { currencyAsked, NOTHING_ASKED, whyNotMove } from '@/lib/money-asked';
 import { formatBalances } from '@/lib/money-format';
-import { currencyAsked, MoneySourceFields, NOTHING_ASKED } from './MoneySourceFields';
-import { whyNotMove } from './why-not';
+import { MoneySourceFields } from './MoneySourceFields';
 import { WhyNot } from './WhyNot';
 
 interface WithdrawFormProps {

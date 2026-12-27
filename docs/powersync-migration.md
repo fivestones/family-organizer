@@ -11,6 +11,18 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, the phone's Finance.** [The tab](../mobile/src/powersync/finance/Finance.js) is the old one on the data layer: what the family or one person holds, the five actions, what each is paid and when, the envelopes, and the transactions. It is reached from the tab bar and from Today's balances, as before.
+
+  **What is put right.** The old tab asked for a currency by its letters every time: now it asks only where an envelope holds more than one, and a deposit picks from the family's, or any other by its code. It began a transfer on the first envelope that was not the one it came from, which could be someone else's: now nothing is chosen unless there is only one. It would not delete an envelope with money in it: now it asks where the money goes, and which is the default after. A transfer between two envelopes in sight was listed twice, once each way: now once, as neither a gain nor a loss. After a change it showed the old balance until the new one came: now it says it is waiting for it.
+
+  **What cannot be done yet, and why, is said by the button**, which is at the top of the sheet where the keyboard does not cover it. The rules are [the web's](../lib/money-asked.ts), moved to where both apps read them.
+
+  **What the old tab only promised** on a card at its foot is there: older transactions, one currency at a time, and all the money as one figure, by the last exchange rates. An envelope can be changed on the phone too, by tapping it: its name, its goal, and whether it is the default.
+
+  **Two differences from the web are the old tab's own.** A child cannot withdraw their own money on the phone, and can on the web and by the server's rules. And money for someone else goes into whichever of their envelopes is chosen, where the web always uses their default.
+
+  Tested over a local database with React Native stood in for: [20 cases](../test/dom/mobile/finance.dom.test.tsx). Not seen on a device yet.
+
 - **2026-12-27 — Phase 7, Messages like Signal, on the web and the phone.** David asked for both to look like Signal, and nearly exactly so. Both screens are written again, over the same reads and writes, so they are no longer copies of the old ones.
 
   **What there is to see is the conversation.** A message is a bubble. Its writer's face and name are on the first and last of a run, and its time is on the last. Everything that can be done with it is out of the way until asked for: on the phone by holding it, or by pulling it to the right to answer it, and on the web beside it under the mouse, or by a tap on a touch screen. The list shows what was said last, by whom and when, and how many messages are unread. On an iPad and a wide window the list is beside the conversation.

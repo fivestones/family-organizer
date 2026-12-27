@@ -34,7 +34,7 @@ import {
 import { describeBaseSplit } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
 import { useFamilyDay } from '../useFamilyDay';
-import { whyNotAmount } from './why-not';
+import { whyNotAmount } from '@/lib/money-asked';
 import { WhyNot } from './WhyNot';
 
 const field = 'grid gap-1.5 text-sm font-medium';
