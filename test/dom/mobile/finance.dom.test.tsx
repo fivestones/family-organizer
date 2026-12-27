@@ -418,8 +418,8 @@ describe('a withdrawal that a kid makes', () => {
     it('is shown to them as waiting, and can be taken back', async () => {
         let id = '';
         await open(eli, { memberId: ELI, prepare: async () => void (id = await waiting()) });
-        expect(screen.getByTestId(`finance-entry-${id}`)).toHaveTextContent('Waiting for a parent to agree');
         const card = await screen.findByTestId(`withdrawal-${id}`);
+        await waitFor(() => expect(screen.getByTestId(`finance-entry-${id}`)).toHaveTextContent('Waiting for a parent to agree'));
         expect(card).toHaveTextContent('A kite$5.00From Spend');
         expect(within(card).queryByText('Agree')).toBeNull();
         await press(within(card).getByLabelText('Take back: $5.00 for Eli'));
