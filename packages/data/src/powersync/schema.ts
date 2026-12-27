@@ -350,3 +350,17 @@ export type ClientDatabase = (typeof AppSchema)['types'];
 
 /** The table that names transactions. It is never sent as a write of its own. */
 export const TRANSACTION_TABLE = 'local_transactions';
+
+/**
+ * When a device that has nothing yet is given a table: 1 is what every page needs and what someone's messages are, 3 is
+ * what has happened, and everything else is 2. It is the `priority` of the table's stream in powersync/sync-config.yaml.
+ */
+export type Arrival = 1 | 2 | 3;
+const FIRST: ReadonlySet<string> = new Set<keyof ClientDatabase>([
+    'settings', 'unit_definitions', 'family_members', 'nepali_years',
+    'message_threads', 'message_thread_members', 'messages', 'message_attachments', 'message_reactions', 'message_acknowledgements',
+]);
+const LAST: ReadonlySet<string> = new Set<keyof ClientDatabase>(['history_events', 'history_event_members', 'history_event_attachments']);
+
+/** When the last of some tables is here. */
+export const arrivalOf = (tables: readonly string[]): Arrival => (tables.some((table) => LAST.has(table)) ? 3 : tables.every((table) => FIRST.has(table)) ? 1 : 2);

@@ -257,7 +257,7 @@ describe('something that needs a login', () => {
         await waitFor(() => expect(manager.signIn.mock.calls).toEqual([[{ familyMemberId: PATRICK, pin: null, remember: true }]]));
     });
 
-    it('goes on with nothing after a wrong PIN', async () => {
+    it('goes on with nothing after a wrong PIN, and asks for it again', async () => {
         const then = vi.fn();
         const { manager, SignedIn } = openSharedSession(await openAs(SHARED));
         manager.signIn.mockRejectedValueOnce(new Error('No'));
@@ -268,7 +268,8 @@ describe('something that needs a login', () => {
         fireEvent.change(await screen.findByTestId('pin-input'), { target: { value: '0000' } });
         fireEvent.click(screen.getByTestId('pin-submit'));
         await waitFor(() => expect(manager.signIn).toHaveBeenCalledOnce());
-        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(() => expect((screen.getByTestId('pin-input') as HTMLInputElement).value).toBe(''));
+        expect(screen.getByRole('dialog', { name: /^Naomi, log in/ })).toBeInTheDocument();
         expect(then).not.toHaveBeenCalled();
     });
 

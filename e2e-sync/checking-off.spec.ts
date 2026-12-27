@@ -234,9 +234,9 @@ test('anything else asks for a login, and a half-written message waits for whoev
     await loggedIn(page, 'Fay');
     await expect(page.getByRole('heading', { name: 'Chores Board', level: 2 })).toBeVisible({ timeout: 45_000 });
     // She writes in the family's thread, which is the one the page opens for anybody.
-    await page.getByRole('button', { name: /Everyone in the household/ }).click();
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: /^Family/ }).click();
     await expect(page.getByRole('heading', { name: 'Family', level: 2 })).toBeVisible({ timeout: 45_000 });
-    const composer = page.getByPlaceholder('Write a message...');
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     await composer.fill('Can I swap with Eli on');
     await signOut(page);
 

@@ -100,4 +100,16 @@ describe('the gate', () => {
             delete process.env.DATA_BACKEND;
         }
     });
+
+    it('has no browser keep a page of the app on PowerSync that was left, which would go on holding the local database', async () => {
+        const kept = async (path: string) => (await proxy(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: VALID_COOKIE } }))).headers.get('cache-control');
+
+        expect([await kept('/sync/messages'), await kept('/messages')]).toEqual(['no-store', null]);
+        process.env.DATA_BACKEND = 'powersync';
+        try {
+            expect([await kept('/'), await kept('/messages'), await kept('/@powersync/worker.js')]).toEqual(['no-store', 'no-store', null]);
+        } finally {
+            delete process.env.DATA_BACKEND;
+        }
+    });
 });

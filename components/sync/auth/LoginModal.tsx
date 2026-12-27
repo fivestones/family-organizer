@@ -65,6 +65,12 @@ export function LoginModal({ isOpen, onClose, who = null, why, onLoggedIn }: Log
         setRememberMe(askedId !== null && askedId === rememberedId);
     }, [isOpen, askedId, rememberedId]);
 
+    // Whoever is picked most likely logs in, so what a browser needs time for is done while they type.
+    const pickedRole = familyMembers.find((member) => member.id === selectedMemberId)?.role;
+    useEffect(() => {
+        if (isOpen && selectedMemberId && pickedRole) manager.prepare({ type: pickedRole === 'parent' ? 'parent' : 'kid', familyMemberId: selectedMemberId });
+    }, [isOpen, manager, pickedRole, selectedMemberId]);
+
     const selectedMemberData = useMemo(
         () => familyMembers.find((member) => member.id === selectedMemberId) || null,
         [familyMembers, selectedMemberId]
@@ -99,8 +105,9 @@ export function LoginModal({ isOpen, onClose, who = null, why, onLoggedIn }: Log
                 return;
             }
 
-            onClose();
+            // The dialog stays until they are in, or until they have the PIN right.
             await manager.signIn({ familyMemberId: member.id, pin: pin || null, remember: rememberMe });
+            onClose();
 
             toast({ title: `Welcome back, ${member.name}!` });
             await onLoggedIn?.();
@@ -187,7 +194,7 @@ export function LoginModal({ isOpen, onClose, who = null, why, onLoggedIn }: Log
                                                 placeholder="Enter PIN"
                                                 value={pin}
                                                 onChange={(event) => setPin(event.target.value)}
-                                                disabled={isVerifying}
+                                                readOnly={isVerifying}
                                                 className="max-w-[220px] text-center text-lg tracking-[0.4em]"
                                             />
                                         </div>

@@ -224,6 +224,21 @@ test('a conversation opens at its newest message, with its photos and recordings
     await expect(newest).toBeInViewport();
 });
 
+test('opening the page again waits for no answer from the server: what is on the device is there', async ({ browserName, context, page }) => {
+    test.skip(browserName === 'webkit', 'Playwright cannot hold a request back from WebKit once a service worker is there.');
+    await openAs(page, 'Eli');
+    await field(page).fill('Kept here');
+    await field(page).press('Enter');
+    await expect(said(page, 'Kept here').getByLabel('Sent')).toBeVisible();
+
+    // Asked, and never answering, which is harder on an app than a server that cannot be reached.
+    let asked = 0;
+    await context.route('**/api/**', () => void (asked += 1));
+    await page.reload();
+    await expect(said(page, 'Kept here')).toHaveCount(1, { timeout: 10_000 });
+    expect(asked).toBeGreaterThan(0);
+});
+
 test('on a phone the list and a conversation take the page in turn', async ({ page }) => {
     await openAs(page, 'Eli');
     await page.setViewportSize({ width: 390, height: 780 });

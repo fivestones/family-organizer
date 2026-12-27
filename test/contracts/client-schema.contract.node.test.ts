@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { POLICY } from '@family-organizer/data/policy';
-import { AppSchema, TRANSACTION_TABLE } from '@family-organizer/data/powersync/schema';
+import { AppSchema, arrivalOf, TRANSACTION_TABLE } from '@family-organizer/data/powersync/schema';
 
 // The device's schema is written by hand, and what a device is sent is decided in powersync/sync-config.yaml.
 // A column in one and not the other is a value that never arrives, or one that arrives and is thrown away.
@@ -31,6 +31,17 @@ describe('the device schema', () => {
 
     it.each(Array.from(sent.keys()))('holds exactly the columns sent for %s', (table) => {
         expect(deviceTables.get(table)!.columns.map((column) => column.name).sort()).toEqual(Array.from(sent.get(table)!).sort());
+    });
+
+    it('knows when each table arrives, which is what its stream says', () => {
+        const wrong = Object.entries<{ priority?: number; query?: string; queries?: string[] }>(config.streams).flatMap(([stream, { priority, query, queries: several }]) =>
+            [...(several ?? []), ...(query ? [query] : [])].flatMap((text) => {
+                const table = /\bFROM\s+([a-z_]+)/i.exec(text)![1];
+                return arrivalOf([table]) === priority ? [] : [`${stream}.${table}: ${priority}, not ${arrivalOf([table])}`];
+            })
+        );
+        expect(wrong).toEqual([]);
+        expect([arrivalOf(['settings', 'messages']), arrivalOf(['settings', 'chores']), arrivalOf(['chores', 'history_events'])]).toEqual([1, 2, 3]);
     });
 
     it('can hold every column a device may write', () => {

@@ -158,6 +158,85 @@ describe('a second tab of the same browser', () => {
     });
 });
 
+describe('a server that does not answer', () => {
+    /** Neither an answer nor a refusal, as on a network that is there and lets nothing through. */
+    const stall = (stalls: (path: string, method: string) => boolean) => {
+        const request = platform.request;
+        platform.request = (path, init) => (stalls(path, init?.method ?? 'GET') ? new Promise(() => undefined) : request(path, init));
+    };
+
+    it('does not hold up the person whose device it is when the app opens', async () => {
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+        platform.setOnline(false);
+        await manager.signOut();
+        await manager.stop();
+        platform.setOnline(true);
+        stall(() => true);
+
+        // Dana's session is still to be ended, which is asked of the server, and Eli is here without it.
+        manager = await SessionManager.start(platform, config);
+
+        expect(who()).toEqual({ type: 'kid', familyMemberId: ELI });
+    });
+
+    it('does not hold up the next login while it is told that the last is over', async () => {
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+        stall((path, method) => method === 'DELETE');
+
+        await manager.signOut();
+        await manager.signIn({ familyMemberId: FAY, pin: PINS[FAY] });
+
+        expect(who()).toEqual({ type: 'kid', familyMemberId: FAY });
+    });
+});
+
+describe('someone about to log in', () => {
+    it('has their database opened while they type their PIN, and it is the one they then get', async () => {
+        manager.prepare({ type: 'parent', familyMemberId: DANA });
+        await until(() => platform.openFiles().length === 1, 'the database is open');
+        expect(who()).toBeNull();
+        expect(platform.syncingFiles()).toEqual([]);
+
+        const opened: string[] = [];
+        const openDatabase = platform.openDatabase;
+        platform.openDatabase = (name) => {
+            opened.push(name);
+            return openDatabase(name);
+        };
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+
+        expect(who()).toEqual({ type: 'parent', familyMemberId: DANA });
+        expect(opened).not.toContain(file(`parent-${DANA}`));
+        expect(platform.syncingFiles()).toEqual([file(`parent-${DANA}`)]);
+    });
+
+    it('leaves nothing open when it is someone else who does', async () => {
+        manager.prepare({ type: 'parent', familyMemberId: DANA });
+        manager.prepare({ type: 'kid', familyMemberId: FAY });
+        await until(() => platform.openFiles().join() === file(`kid-${FAY}`), 'only the last one picked is open');
+
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+
+        expect(platform.openFiles()).toEqual([file(`kid-${ELI}`)]);
+    });
+
+    it('takes over from whoever is here once their database has something in it, or after a moment without', async () => {
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+        platform.loginWaitMs = 300;
+        const seen: Array<[string | null | undefined, boolean]> = [];
+        manager.subscribe(() => seen.push([who()?.familyMemberId, platform.syncingFiles().includes(file(`parent-${DANA}`))]));
+
+        const started = Date.now();
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+
+        // Nothing fills it here, so this is the moment without. It was syncing by the time she was shown.
+        expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+        expect(seen[0]).toEqual([DANA, true]);
+    });
+});
+
 describe('a different kid signing in', () => {
     it('becomes the person the device rests on, and the first kid\'s database is emptied and their session ended', async () => {
         await manager.signIn({ familyMemberId: ELI, remember: true });
@@ -167,7 +246,8 @@ describe('a different kid signing in', () => {
 
         expect(who()).toEqual({ type: 'kid', familyMemberId: FAY });
         expect(platform.openFiles()).toEqual([file(`kid-${FAY}`)]);
-        expect(await sessionStates()).toEqual({ [`kid-${ELI}`]: 'ended', [`kid-${FAY}`]: 'active' });
+        await until(async () => (await sessionStates())[`kid-${ELI}`] === 'ended', 'the server has been told that the first kid is done');
+        expect((await sessionStates())[`kid-${FAY}`]).toBe('active');
         const left = await platform.peek(file(`kid-${ELI}`));
         expect(await left.getAll(`SELECT 1 FROM chores`)).toEqual([]);
         await left.close();
@@ -533,6 +613,9 @@ describe('a device last used before logins kept how long they last', () => {
         await manager.signIn({ familyMemberId: ELI, remember: true });
         await asBefore();
         manager = await SessionManager.start(platform, config);
-        expect(manager.getSnapshot()).toMatchObject({ device: { principal: { familyMemberId: ELI } }, restsOn: SHARED_KID, ends: { idleMs: 15 * 60_000 } });
+        expect(manager.getSnapshot()).toMatchObject({ device: { principal: { familyMemberId: ELI } }, ends: { idleMs: 15 * 60_000 } });
+        // Where it goes back to is asked of the server once they are on the screen.
+        await until(() => manager.getSnapshot().restsOn !== null, 'the device has the shared view to go back to');
+        expect(manager.getSnapshot().restsOn).toEqual(SHARED_KID);
     });
 });

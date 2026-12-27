@@ -278,6 +278,14 @@ const SPECS: Spec[] = [
         change: (i) => ({ confirmed_by: PEOPLE[i][1].familyMemberId, confirmed_at: `2026-03-09T1${i}:00:00.000Z` }),
         insert: NOBODY, update: PARENTS, delete: NOBODY,
     },
+    {
+        // A parent leaves one for the other to confirm. They say it for themselves, and it stands.
+        table: 'nepali_corrections_left',
+        needs: `INSERT INTO nepali_corrections (id, changes) ${many(20, `${uSql(95)}, '{}'`)}`,
+        row: (n) => ({ id: `${u(95, n)}.${DANA}`, data: { left_at: NOON } }),
+        change: (i) => ({ left_at: `2026-03-10T1${i}:00:00.000Z` }),
+        insert: PARENTS, update: NOBODY, delete: NOBODY,
+    },
 ];
 
 describe.each(SPECS)('who may write $table', (spec) => {

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import type { SessionManager, SessionSnapshot } from '@family-organizer/data/session/manager';
+import { Waiting } from './Waiting';
 import { useFamilyMember, useFamilyMembers, useNepaliYears, type FamilyMember, type Principal } from '@/lib/data';
 
 // Who is signed in on this device, for every screen of the app on PowerSync. The frame provides it; a screen
@@ -37,14 +38,16 @@ export function SessionProvider({ manager, snapshot, children }: { manager: Sess
     const marker = useMemo(() => family.find((each) => each.id === snapshot.marker) ?? null, [family, snapshot.marker]);
     const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member, marker, family }), [family, manager, marker, member, principal, snapshot]);
     if (principal.familyMemberId && (isLoading || member?.id !== principal.familyMemberId || (member.role === 'parent') !== (principal.type === 'parent'))) {
+        if (isLoading) return <Waiting>Loading your profile…</Waiting>;
         return <div className="grid min-h-64 place-items-center gap-3 p-6" role="status">
-            {isLoading ? 'Loading your profile…' : <><p>{error?.message || 'This profile is unavailable.'}</p><button className="underline" onClick={() => void manager.signOut()}>Sign out</button></>}
+            <p>{error?.message || 'This profile is unavailable.'}</p>
+            <button className="underline" onClick={() => void manager.signOut()}>Sign out</button>
         </div>;
     }
     // Someone picked before the page was loaded: what it asks, it asks them, so it waits to know who they are.
-    if (snapshot.marker && !marker && isLoadingFamily) return <div className="grid min-h-64 place-items-center p-6" role="status">Loading…</div>;
+    if (snapshot.marker && !marker && isLoadingFamily) return <Waiting>Loading…</Waiting>;
     // Every date is right from the first one drawn.
-    if (!knowsNepaliYears) return <div className="grid min-h-64 place-items-center p-6" role="status">Loading…</div>;
+    if (!knowsNepaliYears) return <Waiting>Loading…</Waiting>;
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

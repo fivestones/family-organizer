@@ -31,6 +31,7 @@ export function openSession(device: TestDevice, principal: Principal, { restsOn 
             snapshot = { ...snapshot, marker };
             listeners.forEach((listener) => listener());
         }),
+        prepare: vi.fn(),
         signIn: vi.fn(async (_: { familyMemberId?: string | null; pin?: string | null; remember?: boolean }) => undefined),
         signOut: vi.fn(async () => undefined),
         handOver: vi.fn(async (_: string) => undefined),

@@ -26,6 +26,11 @@ export interface DevicePlatform {
     openDatabase(fileName: string): AbstractPowerSyncDatabase;
     /** Starts syncing a database. PowerSync then calls the connector for tokens and to send what is queued. */
     connect(db: AbstractPowerSyncDatabase, connector: PowerSyncBackendConnector): Promise<void>;
+    /**
+     * How long a login may take to fill the person's database with what every page needs, before they are shown it as it
+     * is. Left out, they are shown it at once.
+     */
+    loginWaitMs?: number;
     /** A small durable store for which sessions this device holds. */
     storage: {
         get(key: string): Promise<string | null>;

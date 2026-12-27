@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui/use-toast';
 import { useCurrentMember } from '@/components/sync/session';
+import { LATE } from '@/components/sync/Waiting';
 import { arrangeThreads, ensureStandingThreads, messageServerTime, openThread, useMessageThreads, useUnreadCounts, type FamilyMember, type MessageThread, type ThreadMember } from '@/lib/data';
 import { createMessageServerTimeAnchor, getMessageServerNowMs, type MessageServerTimeAnchor } from '@/lib/message-server-time';
 import { cn } from '@/lib/utils';
@@ -204,7 +205,7 @@ function Messages({ me }: { me: FamilyMember }) {
                         }}
                     />
                 ) : (
-                    <p className="m-auto px-8 text-center text-sm text-[#5E5E5E]">{isLoading || openId ? 'Loading your messages…' : 'Choose a conversation, or start a new one.'}</p>
+                    <p className={cn('m-auto px-8 text-center text-sm text-[#5E5E5E]', LATE)}>{isLoading || openId ? 'Loading your messages…' : 'Choose a conversation, or start a new one.'}</p>
                 )}
             </section>
             {isInSettings ? <NotificationSettings member={me} attempt={attempt} onClose={() => setInSettings(false)} /> : null}

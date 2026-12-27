@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+import { envFile } from '../../scripts/powersync/test-slot.mjs';
 import { DeleteObjectsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,6 @@ import { createMobilePresignedUpload, createSignedDownloadUrlForS3Object, getS3O
 // reading and deleting. The server reaches the store at one address and signs links for devices at another, as a
 // deployment does. Run with `npm run test:sync:live`, which starts the store in Docker first.
 
-const envFile = path.join(process.cwd(), '.migration', 'sync-test', 'env');
 if (!existsSync(envFile)) throw new Error('The test stack is not running. Use `npm run test:sync:live`.');
 for (const line of readFileSync(envFile, 'utf8').split('\n')) {
     const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);

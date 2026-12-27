@@ -27,7 +27,8 @@ export async function nativePlatform(server: string, readDeviceToken: () => Prom
     openDatabase: file => new PowerSyncDatabase({ schema: AppSchema, database: { dbFilename: namespace + '-' + file } }),
     // Let the native SDK stream through expo/fetch. Forcing the browser's WebSocket
     // transport could stall retries when the API returned before the sync service.
-    connect: (db, connector) => db.connect(connector, { crudUploadThrottleMs: 100 }),
+    connect: (db, connector) => db.connect(connector, { crudUploadThrottleMs: 100, retryDelayMs: 1000 }),
+    loginWaitMs: 3000,
     storage: {
       get: name => SecureStore.getItemAsync(namespace + '.' + name),
       set: (name, value) => SecureStore.setItemAsync(namespace + '.' + name, value, {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { CloudOff, Loader2 } from 'lucide-react';
+import { CloudOff } from 'lucide-react';
 import Link from 'next/link';
 import { bindDevice } from '@family-organizer/data/powersync';
 import { CLIENT_BUILD } from '@family-organizer/data/session/check-in';
@@ -36,6 +36,7 @@ import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
 import { useOfflineStart } from './useOfflineStart';
+import { Waiting } from './Waiting';
 
 // The frame of the app on PowerSync: it starts the session manager, signs this device in, points the data layer at
 // the signed-in person's local database, and draws the header every page shares. A page is what it is given to
@@ -49,24 +50,57 @@ type Started =
 
 const CONFIG_KEY = 'family-organizer.client-config';
 
-/** What the server says this deployment runs on. The last answer is kept, so the app can start with no network. */
-async function loadConfig(): Promise<(InstallationConfig & { backend: string }) | { backend: 'instant' } | null> {
-    try {
-        const response = await fetch('/api/client-config', { cache: 'no-store', credentials: 'same-origin' });
-        if (response.ok) {
-            const config = await response.json();
-            window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
-            return config;
-        }
-    } catch {
-        // No network: fall back to what the server said last time.
-    }
+type PowerSyncConfig = InstallationConfig & { backend: 'powersync' };
+type ClientConfig = PowerSyncConfig | { backend: 'instant' };
+/** `isOld` once the server is known to say something else by now. */
+type KeptConfig = ClientConfig & { isOld?: true };
+
+const runsOnPowerSync = (config: ClientConfig | null): config is PowerSyncConfig => config?.backend === 'powersync' && 'installationId' in config;
+/** What about a deployment decides which database is opened, and where it syncs. */
+const whichData = (config: ClientConfig | null) => (runsOnPowerSync(config) ? [config.installationId, config.dataGeneration, config.powersyncUrl].join(' ') : String(config?.backend));
+
+function keptConfig(): KeptConfig | null {
     try {
         const kept = window.localStorage.getItem(CONFIG_KEY);
         return kept ? JSON.parse(kept) : null;
     } catch {
         return null;
     }
+}
+
+function keep(config: KeptConfig): void {
+    try {
+        window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+    } catch {
+        // A browser that keeps nothing asks every time.
+    }
+}
+
+/** Asks the server what this deployment runs on, and keeps the answer. `null` when there is none to be had. */
+async function askForConfig(): Promise<ClientConfig | null> {
+    try {
+        const response = await fetch('/api/client-config', { cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) return null;
+        const config: ClientConfig = await response.json();
+        keep(config);
+        return config;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * What this deployment runs on. The app starts from what the server said last time, so that opening it waits for no
+ * network, and the server is asked again meanwhile. An answer that means other data opens the page again, on that.
+ */
+async function loadConfig(): Promise<ClientConfig | null> {
+    const kept = keptConfig();
+    if (!runsOnPowerSync(kept) || kept.isOld) return (await askForConfig()) ?? kept;
+    void askForConfig().then((said) => {
+        // Only if it was kept, or the page would open on the old answer again, and again.
+        if (said && whichData(said) !== whichData(kept) && whichData(keptConfig()) === whichData(said)) window.location.reload();
+    });
+    return kept;
 }
 
 // Whether someone had asked to be remembered on this browser, from before the session manager kept that itself. Read
@@ -97,7 +131,7 @@ function start(): Promise<Started> {
             if (missing.length) return { phase: 'unsupported', missing };
             const config = await loadConfig();
             if (!config) return { phase: 'failed', message: 'This device is offline and has not been set up yet. Connect it once to get started.' };
-            if (config.backend !== 'powersync' || !('installationId' in config)) return { phase: 'elsewhere' };
+            if (!runsOnPowerSync(config)) return { phase: 'elsewhere' };
             const web = await createWebPlatform();
             const manager = await SessionManager.start(web.platform, config, { remembered: rememberedBefore() });
             forgetRememberedBefore();
@@ -115,7 +149,7 @@ function start(): Promise<Started> {
 function watchFor(manager: SessionManager, config: InstallationConfig): InstallationWatch {
     // A queued change carries no time of its own. This is when the page first saw that there were any.
     let unsentSince: string | null = null;
-    return new InstallationWatch({
+    const watch = new InstallationWatch({
         running: { build: CLIENT_BUILD, backend: 'powersync', dataGeneration: config.dataGeneration },
         report: async () => {
             const unsentCount = await manager.countUnsent();
@@ -127,6 +161,12 @@ function watchFor(manager: SessionManager, config: InstallationConfig): Installa
             return sendReport(report, token ? { [SESSION_TOKEN_HEADER]: token } : {});
         },
     });
+    // The page is about to start again, on what the server says now. It asks for that first, or it would open on the old
+    // data and then start once more.
+    watch.subscribe(() => {
+        if (watch.getState().verdict === 'restart') keep({ ...config, backend: 'powersync', isOld: true });
+    });
+    return watch;
 }
 
 function Notice({ children, tone = 'plain' }: { children: React.ReactNode; tone?: 'plain' | 'warning' }) {
@@ -291,10 +331,11 @@ function Ready({ manager, storageMode, children }: { manager: SessionManager; st
     }, [device]);
 
     if (!device || !personKey) {
+        if (!problem) return <Waiting>Signing in…</Waiting>;
         return (
             <Centered>
-                {problem ? <CloudOff className="h-6 w-6" aria-hidden /> : <Loader2 className="h-6 w-6 animate-spin" aria-hidden />}
-                <p>{problem ?? 'Signing in…'}</p>
+                <CloudOff className="h-6 w-6" aria-hidden />
+                <p>{problem}</p>
             </Centered>
         );
     }
@@ -319,10 +360,7 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
     return (
         <div className="h-full bg-background text-foreground" data-testid="powersync-app" data-phase={started?.phase ?? 'starting'} data-starts-offline={startsOffline}>
             {!started ? (
-                <Centered>
-                    <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
-                    <p>Starting…</p>
-                </Centered>
+                <Waiting>Starting…</Waiting>
             ) : started.phase === 'ready' ? (
                 <div className="flex h-full flex-col">
                     <AppNotice watch={started.watch} />
@@ -348,6 +386,9 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
                 <Centered>
                     <CloudOff className="h-6 w-6" aria-hidden />
                     <p>{started.message}</p>
+                    <Button variant="outline" onClick={() => window.location.reload()}>
+                        Try again
+                    </Button>
                 </Centered>
             )}
             <Toaster />

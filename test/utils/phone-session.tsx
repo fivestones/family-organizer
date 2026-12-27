@@ -21,6 +21,7 @@ export function phoneSession(device: TestDevice, principal: Principal) {
             snapshot = { ...snapshot, marker: memberId };
             heard.forEach((hear) => hear());
         },
+        prepare: vi.fn(),
         signIn: vi.fn(async () => undefined),
         signOut: vi.fn(async () => undefined),
     };

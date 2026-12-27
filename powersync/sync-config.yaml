@@ -5,10 +5,14 @@ config:
   # A timestamp reaches a device exactly as toISOString() writes one.
   timestamp_max_precision: milliseconds
 
+# `priority` is the order in which a device that has nothing yet, or has been away, is given it: 1, then 2, then 3. A page
+# shows what it is about as soon as that part is here (`arrivalOf` in packages/data/src/powersync/schema.ts, which a
+# contract test holds to this file). Someone logging in waits for 1 alone, so it stays small.
 streams:
-  # Everything any signed-in member of the family may see.
-  family:
+  # What every page needs before it can draw anything.
+  essentials:
     auto_subscribe: true
+    priority: 1
     queries:
       # PowerSync needs a text column named id; a setting's is its name.
       - SELECT name AS id, value FROM settings
@@ -20,6 +24,14 @@ streams:
         message_quiet_hours_enabled, message_quiet_hours_start, message_quiet_hours_end, message_digest_mode, message_digest_window_minutes,
         default_envelope_id, show_on_login
         FROM family_members
+      # What published calendars say of a Nepali year, in place of the app's own table for it.
+      - SELECT year::text AS id, year, month_lengths FROM nepali_years
+
+  # Everything else that any signed-in member of the family may see.
+  family:
+    auto_subscribe: true
+    priority: 2
+    queries:
       - >-
         SELECT id, title, description, exdates, pause_state, hide_from_day_list, sort_order, estimated_duration_secs,
         timing_mode, timing_window_key, timing_time, timing_start_time, timing_end_time,
@@ -44,11 +56,6 @@ streams:
         SELECT id, family_member_id, day, routine_id, status, current_chore_id, skipped_chore_ids, started_at, step_started_at,
         step_extension_secs, step_extension_count, last_interaction_at, stopped_at, stopped_reason
         FROM countdown_runs
-      - >-
-        SELECT id, occurred_at, domain, action_type, summary, source, actor_id, chore_id, task_series_id, task_id, calendar_item_id,
-        allowance_transaction_id, message_thread_id, message_id, scheduled_for, restore_timing, metadata
-        FROM history_events
-      - SELECT history_event_id || '.' || family_member_id AS id, history_event_id, family_member_id FROM history_event_members
       # Task series, with what was said and handed in.
       - SELECT id, name, kind, low_value, high_value, low_label, high_label, steps, is_default, sort_order, created_at, updated_at FROM grade_types
       - >-
@@ -102,9 +109,7 @@ streams:
       - >-
         SELECT id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_by, created_at, request_id
         FROM allowance_terms
-      # What published calendars say of a Nepali year, in place of the app's own table for it.
-      - SELECT year::text AS id, year, month_lengths FROM nepali_years
-      # What the family posts for itself, the dashboards, and the files on a history entry.
+      # What the family posts for itself, and the dashboards.
       - SELECT id, title, rich_text_content, link_url, created_by, expires_at, archived_at, created_at, updated_at FROM announcements
       - SELECT id, slug, name, default_duration_ms, loop_when_empty, created_at, updated_at FROM content_categories
       - >-
@@ -121,6 +126,32 @@ streams:
       - SELECT id, layout_id, widget_type, x, y, w, h, z, config, created_at, updated_at FROM family_dashboard_widgets
       # One for each person, so its id is the person's.
       - SELECT family_member_id AS id, widget_order, disabled_widgets, widget_settings, updated_at FROM dashboard_configs
+
+  # The calendar. What the import keeps about an event it brought in stays on the server.
+  calendar:
+    auto_subscribe: true
+    priority: 2
+    queries:
+      - SELECT id, name, created_at, updated_at FROM calendar_tags
+      - >-
+        SELECT id, title, description, location, url, start_date, end_date, starts_at, ends_at, time_zone, nepali_start, status, event_type, visibility,
+        transparency, priority, uid, sequence, dtstamp, last_modified, rrule, rdates, exdates, recurring_event_id, recurrence_id, recurrence_id_range, organizer,
+        attendees, alarms, x_props, travel_duration_before_minutes, travel_duration_after_minutes, source_type, source_read_only, source_sync_status,
+        source_calendar_name, source_external_id, source_remote_url, created_at, updated_at
+        FROM calendar_items
+      - SELECT calendar_item_id || '.' || family_member_id AS id, calendar_item_id, family_member_id FROM calendar_item_members
+      - SELECT calendar_item_id || '.' || tag_id AS id, calendar_item_id, tag_id FROM calendar_item_tags
+
+  # What has happened, which is most of what a device holds and what the fewest pages show.
+  history:
+    auto_subscribe: true
+    priority: 3
+    queries:
+      - >-
+        SELECT id, occurred_at, domain, action_type, summary, source, actor_id, chore_id, task_series_id, task_id, calendar_item_id,
+        allowance_transaction_id, message_thread_id, message_id, scheduled_for, restore_timing, metadata
+        FROM history_events
+      - SELECT history_event_id || '.' || family_member_id AS id, history_event_id, family_member_id FROM history_event_members
       - >-
         SELECT id, history_event_id, name, type, url, kind, size_bytes, width, height, duration_sec, thumbnail_url, thumbnail_width, thumbnail_height,
         blurhash, waveform_peaks, created_at, updated_at
@@ -130,6 +161,7 @@ streams:
   # with it. The kid session a shared device rests on is nobody, and is sent none.
   messaging_member:
     auto_subscribe: true
+    priority: 1
     queries:
       - >-
         SELECT id, thread_type, visibility, thread_key, title, linked_domain, linked_entity_id, is_closed, created_by, latest_message_at,
@@ -162,6 +194,7 @@ streams:
   # A parent is sent every thread, as a parent may read every thread today.
   messaging_parent:
     auto_subscribe: true
+    priority: 1
     queries:
       - >-
         SELECT id, thread_type, visibility, thread_key, title, linked_domain, linked_entity_id, is_closed, created_by, latest_message_at,
@@ -190,20 +223,11 @@ streams:
         SELECT message_id || '.' || family_member_id || '.' || kind AS id, message_id, family_member_id, kind, created_at
         FROM message_acknowledgements
         WHERE auth.parameter('type') = 'parent'
-      # The calendar. What the import keeps about an event it brought in stays on the server.
-      - SELECT id, name, created_at, updated_at FROM calendar_tags
-      - >-
-        SELECT id, title, description, location, url, start_date, end_date, starts_at, ends_at, time_zone, nepali_start, status, event_type, visibility,
-        transparency, priority, uid, sequence, dtstamp, last_modified, rrule, rdates, exdates, recurring_event_id, recurrence_id, recurrence_id_range, organizer,
-        attendees, alarms, x_props, travel_duration_before_minutes, travel_duration_after_minutes, source_type, source_read_only, source_sync_status,
-        source_calendar_name, source_external_id, source_remote_url, created_at, updated_at
-        FROM calendar_items
-      - SELECT calendar_item_id || '.' || family_member_id AS id, calendar_item_id, family_member_id FROM calendar_item_members
-      - SELECT calendar_item_id || '.' || tag_id AS id, calendar_item_id, tag_id FROM calendar_item_tags
 
   # What correcting the Nepali calendar changed, for the parents, and which of them left it to the others to confirm.
   nepali_corrections_parent:
     auto_subscribe: true
+    priority: 2
     queries:
       - >-
         SELECT id, found_at, changes, confirmed_by, confirmed_at
@@ -215,6 +239,7 @@ streams:
   # What the server refused, for the person who made the write.
   refusals_member:
     auto_subscribe: true
+    priority: 2
     query: >-
       SELECT id, family_member_id, mutation, reason, table_name, row_id, refused_at, dismissed_at
       FROM write_refusals WHERE family_member_id = auth.parameter('family_member_id')
@@ -222,6 +247,7 @@ streams:
   # A parent sees everyone's.
   refusals_parent:
     auto_subscribe: true
+    priority: 2
     query: >-
       SELECT id, family_member_id, mutation, reason, table_name, row_id, refused_at, dismissed_at
       FROM write_refusals WHERE auth.parameter('type') = 'parent'

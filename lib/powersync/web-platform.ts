@@ -85,9 +85,11 @@ export async function createWebPlatform(): Promise<WebPlatform> {
         },
         async connect(db: AbstractPowerSyncDatabase, connector: PowerSyncBackendConnector): Promise<void> {
             // A WebSocket, not the SDK's default of a streamed response: WebKit held the start of the stream back
-            // for twenty seconds in the spike. Uploads go at once, not after the SDK's default wait of a second.
-            await db.connect(connector, { connectionMethod: web.SyncStreamConnectionMethod.WEB_SOCKET, crudUploadThrottleMs: 100 });
+            // for twenty seconds in the spike. Uploads go at once, not after the SDK's default wait of a second, and a
+            // connection that was lost is tried again after one second, not five.
+            await db.connect(connector, { connectionMethod: web.SyncStreamConnectionMethod.WEB_SOCKET, crudUploadThrottleMs: 100, retryDelayMs: 1000 });
         },
+        loginWaitMs: 3000,
         storage: {
             get: async (key) => {
                 kept.add(key);

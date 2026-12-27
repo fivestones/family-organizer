@@ -11,6 +11,26 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, nothing on the device is waited for.** David logged in on the web's Messages and waited one second for them, and once more than five. Measured in a throwaway stack with as many rows as the family has, on his Mac, with no network between:
+
+  | | Log in → messages, before | after | Open the page again → messages, before | after |
+  |---|---|---|---|---|
+  | Chromium | 0.69–0.79 s | 0.29–0.31 s | 0.44–0.55 s | 0.18–0.20 s |
+  | Firefox | 0.74–0.84 s | 0.32–0.33 s | 0.64–0.74 s | 0.46–0.51 s |
+  | Safari on an iPad (simulator) | not measured | not measured | 0.8–2.1 s, or never | 0.36–0.40 s |
+
+  **Where it went.** Logging out empties a person's database, so [each login downloads everything again](#one-database-per-person), some 4,900 rows, and nothing was shown until the last of them. Seven in ten are the history. On every opening of the app, React held the first screen back for 300 ms: it was loaded with `next/dynamic`, and React shows what comes out of a Suspense boundary no sooner than that. And it asked the server which data to open, and told it of ended sessions, before showing what it had.
+
+  **What is done.** [The streams have priorities](../powersync/sync-config.yaml): people, settings and messages first, the family's days second, the history last. A read [waits for its own tables](../packages/data/src/powersync/live.ts) and no others. A person's database is opened while they type their PIN, and whoever was there stays on the screen until it holds the first part, three seconds at most. [The app is loaded without Suspense](../components/sync/PowerSyncFrame.tsx), starts from what the server said last time, as the phone did already, and opens the page again if the server now says other data. A page that is told so while it is open marks what it kept as old, so that the next one asks first and starts once. Ended sessions are told of beside everything else. A lost connection is tried again after one second, not five. "Loading" is only said once something has taken half a second. The order of arrival and the retry are the phone's too.
+
+  **A fault it brought to light.** In Safari, leaving the app's page for another of its pages by an address or a bookmark, without reloading, left the new one at "Starting…" for as long as it was open. Safari keeps the page that was left, frozen, for the way back to it, and with it the lock on the local database. The app's pages are now sent [`Cache-Control: no-store`](../proxy.ts), and over `https` Safari then keeps none. Seen on an iPad simulator both ways: with the old header it hangs, with the new one it opens.
+
+  **Found on the way.** A wrong PIN leaves the dialog open, with the field empty and ready; it used to close. A start that fails has a button to try again. The live tests always used the first test stack, whatever `SYNC_TEST_SLOT` said, and so could empty another run's tables; they keep to their own now. The rules matrix has the table for a correction left to another parent. A message still being sent when its page is closed is lost, on the web and the phone: what is waiting is held by the page, not by the database. That is not changed here.
+
+  **The five seconds** were not reproduced, and staging's sync log does not say when a page was drawn. That afternoon the same Mac was also building the app and running its tests, and a client whose connection failed waited five seconds before the next try. Either would do it.
+
+  **Not covered.** Playwright's WebKit takes 3–4 seconds for a login and up to 7 for a reload. With its optimizing compiler turned off a reload takes 0.34–0.39 s, so that is the compiler at work on the database engine, and Safari in the simulator does not show it. A real iPad was not timed. The server was on the same machine: each trip to a distant one adds to a login, and nothing to opening the app again.
+
 - **2026-12-27 — Phase 7, the phone's Finance.** [The tab](../mobile/src/powersync/finance/Finance.js) is the old one on the data layer: what the family or one person holds, the five actions, what each is paid and when, the envelopes, and the transactions. It is reached from the tab bar and from Today's balances, as before.
 
   **What is put right.** The old tab asked for a currency by its letters every time: now it asks only where an envelope holds more than one, and a deposit picks from the family's, or any other by its code. It began a transfer on the first envelope that was not the one it came from, which could be someone else's: now nothing is chosen unless there is only one. It would not delete an envelope with money in it: now it asks where the money goes, and which is the default after. A transfer between two envelopes in sight was listed twice, once each way: now once, as neither a gain nor a loss. After a change it showed the old balance until the new one came: now it says it is waiting for it.
@@ -872,15 +892,20 @@ Staging runs the new app on a copy of the real data as it grows, so each page is
 
 ## Reads: the sync configuration
 
-PowerSync decides what reaches a device from a configuration of named streams, each a SQL query, filtered by claims in the device's token ([Sync Streams](https://docs.powersync.com/sync/streams/overview)). The configuration uses `edition: 3`, which PowerSync recommends for new Sync Streams projects, and `timestamp_max_precision: milliseconds`, so a timestamp reaches a device in exactly the form `toISOString()` writes. Today's 55 `view` rules reduce to three streams, and two more carry refusals.
+PowerSync decides what reaches a device from a configuration of named streams, each a SQL query, filtered by claims in the device's token ([Sync Streams](https://docs.powersync.com/sync/streams/overview)). The configuration uses `edition: 3`, which PowerSync recommends for new Sync Streams projects, and `timestamp_max_precision: milliseconds`, so a timestamp reaches a device in exactly the form `toISOString()` writes. Today's 55 `view` rules reduce to a few streams, by who may see them and by how soon they are needed.
 
-| Stream | Who | What |
-| --- | --- | --- |
-| `family` | every signed-in device | Every table today's rules let any family principal view. `family_members` is sent without the PIN hash |
-| `messaging_member` | a token carrying a family member id | The threads that member belongs to, with their members, messages, attachments, reactions and acknowledgements |
-| `messaging_parent` | a parent token | All threads and their contents, as the rules allow a parent today |
-| `refusals_member` | a token carrying a family member id | That person's refused writes |
-| `refusals_parent` | a parent token | Everyone's refused writes |
+| Stream | Who | What | Arrives |
+| --- | --- | --- | --- |
+| `essentials` | every signed-in device | People, settings, units and the Nepali calendar: what every page needs. `family_members` is sent without the PIN hash | first |
+| `messaging_member` | a token carrying a family member id | The threads that member belongs to, with their members, messages, attachments, reactions and acknowledgements | first |
+| `messaging_parent` | a parent token | All threads and their contents, as the rules allow a parent today | first |
+| `family`, `calendar` | every signed-in device | Every other table today's rules let any family principal view | second |
+| `nepali_corrections_parent` | a parent token | What the server corrected in the Nepali calendar | second |
+| `refusals_member` | a token carrying a family member id | That person's refused writes | second |
+| `refusals_parent` | a parent token | Everyone's refused writes | second |
+| `history` | every signed-in device | The history, which is most of the rows | last |
+
+The order is each stream's `priority`, and matters in a database's first moments only. `arrivalOf` in [the device's schema](../packages/data/src/powersync/schema.ts) holds the same order, by which a page knows that what it shows is all there, and a contract test holds the two together.
 
 A shared kid session carries no family member id and so receives no message threads, as now. Every stream lists its columns explicitly, so a server-only column cannot leak by accident.
 
@@ -1002,7 +1027,7 @@ So **a database belongs to one principal.** Its file is named for the installati
 
 When the person on a device changes:
 
-- **The interface switches at once**, to the other person's database. If that database is new it fills first, which the spike measured at a quarter to three quarters of a second for this family's data on the browser's private file system.
+- **The interface switches once**, when the other person's database holds what every page needs: at once if it was kept, and otherwise when the first of the streams is in, about a third of a second after the PIN with this family's data, or after three seconds whatever is in. The rest goes on arriving, and each page shows what it is about when that is here.
 - **The database left behind is closed to the interface.** If nothing in it is waiting to upload, it is emptied and its session ended. If something is, the session is narrowed to draining and the device goes on uploading from that database in the background, as that person. When the queue is empty, the database is emptied and the session ended.
 - **One database is kept: that of the person the device rests on** — its owner on a personal device, and on a shared one the kid or shared session it returns to when a parent is signed out. A parent stepping in opens the parent's database beside it. Signing the parent out goes back to a database that is already there, so it works with no network, as it does today from a cached token.
 
@@ -1014,7 +1039,7 @@ A parent's data is therefore on a shared device only while the parent is signed 
 
 **Tabs.** The signed-in person belongs to the browser, not to a tab: every tab shows the same person, and when one tab changes person the others are told and follow. Tabs showing the same person share that person's database, so a write in one appears in the others at once, with or without a network. They do not each sync. Where PowerSync uses a shared worker, which is Chromium and Firefox on a computer, one connection serves every tab. Where it does not — Safari, every browser on iOS, and Android — only one tab at a time holds the connection, and the others see what it brings through the shared database ([multiple tabs](https://docs.powersync.com/client-sdks/reference/javascript-web#multiple-tab-support)). Either way one set of credentials is in use per database, and it is that database's own. Two tabs caught briefly out of step, each showing a different person, are on different databases with different sessions; in the spike neither saw nor uploaded anything of the other's, in all three engines. What happens when the tab holding the connection closes is checked in the slice.
 
-**What it costs.** Only the resting person's data is on a device between visits. Anyone else waits for a fill when they sign in — under a second for this family's data — and cannot sign in offline at all, which is already true: checking a PIN needs the server.
+**What it costs.** Only the resting person's data is on a device between visits. Anyone else waits for the first part of a fill when they sign in, and cannot sign in offline at all, which is already true: checking a PIN needs the server.
 
 **The installation and the data generation are part of the file's name**, so that a phone pointed at a different server, or a server whose data has been replaced by an import or a restore, never opens a database built from something else ([the cutover protocol](#the-cutover-protocol)).
 

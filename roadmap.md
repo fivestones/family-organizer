@@ -480,6 +480,8 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - **(you)** In the phone's Finance: look at the family's money and at one person's, from the tab and from Today's balances; as a parent deposit, withdraw, and transfer to another envelope and to someone else, and see each on the web as well; add an envelope with a goal, change it by tapping it, and delete it with money in it; see older transactions. As a child, transfer your own money, and press Deposit to see that it asks for a parent and comes back to the same person.
 - [~] Browsers: the service worker caching PowerSync's files, the storage-persistence request, a plain screen for a browser that cannot run the app, Firefox and WebKit added to Playwright, and the oldest supported browsers tried once. The app must keep working for anyone it works for today.
   - Done with the slice's web client: all but the last. Left: the oldest supported browsers, tried once.
+- [x] Nothing on the device is waited for: the app opens on what it holds, and a login shows its page once the first part of that person's data is in ([log](docs/powersync-migration.md#implementation-log)).
+  - **(you)** On the iPad and the iPhone, in Safari: with the app open, go to it again from a bookmark or by typing its address, which used to stop at "Starting…". Log out and in on Messages, and say if it is quick enough at home and away.
 
 ### 7.8 Rehearsal and cutover
 

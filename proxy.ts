@@ -32,6 +32,9 @@ const isAppPage = (pathname: string) => !pathname.startsWith('/api/') && !pathna
 export async function proxy(request: NextRequest) {
     const response = await admit(request);
     const { pathname } = request.nextUrl;
+    // Safari keeps a page that has been left, as it was, for the way back to it. A page of the app on PowerSync kept like
+    // that still holds the local database, and the next page would wait for it without end. It keeps none sent like this.
+    if (isPowerSyncPage(pathname) || (process.env.DATA_BACKEND === 'powersync' && isAppPage(pathname))) response.headers.set('Cache-Control', 'no-store');
     // The health report is asked for by machines, and does its own looking at the database.
     if (!pathname.startsWith('/api/') || pathname === '/api/health') return response;
 

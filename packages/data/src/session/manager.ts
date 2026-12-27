@@ -1,5 +1,6 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { createConnector, type UploadBody } from '../powersync/connector';
+import { untilArrived } from '../powersync/arrival';
 import type { Device } from '../powersync/device';
 import type { DevicePlatform, InstallationConfig } from './platform';
 import { LOGIN_IDLE_MS, loginRule, MARKER_IDLE_MS, SHARED } from './login-rule';
@@ -121,6 +122,11 @@ async function pendingChanges(db: AbstractPowerSyncDatabase): Promise<number> {
 export class SessionManager {
     private state: StoredState;
     private readonly open = new Map<string, AbstractPowerSyncDatabase>();
+    /** Of those, the ones that are syncing. */
+    private readonly connected = new Set<string>();
+    /** Opened for someone who has only been picked to log in. */
+    private prepared: string | null = null;
+    private ending: Promise<void> | null = null;
     /** Databases that are not shown and are still sending what they hold, with what stops each. */
     private readonly sending = new Map<string, () => void>();
     private readonly listeners = new Set<() => void>();
@@ -159,12 +165,14 @@ export class SessionManager {
                 if (state.current === state.resting) manager.state.resting = null;
             }
         }
-        await manager.enqueue(async () => {
+        // The person's own database is shown first. What is owed to the server and to anyone else comes after, and nobody
+        // looking at the app waits for it.
+        await manager.enqueue(() => manager.refresh());
+        void manager.endSessionsOwed();
+        void manager.enqueue(async () => {
             for (const [key, held] of Object.entries(manager.state.sessions)) if (held.state === 'draining') manager.sendInBackground(key);
-            await manager.endSessionsOwed();
-            await manager.findSharedView();
             await manager.sendWhileResting();
-            await manager.refresh();
+            if (await manager.findSharedView()) manager.show({});
         });
         return manager;
     }
@@ -177,8 +185,25 @@ export class SessionManager {
     };
 
     /**
+     * Someone is about to log in. Their database is opened while they type their PIN, which takes a browser longer than
+     * anything else it does for a login itself.
+     */
+    prepare(principal: Principal): void {
+        void this.enqueue(async () => {
+            const key = principalKey(principal);
+            if (key === this.prepared || this.open.has(key)) return;
+            await this.closePrepared(key);
+            await this.database(key);
+            this.prepared = key;
+        }).catch(() => undefined);
+    }
+
+    /**
      * Signs someone in, or with no family member takes the shared session. `remember` makes the device theirs.
      * Otherwise they are only using it, and it goes back to whoever it rests on when they are done.
+     *
+     * Whoever was here stays on the screen until the next person's database holds what every page needs, so that the
+     * screen changes once, to a page with something on it.
      */
     signIn(input: { familyMemberId?: string | null; pin?: string | null; remember?: boolean } = {}): Promise<void> {
         return this.enqueue(async () => {
@@ -186,6 +211,9 @@ export class SessionManager {
             const before = [this.state.current, this.state.resting];
             const rule = loginRule({ who: principal, remember: input.remember === true, restsOn: this.principalOf(this.state.resting) });
             const key = await this.hold(principal, token);
+            await this.closePrepared(key);
+            await this.connect(key);
+            if (this.platform.loginWaitMs) await untilArrived(await this.database(key), 1, this.platform.loginWaitMs);
             const restsKey = principalKey(rule.restsOn);
             const resting = restsKey === key || this.state.sessions[restsKey]?.state === 'active' ? restsKey : await this.takeSharedSession();
 
@@ -199,7 +227,7 @@ export class SessionManager {
             await this.refresh();
             for (const left of Array.from(new Set(before))) if (left && left !== key && left !== resting) await this.leave(left);
             await this.sendWhileResting();
-            await this.endSessionsOwed();
+            void this.endSessionsOwed();
         });
     }
 
@@ -269,10 +297,10 @@ export class SessionManager {
 
     /** The server can be reached again: tell it about the sessions this device finished with while it could not. */
     reconnected(): Promise<void> {
+        const told = this.endSessionsOwed();
         return this.enqueue(async () => {
-            await this.endSessionsOwed();
             if (await this.findSharedView()) this.show({});
-        });
+        }).then(() => told);
     }
 
     /** Every change on this device that the server has not taken, whoever made it, for what the device reports. */
@@ -410,7 +438,16 @@ export class SessionManager {
         const db = this.open.get(key);
         if (!db) return;
         this.open.delete(key);
+        this.connected.delete(key);
+        if (this.prepared === key) this.prepared = null;
         await db.close();
+    }
+
+    /** Closes what was opened for someone who then did not log in. */
+    private async closePrepared(except: string): Promise<void> {
+        const key = this.prepared;
+        this.prepared = null;
+        if (key && key !== except && !this.state.sessions[key]) await this.closeDatabase(key);
     }
 
     /** How many changes a database is still waiting to send: one for each mutation, however many rows it wrote. */
@@ -418,11 +455,13 @@ export class SessionManager {
         return pendingChanges(await this.database(key));
     }
 
-    /** Starts a database syncing under its own person's session. */
+    /** Starts a database syncing under its own person's session, if it isn't yet. */
     private async connect(key: string): Promise<void> {
         const held = this.state.sessions[key];
         if (!held) return;
         const db = await this.database(key);
+        if (this.connected.has(key)) return;
+        this.connected.add(key);
         const sessionToken = held.token;
         const connector = createConnector({
             dataGeneration: this.state.dataGeneration,
@@ -461,7 +500,7 @@ export class SessionManager {
             this.state.toEnd.push(held.token);
             delete this.state.sessions[key];
             await this.save();
-            await this.endSessionsOwed();
+            void this.endSessionsOwed();
             return;
         }
         held.state = 'draining';
@@ -487,7 +526,9 @@ export class SessionManager {
      * network, and a login has to end all the same.
      */
     private async rest(key: string): Promise<void> {
-        await (await this.database(key)).disconnect();
+        const db = await this.database(key);
+        this.connected.delete(key);
+        await db.disconnect();
     }
 
     /**
@@ -517,7 +558,7 @@ export class SessionManager {
                 this.state.toEnd.push(held.token);
                 delete this.state.sessions[key];
                 await this.save();
-                await this.endSessionsOwed();
+                void this.endSessionsOwed();
                 await this.refresh();
             });
             if (!stopped && this.sending.has(key)) timer = setTimeout(() => void check(), 500);
@@ -545,8 +586,7 @@ export class SessionManager {
             const held = this.state.sessions[key];
             if (!held || held.token !== token || held.state === 'waiting') return;
             this.stopSending(key);
-            const db = await this.database(key);
-            await db.disconnect();
+            await this.rest(key);
             if ((await this.pendingCount(key)) > 0) {
                 held.state = 'waiting';
             } else {
@@ -561,20 +601,32 @@ export class SessionManager {
         });
     }
 
-    /** Tells the server about sessions this device has finished with. Any it cannot reach are kept for next time. */
-    private async endSessionsOwed(): Promise<void> {
-        const owed = this.state.toEnd;
-        if (!owed.length) return;
-        const still: string[] = [];
-        for (const token of owed) {
+    /**
+     * Tells the server about sessions this device has finished with. Any it cannot reach are kept for next time. It is
+     * done beside everything else, and nothing in the queue waits for it: a network that does not answer must not hold
+     * up the next login.
+     */
+    private endSessionsOwed(): Promise<void> {
+        this.ending ??= this.tellOfEnded().finally(() => {
+            this.ending = null;
+        });
+        return this.ending;
+    }
+
+    private async tellOfEnded(): Promise<void> {
+        const tried = new Set<string>();
+        for (;;) {
+            const token = this.state.toEnd.find((each) => !tried.has(each));
+            if (token === undefined) return;
+            tried.add(token);
             try {
                 await this.platform.request('/api/auth/sessions/current', { method: 'DELETE', sessionToken: token });
             } catch {
-                still.push(token);
+                continue;
             }
+            this.state.toEnd = this.state.toEnd.filter((each) => each !== token);
+            await this.enqueue(() => this.save());
         }
-        this.state.toEnd = still;
-        await this.save();
     }
 
     /** Databases made under data that has since been replaced: emptied if they hold nothing unsent, kept aside if they do. */
@@ -599,7 +651,7 @@ export class SessionManager {
         let device: Device | null = null;
         if (key && held && held.state === 'active') {
             const db = await this.database(key);
-            if (this.snapshot.device?.db !== db) await this.connect(key);
+            await this.connect(key);
             device = this.snapshot.device?.db === db ? this.snapshot.device : {
                 db,
                 principal: held.principal,

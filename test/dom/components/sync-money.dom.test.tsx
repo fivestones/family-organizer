@@ -78,7 +78,8 @@ const setTo = (locale: string) => {
 
 async function openPage() {
     render(<MemberAllowanceDetail memberId={ELI} allFamilyMembers={[{ id: DANA, name: 'Dana' }, { id: ELI, name: 'Eli' }]} unitDefinitions={[]} />);
-    await screen.findByRole('button', { name: 'Transfer funds from Spend envelope' });
+    // A second is not enough for the whole page when every other test runs beside this one.
+    await screen.findByRole('button', { name: 'Transfer funds from Spend envelope' }, { timeout: 8_000 });
     return userEvent.setup();
 }
 type User = Awaited<ReturnType<typeof openPage>>;

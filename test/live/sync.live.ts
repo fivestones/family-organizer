@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+import { envFile } from '../../scripts/powersync/test-slot.mjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { toggleChoreNotDone } from '@family-organizer/data';
@@ -25,7 +25,6 @@ import { sql } from 'kysely';
 // The whole path, with nothing stood in for: real devices, the app's real routes, a real Postgres and the real
 // PowerSync service between them. Run with `npm run test:sync:live`, which starts the service in Docker first.
 
-const envFile = path.join(process.cwd(), '.migration', 'sync-test', 'env');
 if (!existsSync(envFile)) throw new Error('The sync test stack is not running. Use `npm run test:sync:live`.');
 for (const line of readFileSync(envFile, 'utf8').split('\n')) {
     const match = /^([A-Z_]+)=(.*)$/.exec(line);
@@ -105,6 +104,40 @@ describe('what a device is sent', () => {
         expect(await local.getAll(`SELECT id, assignee_ids FROM chore_versions ORDER BY id`)).toEqual([DISHES, LAUNDRY].map((choreId) => ({ id: `${choreId}.2026-01-01`, assignee_ids: JSON.stringify([ELI, FAY]) })));
         const columns = (await local.getAll<{ name: string }>(`SELECT name FROM pragma_table_info('family_members')`)).map((row) => row.name);
         expect(columns).not.toContain('pin_hash');
+    });
+
+    it('is what every page needs first, then the family\'s days, and its history last', async () => {
+        await sql.raw(`INSERT INTO history_events (id, occurred_at, domain, action_type, summary) SELECT gen_random_uuid(), now(), 'system', 'test', 'Something ' || n FROM generate_series(1, 1500) n`).execute(db);
+        await sql.raw(`INSERT INTO message_threads (id, thread_type, visibility, thread_key, title) VALUES ('00000000-0000-4000-8000-0000000000f1', 'family', 'family', 'family', 'Family')`).execute(db);
+        await sql.raw(`INSERT INTO message_thread_members (thread_id, family_member_id) VALUES ('00000000-0000-4000-8000-0000000000f1', '${DANA}')`).execute(db);
+        // The sync service is a moment behind Postgres. A device that has it all says when it has caught up.
+        const before = await device();
+        await before.manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+        await until(async () => (await before.db().getAll(`SELECT 1 FROM history_events`)).length === 1500 && has(before.db(), `SELECT 1 FROM message_threads`), 'a first device has it all');
+        // Within one process, two databases of the same name take turns to sync.
+        await before.manager.stop();
+
+        const parent = await device();
+        const parts: string[] = [];
+        const opening = parent.platform.openDatabase;
+        parent.platform.openDatabase = (name) => {
+            const opened = opening(name);
+            opened.registerListener({
+                statusChanged: (status) => {
+                    const here = [1, 2, 3].filter((part) => status.statusForPriority(part)?.hasSynced).join('');
+                    if (parts.at(-1) !== here) parts.push(here);
+                },
+            });
+            return opened;
+        };
+        parent.platform.loginWaitMs = 10_000;
+        await parent.manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+
+        // She is shown her database once it holds the first part, whatever else has come by then.
+        expect(await has(parent.db(), `SELECT 1 FROM message_threads`)).toBe(true);
+        expect(await has(parent.db(), `SELECT 1 FROM family_members WHERE id = ?`, [DANA])).toBe(true);
+        await parent.db().waitForFirstSync();
+        expect(parts.filter(Boolean)).toEqual(['1', '12', '123']);
     });
 
     it('follows a change made on the server: a PIN set there shows as set here', async () => {

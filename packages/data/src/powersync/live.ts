@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import type { QueryResult, ReadOptions } from '../query-result';
+import { hasArrived } from './arrival';
+import { arrivalOf } from './schema';
 import type { Reader } from './sql';
-
-/** Whether a database has completed a first sync, now or in an earlier session. */
-function useHasSynced(db: AbstractPowerSyncDatabase): boolean {
-    const [hasSynced, setHasSynced] = useState(() => Boolean(db.currentStatus?.hasSynced));
-    useEffect(() => {
-        setHasSynced(Boolean(db.currentStatus?.hasSynced));
-        return db.registerListener({ statusChanged: (status) => setHasSynced(Boolean(status.hasSynced)) });
-    }, [db]);
-    return hasSynced;
-}
 
 /**
  * A live read. `read` runs every query it needs inside one read transaction, so what it returns is the database
@@ -19,8 +11,8 @@ function useHasSynced(db: AbstractPowerSyncDatabase): boolean {
  * `shape` turns what was read into what the screen is given, and is only called when what was read has changed,
  * so the result keeps its identity until then.
  *
- * It reports loading until this person's database has synced once: a new device shows that it is loading, not an
- * empty family.
+ * It reports loading until this person's database has once been given these tables: a new device shows that it is
+ * loading, not an empty family. It waits for these alone, so a page is there before the rest of the data is.
  */
 export function useLiveRead<Raw, Result>(
     db: AbstractPowerSyncDatabase,
@@ -32,7 +24,6 @@ export function useLiveRead<Raw, Result>(
     options?: ReadOptions
 ): QueryResult<Result> {
     const enabled = options?.enabled !== false;
-    const hasSynced = useHasSynced(db);
     const [state, setState] = useState<{ data: Result; error: Error | undefined; settled: boolean }>({ data: empty, error: undefined, settled: false });
     // `read` and `shape` are new functions on every render; the latest are used without restarting the watch.
     const latest = useRef({ read, shape });
@@ -47,6 +38,9 @@ export function useLiveRead<Raw, Result>(
         let running = false;
         let stale = false;
         let lastRead: string | null = null;
+        const part = arrivalOf(tables);
+        // What was read before the tables were here says nothing, so it is the read after that which settles it.
+        let isHere = hasArrived(db, part);
 
         const refresh = async () => {
             if (running) {
@@ -57,14 +51,15 @@ export function useLiveRead<Raw, Result>(
             try {
                 do {
                     stale = false;
+                    const settled = isHere;
                     const raw = await db.readTransaction((transaction) => latest.current.read(transaction));
                     if (stopped) return;
                     const signature = JSON.stringify(raw);
                     if (signature !== lastRead) {
                         lastRead = signature;
-                        setState({ data: latest.current.shape(raw), error: undefined, settled: true });
+                        setState({ data: latest.current.shape(raw), error: undefined, settled });
                     } else {
-                        setState((previous) => (previous.settled && !previous.error ? previous : { ...previous, error: undefined, settled: true }));
+                        setState((previous) => (previous.settled === settled && !previous.error ? previous : { ...previous, error: undefined, settled }));
                     }
                 } while (stale && !stopped);
             } catch (error) {
@@ -76,12 +71,22 @@ export function useLiveRead<Raw, Result>(
 
         void refresh();
         const stopWatching = db.onChangeWithCallback({ onChange: () => void refresh() }, { tables: [...tables], throttleMs: 30 });
+        const stopWaiting = isHere
+            ? undefined
+            : db.registerListener({
+                  statusChanged: () => {
+                      if (isHere || !hasArrived(db, part)) return;
+                      isHere = true;
+                      void refresh();
+                  },
+              });
         return () => {
             stopped = true;
             stopWatching();
+            stopWaiting?.();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [db, enabled, ...dependencies]);
 
-    return { data: state.data, isLoading: !enabled || !state.settled || !hasSynced, error: state.error };
+    return { data: state.data, isLoading: !enabled || !state.settled, error: state.error };
 }
