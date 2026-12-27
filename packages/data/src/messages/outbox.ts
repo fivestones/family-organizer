@@ -98,6 +98,8 @@ export class MessageOutbox<File> {
     private readonly going = new Set<string>();
     private isOpen = false;
     private pause = FIRST_PAUSE_MS;
+    /** The last thing kept or dropped on the device. */
+    private kept: Promise<void> = Promise.resolve();
     private timer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(
@@ -153,7 +155,7 @@ export class MessageOutbox<File> {
     discard = (id: string): void => {
         this.putUp.delete(id);
         this.set(this.held.filter((one) => one.id !== id));
-        void this.platform.keep.drop(this.me, id).catch(() => undefined);
+        this.inTurn(() => this.platform.keep.drop(this.me, id));
     };
 
     waitingIn = (threadId: string, there: readonly Message[]): ShownMessage[] => {
@@ -198,7 +200,12 @@ export class MessageOutbox<File> {
     }
 
     private keep({ id, sentAt, threadId, body, files, importance, replyTo, isRefused }: UnsentMessage<File>): void {
-        void this.platform.keep.put(this.me, { id, sentAt, threadId, body, files, importance, replyTo, ...(isRefused ? { isRefused } : {}) }).catch(() => undefined);
+        this.inTurn(() => this.platform.keep.put(this.me, { id, sentAt, threadId, body, files, importance, replyTo, ...(isRefused ? { isRefused } : {}) }));
+    }
+
+    /** One after the other: a message deleted while its files are still being kept is not kept after all. */
+    private inTurn(work: () => Promise<void>): void {
+        this.kept = this.kept.then(work).catch(() => undefined);
     }
 
     /** Sends whatever waits, in every thread. */
@@ -247,7 +254,7 @@ export class MessageOutbox<File> {
         this.pause = FIRST_PAUSE_MS;
         this.putUp.delete(id);
         this.change(id, { state: 'sent' });
-        void this.platform.keep.drop(this.me, id).catch(() => undefined);
+        this.inTurn(() => this.platform.keep.drop(this.me, id));
     }
 
     private goOnLater(): void {

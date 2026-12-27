@@ -83,12 +83,16 @@ export const KeyboardAvoidingView = Box;
 export const Image = () => null;
 export const ActivityIndicator = ({ accessibilityLabel }: Props) => <div role="progressbar" aria-label={accessibilityLabel} />;
 export const Text = ({ children, ...props }: Props) => <span {...named(props)}>{children}</span>;
-/** A right click is a long press. */
-export const Pressable = React.forwardRef<unknown, Props>(function Pressable({ children, onPress, onLongPress, disabled, ...props }, ref) {
+/** A right click is a long press. A mouse button is a finger, for one that hears it come, move and go. */
+export const Pressable = React.forwardRef<unknown, Props>(function Pressable({ children, onPress, onLongPress, onPressIn, onPressOut, onTouchMove, disabled, ...props }, ref) {
+    const finger = (hear: ((event: unknown) => void) | undefined) => hear && ((event: React.MouseEvent) => hear({ nativeEvent: { pageX: event.clientX, pageY: event.clientY } }));
     React.useImperativeHandle(ref, () => ({ measureInWindow: (tell: (x: number, y: number, width: number, height: number) => void) => tell(0, 100, 200, 40) }), []);
     return (
         <div
             {...named(props)}
+            onMouseDown={finger(onPressIn)}
+            onMouseMove={finger(onTouchMove)}
+            onMouseUp={finger(onPressOut)}
             onClick={(event) => {
                 event.stopPropagation();
                 if (!disabled) onPress?.();

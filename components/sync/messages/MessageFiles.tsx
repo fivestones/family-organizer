@@ -32,6 +32,8 @@ export function widthOf({ body, attachments: [first, ...more] }: { body: string;
 
 /** One recording at a time: starting one stops the other. */
 let playing: HTMLAudioElement | null = null;
+/** Quiets whichever is playing. */
+export const stopPlaying = () => playing?.pause();
 
 function Recording({ file, isOwn }: { file: MessageFile; isOwn: boolean }) {
     const audio = useRef<HTMLAudioElement>(null);
@@ -46,7 +48,7 @@ function Recording({ file, isOwn }: { file: MessageFile; isOwn: boolean }) {
         const player = audio.current;
         if (!player) return;
         if (!player.paused) return player.pause();
-        if (playing && playing !== player) playing.pause();
+        if (playing !== player) stopPlaying();
         playing = player;
         void player.play().catch(() => setPlaying(false));
     };

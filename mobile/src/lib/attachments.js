@@ -203,7 +203,8 @@ export function createRecordedAudioAttachment({ uri, durationMillis, name }) {
   return createPendingAttachment({
     uri,
     name: name || `voice-note-${Date.now()}.m4a`,
-    type: 'audio/m4a',
+    // What a browser calls it. None plays one that comes as audio/m4a.
+    type: 'audio/mp4',
     kind: 'audio',
     durationSec: Number.isFinite(Number(durationMillis)) ? Number(durationMillis) / 1000 : null,
   });

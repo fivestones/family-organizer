@@ -14,6 +14,15 @@ const GIVE_UP_MS = 15_000;
 
 /** One recording at a time: starting one stops the other. */
 let playing = null;
+/** Quiets whichever is playing. */
+export function stopPlaying() {
+  try {
+    playing?.pause();
+  } catch {
+    // Its message is no longer on the screen, and it went with it.
+  }
+  playing = null;
+}
 
 /** A recording, played where it is. Pressing its loudness goes to that place in it. Nothing is fetched until it is played. */
 export function Recording({ file, isOwn, width, onHold }) {
@@ -34,13 +43,7 @@ export function Recording({ file, isOwn, width, onHold }) {
   const isLoading = isWanted && !isPlaying && !status.isLoaded;
 
   const play = async () => {
-    if (playing && playing !== player) {
-      try {
-        playing.pause();
-      } catch {
-        // Its message is no longer on the screen, and it went with it.
-      }
-    }
+    if (playing !== player) stopPlaying();
     playing = player;
     // It was asked for, so it is heard with the phone on silent, as a video is.
     await setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);

@@ -20,6 +20,24 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Left for David.** [Phase 8](#phase-8--rehearsal-and-cutover) was planned with InstantDB taking part: the readiness build deployed on it weeks ahead, and a rehearsal against a self-hosted copy. Both wait for his word.
 
+- **2026-12-27 — The browser tests keep their files to themselves.** The first browser test that sent a picture in a message put it in the family's own file storage. The test stack has had a storage of its own since October, but [the script that starts the app for the tests](../scripts/powersync/e2e-server.mjs) read only settings whose names are all letters, so it passed over `S3_ENDPOINT` and the rest. The app then took them from the `.env` that the build copies beside it, which is for the family's storage. Each run of `files.spec.ts` had been putting a small `packing-list-….txt` there too.
+
+  **Nothing was read or removed.** The tests only add files, and only the button on the Files page deletes any. The files left behind are for David to say what to do with.
+
+  **Now** there is [one reader of those settings](../scripts/powersync/test-slot.mjs), the build's copy of `.env` is taken away before a test server starts, and a server without a storage of its own does not start. The throwaway storage answers the test pages, which it had never been asked to do.
+
+- **2026-12-27 — Phase 7, Messages: groups, voice messages, more reactions and urgent ones.** From David's round on the iPhone.
+
+  **A group nobody named is called by the others in it, once.** The server had written everyone's names in its title, and someone in one of them has since left the family, so the title no longer matched and both were shown. A title that has all of its people in it is now [taken for no name](../packages/data/src/messages/display.ts), and the server leaves a new one empty.
+
+  **Anyone in a group can name it and add people**, under "Name and people". Whoever is added has everything said before, which it says as they are chosen, and one thing to read. Nobody can be taken out, as David would rather start another group. What was done stands in the conversation as a line of its own: "Dana added Fay".
+
+  **Holding the microphone records a voice message**, and letting go sends it. Sliding left throws it away, and sliding up goes on without holding. It stands where Send is while there is nothing to send. The phone records AAC. A browser's own recording is made into a [WAV file](../components/sync/messages/voice-file.ts), since each browser records in a way of its own and an iPhone cannot play some of them. One can be five minutes long, which is then just under the 10 MB a file may be. The phone's recordings, those for tasks too, were put up as `audio/m4a`, which none of the three browsers says it can play; they are `audio/mp4` now.
+
+  **Urgent messages get through quiet hours** and are not gathered with the rest, unless the conversation is muted. **48 more reactions** are behind the "…" after the usual ones.
+
+  **An unsent message's files are kept by their bytes.** WebKit refused to keep a file as it is in a private window, so a picture waiting to be sent would have gone with the page.
+
 - **2026-12-27 — Phase 7, a message with no connection goes by itself.** David asked for it: written in airplane mode, a message said "Not sent", to be tried again or thrown away, and on the web it was gone once the page was closed.
 
   [It now waits](../packages/data/src/messages/outbox.ts): "Not sent yet. It sends when you're back online", with Delete beside it. It goes when the connection is back, when the app comes to the front, and otherwise now and then, up to a minute apart. Those of one conversation go in the order they were written, whichever page is open. The same holds while the server is restarting or not taking changes. "Not sent" and Try again are left for what the server refuses, with its reason.

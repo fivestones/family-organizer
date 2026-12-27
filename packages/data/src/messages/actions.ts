@@ -63,6 +63,16 @@ export function updateThreadPreferences(threadId: string, preferences: ThreadPre
     return ask(`/api/messages/threads/${at(threadId)}/preferences`, 'POST', { threadId, ...preferences });
 }
 
+/** Names a group. With nothing for a name, it is called by who is in it. Anyone in it may. */
+export function renameGroup(threadId: string, title: string): Promise<{ threadId: string }> {
+    return ask(`/api/messages/threads/${at(threadId)}/title`, 'POST', { title });
+}
+
+/** Puts more people in a group, with everything already said in it. Anyone in it may. */
+export function addToGroup(threadId: string, participantIds: readonly string[]): Promise<{ threadId: string; added: string[] }> {
+    return ask(`/api/messages/threads/${at(threadId)}/members`, 'POST', { participantIds });
+}
+
 /** A parent looks into a thread they are not in, and hears of it as a watcher. */
 export function watchThread(threadId: string): Promise<{ threadId: string }> {
     return ask(`/api/messages/threads/${at(threadId)}/watch`, 'POST', {});

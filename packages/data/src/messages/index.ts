@@ -1,11 +1,13 @@
 export { openThread, type LinkedThreadDomain, type OpenThreadInput } from './threads';
 export {
     acknowledgeMessage,
+    addToGroup,
     editMessage,
     ensureStandingThreads,
     markThreadRead,
     messageServerTime,
     removeMessage,
+    renameGroup,
     sendMessage,
     stopWatchingThread,
     toggleReaction,
@@ -25,6 +27,7 @@ export {
     loudness,
     MESSAGE_MARKS,
     messageTime,
+    MORE_REACTIONS,
     playingTime,
     QUICK_REACTIONS,
     reactionsOn,
@@ -43,6 +46,7 @@ export {
 } from './display';
 export { useOutbox, type Outbox, type OutboxPlatform, type OutgoingMessage, type ShownMessage, type UnsentMessage } from './outbox';
 export { useThreadPresence, type ThreadPeer, type ThreadPresence } from './presence';
+export { LONGEST_VOICE_MS, SHORTEST_VOICE_MS, slidTo, VOICE_NAME, VOICE_STEPS } from './voice';
 export type {
     Message,
     MessageAcknowledgement,

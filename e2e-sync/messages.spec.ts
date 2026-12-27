@@ -105,6 +105,8 @@ test('a message is changed, answered, given a reaction and deleted', async ({ pa
 
     await dinner.first().hover();
     await dinner.first().getByRole('button', { name: 'React' }).click();
+    await page.getByRole('button', { name: 'More reactions' }).click();
+    await expect(page.getByRole('button', { name: 'React with 🎉' })).toBeVisible();
     await page.getByRole('button', { name: 'React with 👍' }).click();
     await expect(dinner.getByRole('button', { name: 'Reactions: 👍 You' })).toBeVisible();
 
@@ -136,17 +138,24 @@ test('what is written with no connection goes by itself once there is one', asyn
     await expect(said(page, 'Never mind')).toHaveCount(0);
 
     await context.setOffline(false);
+    // Said one after the other, they are drawn as one, and the last says that they were sent.
+    await expect(said(page, 'And I have the rope').getByLabel('Sent', { exact: true })).toBeVisible();
     for (const words of ['Nearly there', 'And I have the rope']) {
-        await expect(said(page, words).getByLabel('Sent', { exact: true })).toBeVisible();
         await expect(said(page, words)).toHaveCount(1);
+        await expect(said(page, words)).not.toContainText('Not sent yet');
     }
     expect(await query(`SELECT body FROM messages ORDER BY created_at`)).toEqual([{ body: 'Nearly there' }, { body: 'And I have the rope' }]);
 });
 
 test('a message still on its way when the page is closed is sent when it is opened again, with its photo', async ({ context, page }) => {
+    // Nothing sent gets through while `cut` is set, in any page. Playwright's own blocking misses it in WebKit.
+    await context.addInitScript(() => {
+        const real = window.fetch;
+        window.fetch = (...asked: Parameters<typeof fetch>) => (localStorage.getItem('cut') && String(asked[0] instanceof Request ? asked[0].url : asked[0]).endsWith('/api/messages/messages') ? Promise.reject(new TypeError('No connection')) : real(...asked));
+    });
     await openAs(page, 'Eli');
     await expectSynced(page);
-    await context.route('**/api/messages/messages', (route) => route.abort());
+    await page.evaluate(() => localStorage.setItem('cut', 'yes'));
     await page.locator('input[type="file"]').setInputFiles({ name: 'rope.png', mimeType: 'image/png', buffer: PICTURE });
     await field(page).fill('Found it');
     await field(page).press('Enter');
@@ -158,7 +167,7 @@ test('a message still on its way when the page is closed is sent when it is open
     await again.goto('/chores');
     await expect(again.getByRole('button', { name: /Eli/ }).first()).toBeVisible();
     expect(await query(`SELECT body FROM messages`)).toEqual([]);
-    await context.unroute('**/api/messages/messages');
+    await again.evaluate(() => localStorage.removeItem('cut'));
     await expect.poll(() => query(`SELECT messages.body, message_attachments.name FROM messages JOIN message_attachments ON message_id = messages.id`), { timeout: 30_000 }).toEqual([{ body: 'Found it', name: 'rope.png' }]);
 });
 
@@ -195,6 +204,90 @@ test('one button starts a conversation with one person or a group, whose people 
     await page.getByRole('menuitem', { name: 'Unarchive' }).click();
     await page.getByRole('button', { name: 'Back to all messages' }).first().click();
     await expect(list.getByRole('button', { name: /Eli, Fay/ })).toBeVisible();
+});
+
+test('a group is named and added to by anyone in it, and the one added has all that was said', async ({ browserName, page, playwright }) => {
+    await openAs(page, 'Eli');
+    await page.getByRole('button', { name: 'New message' }).click();
+    await page.getByRole('checkbox', { name: 'Dana' }).click();
+    await page.getByRole('checkbox', { name: 'Fay' }).click();
+    await page.getByRole('button', { name: 'Start a group of 3' }).click();
+    await expect(page.getByRole('heading', { name: 'Dana, Fay', level: 2 })).toBeVisible();
+    // As groups were kept before: called by everyone in it, one of whom has since left the family.
+    await query(`UPDATE message_threads SET title = 'Dana, Eli, Fay, Hal' WHERE thread_type = 'group'`);
+    await query(`DELETE FROM message_thread_members WHERE family_member_id = $1 AND thread_id IN (SELECT id FROM message_threads WHERE thread_type = 'group')`, [FAY]);
+    await expect(page.getByRole('heading', { name: 'Dana', level: 2 })).toBeVisible();
+    await field(page).fill('Tent or cabin?');
+    await field(page).press('Enter');
+    await expect(said(page, 'Tent or cabin?').getByLabel('Sent', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'More about this conversation' }).click();
+    await page.getByRole('menuitem', { name: 'Name and people' }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('button', { name: 'Add people' }).click();
+    await sheet.getByRole('checkbox', { name: 'Fay' }).click();
+    await sheet.getByRole('button', { name: 'Add Fay' }).click();
+    await expect(sheet.getByText('3 people')).toBeVisible();
+    await sheet.getByRole('button', { name: 'Name the group' }).click();
+    await sheet.getByRole('textbox', { name: 'Group name' }).fill('Camping trip');
+    await sheet.getByRole('button', { name: 'Save' }).click();
+    await expect(sheet.getByRole('heading', { name: 'Camping trip' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    const conversation = page.getByRole('region', { name: 'Conversation' });
+    await expect(conversation.getByText('You added Fay')).toBeVisible();
+    await expect(conversation.getByText('You named the group “Camping trip”')).toBeVisible();
+
+    const other = await playwright[browserName].launch();
+    try {
+        const fay = await (await other.newContext({ baseURL: APP_URL })).newPage();
+        await openAs(fay, 'Fay', '1357', { opens: 'Camping trip' });
+        await expect(said(fay, 'Tent or cabin?')).toBeVisible();
+        await expect(fay.getByText('Eli added Fay')).toBeVisible();
+    } finally {
+        await other.close();
+    }
+});
+
+test('a voice message is recorded while the microphone is held, and plays with its length', async ({ page }) => {
+    // Stands in for a microphone with a steady tone. All after that is what the browser does itself.
+    await page.addInitScript(() => {
+        const hum = async () => {
+            const context = new AudioContext();
+            await context.resume();
+            const tone = context.createOscillator();
+            const out = context.createMediaStreamDestination();
+            tone.connect(out);
+            tone.start();
+            return out.stream;
+        };
+        if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = hum;
+        else Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: hum } });
+    });
+    await openAs(page, 'Eli');
+    const microphone = page.getByRole('button', { name: 'Record a voice message' });
+    const hold = async () => {
+        const { x, y, width, height } = (await microphone.boundingBox())!;
+        const at = [x + width / 2, y + height / 2] as const;
+        await page.mouse.move(...at);
+        await page.mouse.down();
+        await expect(page.getByText('Slide to cancel')).toBeVisible();
+        return at;
+    };
+
+    // Slid away, it is not sent.
+    const [x, y] = await hold();
+    await page.mouse.move(x - 140, y, { steps: 5 });
+    await expect(page.getByTestId('voice-bar')).toHaveCount(0);
+    await page.mouse.up();
+
+    await hold();
+    await expect(page.getByRole('timer', { name: 'Recording' })).toHaveText('0:02', { timeout: 15_000 });
+    await page.mouse.up();
+    const recording = page.getByTestId('message').filter({ has: page.getByRole('button', { name: 'Play Voice message.wav' }) });
+    await expect(recording).toHaveCount(1);
+    await expect(recording.getByText(/^0:0[23]$/)).toBeVisible();
+    await expect.poll(() => query(`SELECT type, kind, duration_sec > 1.5 AND duration_sec < 6 AS lasts, waveform_peaks IS NOT NULL AS drawn FROM message_attachments`)).toEqual([{ type: 'audio/wav', kind: 'audio', lasts: true, drawn: true }]);
+    await expect(page.getByRole('navigation', { name: 'Conversations' }).getByText('You: 🎤 Voice message')).toBeVisible();
 });
 
 /** A long conversation with a photo and a recording in it, put straight into the server. */

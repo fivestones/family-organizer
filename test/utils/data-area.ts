@@ -12,9 +12,11 @@ import { POST as reactionRoute } from '@/app/api/messages/messages/[messageId]/r
 import { POST as removeRoute } from '@/app/api/messages/messages/[messageId]/remove/route';
 import { POST as sendRoute } from '@/app/api/messages/messages/route';
 import { GET as serverTimeRoute } from '@/app/api/messages/server-time/route';
+import { POST as addPeopleRoute } from '@/app/api/messages/threads/[threadId]/members/route';
 import { POST as preferencesRoute } from '@/app/api/messages/threads/[threadId]/preferences/route';
 import { DELETE as leavePresenceRoute, POST as presenceRoute } from '@/app/api/messages/threads/[threadId]/presence/route';
 import { POST as readRoute } from '@/app/api/messages/threads/[threadId]/read/route';
+import { POST as renameGroupRoute } from '@/app/api/messages/threads/[threadId]/title/route';
 import { DELETE as stopWatchingRoute, POST as watchRoute } from '@/app/api/messages/threads/[threadId]/watch/route';
 import { POST as openThreadRoute } from '@/app/api/messages/threads/route';
 import { createSession } from '@/lib/server/sessions';
@@ -89,6 +91,8 @@ const ROUTES: Array<[string, RegExp, (request: any, context: any) => Promise<Res
     ['POST', /^\/api\/messages\/threads$/, openThreadRoute],
     ['POST', /^\/api\/messages\/threads\/([^/]+)\/read$/, readRoute, 'threadId'],
     ['POST', /^\/api\/messages\/threads\/([^/]+)\/preferences$/, preferencesRoute, 'threadId'],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/title$/, renameGroupRoute, 'threadId'],
+    ['POST', /^\/api\/messages\/threads\/([^/]+)\/members$/, addPeopleRoute, 'threadId'],
     ['POST', /^\/api\/messages\/threads\/([^/]+)\/watch$/, watchRoute, 'threadId'],
     ['DELETE', /^\/api\/messages\/threads\/([^/]+)\/watch$/, stopWatchingRoute, 'threadId'],
     ['POST', /^\/api\/messages\/threads\/([^/]+)\/presence$/, presenceRoute, 'threadId'],

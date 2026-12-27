@@ -2,6 +2,7 @@ import 'server-only';
 
 import { randomUUID } from 'crypto';
 import { sql, type Transaction } from 'kysely';
+import { isCalledByItsPeople } from '@family-organizer/data/messages/display';
 import type { Principal } from '@family-organizer/data/session/principal';
 import type { Database } from '@/db/types';
 import { HISTORY_MESSAGE_EDIT_WINDOW_MS } from '@/lib/history-events';
@@ -59,6 +60,8 @@ function idOr404(value: unknown, missing: string): string {
     return (value as string).toLowerCase();
 }
 
+/** "Eli", "Eli and Fay", "Eli, Fay and Gus". */
+const listed = (names: readonly string[]) => [names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' and ');
 const oneLine = (value: unknown) => (typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '');
 const optionalNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const optionalInteger = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null);
@@ -141,8 +144,8 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
             title ||= 'Discussion';
         } else {
             if (participants.length < 2) refuse(400, 'Group conversations require at least two participants');
+            // One that nobody named has an empty title, and each person sees it called by the others in it.
             threadKey = `group:${randomUUID()}`;
-            title ||= participants.map((id) => nameOf.get(id)).join(', ');
         }
 
         const threadId = randomUUID();
@@ -162,6 +165,62 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
             .values(participants.map((id) => ({ thread_id: threadId, family_member_id: id, member_role: id === actor.id && type === 'group' ? ('owner' as const) : ('member' as const) })))
             .execute();
         return { threadId, created: true };
+    });
+}
+
+/** The group about to be changed, which anyone in it may do. */
+async function groupToChange(trx: Trx, threadId: unknown, actor: MessagingActor) {
+    const thread = await threadOr404(trx, threadId, true);
+    await mustBeIn(trx, thread.id, actor);
+    if (thread.thread_type !== 'group') refuse(400, 'Only a group can be renamed or added to');
+    return trx.selectFrom('message_threads').select(['id', 'title']).where('id', '=', thread.id).executeTakeFirstOrThrow();
+}
+
+/** Writes in a group what someone did to it. It reads on from their name: "Dana" and then "added Fay". */
+async function sayWhatWasDone(trx: Trx, threadId: string, actor: MessagingActor, body: string, now: Date) {
+    await trx.insertInto('messages').values({ id: randomUUID(), thread_id: threadId, author_id: actor.id, body, is_system: true, created_at: now, updated_at: now }).execute();
+    await trx
+        .updateTable('message_threads')
+        .set({ latest_message_at: now, latest_message_author_id: actor.id, latest_message_preview: previewOf(body, []), updated_at: now })
+        .where('id', '=', threadId)
+        .execute();
+}
+
+/** Names a group. With nothing for a name, it is called by who is in it again. */
+export async function renameGroup(db: AppDatabase, actor: MessagingActor, input: { threadId: string; title?: unknown }, now: Date = new Date()): Promise<{ threadId: string }> {
+    const title = oneLine(input?.title).slice(0, 200);
+    return db.transaction().execute(async (trx) => {
+        const group = await groupToChange(trx, input?.threadId, actor);
+        if (title === group.title) return { threadId: group.id };
+        await trx.updateTable('message_threads').set({ title }).where('id', '=', group.id).execute();
+        await sayWhatWasDone(trx, group.id, actor, title ? `named the group “${title}”` : 'removed the group’s name', now);
+        return { threadId: group.id };
+    });
+}
+
+/**
+ * Puts more people in a group. They have all that was said before, and nothing of it waits for them as unread. Nobody
+ * is taken out of one: David would rather start another.
+ */
+export async function addToGroup(db: AppDatabase, actor: MessagingActor, input: { threadId: string; participantIds?: unknown }, now: Date = new Date()): Promise<{ threadId: string; added: string[] }> {
+    const asked = new Set((Array.isArray(input?.participantIds) ? input.participantIds : []).filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase()));
+    return db.transaction().execute(async (trx) => {
+        const group = await groupToChange(trx, input?.threadId, actor);
+        const members = await trx.selectFrom('message_thread_members').select(['family_member_id', 'member_role']).where('thread_id', '=', group.id).execute();
+        const isIn = new Set(members.filter(({ member_role }) => member_role !== 'watcher').map(({ family_member_id }) => family_member_id));
+        const family = await trx.selectFrom('family_members').select(['id', 'name']).orderBy('sort_order').orderBy('id').execute();
+        const added = family.filter(({ id }) => asked.has(id) && !isIn.has(id));
+        if (added.length === 0) return { threadId: group.id, added: [] };
+        await trx
+            .insertInto('message_thread_members')
+            .values(added.map(({ id }) => ({ thread_id: group.id, family_member_id: id, member_role: 'member' as const, joined_at: now, last_read_at: new Date(now.getTime() - 1) })))
+            .onConflict((conflict) => conflict.columns(['thread_id', 'family_member_id']).doUpdateSet({ member_role: 'member', notification_level: 'all', is_archived: false }))
+            .execute();
+        // Groups made before had their people's names for a title, which would now leave someone out.
+        const names = family.filter(({ id }) => isIn.has(id)).map(({ name }) => name);
+        if (isCalledByItsPeople(group.title, names)) await trx.updateTable('message_threads').set({ title: '' }).where('id', '=', group.id).execute();
+        await sayWhatWasDone(trx, group.id, actor, `added ${listed(added.map(({ name }) => name))}`, now);
+        return { threadId: group.id, added: added.map(({ id }) => id) };
     });
 }
 

@@ -53,6 +53,7 @@ export function NotifySheet({ onClose }) {
       </View>
       {isQuiet ? (
         <>
+          <Text style={styles.soft}>Messages wait until they end, except urgent ones.</Text>
           {time('start', 'Start', start)}
           {open === 'start' ? <TimePicker time={start} onPick={(messageQuietHoursStart) => save({ messageQuietHoursStart })} /> : null}
           {time('end', 'End', end)}

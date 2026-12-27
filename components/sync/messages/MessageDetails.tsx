@@ -2,10 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { momentName, reactionsOn, receivedBy, type MessageThread, type ThreadInWords, type ShownMessage } from '@/lib/data';
+import { momentName, reactionsOn, receivedBy, type MessageThread, type ShownMessage } from '@/lib/data';
 import { Face, type People } from './people';
 
-function Section({ title, ids, people, note }: { title: string; ids: readonly string[]; people: People; note?: (id: string) => ReactNode }) {
+/** Some of the family under a heading, or nothing where there are none. */
+export function Section({ title, ids, people, note }: { title: string; ids: readonly string[]; people: People; note?: (id: string) => ReactNode }) {
     if (ids.length === 0) return null;
     return (
         <section>
@@ -56,30 +57,6 @@ export function MessageDetails({ message, thread, people, onRemoveReaction, onCl
                 <Section title="Not acknowledged yet" ids={awaited} people={people} />
                 <Section title="Read by" ids={read} people={people} />
                 <Section title="Not read yet" ids={unread} people={people} />
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-/** Who is in a thread. */
-export function ThreadPeople({ thread, words, people, online, onClose }: { thread: MessageThread; words: ThreadInWords; people: People; online: ReadonlySet<string>; onClose: () => void }) {
-    const isWatching = new Set(thread.members.filter(({ memberRole }) => memberRole === 'watcher').map(({ familyMemberId }) => familyMemberId));
-    const inOrder = people.ids.filter((id) => thread.members.some(({ familyMemberId }) => familyMemberId === id));
-    return (
-        <Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
-            <DialogContent className="max-w-sm">
-                <DialogHeader className="text-left">
-                    <DialogTitle>{words.name}</DialogTitle>
-                    <DialogDescription>
-                        {inOrder.length} {inOrder.length === 1 ? 'person' : 'people'}
-                    </DialogDescription>
-                </DialogHeader>
-                <Section
-                    title="In this conversation"
-                    ids={inOrder}
-                    people={people}
-                    note={(id) => <span className="text-xs text-[#5E5E5E]">{[isWatching.has(id) && 'Watching', online.has(id) && 'Here now'].filter(Boolean).join(' · ')}</span>}
-                />
             </DialogContent>
         </Dialog>
     );

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { MARK_ICONS, Quote } from './MessageBubble';
 import { letGo, pickFiles, type Outgoing, type PickedFile } from './outbox';
 import type { People } from './people';
+import { canRecord, Microphone, useVoice, VoiceBar } from './Voice';
 
 /** A half-written message is its writer's. On a shared device it waits for them, and the next child does not see it. */
 const draftKeyOf = (threadId: string, writerId: string) => `family-organizer.message-draft:${writerId}:${threadId}`;
@@ -52,6 +53,7 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
     const [isSaving, setSaving] = useState(false);
     const [files, setFiles] = useState<PickedFile[]>([]);
     const [importance, setImportance] = useState<MessageImportance>('normal');
+    const [slide, setSlide] = useState(0);
     const field = useRef<HTMLTextAreaElement>(null);
     const picker = useRef<HTMLInputElement>(null);
 
@@ -94,13 +96,23 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
             if (isSaved) onEndEdit();
             return;
         }
-        onSend({ threadId, body: draft.trim(), files, importance, replyTo });
+        say(draft.trim(), files);
         setDraft('');
+        field.current?.focus();
+    };
+    const say = (body: string, carried: PickedFile[]) => {
+        onSend({ threadId, body, files: carried, importance, replyTo });
         setFiles([]);
         setImportance('normal');
         onEndReply();
-        field.current?.focus();
     };
+
+    const voice = useVoice((recorded, isToSend) => {
+        if (isToSend) say('', [recorded]);
+        else setFiles((current) => [...current, recorded]);
+    });
+    // The microphone is where Send is while there is nothing to send.
+    const canSpeak = !editing && !draft.trim() && files.length === 0 && canRecord();
 
     const onKeyDown = (event: KeyboardEvent) => {
         if (event.key === 'Escape' && (editing || replyTo)) {
@@ -180,7 +192,13 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
                 </ul>
             ) : null}
 
-            <div className="flex items-end gap-1.5">
+            {voice.hasHint ? (
+                <p role="status" className="text-center text-xs text-[#5E5E5E]">
+                    Hold to record, and let go to send.
+                </p>
+            ) : null}
+            <div className="relative flex items-end gap-1.5">
+                {voice.phase ? <VoiceBar voice={voice} slide={slide} /> : null}
                 {editing ? null : (
                     <>
                         <button type="button" aria-label="Add photos and files" title="Add photos and files" onClick={() => picker.current?.click()} className={cn(round, 'text-[#1B1B1B] hover:bg-[#F0F0F0]')}>
@@ -237,17 +255,21 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
                         </DropdownMenuContent>
                     </DropdownMenu>
                 ) : null}
-                <button
-                    type="button"
-                    aria-label={editing ? 'Save changes' : 'Send message'}
-                    onClick={() => void send()}
-                    // Pressing it does not put the keyboard away.
-                    onPointerDown={(event) => event.preventDefault()}
-                    disabled={!canSend}
-                    className={cn(round, 'bg-[#2C6BED] text-white hover:bg-[#1851B4] disabled:bg-[#E9E9E9] disabled:text-[#9A9A9A]')}
-                >
-                    {editing ? <Check className="h-5 w-5" strokeWidth={2.5} /> : <ArrowUp className="h-5 w-5" strokeWidth={2.5} />}
-                </button>
+                {voice.phase === 'held' || (canSpeak && !voice.phase) ? (
+                    <Microphone voice={voice} onSlide={setSlide} className={round} />
+                ) : (
+                    <button
+                        type="button"
+                        aria-label={voice.phase ? 'Send voice message' : editing ? 'Save changes' : 'Send message'}
+                        onClick={() => void (voice.phase ? voice.send() : send())}
+                        // Pressing it does not put the keyboard away.
+                        onPointerDown={(event) => event.preventDefault()}
+                        disabled={!voice.phase && !canSend}
+                        className={cn(round, 'bg-[#2C6BED] text-white hover:bg-[#1851B4] disabled:bg-[#E9E9E9] disabled:text-[#9A9A9A]')}
+                    >
+                        {editing && !voice.phase ? <Check className="h-5 w-5" strokeWidth={2.5} /> : <ArrowUp className="h-5 w-5" strokeWidth={2.5} />}
+                    </button>
+                )}
             </div>
         </div>
     );

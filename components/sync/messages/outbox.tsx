@@ -13,6 +13,8 @@ export interface PickedFile {
     id: string;
     file: File;
     url: string;
+    /** What is known of a voice message as it is made. The server is told what the upload finds in it. */
+    sound?: { durationSec: number; waveformPeaks: number[] };
 }
 
 export const pickFiles = (files: Iterable<File>): PickedFile[] => Array.from(files, (file) => ({ id: newId(), file, url: URL.createObjectURL(file) }));
@@ -23,7 +25,7 @@ export type Outbox = MessageOutbox<PickedFile>;
 
 const BROWSER: OutboxPlatform<PickedFile> = {
     upload: (files) => uploadFilesToS3(files.map(({ file }) => file), newId, 'general', sessionToken),
-    show: ({ id, file, url }) => ({ id, name: file.name, type: file.type, url, sizeBytes: file.size }),
+    show: ({ id, file, url, sound }) => ({ id, name: file.name, type: file.type, url, sizeBytes: file.size, ...sound }),
     keep: { load: loadUnsent, put: putUnsent, drop: dropUnsent },
     isOffline: () => !navigator.onLine,
     onReturn: (tryNow) => {

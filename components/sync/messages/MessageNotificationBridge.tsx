@@ -63,6 +63,8 @@ export function MessageNotificationBridge() {
                     latestMessageAt: thread.latestMessageAt || '',
                     latestMessageAuthorId: thread.latestMessageAuthorId,
                     latestMessagePreview: thread.latestMessagePreview ? threadPreview(thread, familyMemberNamesById, currentUser?.id ?? '') : '',
+                    latestIsEvent: thread.latestIsEvent,
+                    latestUrgentAt: thread.latestUrgentAt,
                     title: threadInWords(thread, familyMemberNamesById, currentUser?.id ?? '').name,
                     membership: thread.membership,
                 })),
@@ -138,7 +140,7 @@ export function MessageNotificationBridge() {
             const title = thread.title || 'Family message';
             const now = new Date(getMessageServerNowMs(serverNowAnchor, getMonotonicNowMs()));
 
-            if (shouldQueueDigest(prefs, now) || digestMode === 'digest') {
+            if (!thread.isUrgent && (shouldQueueDigest(prefs, now) || digestMode === 'digest')) {
                 const queue = readQueue(currentUser.id);
                 const dueAt = nextDigestAt(
                     {
@@ -159,7 +161,7 @@ export function MessageNotificationBridge() {
                 continue;
             }
 
-            showBrowserNotification(title, body, `thread:${thread.id}`);
+            showBrowserNotification(thread.isUrgent ? `Urgent: ${title}` : title, body, `thread:${thread.id}`);
         }
     }, [
         currentUser?.id,

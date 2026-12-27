@@ -26,9 +26,10 @@ import {
 import { cn } from '@/lib/utils';
 import { Composer } from './Composer';
 import { MessageBubble, type BubbleActions } from './MessageBubble';
-import { MessageDetails, ThreadPeople } from './MessageDetails';
+import { MessageDetails } from './MessageDetails';
 import type { Outbox } from './outbox';
 import { ThreadFace, type People } from './people';
+import { ThreadPeople } from './ThreadPeople';
 
 const PAGE = 100;
 /** How far back a search in the thread looks. */
@@ -93,7 +94,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
     const today = wallClock(new Date(now)).day;
     // By the day, each under its name, which stays at the top while its messages go by.
     const days = useMemo(() => {
-        const each: Array<{ key: string; name: string; rows: Array<Extract<ConversationRow<ShownMessage>, { type: 'message' }>> }> = [];
+        const each: Array<{ key: string; name: string; rows: Array<Exclude<ConversationRow<ShownMessage>, { type: 'day' }>> }> = [];
         for (const row of conversationRows(found, { today })) {
             if (row.type === 'day') each.push({ key: row.key, name: row.name, rows: [] });
             else each[each.length - 1].rows.push(row);
@@ -201,7 +202,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                     <DropdownMenuContent align="end" className="min-w-[13rem] rounded-xl p-1.5">
                         <DropdownMenuItem onSelect={() => setShowingPeople(true)}>
                             <Users className="mr-2.5 h-4 w-4" />
-                            People
+                            {thread.threadType === 'group' && membership ? 'Name and people' : 'People'}
                         </DropdownMenuItem>
                         {membership ? (
                             <>
@@ -279,15 +280,23 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                                 <div className="pointer-events-none sticky top-2 z-10 my-3 flex justify-center">
                                     <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-medium text-[#5E5E5E] shadow-sm ring-1 ring-black/5">{day.name}</span>
                                 </div>
-                                {day.rows.map(({ key, message, isFirst, isLast }) => {
+                                {day.rows.map((row) => {
+                                    const { key, message } = row;
+                                    if (row.type === 'event') {
+                                        return (
+                                            <p key={key} className="mx-6 my-3 text-center text-xs text-[#5E5E5E]">
+                                                {people.called(message.authorId)} {message.body}
+                                            </p>
+                                        );
+                                    }
                                     const isInTime = message.authorId === me && message.editableUntil !== null && now < Date.parse(message.editableUntil);
                                     const isThere = !message.deletedAt && !message.sending;
                                     return (
                                         <MessageBubble
                                             key={key}
                                             message={message}
-                                            isFirst={isFirst}
-                                            isLast={isLast}
+                                            isFirst={row.isFirst}
+                                            isLast={row.isLast}
                                             thread={thread}
                                             people={people}
                                             isGroup={isGroup}
@@ -360,7 +369,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
             {details ? (
                 <MessageDetails message={details} thread={thread} people={people} onRemoveReaction={(emoji) => actions.react(details, emoji)} onClose={() => setDetailsOf(null)} />
             ) : null}
-            {isShowingPeople ? <ThreadPeople thread={thread} words={words} people={people} online={new Set(presence.peers.map(({ familyMemberId }) => familyMemberId))} onClose={() => setShowingPeople(false)} /> : null}
+            {isShowingPeople ? <ThreadPeople thread={thread} words={words} people={people} online={new Set(presence.peers.map(({ familyMemberId }) => familyMemberId))} attempt={attempt} onClose={() => setShowingPeople(false)} /> : null}
             <AlertDialog open={removing !== null} onOpenChange={(isOpen) => !isOpen && setRemoving(null)}>
                 <AlertDialogContent className="max-w-sm">
                     <AlertDialogHeader>

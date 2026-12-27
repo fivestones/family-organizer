@@ -6,6 +6,7 @@ import { captureCameraImage, captureCameraVideo, pickAttachmentDocuments, pickLi
 import { useDraft } from '../drafts';
 import { MARK_ICONS, Quote } from './Bubble';
 import { useLook } from './look';
+import { Microphone, useVoice, VoiceBar } from './Voice';
 
 const BLANK = { body: '' };
 const isBlank = ({ body }) => !body.trim();
@@ -30,6 +31,7 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
   const [importance, setImportance] = useState('normal');
   // What is open under the field: where files come from, or what can be said of a message.
   const [open, setOpen] = useState(null);
+  const [slide, setSlide] = useState(0);
   const field = useRef(null);
 
   const body = draft?.body ?? '';
@@ -56,13 +58,24 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
       if (isSaved) onStopEditing();
       return;
     }
-    onSend({ threadId, body: body.trim(), files, importance, replyTo: answering });
+    say(body.trim(), files);
     startOver();
+  }
+
+  function say(words, carried) {
+    onSend({ threadId, body: words, files: carried, importance, replyTo: answering });
     setFiles([]);
     setImportance('normal');
     setOpen(null);
     onStopAnswering();
   }
+
+  const voice = useVoice((recorded, isToSend) => {
+    const file = { ...recorded, id: newId() };
+    if (isToSend) say('', [file]);
+    else setFiles((current) => [...current, file]);
+  });
+  const canSpeak = !frozen && !editing && Boolean(draft) && !body.trim() && files.length === 0;
 
   async function add({ pick, failure }) {
     try {
@@ -130,6 +143,7 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
         </ScrollView>
       ) : null}
 
+      {voice.hasHint ? <Text accessibilityLiveRegion="polite" style={[styles.soft, { textAlign: 'center' }]}>Hold to record, and let go to send.</Text> : null}
       <View style={styles.field}>
         {editing ? null : beside(open === 'files' ? 'Close' : 'Add photos and files', open === 'files' ? 'close' : 'add', () => setOpen(open === 'files' ? null : 'files'), { isOn: open === 'files', size: 28 })}
         <TextInput
@@ -156,11 +170,16 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
         {isParent && !editing
           ? beside('Ask for an acknowledgment, or mark as urgent', mark ? 'flag' : 'flag-outline', () => setOpen(open === 'marks' ? null : 'marks'), { isOn: open === 'marks' || Boolean(mark), size: 22 })
           : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Save changes' : 'Send message'} accessibilityState={{ disabled: !canSend }} disabled={!canSend} hitSlop={6} style={styles.beside} onPress={() => void send()}>
-          <View style={[styles.send, !canSend && styles.sendOff]}>
-            <Ionicons name={editing ? 'checkmark' : 'arrow-up'} size={21} color={canSend ? c.onOwn : c.soft} />
-          </View>
-        </Pressable>
+        {voice.phase ? <VoiceBar voice={voice} slide={slide} /> : null}
+        {voice.phase === 'held' || (canSpeak && !voice.phase) ? (
+          <Microphone voice={voice} onSlide={setSlide} />
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel={voice.phase ? 'Send voice message' : editing ? 'Save changes' : 'Send message'} accessibilityState={{ disabled: !voice.phase && !canSend }} disabled={!voice.phase && !canSend} hitSlop={6} style={styles.beside} onPress={() => void (voice.phase ? voice.send() : send())}>
+            <View style={[styles.send, !voice.phase && !canSend && styles.sendOff]}>
+              <Ionicons name={editing && !voice.phase ? 'checkmark' : 'arrow-up'} size={21} color={voice.phase || canSend ? c.onOwn : c.soft} />
+            </View>
+          </Pressable>
+        )}
       </View>
 
       {open === 'files' && !editing ? (

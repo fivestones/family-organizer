@@ -33,6 +33,10 @@ export interface MessageThread {
     latestMessageAt: string | null;
     latestMessageAuthorId: string | null;
     latestMessagePreview: string | null;
+    /** Whether the newest is something done to it, such as naming it, and not something said. */
+    latestIsEvent: boolean;
+    /** When someone else last said something urgent in it. */
+    latestUrgentAt: string | null;
     createdAt: string;
     updatedAt: string;
     /** Everyone in it. */

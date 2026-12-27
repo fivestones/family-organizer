@@ -6,7 +6,14 @@ import type { PickedFile } from './outbox';
 
 const STORE = 'unsent';
 
-type Kept = Omit<UnsentMessage<PickedFile>, 'files'> & { memberId: string; files: Array<Omit<PickedFile, 'url'>> };
+/** By its bytes: Safari does not keep a file as it is in a private window. */
+type KeptFile = Pick<PickedFile, 'id' | 'sound'> & { name: string; type: string; bytes: ArrayBuffer };
+type Kept = Omit<UnsentMessage<PickedFile>, 'files'> & { memberId: string; files: KeptFile[] };
+
+function fromKept({ id, name, type, bytes, sound }: KeptFile): PickedFile {
+    const file = new File([bytes], name, { type });
+    return { id, file, url: URL.createObjectURL(file), sound };
+}
 
 function openStore(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
@@ -34,7 +41,7 @@ async function inStore<Result>(mode: IDBTransactionMode, ask: (store: IDBObjectS
 export async function loadUnsent(memberId: string): Promise<Array<UnsentMessage<PickedFile>>> {
     try {
         const kept = await inStore<Kept[]>('readonly', (store) => store.index('memberId').getAll(memberId));
-        return kept.map(({ memberId: _memberId, files, ...one }) => ({ ...one, files: files.map((picked) => ({ ...picked, url: URL.createObjectURL(picked.file) })) }));
+        return kept.map(({ memberId: _memberId, files, ...one }) => ({ ...one, files: files.map(fromKept) }));
     } catch {
         // A browser that keeps nothing has nothing to send.
         return [];
@@ -42,7 +49,8 @@ export async function loadUnsent(memberId: string): Promise<Array<UnsentMessage<
 }
 
 export async function putUnsent(memberId: string, { files, ...one }: UnsentMessage<PickedFile>): Promise<void> {
-    const kept: Kept = { ...one, memberId, files: files.map(({ id, file }) => ({ id, file })) };
+    const bytes = await Promise.all(files.map(({ file }) => file.arrayBuffer()));
+    const kept: Kept = { ...one, memberId, files: files.map(({ id, file: { name, type }, sound }, index) => ({ id, name, type, bytes: bytes[index]!, sound })) };
     await inStore('readwrite', (store) => store.put(kept));
 }
 

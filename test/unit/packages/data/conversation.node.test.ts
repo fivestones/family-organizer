@@ -31,7 +31,7 @@ const thread = (threadType: MessageThread['threadType'], title: string | null, p
     const members = people.map((id) => member(id));
     return {
         id: 'thread', threadType, visibility: null, threadKey: null, title, linkedDomain: null, linkedEntityId: null, isClosed: false, createdBy: null,
-        latestMessageAt: null, latestMessageAuthorId: null, latestMessagePreview: null, createdAt: '', updatedAt: '', members, membership: members.find(({ familyMemberId }) => familyMemberId === 'eli') ?? null, ...more,
+        latestMessageAt: null, latestMessageAuthorId: null, latestMessagePreview: null, latestIsEvent: false, latestUrgentAt: null, createdAt: '', updatedAt: '', members, membership: members.find(({ familyMemberId }) => familyMemberId === 'eli') ?? null, ...more,
     };
 };
 const message = (id: string, authorId: string, createdAt: string, more: Partial<Message> = {}): Message => ({
@@ -51,6 +51,13 @@ describe('what a thread is called', () => {
         expect(threadInWords(unnamed, names, 'eli')).toMatchObject({ name: 'Dana, Fay', people: '' });
         // One of its names alone is a name somebody gave it.
         expect(threadInWords({ ...unnamed, title: 'Fay' }, names, 'eli')).toMatchObject({ name: 'Fay', people: 'Dana, Fay, you' });
+    });
+
+    it('is the others in it when it was named for everyone, and one of those has since left the family', () => {
+        expect(threadInWords(thread('group', 'Eli, Dana, Fay, Hal', ['eli', 'dana', 'fay']), names, 'eli')).toMatchObject({ name: 'Dana, Fay', people: '' });
+        expect(threadInWords(thread('group', '', ['eli', 'dana', 'fay']), names, 'eli')).toMatchObject({ name: 'Dana, Fay', people: '' });
+        // A name somebody gave it that has a comma in it, or some of its people.
+        expect(threadInWords(thread('group', 'Dana, Fay', ['eli', 'dana', 'fay']), names, 'eli')).toMatchObject({ name: 'Dana, Fay', people: 'Dana, Fay, you' });
     });
 
     it('has everyone in it for a parent looking in, and leaves out who is only watching', () => {
@@ -99,6 +106,9 @@ describe('the newest message in the list', () => {
         expect(threadPreview(latest('direct', 'eli', 'Dinner'), names, 'eli')).toBe('You: Dinner');
         expect(threadPreview(latest('group', 'fay', 'Attachment: IMG_2.jpeg'), names, 'eli')).toBe('Fay: 📷 Photo');
         expect(threadPreview(latest('group', 'fay', 'Attachment: song.m4a'), names, 'eli')).toBe('Fay: 🎤 Audio');
+        expect(threadPreview(latest('group', 'fay', 'Attachment: Voice message.wav'), names, 'eli')).toBe('Fay: 🎤 Voice message');
+        expect(threadPreview({ ...latest('group', 'fay', 'added Gus'), latestIsEvent: true }, names, 'eli')).toBe('Fay added Gus');
+        expect(threadPreview({ ...latest('group', 'eli', 'added Gus'), latestIsEvent: true }, names, 'eli')).toBe('You added Gus');
         expect(threadPreview(thread('group', null, ['eli']), names, 'eli')).toBe('No messages yet');
     });
 });
@@ -130,9 +140,14 @@ describe('a conversation', () => {
             [message('a', 'dana', at('23:58', '2027-03-08')), message('b', 'dana', at('00:00', '2027-03-09')), message('c', 'dana', at('09:00')), message('d', 'dana', at('09:02')), message('e', 'dana', at('09:06')), message('f', 'eli', at('09:06'))],
             { today: '2027-03-10', locale: 'en-US' }
         );
-        expect(rows.map((row) => (row.type === 'day' ? row.name : `${row.key}${row.isFirst ? ' first' : ''}${row.isLast ? ' last' : ''}`))).toEqual([
+        expect(rows.map((row) => (row.type === 'day' ? row.name : row.type === 'event' ? row.key : `${row.key}${row.isFirst ? ' first' : ''}${row.isLast ? ' last' : ''}`))).toEqual([
             'Mon, Mar 8', 'a first last', 'Yesterday', 'b first last', 'Today', 'c first', 'd last', 'e first last', 'f first last',
         ]);
+    });
+
+    it('has what was done to it on a line of its own, between what was said', () => {
+        const rows = conversationRows([message('a', 'dana', at('09:00')), message('b', 'dana', at('09:01'), { isSystem: true }), message('c', 'dana', at('09:02'))], { today: '2027-03-10', locale: 'en-US' });
+        expect(rows.slice(1).map((row) => (row.type === 'message' ? [row.key, row.isFirst, row.isLast] : [row.key, row.type]))).toEqual([['a', true, true], ['b', 'event'], ['c', true, true]]);
     });
 
     it('says what a message answers, and what is in place of one that was deleted', () => {

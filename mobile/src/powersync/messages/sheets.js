@@ -10,7 +10,7 @@ import { useGoing } from './going';
 import { useLook } from './look';
 import { Face } from './people';
 
-// What comes up from the bottom of Messages: a list of things to do, who has read a message, and who is in a thread.
+// What comes up from the bottom of Messages: a list of things to do, and who has read a message.
 
 /** `children` may be a function of `go`, which puts the sheet away and then does what it is given. */
 export function Sheet({ title, subtitle, testID, onClose, children }) {
@@ -79,7 +79,7 @@ export function ThreadActions({ thread, words, onSearch, onPeople, onGone, onClo
       {(go) => (
         <View>
           {onSearch ? <Action icon="search" label="Search" onPress={() => go(onSearch)} /> : null}
-          {onPeople ? <Action icon="people-outline" label="People" onPress={() => go(onPeople)} /> : null}
+          {onPeople ? <Action icon="people-outline" label={thread.threadType === 'group' && membership ? 'Name and people' : 'People'} onPress={() => go(onPeople)} /> : null}
           {membership ? (
             <>
               <Action
@@ -99,7 +99,8 @@ export function ThreadActions({ thread, words, onSearch, onPeople, onGone, onClo
   );
 }
 
-function Section({ title, ids, people, note }) {
+/** Some of the family under a heading, or nothing where there are none. */
+export function Section({ title, ids, people, note }) {
   const { styles } = useLook();
   if (ids.length === 0) return null;
   return (
@@ -147,23 +148,6 @@ export function MessageDetails({ message, thread, people, today, onRemoveReactio
       <Section title="Not acknowledged yet" ids={awaited} people={people} />
       <Section title="Read by" ids={read} people={people} />
       <Section title="Not read yet" ids={unread} people={people} />
-    </Sheet>
-  );
-}
-
-/** Who is in a thread, and which of them have it open. */
-export function ThreadPeople({ thread, words, people, here, onClose }) {
-  const { styles } = useLook();
-  const roleOf = new Map(thread.members.map(({ familyMemberId, memberRole }) => [familyMemberId, memberRole]));
-  const ids = people.ids.filter((id) => roleOf.has(id));
-  return (
-    <Sheet title={words.name} subtitle={ids.length === 1 ? '1 person' : `${ids.length} people`} testID="thread-people" onClose={onClose}>
-      <Section
-        title="In this conversation"
-        ids={ids}
-        people={people}
-        note={(id) => <Text style={styles.soft}>{[roleOf.get(id) === 'watcher' && 'Watching', here.includes(id) && 'Here now'].filter(Boolean).join(' · ')}</Text>}
-      />
     </Sheet>
   );
 }

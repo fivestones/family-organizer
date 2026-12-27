@@ -1,6 +1,7 @@
 import { getAttachmentKind } from '@family-organizer/shared-core';
 import { addDays, dayName, monthDayName, wallClock, weekdayName, type DayNameOptions } from '../chores/family-day';
 import type { Day } from '../chores/types';
+import { VOICE_NAME } from './voice';
 import type { Message, MessageFile, MessageImportance, MessageReplyTarget, MessageThread } from './types';
 
 // How a conversation is laid out and what is said about it, for the website and the phone. How each draws it is its own.
@@ -8,10 +9,23 @@ import type { Message, MessageFile, MessageImportance, MessageReplyTarget, Messa
 /** What a message can be given at a touch, as in Signal, and the fire the family had. */
 export const QUICK_REACTIONS: readonly string[] = ['❤️', '👍', '👎', '😂', '😮', '😢', '🔥'];
 
+/**
+ * What else it can be given, behind the "…" after those: most of Telegram's own set, less what is not for a family, and
+ * a few for a home.
+ */
+export const MORE_REACTIONS: readonly string[] = [
+    '🥰', '😍', '🤩', '😁', '🤣', '😎', '🤗', '😇',
+    '🙏', '👏', '👌', '🤝', '💪', '🫡', '🤷', '👀',
+    '🎉', '🏆', '💯', '⚡', '✅', '❤️‍🔥', '💔', '🕊️',
+    '🤔', '🤨', '😐', '😴', '🥱', '🤓', '✍️', '🙈',
+    '😭', '😱', '🤯', '😨', '😡', '🥴', '🤪', '🤮',
+    '🦄', '🐳', '👻', '🤡', '💩', '🌚', '🎂', '🍕',
+];
+
 /** What a parent can say of a message as they send it. `sent` is on the message, and `about` is what it does. */
 export const MESSAGE_MARKS: ReadonlyArray<{ importance: Exclude<MessageImportance, 'normal'>; name: string; sent: string; about: string }> = [
     { importance: 'needs_ack', name: 'Ask everyone to acknowledge', sent: 'Please acknowledge', about: 'It gets an Acknowledge button, and you see who has pressed it.' },
-    { importance: 'urgent', name: 'Mark as urgent', sent: 'Urgent', about: 'It says Urgent over the message.' },
+    { importance: 'urgent', name: 'Mark as urgent', sent: 'Urgent', about: 'It says Urgent over the message, and gets through quiet hours.' },
     { importance: 'announcement', name: 'Mark as an announcement', sent: 'Announcement', about: 'It says Announcement over the message. In the family’s chat it is also kept in the history.' },
 ];
 
@@ -31,7 +45,15 @@ export interface ThreadInWords {
 }
 
 const listed = (names: readonly string[]) => names.join(', ');
-const inOrder = (names: readonly string[]) => listed(names.map((name) => name.trim().toLowerCase()).sort());
+
+/**
+ * Whether a group's title is only its people's names. The server used to write them there when nobody gave it a name,
+ * and it may still have someone who has since left the family.
+ */
+export function isCalledByItsPeople(title: string, names: readonly string[]): boolean {
+    const parts = title.split(',').map((part) => part.trim().toLowerCase());
+    return parts.length > 1 && names.every((name) => parts.includes(name.trim().toLowerCase()));
+}
 
 /** A thread as it is called to `me`. A group nobody named goes by the others in it. */
 export function threadInWords(thread: MessageThread, names: Names, me: string): ThreadInWords {
@@ -43,8 +65,7 @@ export function threadInWords(thread: MessageThread, names: Names, me: string): 
     if (thread.threadType === 'parents_only') return words(thread.title || 'Parents', 'Parents only');
     if (thread.threadType === 'direct') return words(called || thread.title || 'Conversation', '');
     const allNames = everyone.map((id) => nameIn(names, id));
-    // The server names it after everyone in it when nobody else does.
-    const isNamed = Boolean(thread.title) && inOrder((thread.title as string).split(',')) !== inOrder(allNames);
+    const isNamed = Boolean(thread.title) && !isCalledByItsPeople(thread.title as string, allNames);
     if (!isNamed) return words(called || thread.title || 'Group', '');
     return words(thread.title as string, listed([...others.map((id) => nameIn(names, id)), ...(others.length < everyone.length ? ['you'] : [])]));
 }
@@ -55,6 +76,7 @@ const FILE_WORDS: Partial<Record<ReturnType<typeof getAttachmentKind>, string>> 
 export function filesInWords(files: ReadonlyArray<Pick<MessageFile, 'name' | 'kind' | 'type' | 'url'>>): string {
     if (files.length === 0) return '';
     const [only, another] = files;
+    if (only && !another && only.name.startsWith(VOICE_NAME)) return `🎤 ${VOICE_NAME}`;
     if (only && !another) return FILE_WORDS[getAttachmentKind(only)] ?? `📎 ${only.name || 'File'}`;
     return files.every((file) => getAttachmentKind(file) === 'image') ? `📷 ${files.length} photos` : `📎 ${files.length} files`;
 }
@@ -68,6 +90,7 @@ export function threadPreview(thread: MessageThread, names: Names, me: string): 
     const text = file === null ? said : filesInWords([{ name: file, kind: null, type: '', url: file }]);
     const from = thread.latestMessageAuthorId;
     if (!from) return text;
+    if (thread.latestIsEvent) return `${from === me ? 'You' : nameIn(names, from)} ${text}`;
     if (from === me) return `You: ${text}`;
     return thread.threadType === 'direct' && thread.membership ? text : `${nameIn(names, from)}: ${text}`;
 }
@@ -144,7 +167,9 @@ function dayInThread(day: Day, options: DayNameOptions & { today: Day }): string
 export type ConversationRow<Said extends Message = Message> =
     | { type: 'day'; key: string; name: string }
     /** `isFirst` and `isLast` are of a run by one person with little time between: the first says whose it is, and the last when. */
-    | { type: 'message'; key: string; message: Said; isFirst: boolean; isLast: boolean };
+    | { type: 'message'; key: string; message: Said; isFirst: boolean; isLast: boolean }
+    /** Something done to the thread, such as naming it. */
+    | { type: 'event'; key: string; message: Said };
 
 /** Said by the same person within this long, two messages stand together. */
 const TOGETHER_MS = 3 * MINUTE;
@@ -156,12 +181,14 @@ export function conversationRows<Said extends Message>(messages: readonly Said[]
         const day = dayOf(new Date(message.createdAt));
         const standsWith = (other: Said | undefined) =>
             other !== undefined &&
+            !other.isSystem &&
             other.authorId === message.authorId &&
             dayOf(new Date(other.createdAt)) === day &&
             Math.abs(Date.parse(other.createdAt) - Date.parse(message.createdAt)) < TOGETHER_MS;
         const [before, after] = [messages[index - 1], messages[index + 1]];
         if (!before || dayOf(new Date(before.createdAt)) !== day) rows.push({ type: 'day', key: day, name: dayInThread(day, options) });
-        rows.push({ type: 'message', key: message.id, message, isFirst: !standsWith(before), isLast: !standsWith(after) });
+        if (message.isSystem) rows.push({ type: 'event', key: message.id, message });
+        else rows.push({ type: 'message', key: message.id, message, isFirst: !standsWith(before), isLast: !standsWith(after) });
     });
     return rows;
 }

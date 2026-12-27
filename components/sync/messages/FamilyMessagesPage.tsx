@@ -42,6 +42,8 @@ function arrivingThread(id: string, threadType: MessageThread['threadType'], tit
         latestMessageAt: null,
         latestMessageAuthorId: null,
         latestMessagePreview: null,
+        latestIsEvent: false,
+        latestUrgentAt: null,
         createdAt: now,
         updatedAt: now,
         members,

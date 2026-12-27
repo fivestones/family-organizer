@@ -147,6 +147,21 @@ describe('a message with no connection', () => {
         expect(kept.size).toBe(0);
     });
 
+    it('is not kept after all when it is deleted while its files are still being', async () => {
+        const slowly = vi.spyOn(platform.keep, 'put').mockImplementation(async (memberId, message) => {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            kept.set(`${memberId}/${message.id}`, message);
+        });
+        const outbox = await open();
+        isOnline = false;
+        outbox.send(saying('Never mind', HERE, ['rope.png']));
+        outbox.discard(outbox.waitingIn(HERE, [])[0]!.id);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(slowly).toHaveBeenCalledOnce();
+        expect(kept.size).toBe(0);
+        slowly.mockRestore();
+    });
+
     it.each([502, 503, 429, 401])('waits too while the server answers %i', async (status) => {
         const outbox = await open();
         sendMessage.mockRejectedValueOnce(new ServerRefusedError('Not now.', status, null));

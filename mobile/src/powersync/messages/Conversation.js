@@ -28,7 +28,8 @@ import { useLook } from './look';
 import { MessageMenu } from './MessageMenu';
 import { ThreadFace } from './people';
 import { PhotoViewer } from './PhotoViewer';
-import { MessageDetails, ThreadActions, ThreadPeople } from './sheets';
+import { MessageDetails, ThreadActions } from './sheets';
+import { ThreadPeople } from './ThreadPeople';
 
 const PAGE = 100;
 /** How far back a search in the thread looks. */
@@ -213,6 +214,8 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
           renderItem={({ item }) =>
             item.type === 'day' ? (
               <Text accessibilityRole="header" style={styles.day}>{item.name}</Text>
+            ) : item.type === 'event' ? (
+              <Text style={styles.event}>{`${people.called(item.message.authorId)} ${item.message.body}`}</Text>
             ) : (
               <Bubble {...bubble} message={item.message} isFirst={item.isFirst} isLast={item.isLast} canWrite={isMember} frozen={frozen} isPointedOut={pointedOut === item.key} actions={actions} />
             )

@@ -115,6 +115,11 @@ describe('opening a conversation', () => {
         ]);
     });
 
+    it('leaves a group nobody named without a name', async () => {
+        const { threadId } = await messaging.createThread(database.db, dana, { threadType: 'group', participantIds: [ELI, FAY] });
+        expect(await rows(`SELECT title FROM message_threads WHERE id = $1`, [threadId])).toEqual([{ title: '' }]);
+    });
+
     it('gives a chore one discussion, with the parents if nobody else was named', async () => {
         const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: id(10) };
         const first = await messaging.createThread(database.db, eli, about);
@@ -181,6 +186,66 @@ describe('opening a conversation', () => {
         await refused(messaging.createThread(database.db, eli, { threadType: 'linked', linkedDomain: 'gossip' as any, linkedEntityId: id(10) }), 400);
         await refused(messaging.createThread(database.db, eli, { threadType: 'whisper' as any }), 400);
         expect(await messaging.createThread(database.db, dana, { threadType: 'parents_only' })).toEqual({ threadId: parents, created: false });
+    });
+});
+
+describe('a group', () => {
+    const group = async (title = '') => (await messaging.createThread(database.db, dana, { threadType: 'group', participantIds: [ELI], title })).threadId;
+    const inIt = (threadId: string) => rows(`SELECT author_id, body, is_system, editable_until FROM messages WHERE thread_id = $1 ORDER BY created_at`, [threadId]);
+    const titleOf = async (threadId: string) => (await rows(`SELECT title FROM message_threads WHERE id = $1`, [threadId]))[0].title;
+
+    it('is named by anyone in it, and says so', async () => {
+        const threadId = await group();
+        await messaging.renameGroup(database.db, eli, { threadId, title: '  Camping   trip ' }, NOON);
+        // The same name again is no news.
+        await messaging.renameGroup(database.db, dana, { threadId, title: 'Camping trip' }, minutesLater(1));
+        expect(await titleOf(threadId)).toBe('Camping trip');
+        expect(await inIt(threadId)).toEqual([{ author_id: ELI, body: 'named the group “Camping trip”', is_system: true, editable_until: null }]);
+        expect(await rows(`SELECT latest_message_at, latest_message_author_id, latest_message_preview FROM message_threads WHERE id = $1`, [threadId])).toEqual([
+            { latest_message_at: NOON.toISOString(), latest_message_author_id: ELI, latest_message_preview: 'named the group “Camping trip”' },
+        ]);
+
+        await messaging.renameGroup(database.db, dana, { threadId, title: ' ' }, minutesLater(2));
+        expect(await titleOf(threadId)).toBe('');
+        expect((await inIt(threadId)).at(-1)).toMatchObject({ author_id: DANA, body: 'removed the group’s name' });
+    });
+
+    it('is joined by those someone in it adds, who have one thing to read', async () => {
+        const threadId = await group();
+        await say(dana, threadId, 'Before', {}, minutesLater(-10));
+        const added = await messaging.addToGroup(database.db, eli, { threadId, participantIds: [FAY, ELI, id(999), 'nobody', FAY] }, NOON);
+        expect(added).toEqual({ threadId, added: [FAY] });
+        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli', 'Fay']);
+        expect((await inIt(threadId)).at(-1)).toMatchObject({ author_id: ELI, body: 'added Fay' });
+        expect(await rows(`SELECT count(*)::integer AS n FROM messages m JOIN message_thread_members t ON t.thread_id = m.thread_id AND t.family_member_id = $2 WHERE m.thread_id = $1 AND m.created_at > t.last_read_at`, [threadId, FAY])).toEqual([{ n: 1 }]);
+        // Once more adds nobody, and says nothing.
+        expect(await messaging.addToGroup(database.db, dana, { threadId, participantIds: [FAY] })).toEqual({ threadId, added: [] });
+        expect(await inIt(threadId)).toHaveLength(2);
+    });
+
+    it('is no longer called by those who were in it, when more are, and keeps a name it was given', async () => {
+        const [unnamed, named] = [await group('Dana, Eli'), await group('Den')];
+        for (const threadId of [unnamed, named]) await messaging.addToGroup(database.db, dana, { threadId, participantIds: [FAY] });
+        expect([await titleOf(unnamed), await titleOf(named)]).toEqual(['', 'Den']);
+    });
+
+    it('has a parent who was only watching in it, when they are added', async () => {
+        const { threadId } = await messaging.createThread(database.db, eli, { threadType: 'group', participantIds: [FAY] });
+        await messaging.watchThread(database.db, dana, { threadId });
+        await messaging.addToGroup(database.db, eli, { threadId, participantIds: [DANA] });
+        expect(await rows(`SELECT member_role FROM message_thread_members WHERE thread_id = $1 AND family_member_id = $2`, [threadId, DANA])).toEqual([{ member_role: 'member' }]);
+    });
+
+    it('is changed only by those in it, and no other thread is', async () => {
+        const threadId = await group();
+        await refused(messaging.renameGroup(database.db, fay, { threadId, title: 'Mine' }), 403);
+        await refused(messaging.addToGroup(database.db, fay, { threadId, participantIds: [FAY] }), 403);
+        const direct = await messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [DANA] });
+        for (const other of [family, direct.threadId]) {
+            await refused(messaging.renameGroup(database.db, eli, { threadId: other, title: 'Mine' }), 400);
+            await refused(messaging.addToGroup(database.db, eli, { threadId: other, participantIds: [FAY] }), 400);
+        }
+        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli']);
     });
 });
 

@@ -11,6 +11,7 @@ import {
     MESSAGE_MARKS,
     messageTime,
     momentName,
+    MORE_REACTIONS,
     QUICK_REACTIONS,
     reactionsOn,
     receivedBy,
@@ -105,6 +106,7 @@ const roomFor = (time: string, extras: number) => ({ width: `${time.length * 0.5
 export const MessageBubble = memo(function MessageBubble({ message, isFirst, isLast, thread, people, isGroup, now, canWrite, canEdit, canDelete, isPointedOut, actions }: MessageBubbleProps) {
     const [isMenuOpen, setMenuOpen] = useState(false);
     const [isReacting, setReacting] = useState(false);
+    const [showsMore, setShowsMore] = useState(false);
     const { me } = people;
     const isOwn = message.authorId === me;
     const isDeleted = Boolean(message.deletedAt);
@@ -135,7 +137,7 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
         setMenuOpen(true);
     };
     const copy = () => void navigator.clipboard?.writeText(message.body).catch(() => undefined);
-    const quickReactions = (each: (emoji: string, isMine: boolean) => ReactNode) => QUICK_REACTIONS.map((emoji) => each(emoji, reactions.some((one) => one.emoji === emoji && one.isMine)));
+    const eachOf = (some: readonly string[], each: (emoji: string, isMine: boolean) => ReactNode) => some.map((emoji) => each(emoji, reactions.some((one) => one.emoji === emoji && one.isMine)));
     const emojiLook = (isMine: boolean) => cn('flex h-9 w-9 cursor-pointer items-center justify-center rounded-full p-0 text-[22px] leading-none outline-none transition-transform hover:scale-125 focus-visible:bg-[#E9E9E9]', isMine && 'bg-[#DEDEDE]');
     const control = 'flex h-8 w-8 items-center justify-center rounded-full text-[#5E5E5E] outline-none hover:bg-[#E9E9E9] hover:text-[#1B1B1B] focus-visible:ring-2 focus-visible:ring-[#2C6BED]';
 
@@ -275,12 +277,18 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                 >
                     {canReact ? (
                         <>
-                            <Popover open={isReacting} onOpenChange={setReacting}>
+                            <Popover
+                                open={isReacting}
+                                onOpenChange={(isOpen) => {
+                                    setReacting(isOpen);
+                                    if (isOpen) setShowsMore(false);
+                                }}
+                            >
                                 <PopoverTrigger className={control} aria-label="React">
                                     <SmilePlus className="h-[18px] w-[18px]" />
                                 </PopoverTrigger>
-                                <PopoverContent side="top" className="flex w-auto gap-0.5 rounded-full p-1.5 shadow-lg">
-                                    {quickReactions((emoji, isMine) => (
+                                <PopoverContent side="top" className={cn('w-auto gap-0.5 p-1.5 shadow-lg', showsMore ? 'grid max-h-72 grid-cols-8 overflow-y-auto rounded-3xl' : 'flex rounded-full')}>
+                                    {eachOf(showsMore ? [...QUICK_REACTIONS, ...MORE_REACTIONS] : QUICK_REACTIONS, (emoji, isMine) => (
                                         <button
                                             key={emoji}
                                             type="button"
@@ -295,6 +303,11 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                                             {emoji}
                                         </button>
                                     ))}
+                                    {showsMore ? null : (
+                                        <button type="button" aria-label="More reactions" title="More reactions" onClick={() => setShowsMore(true)} className={cn(control, 'h-9 w-9')}>
+                                            <MoreHorizontal className="h-5 w-5" />
+                                        </button>
+                                    )}
                                 </PopoverContent>
                             </Popover>
                             <button type="button" className={control} aria-label="Reply" onClick={() => actions.reply(message)}>
@@ -310,11 +323,21 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                             {canReact ? (
                                 <>
                                     <div className="flex">
-                                        {quickReactions((emoji, isMine) => (
+                                        {eachOf(QUICK_REACTIONS, (emoji, isMine) => (
                                             <DropdownMenuItem key={emoji} aria-label={`React with ${emoji}`} onSelect={() => actions.react(message, emoji)} className={emojiLook(isMine)}>
                                                 {emoji}
                                             </DropdownMenuItem>
                                         ))}
+                                        <DropdownMenuItem
+                                            aria-label="More reactions"
+                                            onSelect={() => {
+                                                setShowsMore(true);
+                                                setReacting(true);
+                                            }}
+                                            className={cn(emojiLook(false), 'text-[#5E5E5E]')}
+                                        >
+                                            <MoreHorizontal className="h-5 w-5" />
+                                        </DropdownMenuItem>
                                     </div>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem onSelect={() => actions.reply(message)}>

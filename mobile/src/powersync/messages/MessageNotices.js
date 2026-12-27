@@ -29,9 +29,9 @@ export async function askToNotify() {
 
 const digestOf = (memberId) => `family-messages-${memberId}`;
 
-const tell = ({ id, title, latestMessagePreview }, memberId) =>
+const tell = ({ id, title, isUrgent, latestMessagePreview }, memberId) =>
   Notifications.scheduleNotificationAsync({
-    content: { title, body: latestMessagePreview || 'New message', sound: 'default', data: { memberId, threadId: id } },
+    content: { title: isUrgent ? `Urgent: ${title}` : title, body: latestMessagePreview || 'New message', sound: 'default', data: { memberId, threadId: id } },
     trigger: null,
   });
 
@@ -70,6 +70,8 @@ export function MessageNotices() {
         title: threadInWords(thread, names, memberId).name,
         latestMessageAt: thread.latestMessageAt || '',
         latestMessageAuthorId: thread.latestMessageAuthorId,
+        latestIsEvent: thread.latestIsEvent,
+        latestUrgentAt: thread.latestUrgentAt,
         latestMessagePreview: thread.latestMessagePreview ? threadPreview(thread, names, memberId) : '',
         readAt: thread.membership.lastReadAt || '',
       }));
@@ -83,8 +85,10 @@ export function MessageNotices() {
     const { arrived, takenBack } = whatIsNew(seen.current, threads, memberId);
     const unseen = arrived.filter(({ id }) => !isBeingLookedAt(id));
     const now = new Date();
+    // What is urgent gets through quiet hours, and is not gathered with the rest.
     const isHeldBack = shouldQueueDigest(preferences.current, now);
-    if (!isHeldBack) for (const thread of unseen) tell(thread, memberId).catch(() => undefined);
+    const later = isHeldBack ? unseen.filter(({ isUrgent }) => !isUrgent) : [];
+    for (const thread of unseen) if (!later.includes(thread)) tell(thread, memberId).catch(() => undefined);
 
     turn.current = turn.current
       .then(async () => {
@@ -93,9 +97,7 @@ export function MessageNotices() {
         // What was read since, here or on another device, is no longer news.
         const left = stillStanding(held, takenBack).filter(({ threadId, occurredAt }) => occurredAt > (readAt.get(threadId) || ''));
         const dueAt = left[0]?.dueAt ?? nextDigestAt(preferences.current, now).toISOString();
-        const more = isHeldBack
-          ? unseen.map(({ id, title, latestMessagePreview, latestMessageAt }) => ({ threadId: id, title, body: latestMessagePreview, dueAt, occurredAt: latestMessageAt }))
-          : [];
+        const more = later.map(({ id, title, latestMessagePreview, latestMessageAt }) => ({ threadId: id, title, body: latestMessagePreview, dueAt, occurredAt: latestMessageAt }));
         if (left.length !== held.length || more.length > 0) await hold(memberId, [...left, ...more]);
       })
       .catch(() => undefined);

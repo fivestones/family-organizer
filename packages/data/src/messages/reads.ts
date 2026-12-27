@@ -38,12 +38,23 @@ function toMember(row: MemberRow): ThreadMember {
 export interface RawThreads {
     threads: ThreadRow[];
     members: MemberRow[];
+    /** When each person last said something urgent in each thread, and when they last did something to it. */
+    marked: Array<{ thread_id: string | null; author_id: string | null; is_system: number | null; at: string | null }>;
 }
 
 export async function readThreads(reader: Reader): Promise<RawThreads> {
     return {
         threads: await all<ThreadRow>(reader, sqlFor.selectFrom('message_threads').selectAll().orderBy('latest_message_at', 'desc').orderBy('id')),
         members: await all<MemberRow>(reader, sqlFor.selectFrom('message_thread_members').selectAll().orderBy('joined_at').orderBy('family_member_id')),
+        marked: await all<RawThreads['marked'][number]>(
+            reader,
+            sqlFor
+                .selectFrom('messages')
+                .select(['thread_id', 'author_id', 'is_system', (each) => each.fn.max('created_at').as('at')])
+                .where((each) => each.or([each('importance', '=', 'urgent'), each('is_system', '=', 1)]))
+                .where('deleted_at', 'is', null)
+                .groupBy(['thread_id', 'author_id', 'is_system'])
+        ),
     };
 }
 
@@ -52,6 +63,12 @@ export function toThreads(raw: RawThreads, memberId: string | null): MessageThre
     for (const row of raw.members) {
         const member = toMember(row);
         membersOf.set(member.threadId, [...(membersOf.get(member.threadId) ?? []), member]);
+    }
+    const urgentIn = new Map<string, string>();
+    const doneTo = new Map<string, string>();
+    for (const { thread_id, author_id, is_system, at } of raw.marked) {
+        const last = flag(is_system) ? doneTo : urgentIn;
+        if (thread_id && at && (last === doneTo || author_id !== memberId) && at > (last.get(thread_id) ?? '')) last.set(thread_id, at);
     }
     return raw.threads.map((row) => {
         const members = membersOf.get(row.id) ?? [];
@@ -68,6 +85,8 @@ export function toThreads(raw: RawThreads, memberId: string | null): MessageThre
             latestMessageAt: row.latest_message_at,
             latestMessageAuthorId: row.latest_message_author_id,
             latestMessagePreview: row.latest_message_preview,
+            latestIsEvent: row.latest_message_at !== null && doneTo.get(row.id) === row.latest_message_at,
+            latestUrgentAt: urgentIn.get(row.id) ?? null,
             createdAt: row.created_at ?? '',
             updatedAt: row.updated_at ?? '',
             members,
@@ -82,7 +101,7 @@ const NO_THREADS: MessageThread[] = [];
 export function useMessageThreads(options?: ReadOptions): QueryResult<MessageThread[]> {
     const device = currentDevice();
     const memberId = device.principal.familyMemberId ?? null;
-    return useLiveRead(device.db, ['message_threads', 'message_thread_members'], readThreads, (raw) => toThreads(raw, memberId), NO_THREADS, [memberId], options);
+    return useLiveRead(device.db, ['message_threads', 'message_thread_members', 'messages'], readThreads, (raw) => toThreads(raw, memberId), NO_THREADS, [memberId], options);
 }
 
 export type UnreadRow = { thread_id: string | null; unread: number };

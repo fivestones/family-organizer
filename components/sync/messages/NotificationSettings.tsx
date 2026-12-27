@@ -39,6 +39,7 @@ export function NotificationSettings({ member, attempt, onClose }: { member: Fam
                     Quiet hours
                     <Switch checked={isQuiet} onCheckedChange={(messageQuietHoursEnabled) => save({ messageQuietHoursEnabled })} />
                 </label>
+                {isQuiet ? <p className="-mt-2 text-xs text-[#5E5E5E]">Messages wait until they end, except urgent ones.</p> : null}
                 {isQuiet ? (
                     <div className="grid grid-cols-2 gap-3">
                         <label className="text-xs text-[#5E5E5E]">

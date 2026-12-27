@@ -14,7 +14,7 @@ import { OutboxProvider } from '../../../mobile/src/powersync/messages/outbox';
 // The phone's Messages tab, over a real local database. What only the server does is answered for by a stand-in that
 // writes down what it was asked. React Native is stood in for, so this is what the screen says and does, not how it looks.
 
-const { router, params, files, network, folders, front, sound } = vi.hoisted(() => ({
+const { router, params, files, network, folders, front, sound, mic } = vi.hoisted(() => ({
     router: { setParams: vi.fn() },
     params: { current: {} as Record<string, unknown> },
     files: { pick: vi.fn(), send: vi.fn() },
@@ -23,6 +23,8 @@ const { router, params, files, network, folders, front, sound } = vi.hoisted(() 
     folders: new Set<string>(),
     /** Whether the tab is the one being looked at. */
     front: { is: true, listeners: new Set<() => void>() },
+    /** The microphone: whether it may be used, and what is asked of it. */
+    mic: { granted: true, record: vi.fn(), stop: vi.fn(async () => undefined) },
     sound: { play: vi.fn(), pause: vi.fn(), status: { playing: false, currentTime: 0, duration: 0, isLoaded: false, didJustFinish: false } },
 }));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
@@ -43,6 +45,10 @@ vi.mock('expo-audio', async () => {
         setAudioModeAsync: async () => undefined,
         useAudioPlayer: (source: { uri: string } | null) => useMemo(() => ({ play: () => sound.play(source?.uri), pause: sound.pause, seekTo: async () => undefined }), [source]),
         useAudioPlayerStatus: () => sound.status,
+        RecordingPresets: { HIGH_QUALITY: {} },
+        getRecordingPermissionsAsync: async () => ({ granted: mic.granted }),
+        requestRecordingPermissionsAsync: async () => ({ granted: mic.granted }),
+        useAudioRecorder: () => useMemo(() => ({ uri: 'file:///voice.m4a', prepareToRecordAsync: async () => undefined, record: mic.record, stop: mic.stop, getStatus: () => ({ metering: -6 }) }), []),
     };
 });
 vi.mock('../../../mobile/src/hooks/usePhotoUri', () => ({ usePhotoUri: (key: string | null) => key && `https://files.test/${key}` }));
@@ -99,6 +105,7 @@ vi.mock('expo-file-system', () => {
 });
 vi.mock('../../../mobile/src/lib/attachments', () => ({
     pickAttachmentDocuments: files.pick, pickLibraryMedia: files.pick, captureCameraImage: files.pick, captureCameraVideo: files.pick, uploadPendingAttachments: files.send,
+    createRecordedAudioAttachment: ({ uri, name, durationMillis }: any) => ({ uri, name, type: 'audio/mp4', kind: 'audio', durationSec: durationMillis / 1000 }),
 }));
 vi.mock('../../../mobile/src/components/AttachmentPreviewModal', () => ({ AttachmentPreviewModal: ({ attachment }: any) => (attachment ? <div role="dialog">Showing {attachment.name}</div> : null) }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
@@ -187,7 +194,7 @@ const menuOf = async (id: string) => {
 const offered = async (id: string) => {
     const names = (await menuOf(id)).getAllByRole('button').map((each) => each.getAttribute('aria-label') ?? each.textContent);
     await press(button('Close'));
-    return names.filter((name) => name !== 'Close' && !name!.startsWith('React with'));
+    return names.filter((name) => name !== 'Close' && name !== 'More reactions' && !name!.startsWith('React with'));
 };
 const inThreadMenu = async (name: string) => {
     await press(button('More about this conversation'));
@@ -202,6 +209,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     files.send.mockImplementation(async (picked: Array<{ name: string }>) => picked.map(({ name }) => ({ id: uuid(90), name, url: `files/${name}`, type: 'image/png' })));
     Object.assign(network, { isOnline: true, isOffline: false });
+    mic.granted = true;
     front.is = true;
     Object.assign(glass, { width: 393, height: 852 });
     Object.assign(sound.status, { playing: false, currentTime: 0, duration: 0, isLoaded: false });
@@ -331,6 +339,37 @@ describe('a new message', () => {
         expect(button('Dana, Fay. See who is in it')).toHaveTextContent(/^DF|^FD/);
         expect(screen.getAllByText('Dana, Fay')).toHaveLength(2);
     });
+
+    it('lets anyone in a group name it and add people, and says in it what was done', async () => {
+        await open(eli, {}, () => device.receive('messages', [message(RULES, KIDS, FAY, 'named the group “Den”', '06:00', { is_system: 1 })]));
+        await openThread(KIDS);
+        expect(screen.getByText('Fay named the group “Den”')).toBeInTheDocument();
+        await inThreadMenu('Name and people');
+        await press(button('Rename the group'));
+        expect(screen.getByLabelText('Group name')).toHaveValue('Den');
+        await write('Group name', ' Treehouse ');
+        await press(button('Save'));
+        expect(requests('/title')).toEqual([{ title: 'Treehouse' }]);
+
+        await press(button('Add people'));
+        expect(button('Add')).toHaveAttribute('aria-disabled', 'true');
+        // Only who is not in it yet.
+        expect(screen.getAllByRole('checkbox').map((each) => each.getAttribute('aria-label'))).toEqual(['Dana']);
+        await choose('Dana');
+        answers['/members'] = () => ({ status: 503, body: { error: 'Changes are paused.' } });
+        await press(button('Add Dana'));
+        expect(requests('/members')).toEqual([{ participantIds: [DANA] }]);
+        expect(Alert.alert).toHaveBeenCalledWith('Unable to add to the group', 'Changes are paused.');
+        expect(button('Add Dana')).toBeInTheDocument();
+    });
+
+    it('changes nothing of a conversation that is not a group', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await press(button('Family. See who is in it'));
+        expect(screen.queryByRole('button', { name: 'Add people' })).toBeNull();
+        expect(screen.queryByRole('button', { name: /the group$/ })).toBeNull();
+    });
 });
 
 describe('a conversation', () => {
@@ -413,6 +452,81 @@ describe('a conversation', () => {
     });
 });
 
+describe('a voice message', () => {
+    const microphone = () => button('Record a voice message');
+    const finger = (what: 'mouseDown' | 'mouseMove' | 'mouseUp', clientX = 0, clientY = 0) => act(async () => void fireEvent[what](microphone(), { clientX, clientY }));
+    const wait = (time: number) => act(() => new Promise((resolve) => setTimeout(resolve, time)));
+
+    it('is recorded while the microphone is held, and goes as it is let go', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await finger('mouseDown');
+        expect(mic.record).toHaveBeenCalledOnce();
+        expect(screen.getByText('Slide to cancel')).toBeInTheDocument();
+        await wait(800);
+        await finger('mouseUp');
+        await waitFor(() => expect(requests('/messages')).toHaveLength(1));
+        expect(requests('/messages')[0]).toMatchObject({ threadId: FAMILY, body: '' });
+        const [[sent]] = files.send.mock.calls.at(-1)!;
+        expect(sent).toMatchObject({ uri: expect.stringMatching(/^file:/), name: 'Voice message.m4a', kind: 'audio' });
+        expect(sent.durationSec).toBeGreaterThan(0.7);
+        expect(sent.waveformPeaks).toHaveLength(48);
+        expect(screen.queryByTestId('voice-bar')).toBeNull();
+    });
+
+    it('is nothing when the microphone was only pressed, which says how it is used', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await finger('mouseDown');
+        await finger('mouseUp');
+        expect(await screen.findByText('Hold to record, and let go to send.')).toBeInTheDocument();
+        expect(files.send).not.toHaveBeenCalled();
+    });
+
+    it('is thrown away by sliding left, and goes on by itself by sliding up', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await finger('mouseDown', 300, 800);
+        await finger('mouseMove', 200, 800);
+        expect(screen.queryByTestId('voice-bar')).toBeNull();
+        await finger('mouseUp', 200, 800);
+
+        await finger('mouseDown', 300, 800);
+        await finger('mouseMove', 300, 720);
+        expect(screen.queryByText('Slide to cancel')).toBeNull();
+        await press(button('Cancel the recording'));
+        expect(files.send).not.toHaveBeenCalled();
+
+        await finger('mouseDown', 300, 800);
+        await finger('mouseMove', 300, 720);
+        await wait(800);
+        await press(button('Send voice message'));
+        await waitFor(() => expect(files.send).toHaveBeenCalledOnce());
+    });
+
+    it('waits in the field when the app was left while it was recorded', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await finger('mouseDown');
+        await wait(800);
+        await act(async () => AppState.change('background'));
+        expect(await screen.findByLabelText('Leave out Voice message.m4a')).toBeInTheDocument();
+        expect(files.send).not.toHaveBeenCalled();
+    });
+
+    it('says when the phone does not allow the microphone, which is not there beside something to send', async () => {
+        mic.granted = false;
+        await open(eli);
+        await openThread(FAMILY);
+        await finger('mouseDown');
+        expect(Alert.alert).toHaveBeenCalledWith('The microphone is off', expect.any(String));
+        expect(mic.record).not.toHaveBeenCalled();
+        await write('Message', 'Hi');
+        expect(screen.queryByRole('button', { name: 'Record a voice message' })).toBeNull();
+        expect(button('Send message')).toBeInTheDocument();
+    });
+});
+
 describe('what can be done with a message', () => {
     it('is given a reaction, which says whose it is', async () => {
         await open(eli, {}, () => device.receive('message_reactions', [{ id: `${HELLO}.${ELI}.👍`, message_id: HELLO, family_member_id: ELI, emoji: '👍', created_at: NOW }]));
@@ -423,6 +537,17 @@ describe('what can be done with a message', () => {
         await press(button('Reactions: 👍 You', bubble(HELLO)));
         await press(button('Remove 👍'));
         expect(requests('/reactions')).toEqual([{ emoji: '❤️' }, { emoji: '👍' }]);
+    });
+
+    it('has more reactions behind the usual ones', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        const menu = await menuOf(HELLO);
+        expect(menu.queryByRole('button', { name: 'React with 🎉' })).toBeNull();
+        await press(button('More reactions', menu));
+        expect(button('React with ❤️', menu)).toBeInTheDocument();
+        await press(button('React with 🎉', menu));
+        expect(requests('/reactions')).toEqual([{ emoji: '🎉' }]);
     });
 
     it('is answered from its menu or by pulling it to the right, and goes to what another answers', async () => {
@@ -552,7 +677,8 @@ describe('writing a message', () => {
         files.pick.mockResolvedValue([rope]);
         await open(eli);
         await openThread(FAMILY);
-        expect(button('Send message')).toHaveAttribute('aria-disabled', 'true');
+        // With nothing to send, the microphone is there.
+        expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull();
         // How much a message matters is a parent's to say.
         expect(screen.queryByRole('button', { name: 'Ask for an acknowledgment, or mark as urgent' })).toBeNull();
         await press(button('Add photos and files'));

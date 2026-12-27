@@ -10,7 +10,7 @@ describe('what is new in the threads someone is in', () => {
         const seen = {};
         expect(whatIsNew(seen, [thread('den', EARLY)], 'ann')).toEqual({ arrived: [], takenBack: [] });
         expect(whatIsNew(seen, [thread('den', EARLY)], 'ann').arrived).toEqual([]);
-        expect(whatIsNew(seen, [thread('den', LATE)], 'ann').arrived).toEqual([thread('den', LATE)]);
+        expect(whatIsNew(seen, [thread('den', LATE)], 'ann').arrived).toEqual([{ ...thread('den', LATE), isUrgent: false }]);
         expect(whatIsNew(seen, [thread('den', LATE)], 'ann').arrived).toEqual([]);
     });
 
@@ -18,6 +18,20 @@ describe('what is new in the threads someone is in', () => {
         const seen = {};
         whatIsNew(seen, [thread('den', '')], 'ann');
         expect(whatIsNew(seen, [thread('den', EARLY)], 'ann').arrived).toHaveLength(1);
+    });
+
+    it('is urgent when anything said since the last look was', () => {
+        const seen = {};
+        whatIsNew(seen, [{ ...thread('den', EARLY), latestUrgentAt: EARLY }, thread('yard', EARLY)], 'ann');
+        // Not the newest by the time this device looked.
+        const between = '2027-03-10T12:03:00.000Z';
+        expect(whatIsNew(seen, [{ ...thread('den', LATE), latestUrgentAt: EARLY }, { ...thread('yard', LATE), latestUrgentAt: between }], 'ann').arrived.map(({ id, isUrgent }) => [id, isUrgent])).toEqual([['den', false], ['yard', true]]);
+    });
+
+    it('is not something done to a thread', () => {
+        const seen = {};
+        whatIsNew(seen, [thread('den', EARLY)], 'ann');
+        expect(whatIsNew(seen, [{ ...thread('den', LATE), latestIsEvent: true }], 'ann')).toEqual({ arrived: [], takenBack: [] });
     });
 
     it('is not their own message, nor one that was removed', () => {

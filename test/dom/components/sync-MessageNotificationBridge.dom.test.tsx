@@ -112,4 +112,14 @@ describe('message notifications', () => {
         expect(mocks.notifications).toEqual([]);
         expect(JSON.parse(window.localStorage.getItem('family_organizer_message_digest_queue:kid-a') || '[]')).toMatchObject([{ threadId: 't1', title: 'Ben', body: 'Want to play?' }]);
     });
+
+    it('come at once for something urgent, in quiet hours and with a digest too', () => {
+        mocks.member = { ...mocks.member, messageDigestMode: 'digest', messageDigestWindowMinutes: 30, messageQuietHoursEnabled: true, messageQuietHoursStart: '00:00', messageQuietHoursEnd: '23:59' };
+        mocks.threads = [thread('t1', '2026-03-09T12:00:00Z')];
+        const view = render(<MessageNotificationBridge />);
+        mocks.threads = [thread('t1', '2026-03-09T12:05:00Z', { latestUrgentAt: '2026-03-09T12:05:00Z' })];
+        view.rerender(<MessageNotificationBridge />);
+        expect(mocks.notifications).toEqual([{ title: 'Urgent: Ben', body: 'Want to play?', tag: 'thread:t1' }]);
+        expect(JSON.parse(window.localStorage.getItem('family_organizer_message_digest_queue:kid-a') || '[]')).toEqual([]);
+    });
 });
