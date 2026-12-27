@@ -16,10 +16,10 @@ import {
 import { uploadPendingAttachments } from '../../lib/attachments';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
+import { useDraft } from '../drafts';
 import { memberName } from '../names';
 import { useSession } from '../session';
 import { useFamilyDay } from '../time';
-import { useDraft } from './drafts';
 import { Evidence, useVoiceNote } from './Evidence';
 import { Button, Chip, Choice, useIsNarrow, useTaskStyles } from './pieces';
 import { ResponseField } from './ResponseField';
@@ -64,7 +64,7 @@ export function Composer({ task, ownerId, move, isBusy, onSaved, onOpenFile }) {
   const { family, marker, member: currentUser } = useSession();
   const { today } = useFamilyDay();
   const { data: gradeTypes } = useGradeTypes();
-  const [draft, change, startOver] = useDraft({ taskId: task.id, writerId: currentUser?.id || marker?.id, blank: BLANK, isEmpty: isBlank });
+  const [draft, change, startOver] = useDraft({ kind: 'task', id: task.id, writerId: currentUser?.id || marker?.id, blank: BLANK, isEmpty: isBlank });
   const [submissionIndex, setSubmissionIndex] = useState(0);
   const [files, setFiles] = useState([]);
   const [restoreTiming, setRestoreTiming] = useState(null);

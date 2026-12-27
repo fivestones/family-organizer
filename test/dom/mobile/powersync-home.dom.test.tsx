@@ -22,6 +22,7 @@ vi.mock('react-native-mmkv', () => ({
     createMMKV: () => ({ getAllKeys: () => Array.from(stood.kept.keys()), getString: (key: string) => stood.kept.get(key), set: (key: string, value: string) => void stood.kept.set(key, value), remove: (key: string) => stood.kept.delete(key) }),
 }));
 vi.mock('../../../mobile/src/powersync/calendar/ModalSheet', () => ({ ModalSheet: ({ children }: any) => children }));
+vi.mock('../../../mobile/src/powersync/messages/MessageNotices', () => ({ MessageNotices: () => null }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
 vi.mock('expo-router', () => ({ router: {}, useNavigationContainerRef: () => ({ getRootState: () => undefined }) }));

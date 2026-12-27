@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// An update still being written, kept on this device for a week so that leaving the page does not lose it. A draft is
-// its writer's: on a shared device it waits for them, and the next person does not see it. Files picked are not in it.
+// What is still being written, a task's update or a message, kept on this device for a week so that leaving the page does
+// not lose it. A draft is its writer's: on a shared device it waits for them, and the next person does not see it. Files
+// picked are not in it.
 
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const SAVE_AFTER_MS = 600;
-const keyFor = (taskId, writerId) => `familyOrganizer.sync.taskDraft.${writerId || 'nobody'}.${taskId}`;
+const keyFor = (kind, id, writerId) => `familyOrganizer.sync.${kind}Draft.${writerId || 'nobody'}.${id}`;
 
 const forget = (key) => AsyncStorage.removeItem(key).catch(() => undefined);
 
@@ -21,12 +22,13 @@ async function load(key) {
 }
 
 /**
- * What is being written for a task, starting from what this writer left. Answers with the draft, or `null` until it has
- * been looked for; a way to change some of it; and a way to start over. `isEmpty` says there is nothing in it to keep.
+ * What is being written for one thing, a `task` or a `message` by `kind`, starting from what this writer left. Answers
+ * with the draft, or `null` until it has been looked for; a way to change some of it; and a way to start over. `isEmpty`
+ * says there is nothing in it to keep.
  */
-export function useDraft({ taskId, writerId, blank, isEmpty }) {
-  const key = keyFor(taskId, writerId);
-  const nobodys = keyFor(taskId, null);
+export function useDraft({ kind, id, writerId, blank, isEmpty }) {
+  const key = keyFor(kind, id, writerId);
+  const nobodys = keyFor(kind, id, null);
   // The draft with whose it is, so that one person's is never shown to, or saved as, another's.
   const [held, setHeld] = useState({ key: null, draft: null });
   const latestKey = useRef(key);

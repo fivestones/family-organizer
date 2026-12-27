@@ -11,21 +11,14 @@ import {
     type MessageNotificationPreferences,
 } from '@/lib/message-notification-preferences';
 import { createMessageServerTimeAnchor, getMessageServerNowMs, getMonotonicNowMs, type MessageServerTimeAnchor } from '@/lib/message-server-time';
+import { digestText, stillStanding, whatIsNew, type HeldNotice } from '@/lib/message-notices';
 import { getThreadDisplayName } from '@/lib/message-thread-display';
-
-type DigestItem = {
-    threadId: string;
-    title: string;
-    body: string;
-    dueAt: string;
-    occurredAt: string;
-};
 
 function queueKey(memberId: string) {
     return `family_organizer_message_digest_queue:${memberId}`;
 }
 
-function readQueue(memberId: string): DigestItem[] {
+function readQueue(memberId: string): HeldNotice[] {
     try {
         const raw = window.localStorage.getItem(queueKey(memberId));
         const parsed = raw ? JSON.parse(raw) : [];
@@ -35,24 +28,12 @@ function readQueue(memberId: string): DigestItem[] {
     }
 }
 
-function writeQueue(memberId: string, queue: DigestItem[]) {
+function writeQueue(memberId: string, queue: HeldNotice[]) {
     try {
         window.localStorage.setItem(queueKey(memberId), JSON.stringify(queue));
     } catch {
         // best effort
     }
-}
-
-function summarizeDigest(queue: DigestItem[]) {
-    const titles = Array.from(new Set(queue.map((item) => item.title).filter(Boolean)));
-    if (queue.length === 1) {
-        return queue[0].body || `New message in ${queue[0].title}`;
-    }
-    if (titles.length === 1) {
-        return `${queue.length} new messages in ${titles[0]}`;
-    }
-    const preview = titles.slice(0, 3).join(', ');
-    return `${queue.length} new messages across ${titles.length} threads: ${preview}`;
 }
 
 function showBrowserNotification(title: string, body: string, tag: string) {
@@ -132,7 +113,7 @@ export function MessageNotificationBridge() {
             if (!due.length) return;
             const remaining = queue.filter((item) => new Date(item.dueAt).getTime() > nowMs);
             writeQueue(currentUser.id, remaining);
-            showBrowserNotification('Family message digest', summarizeDigest(due), `digest:${currentUser.id}`);
+            showBrowserNotification('Family message digest', digestText(due), `digest:${currentUser.id}`);
         }, 30_000);
 
         return () => {
@@ -146,24 +127,14 @@ export function MessageNotificationBridge() {
         const digestMode = normalizeDigestMode(prefs.messageDigestMode);
         const digestWindowMinutes = normalizeDigestWindowMinutes(prefs.messageDigestWindowMinutes);
 
-        for (const thread of threads) {
-            const latestMessageAt = thread.latestMessageAt || '';
-            if (!latestMessageAt) continue;
+        const { arrived, takenBack } = whatIsNew(seenThreadActivityRef.current, threads, currentUser.id);
+        if (takenBack.length > 0) {
+            const queue = readQueue(currentUser.id);
+            const standing = stillStanding(queue, takenBack);
+            if (standing.length < queue.length) writeQueue(currentUser.id, standing);
+        }
 
-            const previousLatest = seenThreadActivityRef.current[thread.id];
-            seenThreadActivityRef.current[thread.id] = latestMessageAt;
-
-            if (!previousLatest) continue;
-            if (latestMessageAt === previousLatest) continue;
-            if (latestMessageAt < previousLatest) {
-                // The newest message was removed, which is not news. Nor is what it said still to be shown in a digest.
-                const queue = readQueue(currentUser.id);
-                const standing = queue.filter((item) => item.threadId !== thread.id || item.occurredAt <= latestMessageAt);
-                if (standing.length < queue.length) writeQueue(currentUser.id, standing);
-                continue;
-            }
-            if (thread.latestMessageAuthorId === currentUser.id) continue;
-
+        for (const thread of arrived) {
             const body = thread.latestMessagePreview || 'New message';
             const title = thread.title || 'Family message';
             const now = new Date(getMessageServerNowMs(serverNowAnchor, getMonotonicNowMs()));
@@ -183,7 +154,7 @@ export function MessageNotificationBridge() {
                     title,
                     body,
                     dueAt: dueAt.toISOString(),
-                    occurredAt: latestMessageAt,
+                    occurredAt: thread.latestMessageAt,
                 });
                 writeQueue(currentUser.id, queue);
                 continue;

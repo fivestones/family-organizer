@@ -51,6 +51,17 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
     return <div ref={element} {...named(props)} style={lookOf(props.style)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
+/** All of its rows, from the top of the screen down: one that is `inverted` has its first at the bottom. */
+export function FlatList({ data, renderItem, keyExtractor, inverted, testID, onEndReached }: Props) {
+    const rows = data.map((item: unknown, index: number) => <React.Fragment key={keyExtractor(item, index)}>{renderItem({ item, index })}</React.Fragment>);
+    return (
+        <div data-testid={testID}>
+            <button onClick={onEndReached}>Reach the end</button>
+            {inverted ? rows.reverse() : rows}
+        </div>
+    );
+}
+
 export const View = Box;
 export const ScrollView = Box;
 export const KeyboardAvoidingView = Box;
@@ -68,8 +79,8 @@ export const Pressable = ({ children, onPress, disabled, ...props }: Props) => (
         {typeof children === 'function' ? children({ pressed: false }) : children}
     </div>
 );
-export const TextInput = ({ value, onChangeText, testID, accessibilityLabel, placeholder }: Props) => (
-    <input data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
+export const TextInput = ({ value, onChangeText, onBlur, testID, accessibilityLabel, placeholder }: Props) => (
+    <input onBlur={onBlur} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
 );
 export const Switch = ({ value, onValueChange, accessibilityLabel }: Props) => <input type="checkbox" aria-label={accessibilityLabel} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
 export function Modal({ visible = true, onDismiss, children }: Props) {
@@ -83,7 +94,19 @@ export function Modal({ visible = true, onDismiss, children }: Props) {
 export const StyleSheet = { create: <T,>(styles: T) => styles, absoluteFill: {}, absoluteFillObject: {}, hairlineWidth: 1 };
 export const Platform = { OS: 'ios', select: (options: Props) => options.ios ?? options.default };
 export const useWindowDimensions = () => ({ ...screen, scale: 3, fontScale: 1 });
-export const Keyboard = { isVisible: vi.fn(() => false), addListener: () => ({ remove: () => undefined }), dismiss: vi.fn() };
+const keyboardHeard = new Map<string, (event: unknown) => void>();
+export const Keyboard = {
+    isVisible: vi.fn(() => false),
+    addListener: (name: string, hear: (event: unknown) => void) => {
+        keyboardHeard.set(name, hear);
+        return { remove: () => void keyboardHeard.delete(name) };
+    },
+    dismiss: vi.fn(),
+    scheduleLayoutAnimation: vi.fn(),
+};
+/** The keyboard comes up with its top edge at `screenY`, or goes. */
+export const moveKeyboard = (screenY: number | null) =>
+    screenY === null ? keyboardHeard.get('keyboardWillHide')?.({}) : keyboardHeard.get('keyboardWillChangeFrame')?.({ endCoordinates: { screenY, height: screen.height - screenY } });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
