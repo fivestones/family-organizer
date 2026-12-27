@@ -22,7 +22,8 @@ vi.mock('next/font/local', () => ({
     default: () => ({ className: 'mock-local-font' }),
 }));
 
-vi.mock('nepali-date-converter', () => ({
+vi.mock('nepali-date-converter', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('nepali-date-converter')>()),
     __esModule: true,
     default: class FakeNepaliDate {
         private d: Date;
