@@ -19,7 +19,9 @@ To check a build on two devices, use a test household with a parent, two childre
 3. Check off and undo a chore. Check the other device after each action. Check off a sibling's chore and verify both names.
 4. Disconnect both devices and claim the same job on each. Quit and reopen both while offline. Check the pending counts, reconnect one at a time, and verify one accepted claim and an explanation on that chore's card on the other device, which can be dismissed. With the card scrolled away, a button at the bottom should lead to it.
 
-## Instant features
+## Features of the old InstantDB version
+
+**Deprecated: [do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** These are the pages outside `app/sync/`. They are described here because the PowerSync pages are built to match them.
 
 - **Dashboard.** The dashboard is a member-centered daily overview. It pulls together XP, due chores, scheduled task-series work, upcoming calendar items, unread message activity, and current finance balances so someone can open the app and quickly see what matters today. It also acts as a launch point into the deeper task-series, messages, calendar, and finance flows.
 
@@ -75,6 +77,5 @@ npm run mobile:ios
 
 ## Notes
 
-- Instant configuration is loaded from `/api/mobile/config`
-- The Instant screens use `@instantdb/react-native` for live queries and writes
+- The old pages load their InstantDB configuration from `/api/mobile/config` and use `@instantdb/react-native`. Both are deprecated
 - Privileged flows still go through the Next.js `/api/mobile/*` routes

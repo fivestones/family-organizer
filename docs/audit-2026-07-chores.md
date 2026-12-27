@@ -1,5 +1,7 @@
 # Audit: Chores System
 
+> **A record of the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** The files named here are not the ones the app uses now. An idea taken from here is built in the PowerSync version.
+
 **Date:** 2026-07-12
 **Scope:** `lib/chore-utils.ts`, `lib/chore-schedule.ts`, `lib/recurrence.ts`, `packages/shared-core/src/chores.ts` + `chore-countdown-engine.ts`, `components/ChoresTracker.tsx` (mutation paths), `components/ChoreList.tsx` (completion flows), `components/DetailedChoreForm.tsx`, chore-related permissions in `instant.perms.ts`.
 **Method:** Static code-path tracing. Query over-fetching for the chores dashboard was covered in the task-series audit (finding 4.3) and is not repeated here.

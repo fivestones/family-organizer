@@ -3,6 +3,7 @@
 **Date:** 2026-10-12
 **Status:** In progress. The web pages and the [native chore day](#the-phone) run on PowerSync. The remaining phone screens belong to Phase 7. See the [roadmap](../roadmap.md#scope-7--the-move-to-powersync) for progress and the [mobile checks](../mobile/README.md#powersync-on-iphone-and-ipad) for the development build.
 **Roadmap:** [Scope 7](../roadmap.md#scope-7--the-move-to-powersync).
+**InstantDB is deprecated and closed to all further work** (David, December 27, 2026). [What that covers](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).
 **Measured against:** commit `a4aed13`. The counts below were taken from the code on that commit, not estimated.
 
 ---
@@ -10,6 +11,14 @@
 ## Implementation log
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
+
+- **2026-12-27 — InstantDB is closed to further work.** David: "We are all done with instantdb, as it is closing, and we are using powersync only." This ends the one exception the plan had, that a fix could go into an old screen when the family could not wait for cutover.
+
+  **What had gone into it.** The December audit's fixes for wrong PINs and for a failing Apple calendar were made in both versions, and the readiness build ran on both. All of it is in the PowerSync version, so nothing has to be carried over. The pieces that serve InstantDB alone have their counterparts there: the local database's upload queue does what the journal of unconfirmed changes does (`packages/data/src/instant/journal.ts`), and the app's own frames and Settings page have the notices and the device list that `InstantAppNotice` and the old Settings page were given. They are deleted with the rest in [Phase 9](#phase-9--cleanup).
+
+  **What changed in the documents.** `CLAUDE.md` and `AGENTS.md` open with the rule and describe the PowerSync version only; most of both was a guide to building on InstantDB. The `instantdb` skill says not to use it. Each reference document that describes the old version says so at its top. Two roadmap checks on the hosted InstantDB app were dropped.
+
+  **Left for David.** [Phase 8](#phase-8--rehearsal-and-cutover) was planned with InstantDB taking part: the readiness build deployed on it weeks ahead, and a rehearsal against a self-hosted copy. Both wait for his word.
 
 - **2026-12-27 — Phase 7, a login shows what the last one left.** From David trying the faster logins on staging: did a person's data have to be emptied from the browser at every logout?
 
@@ -641,7 +650,7 @@ Instant's team has joined OpenAI and Instant Cloud is closing. New signups are s
 
 The replacement is self-hosted **PowerSync** in front of ordinary **Postgres**. Postgres becomes the database; each device keeps a local SQLite copy; PowerSync streams Postgres changes down to devices, and devices send their writes up through an endpoint in this app.
 
-**The fallback, and the date it triggers.** Instant can be self-hosted, both clients already accept a custom API and WebSocket address, and Instant publishes a [migration guide](https://www.instantdb.com/docs/self-hosting/migrate). It is a small project of its own, not a setting: Instant's server and its database have to be deployed and backed up, a backup of the cloud app restored into them, new credentials issued, every phone's configuration changed, and the whole thing tried before it is relied on. If the cutover rehearsal ([Phase 8](#phase-8--rehearsal-and-cutover)) has not passed by **31 May 2027**, that project starts then. Three months is room enough for it, so the August deadline cannot be missed, and this plan is then finished without the deadline hanging over the work. The rehearsal itself runs against a self-hosted Instant, so most of the fallback will already have been done once.
+**The fallback, and the date it triggers.** Instant can be self-hosted, both clients already accept a custom API and WebSocket address, and Instant publishes a [migration guide](https://www.instantdb.com/docs/self-hosting/migrate). It is a small project of its own, not a setting: Instant's server and its database have to be deployed and backed up, a backup of the cloud app restored into them, new credentials issued, every phone's configuration changed, and the whole thing tried before it is relied on. If the cutover rehearsal ([Phase 8](#phase-8--rehearsal-and-cutover)) has not passed by **31 May 2027**, that project starts then. Three months is room enough for it, so the August deadline cannot be missed, and this plan is then finished without the deadline hanging over the work. The rehearsal itself runs against a self-hosted Instant, so most of the fallback will already have been done once. (Planned before InstantDB was closed to further work on December 27, 2026: ask David before starting it.)
 
 ## Decisions
 
@@ -891,7 +900,7 @@ Revised on 13 October 2026, by David's decision ([log](#implementation-log)). Th
 **The app on PowerSync is built beside the app on InstantDB, page by page, on `main`.**
 
 - **A page's new version lives under `app/sync/`**, in a frame of its own: the session manager, the signed-in person's local database, the header and its navigation. The middleware shows it in place of the old page, at the same address, on a deployment whose clients are on PowerSync. On any other deployment it is not reached.
-- **The old screens are frozen.** They keep running the live app on InstantDB, unedited, until they are deleted at cleanup. A fix or a feature goes into the new screen. It goes into the old one as well only when the family cannot wait for cutover.
+- **The old screens are frozen, with no exception** since December 27, 2026. They stay unedited until they are deleted at cleanup. A fix or a feature goes into the new screen only.
 - **A new screen looks and behaves as the old one does.** It is the old screen's interface over new plumbing. Where the old one held a query and a list of operations, the new one calls a read and a mutation from the data layer.
 - **The data layer is written once, on PowerSync.** A new area is its types, its reads in SQL and its mutations as local transactions, with nothing between a hook and the device's database. Settings, units, the roster's read and the chore day keep the InstantDB implementation they were given before this decision, because old screens already read through them; that implementation and its seam are deleted at cleanup.
 - **The server chooses per request.** Each service has a Postgres implementation beside its InstantDB one. A request made under one of the app's own sessions is served from Postgres; a route with no session to go by asks the deployment which backend its clients are on.
@@ -1211,7 +1220,7 @@ On Instant the count comes from a journal the data layer's Instant implementatio
 `main` stays deployable on InstantDB throughout: the old screens are not edited, so the live app is what it was. The same image runs the new app in a staging deployment, because which app a page shows is decided as a request arrives. There is no long-lived branch.
 
 - **A fix or a feature goes into the new screen** under `app/sync/`, and its reads and writes into the data layer.
-- **It goes into the old screen as well only when the family cannot wait for cutover.** A schema change the old screen needs is then an edit to `instant.schema.ts`, a SQL migration and a mapping entry together; a change to `instant.perms.ts` is also made in the write policy, with a behavioral case.
+- **Nothing goes into the old screen**, however urgent, nor into `instant.schema.ts`, `instant.perms.ts` or anything else on InstantDB. Until December 27, 2026 there was an exception for a fix the family could not wait for.
 - **Nothing new reaches InstantDB.** `test/contracts/instant-boundary.contract.node.test.ts` lists every file that does, and no file may join the list. Nothing under `app/sync/`, `components/sync/` or the data layer's PowerSync side may import an old screen that is on the list.
 
 ## Testing
@@ -1352,6 +1361,8 @@ Done when staging runs every page of the app on an imported copy of the live dat
 
 ### Phase 8 — Rehearsal and cutover
 
+**Ask David before doing any part of this that touches InstantDB**, which he closed to further work on December 27, 2026: deploying the readiness build on it, and the rehearsal against a self-hosted copy.
+
 **The readiness build**, on Instant, deployed weeks ahead ([the cutover protocol](#the-cutover-protocol)): the configuration checks, the freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends. Production gains Postgres at this point, holding only the `installation` row, the devices and the check-ins. **Built on 26 December 2026; not deployed.**
 
 - **(you)** Deploy it, with Postgres beside the live app.
@@ -1379,7 +1390,7 @@ Keep the Instant app read-only and untouched until the August deadline, and down
 ### Phase 9 — Cleanup
 
 - Delete every Instant implementation in the data layer and on the server, and with them the seam between implementations, the journal of unconfirmed writes and the choice of backend; the Instant packages, `instant.schema.ts`, `instant.perms.ts` and the suites that guard it, the `instant-auth-*` routes and the MMKV store.
-- Rewrite `CLAUDE.md` and `AGENTS.md`, which currently instruct every agent to build on InstantDB.
+- Rewrite `CLAUDE.md` and `AGENTS.md`, which instructed every agent to build on InstantDB. **Done on December 27, 2026.** What is left is the section listing what is deprecated, which goes when the code does.
 - Rewrite the README's setup, finish [the upgrade guide for other people running the app](upgrade-from-instantdb.md) with the steps of the move itself, state the supported browsers and devices, and note the PowerSync licence.
 - Update the reference documents in `docs/`.
 - Close the roadmap items this makes moot: the hosted `choreManualStarts` deletion and the undeclared calendar attributes.

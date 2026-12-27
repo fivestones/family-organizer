@@ -2,7 +2,9 @@
 
 Hey! This is the code for our family's organizer. I'm building this to help us (and maybe you, if you like this kind of thing!) manage our family life a bit more smoothly. It's a personal project, so I'm putting it on GitHub mainly to track my own changes and updates, but if you find it useful, feel free to run with it!
 
-It runs as a Next.js web app plus an Expo mobile app, uses InstantDB for realtime data, and stores files in S3-compatible storage. There is a docker container you can use to spin the whole thing up.
+> **InstantDB is deprecated here.** Instant Cloud shuts down on August 31, 2027, and this app now runs on Postgres and [PowerSync](docs/powersync-migration.md). Everything about InstantDB, in the code and in this README, is closed to further work and will be deleted ([details](./CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it)). The setup steps below are still the InstantDB version's. If you run your own copy, [your data can be moved](docs/upgrade-from-instantdb.md).
+
+It runs as a Next.js web app plus an Expo mobile app, keeps its data in Postgres, synced to each device by PowerSync, and stores files in S3-compatible storage. There is a docker container you can use to spin the whole thing up.
 
 The app is designed around shared family devices. Family members can signs in with their own PIN, but everyone doesn't need a device. Kids can mark of chores for other kids; the app keeps track of who was logged in when a chore was marked as complete so you can look at that if you need to. Parent-only actions work when a parent is logged in.
 
@@ -45,9 +47,9 @@ The app is designed around shared family devices. Family members can signs in wi
 - Realtime sync across connected clients
 - Web app, installable PWA, and native mobile app
 - Some offline support already, but not a "fully offline is done" claim yet
-- InstantDB for the main data layer, Next.js API routes for privileged/device flows, and S3-compatible storage for files
+- Postgres and PowerSync for the main data layer, Next.js API routes for privileged/device flows, and S3-compatible storage for files
 
-Most day-to-day app data is read and written through InstantDB, so changes show up very quickly across the web app and mobile app. That realtime behavior is one of the main reasons this project feels usable on shared family devices instead of like a single-user tracker.
+Most day-to-day app data is read and written on each device's own copy, which PowerSync keeps in step, so changes show up very quickly across the web app and mobile app. That realtime behavior is one of the main reasons this project feels usable on shared family devices instead of like a single-user tracker.
 
 On the web side, the app can be installed like a PWA, while the mobile side runs as a native Expo app. The system is trying to feel local-first in practice, but I still think of the offline story as partial rather than finished: some pieces work fine when connectivity is spotty, but I would not describe the whole app as fully offline-complete yet.
 
@@ -80,7 +82,7 @@ The web app is the most complete surface today. Main routes include:
 
 - Next.js 16 + React 18 for web
 - Expo / React Native for mobile
-- InstantDB for realtime data, auth token flows, and typed schema-driven queries
+- Postgres for the data, PowerSync to keep each device's local copy in step, and Kysely for typed queries
 - MinIO / S3-compatible object storage for files and images
 - npm workspaces for the monorepo
 
@@ -222,7 +224,9 @@ server {
 ```
 </details>
 
-## Instant Schema And Permissions
+## Instant Schema And Permissions (Deprecated)
+
+For copies still on InstantDB only. This repository no longer changes either file.
 
 The Instant schema lives in [`instant.schema.ts`](./instant.schema.ts) and permissions live in [`instant.perms.ts`](./instant.perms.ts).
 

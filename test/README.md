@@ -26,10 +26,11 @@ This repo now uses a layered test strategy:
 - `npm test` : run Vitest suites
 - `npm run test:watch` : Vitest watch mode
 - `npm run test:coverage` : Vitest with coverage
-- `npm run test:e2e` : Playwright E2E tests
+- `npm run test:sync:live` : devices through a real sync service, no browser (needs Docker)
+- `npm run test:sync:e2e` : the browser tests in `e2e-sync/`, in Chromium, Firefox and WebKit (needs Docker)
 - `npm run test:e2e:install` : install Chromium for Playwright
-- `npm run test:perms:live` : hosted Instant permissions smoke matrix (anonymous/kid/parent). Mutates and cleans up small temp rows.
-- `npm run test:all` : Vitest + Playwright
+
+**Do not run `npm run test:e2e`, `npm run test:all` or `npm run test:perms:live`.** They test the old InstantDB version, which is [deprecated](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it), and with the project's `.env` they reach the family's real data. The advice below about `e2e/support/`, `@/lib/db` and Instant queries is for those old tests.
 
 ## Time-sensitive tests (recurrence, allowance, parent idle expiry)
 
@@ -54,8 +55,8 @@ For most new features, add tests in this order:
 
 1. Unit test for new logic/helpers
 2. Integration test for server route/action behavior and auth checks
-3. Contract test if the feature changes Instant schema/perms/security assumptions
-4. E2E test only for key user-visible flows
+3. Contract test if the feature changes the schema, the sync rules or the write policy
+4. Browser test in `e2e-sync/` only for key user-visible flows
 
 ## Security-focused additions (important in this app)
 
@@ -66,7 +67,7 @@ When changing auth, permissions, or file handling, add at least:
 - One malformed-input test
 - One regression test for the intended security property (for example, audit stamp required)
 
-## Hosted Instant perms smoke test
+## Hosted Instant perms smoke test (deprecated, do not run)
 
 `npm run test:perms:live` is a real hosted-app check that validates the current pushed `instant.perms.ts`
 behavior using:

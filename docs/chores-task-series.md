@@ -1,5 +1,7 @@
 # Chores and Task Series: Current Implementation Guide
 
+> **This describes the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** Much of what it says the app does for the family still holds, because the PowerSync screens were built to match. Where the code lives, how data is read and written, and who may change what do not: for those, see [CLAUDE.md](../CLAUDE.md) and [the PowerSync plan](powersync-migration.md).
+
 ## Purpose
 
 This document describes the **current real implementation** of the chores system and the task-series system across:

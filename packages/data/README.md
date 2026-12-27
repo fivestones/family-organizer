@@ -15,7 +15,7 @@ src/
     backend.ts      what an implementation of the area must provide
     hooks.ts        live reads, named for what a screen needs
     mutations.ts    named writes
-  instant/          the implementation over InstantDB — temporary
+  instant/          the implementation over InstantDB — deprecated, do not work on it
 ```
 
 An area's `types.ts`, `hooks.ts` and `mutations.ts` know nothing about any database. Its `backend.ts` is the smallest interface that lets them work.
@@ -24,7 +24,7 @@ An area's `types.ts`, `hooks.ts` and `mutations.ts` know nothing about any datab
 
 The first areas — settings, units, the family roster's read, the chore day — were written before 13 October 2026, when the plan was to move every old screen onto this layer. Each has a `backend.ts`, an implementation over InstantDB in `instant/` and one over PowerSync in `powersync/`, chosen at startup, because old screens on the live app read through them. The InstantDB side and the seam between the two are deleted when the app has moved.
 
-Every area since is written once, on PowerSync, because the screens that use it are new and run nowhere else. Its `hooks.ts` and `mutations.ts` read and write the signed-in person's local database directly, through `powersync/current.ts`, with nothing in between. Nothing is ever written to make PowerSync look like InstantDB.
+Every area since is written once, on PowerSync, because the screens that use it are new and run nowhere else. Its `hooks.ts` and `mutations.ts` read and write the signed-in person's local database directly, through `powersync/current.ts`, with nothing in between. Nothing is ever written to make PowerSync look like InstantDB. InstantDB is [deprecated](../../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it): its side of the first areas is left as it is until it is deleted.
 
 ## Rules
 

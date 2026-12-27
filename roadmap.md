@@ -4,6 +4,8 @@ The ordered list of everything left to build and where each piece is specified.
 
 This file says **what to do next and how far along it is**. It does not define behavior. Each item links to the document that says when it is done.
 
+**InstantDB is deprecated, and closed to all further work** (David, December 27, 2026). No item here is to be built, fixed or tested on it. Some older items were written for it and name its files: build those in the PowerSync version, or ask David. [What that covers](CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).
+
 ## Next up
 
 **Scope 7.7D · Large-family fixes.** Work through this queue first, before the remaining phone and browser work in [7.7](#77-the-app-built-new-on-powersync). David placed it here on December 21, 2026. The [three large-family walkthroughs](docs/chore-walkthroughs/large-families/README.md) are the baseline, and the [implementation plan](docs/chore-walkthroughs/large-families/implementation-plan.md) records David's decisions, the order of work and the checks. Like 7.7C, these changes apply only to the migrated app.
@@ -143,9 +145,9 @@ The current `/countdown` page keeps working off the planner while the runner lan
 
 ### 2.4 Cleanup
 
-- [~] **Delete `choreManualStarts`** — entity, permissions and both call sites. It is keyed by `choreId` alone so one kid's start shifts everyone's timeline, is never upserted, and is writable by any family principal.
+- [x] **Delete `choreManualStarts`** — entity, permissions and both call sites. It is keyed by `choreId` alone so one kid's start shifts everyone's timeline, is never upserted, and is writable by any family principal.
   - Done in the code, [instant.schema.ts](instant.schema.ts) and [instant.perms.ts](instant.perms.ts).
-  - **Left: the hosted entity and its rule**, which is the last check in [2.6](#26-checks-for-you). It waits for a deploy because the build running today still writes a manual start when someone presses Start Now.
+  - The hosted entity and its rule were left. Dropped on December 27, 2026: InstantDB is deprecated, and they go with it.
 - [x] **Delete the collision machinery** — `CollisionDecisionDialog`, `detectCollisions`, `applyCollisionDecisions` and the split/resume `isResume` handling. An overlap becomes a forecast line.
 - [x] **Delete the `buffer` slot state.** Declared, styled and filtered for in five places; never emitted by the engine.
 - [x] **Stop showing countdown pills on non-today dates.**
@@ -165,7 +167,7 @@ Everything above this line in Scope 2 is built. None of it has been run in a bro
 - [ ] **(you)** Work four afternoon chores forward from the morning and say whether the queue carries you the way you described it.
 - [ ] **(you)** Tune the overrun numbers after a week of real use — the 5 min / 50% / 10 min / 2–3 extensions figures in the specification are starting values.
 - [ ] **(you)** Say whether a gated step mid-queue should be skipped and resurfaced, or should block the queue.
-- [ ] **(you)** Deploy the new build, then delete the hosted `choreManualStarts`. Once nothing deployed writes to it, run `npx instant-cli@latest push schema < /dev/null` to preview and then with `--yes`, and the same for `push perms`. The schema plan should list the `choreManualStarts` attributes and its two links as deletions and nothing else — but until the two undeclared calendar attributes in [Scope 3](#scope-3--the-correctness-sweep) are settled it will list those as deletions too, so settle them first.
+- [x] **(you)** Delete the hosted `choreManualStarts`. Dropped on December 27, 2026: InstantDB is deprecated, and nothing more is pushed to it.
 
 ---
 
@@ -190,7 +192,7 @@ Four of these are filed in [the idea backlog](docs/organized-aspirational-featur
   - Recommendation: keep it as it is now. If splitting is wanted, it should apply only to completions made after the change, so no past period is repriced.
 - [x] **Empty-envelope deletion** asks only for confirmation instead of asking where to transfer funds that do not exist.
   - An envelope whose balances are all zero is now a plain "are you sure". If it is the default, the one question left is which envelope becomes the default.
-- [ ] **(you)** **Decide what the two undeclared calendar attributes are.** The hosted app has `calendarSyncCalendars.ctag` and `calendarSyncCalendars.syncToken` (both optional JSON); [instant.schema.ts](instant.schema.ts) declares neither, and no code reads or writes them — the sync code uses `lastCtag` and `lastSyncToken`. Found on 11 October 2026 while pushing `countdownRuns`. Either declare them or delete them from the hosted app. Until then a plain `instant-cli push schema --yes` would delete them, because a field missing from the file is a deletion — see the note under Commands in [CLAUDE.md](CLAUDE.md).
+- [x] **(you)** **Decide what the two undeclared calendar attributes are.** Dropped on December 27, 2026: InstantDB is deprecated, so nothing is pushed to it and they go with it. As it was written: The hosted app has `calendarSyncCalendars.ctag` and `calendarSyncCalendars.syncToken` (both optional JSON); [instant.schema.ts](instant.schema.ts) declares neither, and no code reads or writes them — the sync code uses `lastCtag` and `lastSyncToken`. Found on 11 October 2026 while pushing `countdownRuns`. Either declare them or delete them from the hosted app. Until then a plain `instant-cli push schema --yes` would delete them, because a field missing from the file is a deletion — see the note under Commands in [CLAUDE.md](CLAUDE.md).
   - The [PowerSync plan](docs/powersync-migration.md#what-is-added-and-what-is-left-behind) proposes not carrying them over, since nothing reads them. If that stands, the only thing left to decide here is whether to delete them from the hosted app before then.
 
 When each is fixed, remove it from the idea backlog's bug group rather than leaving two records of it. Done for all four; the group is now empty and has been removed.
@@ -198,6 +200,8 @@ When each is fixed, remove it from the idea backlog's bug group rather than leav
 ---
 
 ## Scope 4 — Chore scheduling extras
+
+**Its plan was written against the InstantDB version.** The PowerSync version has since gained time off, skipped days and edits that apply from a date, so audit the plan against `packages/data/src/chores/` first.
 
 [docs/chore-scheduling-extras-plan.md](docs/chore-scheduling-extras-plan.md) covers chore **end dates**, **extra days**, and **breaks**. All three outcomes are wanted. It was audited and rewritten on 11 October 2026, and the audit changed the picture: end dates already exist, as the end condition of a chore's recurrence; breaks exist one at a time, as a pause with a resume date; only extra days are missing outright. `allowExtraDays` sits in the schema referenced by nothing.
 
@@ -277,9 +281,9 @@ It gets there on `main`, with the live app untouched ([how](docs/powersync-migra
 
 **The plan was revised on 12 October 2026, after a review** ([log](docs/powersync-migration.md#implementation-log)). A device keeps [one database per person](docs/powersync-migration.md#one-database-per-person). [The upload route](docs/powersync-migration.md#writes-the-upload-endpoint) judges a write by what the server holds and records every upload once. [Money is written only by the server](docs/powersync-migration.md#money-is-written-only-by-the-server). [Cutover has a protocol](docs/powersync-migration.md#the-cutover-protocol) for clients that are stale, offline or holding unsent writes. All of it is built.
 
-**If the rehearsal in 7.8 has not passed by 31 May 2027, self-host Instant first** — a small project of its own, most of which the rehearsal will already have done — so the deadline cannot be missed ([why](docs/powersync-migration.md#why-and-by-when)).
+**If the rehearsal in 7.8 has not passed by 31 May 2027, self-host Instant first** — a small project of its own, most of which the rehearsal will already have done — so the deadline cannot be missed ([why](docs/powersync-migration.md#why-and-by-when)). This was planned before InstantDB was closed to further work, so ask David before starting it.
 
-**While this scope is open**, other work follows the rules [set out in the specification](docs/powersync-migration.md#working-on-main-while-this-is-in-flight). In short: a fix or a feature goes into the new screen under `app/sync/`, and into the old one too only when the family cannot wait for cutover; and nothing new reaches Instant.
+**While this scope is open**, other work follows the rules [set out in the specification](docs/powersync-migration.md#working-on-main-while-this-is-in-flight). In short: everything goes into the PowerSync version, and nothing is done to the InstantDB one.
 
 **The [household walkthrough queue](#next-up) is done (21 December 2026). Continue with the rest of 7.7.**
 
@@ -487,6 +491,8 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 
 [Phase 8](docs/powersync-migration.md#phase-8--rehearsal-and-cutover), following [the cutover protocol](docs/powersync-migration.md#the-cutover-protocol).
 
+**Ask David before starting an item here that touches InstantDB.** He closed it to further work on December 27, 2026, after this section was planned. That puts on hold deploying the readiness build on the InstantDB app and rehearsing against a self-hosted Instant. How much of this section is still needed depends on where the family is using the app by then.
+
 - [x] The readiness build, on Instant: the configuration checks, the write freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends.
   - Built on December 26, 2026, on the web and the phone ([what it does, what was checked and its limits](docs/powersync-migration.md#implementation-log)). Each device now has a token of its own, so one can be removed in Settings without locking out the others.
 - [ ] **(you)** Deploy it weeks ahead, with Postgres beside the live app. Postgres holds only the list of devices and what the server tells them until the move.
@@ -503,11 +509,12 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 [Phase 9](docs/powersync-migration.md#phase-9--cleanup).
 
 - [ ] Delete every Instant implementation in the data layer and on the server, the seam between implementations, the Instant packages, schema and permission files, the choice of backend and the `instant-auth-*` routes.
-- [ ] Rewrite [CLAUDE.md](CLAUDE.md) and `AGENTS.md`, which currently tell every agent to build on InstantDB.
+- [x] Rewrite [CLAUDE.md](CLAUDE.md) and `AGENTS.md`, which told every agent to build on InstantDB.
+  - Done on December 27, 2026, ahead of the rest, when David closed InstantDB to further work. Both now open by saying so, and describe the PowerSync version only. The section listing what is deprecated goes when the code does.
 - [ ] Rewrite the README's setup, finish [the upgrade guide](docs/upgrade-from-instantdb.md) for other people running the app, and note the PowerSync licence.
   - The guide exists as far as the data goes: export, rehearse, and a plain answer. The import stops on anything it does not know. Left: the steps of the move itself, when the app can make it.
-- [ ] Update the reference documents in `docs/`.
-- [ ] Close what this makes moot: the hosted `choreManualStarts` deletion in [2.6](#26-checks-for-you) and the undeclared calendar attributes in [Scope 3](#scope-3--the-correctness-sweep).
+- [ ] Update the reference documents in `docs/`. Until then each that describes the InstantDB version says so at its top.
+- [x] Close what this makes moot: the hosted `choreManualStarts` deletion in [2.6](#26-checks-for-you) and the undeclared calendar attributes in [Scope 3](#scope-3--the-correctness-sweep). Both dropped on December 27, 2026.
 - [ ] Ship the phone build without Instant. Done when a search of the repository for `instant` finds only history.
 
 ---

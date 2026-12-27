@@ -1,5 +1,7 @@
 # Chore end dates, extra days and breaks
 
+> **Written against the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** The files and schema fields named here are InstantDB's. Since then the PowerSync version has gained time off, skipped days and edits that apply from a date (`packages/data/src/chores/`), so audit this plan against that code before building any of it.
+
 **Audited and rewritten:** 11 October 2026, against the code as it stands after the July audits and the countdown redesign.
 **Status:** End dates are shipped. Breaks are half-shipped. Extra days do not exist. Two design questions need David before the rest is built — see [Questions](#questions-for-david).
 **Tracked as:** [Scope 4](../roadmap.md#scope-4--chore-scheduling-extras) on the roadmap.
