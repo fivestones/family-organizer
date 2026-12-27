@@ -3,11 +3,10 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { digestText, stillStanding, whatIsNew } from '../../../../lib/message-notices';
 import { nextDigestAt, shouldQueueDigest } from '../../../../lib/message-notification-preferences';
-import { getThreadDisplayName } from '../../../../lib/message-thread-display';
-import { useMessageThreads } from '../../lib/data';
+import { threadInWords, threadPreview, useMessageThreads } from '../../lib/data';
 import { useSession } from '../session';
 import { isBeingLookedAt } from './front';
-import { namesOf } from './messages-data';
+import { namesOf } from './people';
 
 // Tells whoever is logged in of new messages, by a notice of the phone's own. It hears of them while the app is running:
 // nothing is sent to a phone whose app is closed. Those kept back are given to the phone as one notice for later, which
@@ -68,10 +67,10 @@ export function MessageNotices() {
       .filter(({ membership }) => membership && membership.notificationLevel !== 'mute')
       .map((thread) => ({
         id: thread.id,
-        title: getThreadDisplayName(thread, names, memberId),
+        title: threadInWords(thread, names, memberId).name,
         latestMessageAt: thread.latestMessageAt || '',
         latestMessageAuthorId: thread.latestMessageAuthorId,
-        latestMessagePreview: thread.latestMessagePreview || '',
+        latestMessagePreview: thread.latestMessagePreview ? threadPreview(thread, names, memberId) : '',
         readAt: thread.membership.lastReadAt || '',
       }));
   }, [data, family, memberId]);

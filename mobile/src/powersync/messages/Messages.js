@@ -1,77 +1,142 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
-import { ScreenScaffold } from '../../components/ScreenScaffold';
-import { ensureStandingThreads, momentName, openThread, useMessageThreads } from '../../lib/data';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { createMessageServerTimeAnchor, getMessageServerNowMs } from '../../../../lib/message-server-time';
+import { ensureStandingThreads, messageServerTime, useMessageThreads, useUnreadCounts } from '../../lib/data';
 import { useNetworkStatus } from '../../providers/NetworkStatusProvider';
-import { useAppTheme } from '../../theme/ThemeProvider';
-import { spacing, withAlpha } from '../../theme/tokens';
 import { useCheckingOff } from '../CheckingOff';
 import { useKeyboardRoom } from '../keyboard';
 import { useSession } from '../session';
-import { useFamilyDay } from '../time';
-import { attempt } from './Bubble';
+import { Conversation } from './Conversation';
+import { useLook } from './look';
 import { askToNotify } from './MessageNotices';
-import { describeThread, listThreads, namesOf } from './messages-data';
-import { NewThread } from './NewThread';
+import { NewMessage } from './NewMessage';
 import { NotifySheet } from './NotifySheet';
-import { useMessageStyles } from './styles';
-import { Thread } from './Thread';
+import { useOutbox } from './outbox';
+import { usePeople } from './people';
+import { ThreadList } from './ThreadList';
 
-// The old Messages tab, with its reads and writes on PowerSync. It opens on the list, or on the thread another tab asked
-// for.
+// Messages, looking and working as Signal does. On a phone the list and a conversation take turns, and on an iPad they
+// are side by side. It opens on the list, or on the thread another tab asked for.
+
+const TICK_MS = 15_000;
+const ASK_AGAIN_MS = 5 * 60_000;
+/** From this width there is room for the list beside a conversation. */
+const TWO_COLUMNS = 768;
+const LIST_WIDTH = 340;
+
+/** Whether the page this is in is the one being looked at. A tab stays as it was left while another is open. */
+function useIsInFront() {
+  const [isInFront, setInFront] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setInFront(true);
+      return () => setInFront(false);
+    }, [])
+  );
+  return isInFront;
+}
+
+/** Live. The server's time, which says how long a message may still be changed. This device's own until it has been asked. */
+function useServerNow(isOnline) {
+  const [anchor, setAnchor] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!isOnline) return undefined;
+    let isCurrent = true;
+    const ask = () =>
+      messageServerTime().then(
+        ({ serverNow }) => {
+          if (isCurrent) setAnchor((was) => createMessageServerTimeAnchor(serverNow) || was);
+        },
+        () => undefined
+      );
+    void ask();
+    const timer = setInterval(ask, ASK_AGAIN_MS);
+    return () => {
+      isCurrent = false;
+      clearInterval(timer);
+    };
+  }, [isOnline]);
+  useEffect(() => {
+    const tick = () => setNow(getMessageServerNowMs(anchor));
+    tick();
+    const timer = setInterval(tick, TICK_MS);
+    return () => clearInterval(timer);
+  }, [anchor]);
+  return now;
+}
+
+/** The whole page, light or dark up to its top edge, with the clock and the battery to be read on it. */
+function Page({ children }) {
+  const { isDark, styles } = useLook();
+  const isInFront = useIsInFront();
+  return (
+    <SafeAreaView style={styles.page} edges={['top', 'left', 'right']}>
+      {isInFront ? <StatusBar style={isDark ? 'light' : 'dark'} /> : null}
+      {children(isInFront)}
+    </SafeAreaView>
+  );
+}
 
 export function Messages() {
   const { member } = useSession();
-  return member ? <Inbox /> : <LoggedOut />;
+  return <Page>{(isInFront) => (member ? <Inbox key={member.id} member={member} isInFront={isInFront} /> : <LoggedOut />)}</Page>;
 }
 
 /** A message is someone's own, so with nobody logged in there is nothing here but a way to log in. */
 function LoggedOut() {
-  const { colors } = useAppTheme();
-  const styles = useMessageStyles();
+  const { c, styles } = useLook();
   const { openHousehold } = useCheckingOff();
   return (
-    <ScreenScaffold title="Messages" subtitle="Family inbox with direct messages and group threads." accent={colors.accentDashboard} headerMode="compact">
-      <View style={[styles.card, styles.center]}>
-        <Text style={styles.centerText}>Log in to see your messages.</Text>
-        <Pressable accessibilityRole="button" style={styles.primary} onPress={openHousehold}>
-          <Text style={styles.primaryText}>Log in</Text>
+    <>
+      <View style={styles.top}><Text accessibilityRole="header" style={styles.title}>Messages</Text></View>
+      <View style={styles.center}>
+        <Ionicons name="chatbubbles-outline" size={44} color={c.soft} />
+        <Text style={styles.note}>Log in to see your messages.</Text>
+        <Pressable accessibilityRole="button" style={styles.main} onPress={openHousehold}>
+          <Text style={styles.mainText}>Log in</Text>
         </Pressable>
       </View>
-    </ScreenScaffold>
+    </>
   );
 }
 
-function Inbox() {
-  const { colors } = useAppTheme();
-  const styles = useMessageStyles();
-  const { family, frozen, member } = useSession();
+function Inbox({ member, isInFront }) {
+  const { c, styles } = useLook();
+  const { frozen } = useSession();
   const { isOnline } = useNetworkStatus();
-  const { today } = useFamilyDay();
+  const { width } = useWindowDimensions();
+  const people = usePeople();
+  const outbox = useOutbox(member.id);
+  const now = useServerNow(isOnline);
   const keyboard = useKeyboardRoom();
   const isParent = member.role === 'parent';
+  const isWide = width >= TWO_COLUMNS;
 
   const [openId, setOpenId] = useState(null);
-  const [search, setSearch] = useState('');
-  const [overseeing, setOverseeing] = useState(false);
-  const [creating, setCreating] = useState(null);
+  const [isOverseeing, setOverseeing] = useState(false);
+  const [isWriting, setWriting] = useState(false);
   const [showsNotify, setShowsNotify] = useState(false);
 
   const { data: threads, isLoading, error } = useMessageThreads();
-  const names = useMemo(() => namesOf(family), [family]);
-  const listed = useMemo(() => listThreads(threads, { names, member, overseeing, search }), [member, names, overseeing, search, threads]);
-  const openThreadRow = threads.find(({ id }) => id === openId);
-  const described = useMemo(() => openThreadRow && describeThread(openThreadRow, names, member), [member, names, openThreadRow]);
+  const { data: unread } = useUnreadCounts();
+  const thread = threads.find(({ id }) => id === openId);
+
+  const open = (id) => {
+    setWriting(false);
+    setOpenId(id);
+  };
 
   // Another tab opens this one on a thread. It is taken once and put away, so that asking for it again is seen again.
   const { threadId } = useLocalSearchParams();
   const askedId = Array.isArray(threadId) ? threadId[0] : threadId;
   useEffect(() => {
     if (!askedId) return;
-    setOpenId(askedId);
-    setCreating(null);
+    open(askedId);
     router.setParams({ threadId: undefined });
   }, [askedId]);
 
@@ -88,124 +153,67 @@ function Inbox() {
 
   useEffect(() => void askToNotify(), []);
 
-  if (openId && described) return <Thread key={openId} described={described} onBack={() => setOpenId(null)} />;
-  if (openId) {
+  const list = isWriting ? (
+    <NewMessage people={people} frozen={frozen} onOpen={open} onClose={() => setWriting(false)} />
+  ) : (
+    <ThreadList
+      threads={threads}
+      isLoading={isLoading}
+      error={error}
+      unread={unread}
+      people={people}
+      now={now}
+      openId={isWide ? openId : null}
+      isParent={isParent}
+      isOverseeing={isOverseeing}
+      onOversee={setOverseeing}
+      onOpen={open}
+      onNew={() => setWriting(true)}
+      onNotify={() => setShowsNotify(true)}
+      onGone={(id) => {
+        if (id === openId) setOpenId(null);
+      }}
+    />
+  );
+  const conversation = thread ? (
+    <Conversation
+      key={thread.id}
+      thread={thread}
+      unread={unread.get(thread.id) ?? 0}
+      people={people}
+      outbox={outbox}
+      now={now}
+      isInFront={isInFront}
+      width={isWide ? width - LIST_WIDTH : width}
+      onBack={isWide ? null : () => setOpenId(null)}
+      onGone={() => setOpenId(null)}
+    />
+  ) : openId ? (
     // Made a moment ago, and on its way here.
-    return (
-      <ScreenScaffold title="Messages" accent={colors.accentDashboard} headerMode="compact">
-        <View style={[styles.card, styles.center]}>
-          <ActivityIndicator size="small" color={colors.accentDashboard} />
-          <Text style={styles.centerText}>{isOnline ? 'Opening the thread…' : 'This thread is not on this device yet. It comes once you are back online.'}</Text>
-          <Pressable accessibilityRole="button" style={styles.quick} onPress={() => setOpenId(null)}>
-            <Text style={styles.quickText}>Back</Text>
-          </Pressable>
-        </View>
-      </ScreenScaffold>
-    );
-  }
-
-  /** One of the two threads every family has. The server is only asked when it is not here. */
-  function openStanding(threadType, name) {
-    const held = threads.find((thread) => thread.threadType === threadType);
-    if (held) setOpenId(held.id);
-    else void attempt(`Unable to open the ${name} thread`, async () => setOpenId(await openThread({ threadType })));
-  }
-
-  const headerChip = (label, onPress, isOn = false) => (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: isOn }} style={[styles.headerChip, isOn && styles.headerChipOn]} onPress={onPress}>
-      <Text style={[styles.headerChipText, isOn && styles.headerChipTextOn]}>{label}</Text>
-    </Pressable>
+    <View style={styles.center}>
+      <ActivityIndicator color={c.soft} />
+      <Text style={styles.note}>{isOnline ? 'Opening the conversation…' : 'This conversation is not on this phone yet. It comes once you are back online.'}</Text>
+      <Pressable accessibilityRole="button" hitSlop={12} onPress={() => setOpenId(null)}>
+        <Text style={styles.word}>Back to all messages</Text>
+      </Pressable>
+    </View>
+  ) : (
+    <View style={styles.center}>
+      <Ionicons name="chatbubbles-outline" size={44} color={c.off} />
+      <Text style={styles.note}>Choose a conversation, or start a new one.</Text>
+    </View>
   );
-  const quick = (label, onPress) => (
-    <Pressable accessibilityRole="button" style={styles.quick} onPress={onPress}>
-      <Text style={styles.quickText}>{label}</Text>
-    </Pressable>
-  );
+  const listed = <View ref={keyboard.ref} onLayout={keyboard.onLayout} collapsable={false} style={[styles.fills, { paddingBottom: keyboard.room }]}>{list}</View>;
 
   return (
-    <ScreenScaffold
-      title="Messages"
-      subtitle={overseeing ? 'Every thread in the family, with those you are not in.' : 'Family inbox with direct messages and group threads.'}
-      accent={colors.accentDashboard}
-      headerMode="compact"
-      headerAction={
-        <View style={[styles.row, { gap: 6 }]}>
-          {headerChip('Notify', () => setShowsNotify(true))}
-          {isParent ? headerChip(overseeing ? 'Oversee' : 'Inbox', () => setOverseeing(!overseeing), overseeing) : null}
-          {headerChip('New', () => setCreating('direct'))}
+    <>
+      {isWide ? (
+        <View style={styles.columns}>
+          <View style={styles.listColumn}>{listed}</View>
+          <View style={styles.fills}>{conversation}</View>
         </View>
-      }
-    >
-      <View ref={keyboard.ref} onLayout={keyboard.onLayout} collapsable={false} style={[styles.fills, { gap: spacing.md, paddingBottom: keyboard.room }]}>
-        {creating ? null : (
-          <TextInput
-            accessibilityLabel="Search threads"
-            value={search}
-            onChangeText={setSearch}
-            autoCorrect={false}
-            placeholder="Search threads, names, or previews"
-            placeholderTextColor={withAlpha(colors.inkMuted, 0.7)}
-            style={styles.input}
-          />
-        )}
-
-        {creating ? (
-          <NewThread
-            key={creating}
-            kind={creating}
-            onClose={() => setCreating(null)}
-            onOpen={(id) => {
-              setCreating(null);
-              setOpenId(id);
-            }}
-          />
-        ) : (
-          <View style={styles.wrap}>
-            {quick('Family', () => openStanding('family', 'family'))}
-            {isParent ? quick('Parents', () => openStanding('parents_only', 'parents')) : null}
-            {quick('Group', () => setCreating('group'))}
-          </View>
-        )}
-
-        <ScrollView style={styles.fills} contentContainerStyle={styles.threads} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {listed.map(({ thread, name, people, preview, kind, isOverseen, isPinned, isUnread }) => (
-            <Pressable
-              key={thread.id}
-              testID={`thread-${thread.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={`${name}${isUnread ? ', unread' : ''}. ${preview}`}
-              style={[styles.thread, isOverseen && styles.threadOverseen]}
-              onPress={() => setOpenId(thread.id)}
-            >
-              <View style={styles.between}>
-                <Text style={styles.threadTitle} numberOfLines={1}>{name}</Text>
-                {isPinned ? <Ionicons name="pin" size={14} color={colors.inkMuted} /> : null}
-                {isOverseen ? (
-                  <View style={styles.overseeBadge}>
-                    <Text style={styles.overseeBadgeText}>Oversee</Text>
-                  </View>
-                ) : null}
-                {isUnread ? <View style={styles.unreadDot} /> : null}
-              </View>
-              {people ? <Text style={styles.threadPeople} numberOfLines={1}>{people}</Text> : null}
-              <Text style={[styles.threadPreview, isUnread && styles.threadPreviewUnread]} numberOfLines={2}>{preview}</Text>
-              <View style={styles.between}>
-                <Text style={styles.meta} numberOfLines={1}>{kind}</Text>
-                <Text style={styles.meta}>{thread.latestMessageAt ? momentName(thread.latestMessageAt, 'short', { today }) : ''}</Text>
-              </View>
-            </Pressable>
-          ))}
-
-          {listed.length === 0 ? (
-            <View style={[styles.card, styles.center]}>
-              {isLoading && !error ? <ActivityIndicator size="small" color={colors.accentDashboard} /> : null}
-              <Text style={styles.centerText}>{error ? error.message || 'Failed to load threads' : isLoading ? 'Loading threads…' : search.trim() ? 'No thread matches.' : 'No threads yet.'}</Text>
-            </View>
-          ) : null}
-        </ScrollView>
-      </View>
-
+      ) : openId && !isWriting ? conversation : listed}
       {showsNotify ? <NotifySheet onClose={() => setShowsNotify(false)} /> : null}
-    </ScreenScaffold>
+    </>
   );
 }

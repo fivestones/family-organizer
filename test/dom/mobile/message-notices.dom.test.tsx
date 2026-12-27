@@ -135,7 +135,7 @@ describe('messages told together', () => {
         await say(FAMILY, 'Dinner', minutesAgo(2));
         await waitFor(() => expect(phone.waiting[0]?.content.data.held).toHaveLength(2));
         await act(() => device.receive('message_thread_members', [place(DIRECT, ELI, { last_read_at: minutesAgo(1) })]));
-        await waitFor(() => expect(phone.waiting[0]?.content.body).toBe('Dinner'));
+        await waitFor(() => expect(phone.waiting[0]?.content.body).toBe('Dana: Dinner'));
         await say(FAMILY, 'Said before', minutesAgo(60));
         await waitFor(() => expect(phone.waiting).toEqual([]));
     });

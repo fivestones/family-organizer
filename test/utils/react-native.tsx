@@ -51,37 +51,52 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
     return <div ref={element} {...named(props)} style={lookOf(props.style)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
-/** All of its rows, from the top of the screen down: one that is `inverted` has its first at the bottom. */
-export function FlatList({ data, renderItem, keyExtractor, inverted, testID, onEndReached }: Props) {
+/** All of its rows, from the top of the screen down: one that is `inverted` has its first at the bottom, and its header under that. */
+export const FlatList = React.forwardRef<unknown, Props>(function FlatList({ data, renderItem, keyExtractor, inverted, testID, onEndReached, ListHeaderComponent = null, ListFooterComponent = null }, ref) {
+    React.useImperativeHandle(ref, () => ({ scrollToIndex: scrollTo, scrollToOffset: scrollTo }), []);
     const rows = data.map((item: unknown, index: number) => <React.Fragment key={keyExtractor(item, index)}>{renderItem({ item, index })}</React.Fragment>);
     return (
         <div data-testid={testID}>
             <button onClick={onEndReached}>Reach the end</button>
+            {inverted ? ListFooterComponent : ListHeaderComponent}
             {inverted ? rows.reverse() : rows}
+            {inverted ? ListHeaderComponent : ListFooterComponent}
         </div>
     );
-}
+});
 
 export const View = Box;
 export const ScrollView = Box;
 export const KeyboardAvoidingView = Box;
 export const Image = () => null;
-export const ActivityIndicator = () => <div role="progressbar" />;
+export const ActivityIndicator = ({ accessibilityLabel }: Props) => <div role="progressbar" aria-label={accessibilityLabel} />;
 export const Text = ({ children, ...props }: Props) => <span {...named(props)}>{children}</span>;
-export const Pressable = ({ children, onPress, disabled, ...props }: Props) => (
-    <div
-        {...named(props)}
-        onClick={(event) => {
-            event.stopPropagation();
-            if (!disabled) onPress?.();
-        }}
-    >
-        {typeof children === 'function' ? children({ pressed: false }) : children}
-    </div>
-);
-export const TextInput = ({ value, onChangeText, onBlur, testID, accessibilityLabel, placeholder }: Props) => (
-    <input onBlur={onBlur} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
-);
+/** A right click is a long press. */
+export const Pressable = React.forwardRef<unknown, Props>(function Pressable({ children, onPress, onLongPress, disabled, ...props }, ref) {
+    React.useImperativeHandle(ref, () => ({ measureInWindow: (tell: (x: number, y: number, width: number, height: number) => void) => tell(0, 100, 200, 40) }), []);
+    return (
+        <div
+            {...named(props)}
+            onClick={(event) => {
+                event.stopPropagation();
+                if (!disabled) onPress?.();
+            }}
+            onContextMenu={
+                onLongPress &&
+                ((event) => {
+                    event.stopPropagation();
+                    if (!disabled) onLongPress();
+                })
+            }
+        >
+            {typeof children === 'function' ? children({ pressed: false }) : children}
+        </div>
+    );
+});
+export const TextInput = React.forwardRef<HTMLInputElement, Props>(({ value, onChangeText, onFocus, onBlur, testID, accessibilityLabel, placeholder }, ref) => (
+    <input ref={ref} onFocus={onFocus} onBlur={onBlur} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
+));
+TextInput.displayName = 'TextInput';
 export const Switch = ({ value, onValueChange, accessibilityLabel }: Props) => <input type="checkbox" aria-label={accessibilityLabel} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
 export function Modal({ visible = true, onDismiss, children }: Props) {
     const wasVisible = React.useRef(visible);
@@ -108,6 +123,7 @@ export const Keyboard = {
 export const moveKeyboard = (screenY: number | null) =>
     screenY === null ? keyboardHeard.get('keyboardWillHide')?.({}) : keyboardHeard.get('keyboardWillChangeFrame')?.({ endCoordinates: { screenY, height: screen.height - screenY } });
 export const AppState = { currentState: 'active', addEventListener: () => ({ remove: () => undefined }) };
+export const Clipboard = { setString: vi.fn() };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
 export const Alert = { alert: vi.fn() };

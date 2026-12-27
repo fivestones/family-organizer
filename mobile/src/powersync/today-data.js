@@ -1,4 +1,3 @@
-import { getThreadDisplayName, getThreadPreviewText } from '../../../lib/message-thread-display';
 import {
   addDays,
   assigneesOn,
@@ -13,11 +12,14 @@ import {
   momentName,
   seriesQueue,
   tasksForDate,
+  threadInWords,
+  threadPreview,
   topLevelUpdates,
   updateTime,
   wallClock,
 } from '../lib/data';
 import { standingOf } from './checkoff';
+import { memberName } from './names';
 
 // What the Today tab lists for one person, worked out from what this device holds.
 
@@ -97,18 +99,14 @@ export function upcomingEvents(items, day, memberId, today) {
 
 /** The threads with something they have not read, newest first. */
 export function unreadThreads(threads, family, memberId) {
-  const names = new Map(family.map((person) => [person.id, person.name]));
+  const names = new Map(family.map(({ id }) => [id, memberName(family, id)]));
   return threads
     .filter((thread) => {
       const place = thread.members.find((entry) => entry.familyMemberId === memberId);
       return place && !place.isArchived && thread.latestMessageAt && thread.latestMessageAt > (place.lastReadAt || '');
     })
     .sort((left, right) => right.latestMessageAt.localeCompare(left.latestMessageAt))
-    .map((thread) => ({
-      id: thread.id,
-      name: thread.threadType === 'family' ? 'Family' : thread.threadType === 'parents_only' ? 'Parents' : getThreadDisplayName(thread, names, memberId),
-      preview: getThreadPreviewText(thread),
-    }));
+    .map((thread) => ({ id: thread.id, name: threadInWords(thread, names, memberId).name, preview: threadPreview(thread, names, memberId) }));
 }
 
 /** What several envelopes hold in all, by currency, the family's main one first, and none that come to nothing. */

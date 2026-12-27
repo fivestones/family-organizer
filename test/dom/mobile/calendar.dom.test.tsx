@@ -40,32 +40,7 @@ vi.mock('react-native-reanimated', async () => {
         useAnimatedReaction: (look: () => unknown, react: (now: unknown, before: unknown) => void) => useEffect(() => react(look(), null)),
     };
 });
-// A mouse is the finger, already held for long enough.
-vi.mock('react-native-gesture-handler', () => {
-    const Pan = () => {
-        const heard: Record<string, any> = {};
-        const gesture: Record<string, any> = { heard };
-        for (const name of ['enabled', 'activateAfterLongPress', 'runOnJS', 'onStart', 'onUpdate', 'onEnd']) {
-            gesture[name] = (value: unknown) => {
-                heard[name] = value;
-                return gesture;
-            };
-        }
-        return gesture;
-    };
-    const at = (event: React.MouseEvent) => ({ absoluteX: event.clientX, absoluteY: event.clientY });
-    const GestureDetector = ({ gesture: { heard }, children }: any) => (
-        <div
-            onMouseDown={(event) => heard.enabled !== false && heard.onStart(at(event))}
-            onMouseMove={(event) => heard.enabled !== false && heard.onUpdate(at(event))}
-            onMouseUp={(event) => heard.enabled !== false && heard.onEnd(at(event), true)}
-        >
-            {children}
-        </div>
-    );
-    const GestureHandlerRootView = ({ testID, children }: any) => <div data-testid={testID}>{children}</div>;
-    return { Gesture: { Pan }, GestureDetector, GestureHandlerRootView };
-});
+vi.mock('react-native-gesture-handler', () => import('@/test/utils/phone-gestures'));
 // Seven rows, about what a phone has room for, from the one it was opened at or told to go to.
 vi.mock('@shopify/flash-list', async () => {
     const { forwardRef, useEffect, useImperativeHandle, useState } = await import('react');

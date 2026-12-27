@@ -7,22 +7,43 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
-import { Alert } from '@/test/utils/react-native';
+import { Alert, Clipboard, screen as glass, scrollTo } from '@/test/utils/react-native';
 import { Messages } from '../../../mobile/src/powersync/messages/Messages';
 
 // The phone's Messages tab, over a real local database. What only the server does is answered for by a stand-in that
 // writes down what it was asked. React Native is stood in for, so this is what the screen says and does, not how it looks.
 
-const { router, params, files, network, front } = vi.hoisted(() => ({
+const { router, params, files, network, front, sound } = vi.hoisted(() => ({
     router: { setParams: vi.fn() },
     params: { current: {} as Record<string, unknown> },
     files: { pick: vi.fn(), send: vi.fn() },
     network: { isOnline: true, isOffline: false },
     /** Whether the tab is the one being looked at. */
     front: { is: true, listeners: new Set<() => void>() },
+    sound: { play: vi.fn(), pause: vi.fn(), status: { playing: false, currentTime: 0, duration: 0, isLoaded: false, didJustFinish: false } },
 }));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
-vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View }));
+vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-gesture-handler', () => import('@/test/utils/phone-gestures'));
+vi.mock('react-native-reanimated', async () => {
+    const { View } = await import('@/test/utils/react-native');
+    const { useRef } = await import('react');
+    const same = (value: unknown) => value;
+    return { default: { View }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withTiming: same, FadeIn: { duration: same }, ZoomIn: { duration: same } };
+});
+vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, ImpactFeedbackStyle: {} }));
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+vi.mock('expo-image', () => ({ Image: ({ source, accessibilityLabel }: any) => <img alt={accessibilityLabel ?? ''} src={source?.uri} /> }));
+vi.mock('expo-audio', async () => {
+    const { useMemo } = await import('react');
+    return {
+        setAudioModeAsync: async () => undefined,
+        useAudioPlayer: (source: { uri: string } | null) => useMemo(() => ({ play: () => sound.play(source?.uri), pause: sound.pause, seekTo: async () => undefined }), [source]),
+        useAudioPlayerStatus: () => sound.status,
+    };
+});
+vi.mock('../../../mobile/src/hooks/usePhotoUri', () => ({ usePhotoUri: (key: string | null) => key && `https://files.test/${key}` }));
+vi.mock('../../../mobile/src/hooks/usePresignedUrl', () => ({ usePresignedUrl: (key: string | null) => key && `https://files.test/${key}` }));
 vi.mock('expo-router', async () => {
     const { useEffect, useState } = await import('react');
     return {
@@ -120,14 +141,32 @@ async function open(principal: Principal, wanted: Record<string, unknown> = {}, 
     return manager;
 }
 const press = (element: HTMLElement) => act(async () => void fireEvent.click(element));
+/** Held, a message or a conversation shows what can be done with it. */
+const hold = (element: HTMLElement) => act(async () => void fireEvent.contextMenu(element));
 const button = (name: string | RegExp, inside: { getByRole: typeof screen.getByRole } = screen) => inside.getByRole('button', { name });
 const write = (label: string, value: string) => act(async () => void fireEvent.change(screen.getByLabelText(label), { target: { value } }));
 const openThread = async (id: string) => {
     await press(await screen.findByTestId(`thread-${id}`));
-    return within(await screen.findByTestId('messages'));
+    const messages = within(await screen.findByTestId('messages'));
+    await waitFor(() => expect([...messages.queryAllByTestId(/^message-0/), ...messages.queryAllByText(/^No messages yet/)]).not.toEqual([]));
+    return messages;
 };
 const bubble = (id: string) => within(screen.getByTestId(`message-${id}`));
-const listed = () => screen.queryAllByTestId(/^thread-/).map((row) => row.getAttribute('data-testid')!.slice('thread-'.length));
+const menuOf = async (id: string) => {
+    await hold(screen.getByTestId(`bubble-${id}`));
+    return within(screen.getByTestId('message-menu'));
+};
+/** What a message's menu offers, less the way out of it. */
+const offered = async (id: string) => {
+    const names = (await menuOf(id)).getAllByRole('button').map((each) => each.getAttribute('aria-label') ?? each.textContent);
+    await press(button('Close'));
+    return names.filter((name) => name !== 'Close' && !name!.startsWith('React with'));
+};
+const inThreadMenu = async (name: string) => {
+    await press(button('More about this conversation'));
+    await press(button(name));
+};
+const listed = () => screen.queryAllByTestId(/^thread-0/).map((row) => row.getAttribute('data-testid')!.slice('thread-'.length));
 const answerAlert = (label: string) => act(async () => Alert.alert.mock.calls.at(-1)![2].find(({ text }: { text: string }) => text === label).onPress());
 
 beforeEach(() => {
@@ -137,6 +176,8 @@ beforeEach(() => {
     files.send.mockImplementation(async (picked: Array<{ name: string }>) => picked.map(({ name }) => ({ id: uuid(90), name, url: `files/${name}`, type: 'image/png' })));
     Object.assign(network, { isOnline: true, isOffline: false });
     front.is = true;
+    Object.assign(glass, { width: 393, height: 852 });
+    Object.assign(sound.status, { playing: false, currentTime: 0, duration: 0, isLoaded: false });
     localStorage.clear();
 });
 afterEach(async () => {
@@ -144,40 +185,60 @@ afterEach(async () => {
     await device?.close();
 });
 
-describe('the list of threads', () => {
-    it('opens on the list, newest first, and says which have something new', async () => {
+describe('the list of conversations', () => {
+    it('opens on the list, newest first, and says how much of each is new', async () => {
         await open(eli);
         expect(listed()).toEqual([FAMILY, DIRECT, KIDS]);
-        expect(button('Family, unread. See you there')).toBeInTheDocument();
-        // Two people’s thread goes by whoever is not reading it. Eli has seen what is in it.
+        expect(button('Family, 1 unread. See you there')).toBeInTheDocument();
+        // Two people’s conversation goes by whoever is not reading it. Eli has seen what is in it.
         expect(button('Dana. Shoes by the door')).toBeInTheDocument();
-        expect(screen.getByText('Direct message with Dana')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: 'Parents' })).toBeNull();
     });
 
-    it('puts pinned threads first, leaves out those put away, and finds one by a person’s name', async () => {
+    it('puts pinned ones first, and those put away where they can be found again', async () => {
         await open(eli, {}, async () => {
-            const place = (thread: string, more: object) => ({ id: `${thread}.${ELI}`, thread_id: thread, family_member_id: ELI, member_role: 'member', joined_at: at('01:00'), is_archived: 0, ...more });
+            const place = (thread: string, more: object) => ({ id: `${thread}.${ELI}`, thread_id: thread, family_member_id: ELI, member_role: 'member', joined_at: at('01:00'), is_archived: 0, last_read_at: at('10:00'), ...more });
             await device.receive('message_thread_members', [place(KIDS, { pinned_at: at('10:00') }), place(DIRECT, { is_archived: 1 })]);
         });
         expect(listed()).toEqual([KIDS, FAMILY]);
-        await write('Search threads', 'rope');
+        await write('Search the conversations', 'rope');
         expect(listed()).toEqual([KIDS]);
-        await write('Search threads', 'nothing like it');
-        expect(screen.getByText('No thread matches.')).toBeInTheDocument();
+        // Someone searching finds it wherever it was put.
+        await write('Search the conversations', 'shoes');
+        expect(listed()).toEqual([DIRECT]);
+        await write('Search the conversations', 'nothing like it');
+        expect(screen.getByText('Nothing found for “nothing like it”.')).toBeInTheDocument();
+        await write('Search the conversations', '');
+        await press(button('More'));
+        await press(button('Archived conversations'));
+        expect(listed()).toEqual([DIRECT]);
+        await hold(screen.getByTestId(`thread-${DIRECT}`));
+        await press(button('Unarchive'));
+        expect(requests('/preferences')).toEqual([{ threadId: DIRECT, isArchived: false }]);
+        await press(button('Back to all messages'));
+        expect(listed()).toEqual([KIDS, FAMILY]);
     });
 
-    it('goes back to the list from a thread', async () => {
+    it('goes back to the list from a conversation', async () => {
         await open(eli);
         await openThread(FAMILY);
         expect(listed()).toEqual([]);
-        await press(button('Back to messages'));
+        await press(button('Back to all messages'));
         expect(listed()).toEqual([FAMILY, DIRECT, KIDS]);
     });
 
-    it('opens on the thread another tab asked for, once', async () => {
+    it('stands beside the conversation where there is room for both', async () => {
+        glass.width = 1024;
+        await open(eli);
+        expect(screen.getByText('Choose a conversation, or start a new one.')).toBeInTheDocument();
+        await openThread(FAMILY);
+        expect(listed()).toEqual([FAMILY, DIRECT, KIDS]);
+        expect(screen.getByTestId(`thread-${FAMILY}`)).toHaveAttribute('aria-selected', 'true');
+        expect(screen.queryByRole('button', { name: 'Back to all messages' })).toBeNull();
+    });
+
+    it('opens on the conversation another tab asked for, once', async () => {
         await open(eli, { threadId: DIRECT });
-        expect(await screen.findByText('No messages in this thread yet.')).toBeInTheDocument();
+        expect(await screen.findByText('No messages yet. Say hello.')).toBeInTheDocument();
         expect(router.setParams).toHaveBeenCalledWith({ threadId: undefined });
     });
 
@@ -199,50 +260,70 @@ describe('the list of threads', () => {
     });
 });
 
-describe('a new thread', () => {
-    it('starts one with someone, and opens it as it arrives', async () => {
+describe('a new message', () => {
+    const choose = (name: string) => press(screen.getByRole('checkbox', { name }));
+
+    it('to one person is a conversation with them, and opens as it arrives', async () => {
         answers['/threads'] = () => ({ status: 200, body: { threadId: NEW } });
         await open(eli);
-        await press(button('New'));
-        expect(button('Create')).toHaveAttribute('aria-disabled', 'true');
-        const people = within(screen.getByTestId('new-thread'));
-        expect(people.queryByRole('button', { name: 'Eli' })).toBeNull();
-        await press(button('Dana', people));
-        await press(button('Fay', people));
-        await press(button('Create'));
-        // One person only: the last one chosen.
+        await press(button('New message'));
+        expect(button('Choose who it’s to')).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.queryByRole('checkbox', { name: 'Eli' })).toBeNull();
+        await choose('Fay');
+        expect(screen.queryByLabelText('Group name (optional)')).toBeNull();
+        await press(button('Message Fay'));
         expect(requests('/threads')).toEqual([{ threadType: 'direct', participantIds: [FAY] }]);
-        expect(await screen.findByText('Opening the thread…')).toBeInTheDocument();
+        expect(await screen.findByText('Opening the conversation…')).toBeInTheDocument();
         await device.receive('message_threads', [{ id: NEW, thread_type: 'direct', title: 'Eli & Fay', created_at: NOW }]);
         await device.receive('message_thread_members', [ELI, FAY].map((person) => ({ id: `${NEW}.${person}`, thread_id: NEW, family_member_id: person, member_role: 'member', is_archived: 0, joined_at: NOW })));
         expect(await screen.findByLabelText('Message')).toBeInTheDocument();
-        expect(screen.getByText('Direct message with Fay')).toBeInTheDocument();
+        expect(button('Fay. See who is in it')).toBeInTheDocument();
     });
 
-    it('starts a group with a title, and says when it could not', async () => {
+    it('to several is a group, which may have a name, and says when it could not be started', async () => {
         answers['/threads'] = () => ({ status: 503, body: { error: 'Changes are paused.' } });
         await open(eli);
-        await press(button('Group'));
-        await write('Group title', ' Treehouse ');
-        const people = within(screen.getByTestId('new-thread'));
-        await press(button('Dana', people));
-        await press(button('Fay', people));
-        await press(button('Create'));
+        await press(button('New message'));
+        await choose('Dana');
+        await choose('Fay');
+        await write('Group name (optional)', ' Treehouse ');
+        await press(button('Start a group of 3'));
         expect(requests('/threads')).toEqual([{ threadType: 'group', participantIds: [DANA, FAY], title: 'Treehouse' }]);
-        expect(Alert.alert).toHaveBeenCalledWith('Unable to create thread', 'Changes are paused.');
-        expect(screen.getByLabelText('Group title')).toHaveValue(' Treehouse ');
+        expect(Alert.alert).toHaveBeenCalledWith('Unable to start the conversation', 'Changes are paused.');
+        expect(screen.getByLabelText('Group name (optional)')).toHaveValue(' Treehouse ');
+    });
+
+    it('names a group nobody named by the others in it, once', async () => {
+        await open(eli, {}, async () => {
+            // The server calls it by everyone in it, in an order of its own.
+            await device.receive('message_threads', [{ id: NEW, thread_type: 'group', title: 'Fay, Dana, Eli', created_at: NOW }]);
+            await device.receive('message_thread_members', [DANA, ELI, FAY].map((person) => ({ id: `${NEW}.${person}`, thread_id: NEW, family_member_id: person, member_role: 'member', is_archived: 0, joined_at: NOW })));
+        });
+        await openThread(NEW);
+        // Over the conversation, and where it begins.
+        expect(button('Dana, Fay. See who is in it')).toHaveTextContent(/^DF|^FD/);
+        expect(screen.getAllByText('Dana, Fay')).toHaveLength(2);
     });
 });
 
-describe('a thread', () => {
+describe('a conversation', () => {
     it('shows its messages oldest to newest, with what each answers, and marks it read', async () => {
         await open(eli);
         const messages = await openThread(FAMILY);
         expect(messages.getAllByTestId(/^message-0/).map((row) => row.getAttribute('data-testid'))).toEqual([`message-${HELLO}`, `message-${ANSWER}`]);
+        expect(messages.getByText('Today')).toBeInTheDocument();
         expect(bubble(HELLO).getByText('Urgent')).toBeInTheDocument();
-        expect(bubble(ANSWER).getByText('Reply to Dana')).toBeInTheDocument();
+        expect(bubble(HELLO).getByText('Dana')).toBeInTheDocument();
         expect(bubble(ANSWER).getByText('Dinner at six?')).toBeInTheDocument();
         await waitFor(() => expect(requests('/read')).toEqual([{ threadId: FAMILY, lastReadMessageId: ANSWER }]));
+    });
+
+    it('has nothing around a message but the message, until it is held', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        expect(bubble(HELLO).queryAllByRole('button')).toEqual([]);
+        expect(await offered(HELLO)).toEqual(['Reply', 'Copy text', 'Info']);
+        expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Edit', 'Info', 'Delete']);
     });
 
     it('is read only while it is being looked at', async () => {
@@ -261,79 +342,126 @@ describe('a thread', () => {
         await waitFor(() => expect(requests('/read').at(-1)).toEqual({ threadId: FAMILY, lastReadMessageId: RULES }));
     });
 
-    it('reads further back as its top is reached, and searches all of it', async () => {
+    it('reads further back as its top is reached, and searches', async () => {
         await open(eli, {}, () => device.receive('messages', Array.from({ length: 150 }, (_, index) => message(uuid(1000 + index), DIRECT, DANA, index === 0 ? 'The very first' : `Note ${index}`, `0${Math.floor(index / 60)}:${String(index % 60).padStart(2, '0')}`))));
         const messages = await openThread(DIRECT);
-        expect(messages.getAllByTestId(/^message-0/)).toHaveLength(100);
+        await waitFor(() => expect(messages.getAllByTestId(/^message-0/)).toHaveLength(100));
         expect(screen.queryByText('The very first')).toBeNull();
-        await press(button('Search'));
-        await write('Search this thread', 'very first');
-        expect(await screen.findByText('The very first')).toBeInTheDocument();
-        expect(screen.getAllByTestId(/^message-0/)).toHaveLength(1);
-        await press(button('Search'));
-        await waitFor(() => expect(screen.getAllByTestId(/^message-0/)).toHaveLength(100));
         await press(button('Reach the end'));
+        await waitFor(() => expect(screen.getAllByTestId(/^message-0/)).toHaveLength(150));
+        await inThreadMenu('Search');
+        await write('Search in this conversation', 'very first');
+        expect(await screen.findByText('1 found')).toBeInTheDocument();
+        expect(screen.getAllByTestId(/^message-0/)).toHaveLength(1);
+        await press(button('Close the search'));
         await waitFor(() => expect(screen.getAllByTestId(/^message-0/)).toHaveLength(150));
     });
 
-    it('says who else is there and who is writing', async () => {
-        answers['/presence'] = () => ({ status: 200, body: { peers: [{ familyMemberId: DANA, name: 'Dana', avatarUrl: '', composing: true }, { familyMemberId: FAY, name: 'Fay', avatarUrl: '', composing: false }] } });
+    it('says who else is there, who is writing, and who is in it', async () => {
+        const [there, writing] = [DANA, FAY].map((familyMemberId, index) => ({ familyMemberId, name: ['Dana', 'Fay'][index], avatarUrl: '', composing: false }));
+        answers['/presence'] = () => ({ status: 200, body: { peers: [there, writing] } });
         await open(eli);
         await openThread(FAMILY);
-        expect(await screen.findByText('Online now: Dana, Fay')).toBeInTheDocument();
-        expect(screen.getByText('Dana is typing…')).toBeInTheDocument();
+        expect(await screen.findByText('Here now: Dana, Fay')).toBeInTheDocument();
+        there.composing = true;
+        expect(await screen.findByText('Dana is typing…', undefined, { timeout: 3000 })).toBeInTheDocument();
+        await press(button('Family. See who is in it'));
+        expect(within(screen.getByRole('dialog')).getByText('3 people')).toBeInTheDocument();
+        expect(within(screen.getByRole('dialog')).getAllByText('Here now')).toHaveLength(2);
     });
 
-    it('pins it, and says when that could not be done', async () => {
+    it('is pinned, quieted and put away from its menu, which says when that could not be done', async () => {
         await open(eli);
         await openThread(FAMILY);
-        await press(button('Pin'));
-        expect(requests('/preferences')).toEqual([{ threadId: FAMILY, isPinned: true }]);
+        await inThreadMenu('Pin to the top');
+        await inThreadMenu('Mute notifications');
+        expect(requests('/preferences')).toEqual([{ threadId: FAMILY, isPinned: true }, { threadId: FAMILY, notificationLevel: 'mute' }]);
         answers['/preferences'] = () => ({ status: 503, body: { error: 'Changes are paused.' } });
-        await press(button('Pin'));
-        expect(Alert.alert).toHaveBeenCalledWith('Unable to update thread', 'Changes are paused.');
+        await inThreadMenu('Archive');
+        expect(Alert.alert).toHaveBeenCalledWith('Unable to archive the conversation', 'Changes are paused.');
+        expect(screen.getByTestId('messages')).toBeInTheDocument();
+        answers = {};
+        await inThreadMenu('Archive');
+        expect(listed()).toEqual([FAMILY, DIRECT, KIDS]);
     });
 });
 
 describe('what can be done with a message', () => {
-    it('reacts, and answers', async () => {
+    it('is given a reaction, which says whose it is', async () => {
         await open(eli, {}, () => device.receive('message_reactions', [{ id: `${HELLO}.${ELI}.👍`, message_id: HELLO, family_member_id: ELI, emoji: '👍', created_at: NOW }]));
         await openThread(FAMILY);
-        expect(button('👍, 1', bubble(HELLO))).toHaveAttribute('aria-selected', 'true');
-        await press(button('❤️', bubble(HELLO)));
+        await press(button('React with ❤️', await menuOf(HELLO)));
         expect(requests('/reactions')).toEqual([{ emoji: '❤️' }]);
-        await press(button('Reply', bubble(HELLO)));
-        const composer = within(screen.getByTestId('message-composer'));
-        expect(composer.getByText('Replying to Dana')).toBeInTheDocument();
-        await write('Message', 'Yes');
-        await press(button('Send'));
-        expect(requests('/messages')).toEqual([expect.objectContaining({ threadId: FAMILY, body: 'Yes', replyToMessageId: HELLO, importance: 'normal', attachments: [] })]);
-        expect(composer.queryByText('Replying to Dana')).toBeNull();
+        expect(screen.queryByTestId('message-menu')).toBeNull();
+        await press(button('Reactions: 👍 You', bubble(HELLO)));
+        await press(button('Remove 👍'));
+        expect(requests('/reactions')).toEqual([{ emoji: '❤️' }, { emoji: '👍' }]);
     });
 
-    it('lets its writer change it or take it down while there is time, and nobody else', async () => {
+    it('is answered from its menu or by pulling it to the right, and goes to what another answers', async () => {
         await open(eli);
         await openThread(FAMILY);
-        expect(bubble(HELLO).queryByRole('button', { name: 'Edit' })).toBeNull();
-        expect(bubble(HELLO).queryByRole('button', { name: 'Remove' })).toBeNull();
-        await press(button('Edit', bubble(ANSWER)));
-        await write('Edit message', 'See you at seven');
-        await press(button('Save', bubble(ANSWER)));
+        await press(button('Reply', await menuOf(HELLO)));
+        const composer = within(screen.getByTestId('message-composer'));
+        expect(composer.getByText('Dinner at six?')).toBeInTheDocument();
+        await press(button('Stop replying'));
+        expect(composer.queryByText('Dinner at six?')).toBeNull();
+
+        const pull = (to: number) => act(async () => {
+            const row = screen.getByTestId(`message-${HELLO}`);
+            fireEvent.mouseDown(row, { clientX: 20 });
+            fireEvent.mouseMove(row, { clientX: to });
+            fireEvent.mouseUp(row, { clientX: to });
+        });
+        await pull(50);
+        expect(composer.queryByText('Dinner at six?')).toBeNull();
+        await pull(100);
+        expect(composer.getByText('Dinner at six?')).toBeInTheDocument();
+        await write('Message', 'Yes');
+        await press(button('Send message'));
+        expect(requests('/messages')).toEqual([expect.objectContaining({ threadId: FAMILY, body: 'Yes', replyToMessageId: HELLO, importance: 'normal', attachments: [] })]);
+        expect(composer.queryByText('Dinner at six?')).toBeNull();
+
+        await press(button('Go to what Dana said', bubble(ANSWER)));
+        expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ viewPosition: 0.5 }));
+    });
+
+    it('is copied', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await press(button('Copy text', await menuOf(HELLO)));
+        expect(Clipboard.setString).toHaveBeenCalledWith('Dinner at six?');
+    });
+
+    it('is changed or taken back by its writer while there is time', async () => {
+        await open(eli);
+        await openThread(FAMILY);
+        await write('Message', 'Half a thought');
+        await press(button('Edit', await menuOf(ANSWER)));
+        expect(screen.getByLabelText('Message')).toHaveValue('See you there');
+        await write('Message', 'See you at');
+        // What was being written waits.
+        await press(button('Cancel'));
+        expect(screen.getByLabelText('Message')).toHaveValue('Half a thought');
+        await press(button('Edit', await menuOf(ANSWER)));
+        await write('Message', 'See you at seven');
+        await press(button('Save changes'));
         expect(requests('/edit')).toEqual([{ body: 'See you at seven' }]);
-        await press(button('Remove', bubble(ANSWER)));
+        expect(screen.getByLabelText('Message')).toHaveValue('Half a thought');
+
+        await press(button('Delete', await menuOf(ANSWER)));
         expect(requests('/remove')).toEqual([]);
-        await answerAlert('Remove');
+        await answerAlert('Delete');
         expect(requests('/remove')).toHaveLength(1);
-        await device.receive('messages', [message(ANSWER, FAMILY, ELI, '', '09:30', { deleted_at: NOW, removed_reason: 'Deleted by author' })]);
-        expect(await screen.findByText('Deleted by author')).toBeInTheDocument();
-        expect(within(screen.getByTestId(`message-${ANSWER}`)).queryAllByRole('button')).toEqual([]);
+        await device.receive('messages', [message(ANSWER, FAMILY, ELI, '', '09:30', { deleted_at: NOW, removed_by: ELI, removed_reason: 'Deleted by author' })]);
+        expect(await screen.findByText('You deleted this message.')).toBeInTheDocument();
+        expect(await offered(ANSWER)).toEqual(['Info']);
     });
 
     it('is no longer theirs to change once the time is up', async () => {
         await open(eli, {}, () => device.receive('messages', [message(ANSWER, FAMILY, ELI, 'See you there', '09:30', { editable_until: at('11:59') })]));
         await openThread(FAMILY);
-        await waitFor(() => expect(bubble(ANSWER).queryByRole('button', { name: 'Edit' })).toBeNull());
-        expect(bubble(ANSWER).queryByRole('button', { name: 'Remove' })).toBeNull();
+        await waitFor(async () => expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Info']));
     });
 
     it('asks for an acknowledgment until it is given, and says who gave one', async () => {
@@ -344,67 +472,128 @@ describe('what can be done with a message', () => {
             await device.receive('message_acknowledgements', [from(FAY)]);
         });
         await openThread(FAMILY);
-        expect(bubble(RULES).getByText('Acknowledged by Fay')).toBeInTheDocument();
+        expect(bubble(RULES).getByText('Please acknowledge')).toBeInTheDocument();
+        await press(bubble(RULES).getByText('1 of 2 acknowledged'));
+        const details = within(screen.getByRole('dialog'));
+        expect(details.getByText('Acknowledged')).toBeInTheDocument();
+        expect(details.getByText('Not acknowledged yet')).toBeInTheDocument();
+        await press(button('Done'));
         await press(button('Acknowledge', bubble(RULES)));
         expect(requests('/acknowledge')).toEqual([{ messageId: RULES, kind: 'acknowledged' }]);
         await device.receive('message_acknowledgements', [from(ELI)]);
-        expect(await screen.findByText('Acknowledged by Fay, Eli')).toBeInTheDocument();
+        expect(await screen.findByText('You acknowledged · 2 of 2 acknowledged')).toBeInTheDocument();
         expect(bubble(RULES).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
     });
+});
 
-    it('opens a file that came with it', async () => {
-        await open(eli, {}, () => device.receive('message_attachments', [{ id: uuid(80), message_id: HELLO, name: 'menu.png', type: 'image/png', kind: 'image', url: 'files/menu.png', created_at: NOW }]));
+describe('what came with a message', () => {
+    const file = (n: number, name: string, type: string, more = {}) => ({ id: uuid(n), message_id: HELLO, name, type, kind: type.split('/')[0], url: `files/${name}`, created_at: NOW, ...more });
+
+    it('is a photo to see where it is, and to open over the screen', async () => {
+        await open(eli, {}, () => device.receive('message_attachments', [file(80, 'menu.png', 'image/png', { width: 1200, height: 900 })]));
         await openThread(FAMILY);
+        expect(within(button('Open menu.png')).getByRole('presentation')).toHaveAttribute('src', 'https://files.test/files/menu.png');
         await press(button('Open menu.png'));
-        expect(screen.getByRole('dialog')).toHaveTextContent('Showing menu.png');
+        expect(within(screen.getByRole('dialog')).getByAltText('menu.png')).toBeInTheDocument();
+        await press(button('Close the photo'));
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('is a recording to play where it is, fetched once it is asked for', async () => {
+        await open(eli, {}, () => device.receive('message_attachments', [file(81, 'song.m4a', 'audio/m4a', { duration_sec: 65 })]));
+        await openThread(FAMILY);
+        expect(bubble(HELLO).getByText('1:05')).toBeInTheDocument();
+        expect(sound.play).not.toHaveBeenCalled();
+        await press(button('Play song.m4a'));
+        await waitFor(() => expect(sound.play).toHaveBeenCalledWith('https://files.test/files/song.m4a'));
+        expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('is any other file to open', async () => {
+        await open(eli, {}, () => device.receive('message_attachments', [file(82, 'list.pdf', 'application/pdf', { kind: 'pdf', size_bytes: 2048 })]));
+        await openThread(FAMILY);
+        expect(bubble(HELLO).getByText('2 KB')).toBeInTheDocument();
+        await press(button('Open list.pdf'));
+        expect(screen.getByRole('dialog')).toHaveTextContent('Showing list.pdf');
     });
 });
 
 describe('writing a message', () => {
+    const rope = { uri: 'file:///rope.png', name: 'rope.png', type: 'image/png', kind: 'image' };
+
     it('sends it with its files, and starts afresh', async () => {
-        files.pick.mockResolvedValue([{ uri: 'file:///rope.png', name: 'rope.png' }]);
+        files.pick.mockResolvedValue([rope]);
         await open(eli);
         await openThread(FAMILY);
-        expect(button('Send')).toHaveAttribute('aria-disabled', 'true');
-        await press(button('Add files'));
+        expect(button('Send message')).toHaveAttribute('aria-disabled', 'true');
         // How much a message matters is a parent's to say.
-        expect(screen.queryByRole('button', { name: 'Announcement' })).toBeNull();
-        await press(button('Library'));
+        expect(screen.queryByRole('button', { name: 'Ask for an acknowledgment, or mark as urgent' })).toBeNull();
+        await press(button('Add photos and files'));
+        await press(button('Photos'));
         await write('Message', 'Found it');
-        await press(button('Send'));
-        expect(requests('/messages')).toEqual([expect.objectContaining({ body: 'Found it', attachments: [expect.objectContaining({ name: 'rope.png' })] })]);
+        await press(button('Send message'));
+        await waitFor(() => expect(requests('/messages')).toEqual([expect.objectContaining({ body: 'Found it', attachments: [expect.objectContaining({ name: 'rope.png' })] })]));
         expect(screen.getByLabelText('Message')).toHaveValue('');
-        expect(screen.queryByRole('button', { name: 'Remove rope.png' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Leave out rope.png' })).toBeNull();
+        // It is in the conversation already, from this phone, and is there once when it arrives.
+        const [{ clientNonce }] = requests('/messages');
+        expect(screen.getAllByText('Found it')).toHaveLength(1);
+        await device.receive('messages', [message(RULES, FAMILY, ELI, 'Found it', '11:59', { client_nonce: clientNonce })]);
+        await screen.findByTestId(`message-${RULES}`);
+        expect(screen.getAllByText('Found it')).toHaveLength(1);
     });
 
-    it('keeps what could not be sent, and sends it again as the same message', async () => {
-        files.pick.mockResolvedValue([{ uri: 'file:///rope.png', name: 'rope.png' }]);
+    it('keeps in the conversation what could not be sent, even while the app is closed, and sends it again as the same message', async () => {
+        files.pick.mockResolvedValue([rope]);
         answers['/messages/messages'] = () => { throw new Error('The line went dead.'); };
         await open(eli);
         await openThread(FAMILY);
-        await press(button('Add files'));
-        await press(button('Docs'));
+        await press(button('Add photos and files'));
+        await press(button('File'));
         await write('Message', 'On my way');
-        await press(button('Send'));
-        expect(Alert.alert).toHaveBeenCalledWith('Unable to send message', 'This needs a connection. Try again when you are back online.');
-        expect(screen.getByLabelText('Message')).toHaveValue('On my way');
-        answers = {};
-        await press(button('Send'));
-        const [first, second] = requests('/messages');
-        expect(second).toEqual(first);
+        await press(button('Send message'));
+        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        expect(Alert.alert).toHaveBeenCalledWith('Message not sent', expect.stringContaining('This needs a connection.'));
+        await press(button('Try again'));
+        await waitFor(() => expect(requests('/messages')).toHaveLength(2));
+        // Its files had gone up the first time.
         expect(files.send).toHaveBeenCalledOnce();
+        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        const [first] = requests('/messages');
+
+        cleanup();
+        await device.close();
+        await open(eli);
+        await openThread(FAMILY);
+        expect(await screen.findByText('Not sent')).toBeInTheDocument();
+        answers = {};
+        await press(button('Try again'));
+        await waitFor(() => expect(requests('/messages')).toHaveLength(3));
+        const third = requests('/messages')[2];
+        expect(third).toEqual({ ...first, attachments: third.attachments });
+        await waitFor(() => expect(localStorage).toHaveLength(0));
         // The same words said again later are another message.
         await write('Message', 'On my way');
-        await press(button('Send'));
-        expect(requests('/messages')[2].clientNonce).not.toBe(first.clientNonce);
+        await press(button('Send message'));
+        expect(requests('/messages')[3].clientNonce).not.toBe(first.clientNonce);
     });
 
-    it('keeps a half-written one for its writer, in its thread', async () => {
+    it('lets go of what could not be sent when told to', async () => {
+        answers['/messages/messages'] = () => ({ status: 403, body: { error: 'You are not in it.' } });
+        await open(eli);
+        await openThread(FAMILY);
+        await write('Message', 'Hello?');
+        await press(button('Send message'));
+        await press(await screen.findByRole('button', { name: 'Discard' }));
+        expect(screen.queryByText('Hello?')).toBeNull();
+    });
+
+    it('keeps a half-written one for its writer, in its conversation', async () => {
         await open(eli);
         await openThread(FAMILY);
         await write('Message', 'I was going to say');
         await waitFor(() => expect(localStorage).toHaveLength(1), { timeout: 2000 });
-        await press(button('Back to messages'));
+        await press(button('Back to all messages'));
         await press(screen.getByTestId(`thread-${DIRECT}`));
         expect(await screen.findByLabelText('Message')).toHaveValue('');
         cleanup();
@@ -419,44 +608,50 @@ describe('writing a message', () => {
         expect(screen.getByLabelText('Message')).toHaveValue('');
     });
 
-    it('lets a parent say how much it matters', async () => {
+    it('lets a parent ask everyone to acknowledge it', async () => {
         await open(dana);
         await openThread(FAMILY);
-        await press(button('Add files or set importance'));
-        await press(button('Needs ack'));
+        await press(button('Ask for an acknowledgment, or mark as urgent'));
+        await press(button('Ask everyone to acknowledge'));
+        // It says so over the field until it goes, and goes back to an ordinary message at a press.
+        expect(button('Send it as a normal message')).toBeInTheDocument();
         await write('Message', 'Shoes off inside');
-        await press(button('Send'));
+        await press(button('Send message'));
         expect(requests('/messages')).toEqual([expect.objectContaining({ importance: 'needs_ack' })]);
+        expect(screen.queryByRole('button', { name: 'Send it as a normal message' })).toBeNull();
     });
 
     it('sends nothing while the server takes no changes', async () => {
         await open(eli, {}, undefined, { frozen: true });
         await openThread(FAMILY);
         await write('Message', 'Hello?');
-        expect(button('Send')).toHaveAttribute('aria-disabled', 'true');
-        expect(button('Pin')).toHaveAttribute('aria-disabled', 'true');
+        expect(button('Send message')).toHaveAttribute('aria-disabled', 'true');
+        expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Info']);
+        await press(button('More about this conversation'));
+        expect(button('Pin to the top')).toHaveAttribute('aria-disabled', 'true');
         expect(asked).toEqual([]);
     });
 });
 
 describe('a parent looking in', () => {
-    it('sees threads they are not in only when they ask to, reads them, and joins to reply', async () => {
+    it('sees conversations they are not in only when they ask to, reads them, and joins to write', async () => {
         await open(dana);
         expect(listed()).toEqual([FAMILY, DIRECT, PARENTS]);
-        await press(button('Inbox'));
-        expect(listed()).toEqual([FAMILY, DIRECT, KIDS, PARENTS]);
+        await press(button('More'));
+        await press(button('Show conversations I’m not in'));
+        expect(listed()).toEqual([FAMILY, DIRECT, PARENTS, KIDS]);
         await openThread(KIDS);
-        expect(screen.getByText('You are reading this as a parent, and are not in it. Join it to reply.')).toBeInTheDocument();
+        expect(screen.getByText('You’re looking in on this conversation as a parent. Join it to write, and to hear of new messages.')).toBeInTheDocument();
         expect(screen.queryByLabelText('Message')).toBeNull();
-        // Reading it leaves no trace in it, and the only thing to do with a message is to take it down.
+        // Reading it leaves no trace in it, and the only thing to change is that a message is there.
         expect(requests('/read')).toEqual([]);
-        expect(bubble(SECRET).getAllByRole('button').map((each) => each.textContent)).toEqual(['Remove']);
+        expect(await offered(SECRET)).toEqual(['Copy text', 'Info', 'Delete']);
         await press(button('Join'));
         expect(requests('/watch')).toHaveLength(1);
         await device.receive('message_thread_members', [{ id: `${KIDS}.${DANA}`, thread_id: KIDS, family_member_id: DANA, member_role: 'watcher', is_archived: 0, joined_at: NOW }]);
         expect(await screen.findByLabelText('Message')).toBeInTheDocument();
-        await press(button('Leave'));
-        expect(asked.at(-1)![0]).toMatch(/\/watch$/);
+        await inThreadMenu('Stop watching');
+        await waitFor(() => expect(asked.at(-1)![0]).toMatch(/\/watch$/));
         expect(listed()).toContain(KIDS);
     });
 });
@@ -464,7 +659,8 @@ describe('a parent looking in', () => {
 describe('how someone hears of messages', () => {
     it('is theirs to set: quiet hours, and how often', async () => {
         await open(eli);
-        await press(button('Notify'));
+        await press(button('More'));
+        await press(button('Notifications'));
         const saved = async () => (await device.rows(`SELECT message_quiet_hours_enabled AS quiet, message_quiet_hours_start AS start, message_digest_mode AS mode, message_digest_window_minutes AS every FROM family_members WHERE id = '${ELI}'`))[0];
         expect(screen.queryByText('Start')).toBeNull();
         await press(screen.getByLabelText('Quiet hours'));
@@ -475,6 +671,6 @@ describe('how someone hears of messages', () => {
         await press(await screen.findByRole('button', { name: '60 minutes' }));
         await waitFor(async () => expect(await saved()).toEqual({ quiet: 1, start: '21:00', mode: 'digest', every: 60 }));
         await press(button('Done'));
-        expect(screen.queryByText('Notification preferences')).toBeNull();
+        expect(screen.queryByText('Quiet hours')).toBeNull();
     });
 });

@@ -1,13 +1,11 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 import { updateFamilyMember } from '../../lib/data';
-import { useAppTheme } from '../../theme/ThemeProvider';
-import { ModalSheet } from '../calendar/ModalSheet';
 import { TimePicker } from '../calendar/TimePicker';
-import { ANY_WAY_UP } from '../turning';
 import { useSession } from '../session';
-import { attempt } from './Bubble';
-import { useMessageStyles } from './styles';
+import { attempt } from './attempt';
+import { useLook } from './look';
+import { Sheet } from './sheets';
 
 const EVERY_MINUTES = [15, 30, 60, 120];
 
@@ -18,8 +16,7 @@ const timeName = (time) => {
 
 /** How someone wants to hear of messages. It is theirs, on every device they log in to. */
 export function NotifySheet({ onClose }) {
-  const { colors } = useAppTheme();
-  const styles = useMessageStyles();
+  const { c, styles } = useLook();
   const { frozen, member } = useSession();
   // Which of the two times is being chosen.
   const [open, setOpen] = useState(null);
@@ -31,64 +28,51 @@ export function NotifySheet({ onClose }) {
   const every = member.messageDigestWindowMinutes ?? 30;
 
   const choice = (label, isOn, onPress, name = label) => (
-    <Pressable key={label} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: isOn, disabled: frozen }} disabled={frozen} style={[styles.quick, isOn && styles.quickOn]} onPress={onPress}>
-      <Text style={[styles.quickText, isOn && styles.quickTextOn]}>{label}</Text>
+    <Pressable key={label} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: isOn, disabled: frozen }} disabled={frozen} style={[styles.chip, isOn && styles.chipOn]} onPress={onPress}>
+      <Text style={[styles.chipText, isOn && styles.chipTextOn]}>{label}</Text>
     </Pressable>
   );
   const time = (key, label, value) => (
     <View style={styles.between}>
-      <Text style={styles.personText}>{label}</Text>
+      <Text style={styles.personName}>{label}</Text>
       {choice(timeName(value), open === key, () => setOpen(open === key ? null : key), `${label}: ${timeName(value)}`)}
     </View>
   );
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose} supportedOrientations={ANY_WAY_UP}>
-      <ModalSheet
-        testID="notify-sheet"
-        onClose={onClose}
-        header={
-          <View style={styles.between}>
-            <Text style={styles.cardTitle}>Notification preferences</Text>
-            <Pressable accessibilityRole="button" style={styles.quick} onPress={onClose}>
-              <Text style={styles.quickText}>Done</Text>
-            </Pressable>
-          </View>
-        }
-      >
-        <View style={styles.between}>
-          <Text style={styles.personText}>Quiet hours</Text>
-          <Switch
-            accessibilityLabel="Quiet hours"
-            value={isQuiet}
-            disabled={frozen}
-            trackColor={{ true: colors.accentDashboard }}
-            onValueChange={(messageQuietHoursEnabled) => save({ messageQuietHoursEnabled })}
-          />
-        </View>
-        {isQuiet ? (
-          <>
-            {time('start', 'Start', start)}
-            {open === 'start' ? <TimePicker time={start} onPick={(messageQuietHoursStart) => save({ messageQuietHoursStart })} /> : null}
-            {time('end', 'End', end)}
-            {open === 'end' ? <TimePicker time={end} onPick={(messageQuietHoursEnd) => save({ messageQuietHoursEnd })} /> : null}
-          </>
-        ) : null}
+    <Sheet title="Notifications" testID="notify-sheet" onClose={onClose}>
+      <View style={styles.between}>
+        <Text style={styles.personName}>Quiet hours</Text>
+        <Switch
+          accessibilityLabel="Quiet hours"
+          value={isQuiet}
+          disabled={frozen}
+          trackColor={{ true: c.own }}
+          onValueChange={(messageQuietHoursEnabled) => save({ messageQuietHoursEnabled })}
+        />
+      </View>
+      {isQuiet ? (
+        <>
+          {time('start', 'Start', start)}
+          {open === 'start' ? <TimePicker time={start} onPick={(messageQuietHoursStart) => save({ messageQuietHoursStart })} /> : null}
+          {time('end', 'End', end)}
+          {open === 'end' ? <TimePicker time={end} onPick={(messageQuietHoursEnd) => save({ messageQuietHoursEnd })} /> : null}
+        </>
+      ) : null}
 
-        <Text style={styles.meta}>Delivery</Text>
-        <View style={styles.wrap}>
-          {choice('Immediate', mode === 'immediate', () => save({ messageDigestMode: 'immediate' }))}
-          {choice('Digest', mode === 'digest', () => save({ messageDigestMode: 'digest' }))}
-        </View>
-        {mode === 'digest' ? (
-          <>
-            <Text style={styles.meta}>Digest every</Text>
-            <View style={styles.wrap}>
-              {[...new Set([...EVERY_MINUTES, every])].sort((left, right) => left - right).map((minutes) => choice(`${minutes} minutes`, minutes === every, () => save({ messageDigestWindowMinutes: minutes })))}
-            </View>
-          </>
-        ) : null}
-      </ModalSheet>
-    </Modal>
+      <Text style={styles.soft}>Delivery</Text>
+      <View style={styles.wrap}>
+        {choice('Immediate', mode === 'immediate', () => save({ messageDigestMode: 'immediate' }))}
+        {choice('Digest', mode === 'digest', () => save({ messageDigestMode: 'digest' }))}
+      </View>
+      {mode === 'digest' ? (
+        <>
+          <Text style={styles.soft}>Digest every</Text>
+          <View style={styles.wrap}>
+            {[...new Set([...EVERY_MINUTES, every])].sort((left, right) => left - right).map((minutes) => choice(`${minutes} minutes`, minutes === every, () => save({ messageDigestWindowMinutes: minutes })))}
+          </View>
+        </>
+      ) : null}
+    </Sheet>
   );
 }

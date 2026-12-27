@@ -11,6 +11,24 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, Messages like Signal, on the web and the phone.** David asked for both to look like Signal, and nearly exactly so. Both screens are written again, over the same reads and writes, so they are no longer copies of the old ones.
+
+  **What there is to see is the conversation.** A message is a bubble. Its writer's face and name are on the first and last of a run, and its time is on the last. Everything that can be done with it is out of the way until asked for: on the phone by holding it, or by pulling it to the right to answer it, and on the web beside it under the mouse, or by a tap on a touch screen. The list shows what was said last, by whom and when, and how many messages are unread. On an iPad and a wide window the list is beside the conversation.
+
+  **What was sent is shown where it is.** A photo is in its bubble and opens over the screen, a recording plays in its bubble, and the phone fetches one only when it is asked to play it. Other files show their name and size, and open as before.
+
+  **One way to begin.** "New message" is given one person, or several for a group, whose name is optional. The separate buttons for a group, the family and the parents are gone, since those two threads are always in the list. An unnamed group goes by the others in it. The server titles it with everyone's names, and the phone showed that title with the same names under it in another order: that is why David saw them twice.
+
+  **Asking for an acknowledgment** is under the flag beside the field, for parents, with a line on what each choice does. The message then says "Please acknowledge", has the button for those asked, and says how many have pressed it. It was there before, as "Needs ack" behind the plus on the phone.
+
+  **A message on its way** is in the conversation at once, by [the outbox](../packages/data/src/messages/outbox.ts) both apps share. One that could not be sent says so and can be tried again, as the same message, or discarded. The phone keeps it while the app is closed. The web did show a message at once, but took it away again until the server had it, and lost its words when that failed.
+
+  **What both say is in one place**: [how a conversation is laid out and named](../packages/data/src/messages/display.ts), for the pages, the dashboard, Today and the notices. The live app keeps its own.
+
+  **Left out.** "Mentions" and "Watch" as ways to be notified of a thread: nothing in either app acted on them, so there is "Mute" and "Unmute". **Now reachable.** An archived conversation, which could not be found again on the phone.
+
+  **Checked.** The web's list, sending, reading, answering, changing, deleting, a group, files, scrolling back and what is sent offline, in Chromium, Firefox and WebKit. The phone's in component tests, with React Native stood in for. **Known.** How the phone's looks, and how pulling and holding a message feel, are still to be seen on one. How important a message is changes nothing about when somebody is notified of it, as before.
+
 - **2026-12-27 — Phase 7, the notice about corrected dates, and the phone's calendar on its side.** From David trying both on staging.
 
   **The notice was out of sight on the web.** It was at the top of what scrolls, and going from a page that had been scrolled to another keeps the new page's top in sight and scrolls the notice away. It is now [between the header and the page](../components/sync/PowerSyncApp.tsx), and stays there. The calendar fits itself to the room that is left.
