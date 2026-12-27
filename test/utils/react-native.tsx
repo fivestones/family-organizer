@@ -109,8 +109,8 @@ export const Pressable = React.forwardRef<unknown, Props>(function Pressable({ c
         </div>
     );
 });
-export const TextInput = React.forwardRef<HTMLInputElement, Props>(({ value, onChangeText, onFocus, onBlur, testID, accessibilityLabel, placeholder }, ref) => (
-    <input ref={ref} onFocus={onFocus} onBlur={onBlur} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
+export const TextInput = React.forwardRef<HTMLInputElement, Props>(({ value, onChangeText, onFocus, onBlur, onSubmitEditing, testID, accessibilityLabel, placeholder }, ref) => (
+    <input ref={ref} onFocus={onFocus} onBlur={onBlur} onKeyDown={(event) => event.key === 'Enter' && onSubmitEditing?.()} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
 ));
 TextInput.displayName = 'TextInput';
 export const Switch = ({ value, onValueChange, accessibilityLabel, disabled }: Props) => <input type="checkbox" aria-label={accessibilityLabel} disabled={disabled} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;

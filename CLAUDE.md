@@ -71,7 +71,7 @@ This is a **Next.js 16 + Expo** family management app on **Postgres and PowerSyn
 
 ### Key architectural layers
 
-**Screens.** On the web, `app/sync/` and `components/sync/`, shown at the plain address (`/chores`, not `/sync/chores`) on a deployment with `DATA_BACKEND=powersync`. On the phone, `mobile/app/sync/` and `mobile/src/powersync/`; the pages not built yet say so ([roadmap 7.7](roadmap.md#77-the-app-built-new-on-powersync)). `test/dom/mobile/` draws the phone's over a real local database. A new screen looks and behaves as the old one did.
+**Screens.** On the web, `app/sync/` and `components/sync/`, shown at the plain address (`/chores`, not `/sync/chores`) on a deployment with `DATA_BACKEND=powersync`. On the phone, `mobile/app/sync/` and `mobile/src/powersync/`. `test/dom/mobile/` draws the phone's over a real local database. A new screen looks and behaves as the old one did.
 
 **Data layer** (`packages/data`, imported on the web from `@/lib/data` and on the phone from `mobile/src/lib/data.js`): typed reads and mutations, such as `useSetting('countdown')` and `saveSetting(...)`. A screen holds no queries. Read `packages/data/README.md` before adding to it.
 - `packages/data/src/powersync/` is the layer over a person's local database.
@@ -162,7 +162,7 @@ Expo/React Native app using Expo Router. Its reads and writes go through the dat
 
 - `mobile/app/_layout.js` gives a device the pages under `sync/` or the old ones, by what its server says. `DeviceSessionProvider` keeps the device's token.
 - `mobile/src/powersync/PowerSyncHome.js` is the frame: it starts the session manager, checks in with the server, and mounts everything afresh when the person changes.
-- **Built:** the tab bar, Today, Chores, Tasks, the countdown, the Calendar, Messages and Finance. [Roadmap 7.7](roadmap.md#77-the-app-built-new-on-powersync) has what is left.
+- **Built:** every page: the tab bar, Today, Chores, Tasks, the countdown, the Calendar, Messages, Finance and More. [Roadmap 7.7](roadmap.md#77-the-app-built-new-on-powersync) has what is left to try.
 - `InstantPrincipalProvider`, `FamilyAuthProvider`, the lock screen and everything under More outside `sync/` are InstantDB's.
 
 ## Test conventions

@@ -47,6 +47,7 @@ describe('the task bins', () => {
         expect(entries[0]?.lateness?.label).toBe('2 days overdue');
         expect(grouped.needsAttention).toHaveLength(0);
         expect(grouped.all).toHaveLength(1);
+        expect(groupByAttention(entries, { showNoted: true }).needsAttention).toHaveLength(1);
     });
 
     it('filters by status, by whose series it is, and by series, and hides noted tasks unless asked', () => {

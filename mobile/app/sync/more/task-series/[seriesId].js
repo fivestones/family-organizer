@@ -1,5 +1,1 @@
-import { NotMovedYet } from '../../../../src/powersync/NotMovedYet';
-
-export default function TaskSeriesEditor() {
-  return <NotMovedYet title="Task Series Editor" accent="accentMore" />;
-}
+export { TaskSeriesEditor as default } from '../../../../src/powersync/more/task-series/Editor';

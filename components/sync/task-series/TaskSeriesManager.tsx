@@ -22,40 +22,24 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@/components/ui/use-toast';
 import {
     catchUpSeriesSchedule,
-    choreStart,
-    countCompletedTaskDayBlocks,
-    countTaskDayBlocks,
     duplicateTaskSeries,
-    isActionableTask,
-    isPulledForward,
-    isTaskDone,
-    lastOccurrence,
     momentDayName,
     removeTaskSeries,
-    repeats,
-    seriesGrade as computeSeriesGrade,
-    seriesStanding,
+    seriesOverviews,
     useChores,
     useFamilyMembers,
     useGradeTypes,
     useTaskSeriesWithTasks,
-    type Chore,
-    type FamilyMember,
-    type Task,
-    type TaskSeries,
+    type SeriesOverview,
+    type SeriesStatus,
 } from '@/lib/data';
 import { formatGradeDisplay } from '@/lib/grade-utils';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 
-type Status = 'draft' | 'pending' | 'in_progress' | 'archived';
-
-/** A series with what the list shows of it: its tasks, whose it is, and the chore that brings it up. */
-type ManagedSeries = TaskSeries & { tasks: Task[]; familyMember: FamilyMember | null; scheduledActivity: Chore | null };
-
 const TaskSeriesManager: React.FC = () => {
     const router = useRouter();
     const { toast } = useToast();
-    const [statusFilter, setStatusFilter] = useState<Status | 'all'>('all');
+    const [statusFilter, setStatusFilter] = useState<SeriesStatus | 'all'>('all');
 
     // Selection State
     const [selectedSeriesIds, setSelectedSeriesIds] = useState<Set<string>>(new Set());
@@ -73,184 +57,13 @@ const TaskSeriesManager: React.FC = () => {
     const error = seriesQuery.error || choreQuery.error || memberQuery.error;
     const gradeTypes = gradeTypeQuery.data;
 
-    const seriesList = useMemo(() => {
-        const choresById = new Map(choreQuery.data.map((chore) => [chore.id, chore]));
-        const membersById = new Map(memberQuery.data.map((member) => [member.id, member]));
-        const rawSeries: ManagedSeries[] = seriesQuery.data.map(({ series, tasks }) => ({
-            ...series,
-            tasks,
-            familyMember: series.familyMemberId ? membersById.get(series.familyMemberId) ?? null : null,
-            scheduledActivity: series.choreId ? choresById.get(series.choreId) ?? null : null,
-        }));
+    const { today } = useFamilyDay();
+    const overviews = useMemo(
+        () => seriesOverviews(seriesQuery.data, { chores: choreQuery.data, members: memberQuery.data, gradeTypes, today }),
+        [seriesQuery.data, choreQuery.data, memberQuery.data, gradeTypes, today]
+    );
 
-        return [...rawSeries].sort((a, b) => {
-            const aTime = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
-            const bTime = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
-            return bTime - aTime;
-        });
-    }, [seriesQuery.data, choreQuery.data, memberQuery.data]);
-    const { today: todayKey } = useFamilyDay();
-    const today = useMemo(() => new Date(`${todayKey}T00:00:00Z`), [todayKey]);
-
-    const enrichedSeries = useMemo(() => {
-        type BaseInfo = {
-            series: ManagedSeries;
-            totalTasks: number;
-            completedTasks: number;
-            hasAssignee: boolean;
-            hasScheduledActivity: boolean;
-            effectiveStartDate: Date | null;
-            lastScheduledDate: Date | null;
-            dependsOnSeriesId?: string | null;
-        };
-
-        const baseMap = new Map<string, BaseInfo>();
-
-        // --- First pass: compute progress & scheduling info ---
-        for (const s of seriesList) {
-            const tasks = s.tasks;
-            const actionableTasks = tasks.filter((t) => isActionableTask(t, tasks));
-            const totalTasks = actionableTasks.length;
-            const completedTasks = actionableTasks.filter((t) => isTaskDone(t)).length;
-
-            const hasAssignee = !!s.familyMember;
-            const hasScheduledActivity = !!s.scheduledActivity;
-
-            const seriesStartDate = s.startDate ? new Date(s.startDate) : null;
-            const choreStartDate = s.scheduledActivity ? new Date(choreStart(s.scheduledActivity)) : null;
-
-            // Effective start = explicit series start, else chore start, else null
-            const effectiveStartDate = seriesStartDate ?? choreStartDate ?? null;
-
-            // Last scheduled day:
-            // Prefer the last day the chore falls due, when it has one,
-            // else fall back to series.targetEndDate, else null (open-ended).
-            let lastScheduledDate: Date | null = null;
-
-            if (s.scheduledActivity && repeats(s.scheduledActivity)) lastScheduledDate = lastOccurrence(s.scheduledActivity);
-
-            if (!lastScheduledDate && s.targetEndDate) {
-                lastScheduledDate = new Date(s.targetEndDate);
-            }
-
-            baseMap.set(s.id, {
-                series: s,
-                totalTasks,
-                completedTasks,
-                hasAssignee,
-                hasScheduledActivity,
-                effectiveStartDate,
-                lastScheduledDate,
-                dependsOnSeriesId: s.dependsOnSeriesId ?? null,
-            });
-        }
-
-        // --- Second pass: compute status with dependency awareness ---
-        const statusCache = new Map<string, Status>();
-        const visiting = new Set<string>();
-        const dependencyStack: string[] = [];
-        const cyclicSeriesIds = new Set<string>();
-
-        const computeStatus = (seriesId: string): Status => {
-            if (statusCache.has(seriesId)) {
-                return statusCache.get(seriesId)!;
-            }
-
-            if (visiting.has(seriesId)) {
-                const cycleStart = dependencyStack.indexOf(seriesId);
-                const cycleIds = cycleStart >= 0 ? dependencyStack.slice(cycleStart) : [seriesId];
-                cycleIds.forEach((id) => cyclicSeriesIds.add(id));
-                // This sentinel makes the recursive edge non-blocking. Every
-                // member of the detected cycle is ignored below as the stack
-                // unwinds, so status does not depend on traversal order.
-                return 'archived';
-            }
-
-            const info = baseMap.get(seriesId);
-            if (!info) {
-                statusCache.set(seriesId, 'draft');
-                return 'draft';
-            }
-
-            visiting.add(seriesId);
-            dependencyStack.push(seriesId);
-
-            const { hasAssignee, hasScheduledActivity, totalTasks, completedTasks, effectiveStartDate, lastScheduledDate, dependsOnSeriesId } = info;
-
-            const allCompleted = totalTasks > 0 && completedTasks === totalTasks;
-
-            let status: Status = 'draft';
-
-            if (!hasAssignee || !hasScheduledActivity) {
-                status = 'draft';
-            } else {
-                // Dependency
-                let dependencyBlocking = false;
-                if (dependsOnSeriesId) {
-                    const depStatus = computeStatus(dependsOnSeriesId);
-                    dependencyBlocking = !cyclicSeriesIds.has(seriesId) && depStatus !== 'archived';
-                }
-
-                if (allCompleted) {
-                    // Archived when everything is done AND either:
-                    // - we know lastScheduledDate and it's in the past, OR
-                    // - we *don't* know lastScheduledDate (treat as done now).
-                    if (!lastScheduledDate || lastScheduledDate < today) {
-                        status = 'archived';
-                    } else {
-                        status = 'in_progress';
-                    }
-                } else if (dependencyBlocking) {
-                    status = 'pending';
-                } else if (effectiveStartDate && effectiveStartDate > today) {
-                    status = 'pending';
-                } else {
-                    status = 'in_progress';
-                }
-            }
-
-            dependencyStack.pop();
-            visiting.delete(seriesId);
-            statusCache.set(seriesId, status);
-            return status;
-        };
-
-        return seriesList.map((s) => {
-            const info = baseMap.get(s.id)!;
-            const status = computeStatus(s.id);
-
-            const { totalTasks, completedTasks } = info;
-            const progress = totalTasks > 0 ? (completedTasks / totalTasks) * 100 : 0;
-
-            // Task-day block progress and schedule drift
-            const tasks = s.tasks;
-
-            const totalBlocks = countTaskDayBlocks(tasks);
-            const completedBlocks = countCompletedTaskDayBlocks(tasks);
-            const blockProgress = totalBlocks > 0 ? (completedBlocks / totalBlocks) * 100 : 0;
-            const standing = s.scheduledActivity ? seriesStanding(s, s.scheduledActivity, tasks, todayKey) : null;
-
-            // Compute series-level grade
-            const seriesGrade = computeSeriesGrade(s.tasks, gradeTypes);
-
-            return {
-                raw: s,
-                status,
-                totalTasks,
-                completedTasks,
-                progress,
-                totalBlocks,
-                completedBlocks,
-                blockProgress,
-                drift: standing?.drift ?? { status: 'on_target' as const, days: 0, label: 'On target' },
-                projectedEnd: standing?.projectedEnd ?? null,
-                pullForwardCount: isPulledForward(s, todayKey) ? s.pullForwardCount : 0,
-                seriesGrade,
-            };
-        });
-    }, [seriesList, today, todayKey, gradeTypes]);
-
-    const filteredSeries = statusFilter === 'all' ? enrichedSeries : enrichedSeries.filter((s) => s.status === statusFilter);
+    const filteredSeries = statusFilter === 'all' ? overviews : overviews.filter((s) => s.status === statusFilter);
 
     // --- Selection Handlers ---
 
@@ -258,7 +71,7 @@ const TaskSeriesManager: React.FC = () => {
         if (selectedSeriesIds.size === filteredSeries.length) {
             setSelectedSeriesIds(new Set());
         } else {
-            setSelectedSeriesIds(new Set(filteredSeries.map((s) => s.raw.id)));
+            setSelectedSeriesIds(new Set(filteredSeries.map((s) => s.series.id)));
         }
     };
 
@@ -269,15 +82,15 @@ const TaskSeriesManager: React.FC = () => {
 
         // Handle Shift+Click
         if (event.shiftKey && lastSelectedId) {
-            const lastIndex = filteredSeries.findIndex((s) => s.raw.id === lastSelectedId);
-            const currentIndex = filteredSeries.findIndex((s) => s.raw.id === id);
+            const lastIndex = filteredSeries.findIndex((s) => s.series.id === lastSelectedId);
+            const currentIndex = filteredSeries.findIndex((s) => s.series.id === id);
 
             if (lastIndex !== -1 && currentIndex !== -1) {
                 const start = Math.min(lastIndex, currentIndex);
                 const end = Math.max(lastIndex, currentIndex);
 
                 for (let i = start; i <= end; i++) {
-                    newSelected.add(filteredSeries[i].raw.id);
+                    newSelected.add(filteredSeries[i].series.id);
                 }
             }
         } else {
@@ -335,12 +148,12 @@ const TaskSeriesManager: React.FC = () => {
         router.push(`/task-series/${id}`);
     };
 
-    const handleCatchUp = async (item: (typeof enrichedSeries)[number], e: React.MouseEvent) => {
+    const handleCatchUp = async (item: SeriesOverview, e: React.MouseEvent) => {
         e.stopPropagation();
         if (!item.projectedEnd) return;
 
         try {
-            await catchUpSeriesSchedule(item.raw.id, { newPlannedEndDate: item.projectedEnd, currentDayBreakCount: item.totalBlocks, choreId: item.raw.scheduledActivity?.id || null });
+            await catchUpSeriesSchedule(item.series.id, { newPlannedEndDate: item.projectedEnd, currentDayBreakCount: item.totalBlocks, choreId: item.chore?.id || null });
             toast({ title: 'Schedule caught up', description: 'Planned end date updated to match current progress.' });
         } catch (error) {
             console.error('Schedule catch-up failed', error);
@@ -356,7 +169,7 @@ const TaskSeriesManager: React.FC = () => {
         router.push('/task-series/new');
     };
 
-    const renderStatusBadge = (status: Status) => {
+    const renderStatusBadge = (status: SeriesStatus) => {
         switch (status) {
             case 'draft':
                 return <Badge variant="outline">Draft</Badge>;
@@ -369,12 +182,12 @@ const TaskSeriesManager: React.FC = () => {
         }
     };
 
-    const handleDuplicate = async (seriesWithMeta: (typeof enrichedSeries)[number], e: React.MouseEvent) => {
+    const handleDuplicate = async (seriesWithMeta: SeriesOverview, e: React.MouseEvent) => {
         e.stopPropagation(); // don't trigger open-on-card-click
 
         try {
             // The copy is made on the device with its tasks, their headings, responses and files.
-            const newSeriesId = await duplicateTaskSeries(seriesWithMeta.raw.id);
+            const newSeriesId = await duplicateTaskSeries(seriesWithMeta.series.id);
             toast({ title: 'Task series duplicated' });
 
             router.push(`/task-series/${newSeriesId}`);
@@ -451,7 +264,9 @@ const TaskSeriesManager: React.FC = () => {
             ) : (
                 <div className="space-y-3">
                     {filteredSeries.map((item) => {
-                        const { raw: s, status, totalTasks, completedTasks, progress, totalBlocks, completedBlocks, blockProgress, drift, pullForwardCount, seriesGrade } = item;
+                        const { series: s, member, chore, status, totalTasks, completedTasks, totalBlocks, completedBlocks, drift, pullForwardCount, grade } = item;
+                        const progress = totalTasks > 0 ? (completedTasks / totalTasks) * 100 : 0;
+                        const blockProgress = totalBlocks > 0 ? (completedBlocks / totalBlocks) * 100 : 0;
                         const isSelected = selectedSeriesIds.has(s.id);
 
                         return (
@@ -495,8 +310,8 @@ const TaskSeriesManager: React.FC = () => {
                                     </div>
                                     {s.description && <p className="text-sm text-muted-foreground line-clamp-2">{s.description}</p>}
                                     <div className="flex flex-wrap gap-3 text-xs text-muted-foreground mt-1">
-                                        {s.familyMember && <span>Assignee: {s.familyMember.name}</span>}
-                                        {s.scheduledActivity && <span>Activity: {s.scheduledActivity.title}</span>}
+                                        {member && <span>Assignee: {member.name}</span>}
+                                        {chore && <span>Activity: {chore.title}</span>}
                                         {s.updatedAt && <span>Updated: {momentDayName(s.updatedAt, 'short')}</span>}
                                     </div>
                                 </div>
@@ -524,15 +339,15 @@ const TaskSeriesManager: React.FC = () => {
                                         </>
                                     )}
 
-                                    {seriesGrade && seriesGrade.gradedCount > 0 && (
+                                    {grade && grade.gradedCount > 0 && (
                                         <div className="flex justify-between items-center text-xs text-muted-foreground">
                                             <span>Grade</span>
                                             <span className="font-semibold text-emerald-700">
-                                                {seriesGrade.gradeType
-                                                    ? formatGradeDisplay(seriesGrade.average, seriesGrade.gradeType)
-                                                    : seriesGrade.average.toFixed(1)}
+                                                {grade.gradeType
+                                                    ? formatGradeDisplay(grade.average, grade.gradeType)
+                                                    : grade.average.toFixed(1)}
                                                 <span className="ml-1 font-normal text-slate-500">
-                                                    ({seriesGrade.gradedCount}/{seriesGrade.totalGradable} graded)
+                                                    ({grade.gradedCount}/{grade.totalGradable} graded)
                                                 </span>
                                             </span>
                                         </div>
@@ -584,7 +399,7 @@ const TaskSeriesManager: React.FC = () => {
                             {seriesToDelete && seriesToDelete.length > 1
                                 ? `This will permanently delete ${seriesToDelete.length} task series and all associated tasks.`
                                 : `This will permanently delete "${
-                                      seriesList.find((s) => s.id === seriesToDelete?.[0])?.name || 'this series'
+                                      overviews.find(({ series }) => series.id === seriesToDelete?.[0])?.series.name || 'this series'
                                   }" and all its tasks.`}
                             <br />
                             <br />

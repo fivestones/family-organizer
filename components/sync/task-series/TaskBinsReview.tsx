@@ -48,6 +48,7 @@ import {
     noteTask,
     reviewQueue as getReviewQueue,
     sortTaskBinEntries,
+    taskBinSources,
     taskStatusLabel as getTaskStatusLabel,
     updateTaskProgress,
     useChores,
@@ -59,7 +60,6 @@ import {
     type TaskBinEntry,
     type TaskBinFilters,
     type TaskBinSort,
-    type TaskBinSource,
     type TaskLatenessInfo,
     type TaskWorkflowState,
 } from '@/lib/data';
@@ -153,19 +153,7 @@ export const TaskBinsReview: React.FC = () => {
     const tasks = useMemo(() => seriesQuery.data.flatMap((entry) => entry.tasks), [seriesQuery.data]);
     const memberNames = useMemo(() => Object.fromEntries(familyMembers.map((member) => [member.id, member.name])), [familyMembers]);
     // Each series with the days its chore falls on, which is what says whether a task is late.
-    const sources: TaskBinSource[] = useMemo(() => {
-        const choresById = new Map(choreQuery.data.map((chore) => [chore.id, chore]));
-        return seriesQuery.data.map(({ series, tasks: seriesTasks }) => ({
-            series: {
-                id: series.id,
-                name: series.name,
-                startDate: series.startDate,
-                familyMemberId: series.familyMemberId,
-                chore: series.choreId ? choresById.get(series.choreId) ?? null : null,
-            },
-            tasks: seriesTasks,
-        }));
-    }, [seriesQuery.data, choreQuery.data]);
+    const sources = useMemo(() => taskBinSources(seriesQuery.data, choreQuery.data), [seriesQuery.data, choreQuery.data]);
 
     // ---- Build entries ----
     // In "All Tasks" view, always include noted tasks regardless of the filter toggle.
@@ -178,7 +166,7 @@ export const TaskBinsReview: React.FC = () => {
         [sources, effectiveFilters, today]
     );
     const sorted = useMemo(() => sortTaskBinEntries(entries, sort), [entries, sort]);
-    const { needsAttention, all } = useMemo(() => groupByAttention(sorted), [sorted]);
+    const { needsAttention, all } = useMemo(() => groupByAttention(sorted, filters), [filters, sorted]);
     // The review queue ignores the status filter: it is its own status, and it
     // should say how much is waiting whichever view is open.
     const reviewQueue = useMemo(

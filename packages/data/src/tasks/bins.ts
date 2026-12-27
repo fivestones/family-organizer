@@ -3,7 +3,7 @@ import { occurrencesBetween, toUtcDay } from '../chores/occurrences';
 import type { Day } from '../chores/types';
 import { choreStart, repeats, type Scheduled } from '../chores/versions';
 import { hasResponseContent, isTaskNoted, latestUpdate as latestOf, sortUpdates, updateTime } from './progress';
-import type { Task, TaskUpdate, TaskWorkflowState } from './types';
+import type { SeriesWithTasks, Task, TaskUpdate, TaskWorkflowState } from './types';
 
 // The task bins a parent reviews from: every task across the series, with what was last said about it, whether it
 // is late by its chore's days, and whether it has been noted; filtered, sorted, and the hand-ins waiting for review.
@@ -63,6 +63,15 @@ interface SeriesTaskContext {
     schedule: SeriesScheduleContext | null;
     blockIndexByTaskId: Map<string, number>;
     dueDateByBlockIndex: Map<number, Day>;
+}
+
+/** Each series with its chore, whose days are what say that a task is late. */
+export function taskBinSources(entries: readonly SeriesWithTasks[], chores: ReadonlyArray<Scheduled & { id: string }>): TaskBinSource[] {
+    const choresById = new Map(chores.map((chore) => [chore.id, chore]));
+    return entries.map(({ series: { id, name, startDate, familyMemberId, choreId }, tasks }) => ({
+        series: { id, name, startDate, familyMemberId, chore: (choreId && choresById.get(choreId)) || null },
+        tasks,
+    }));
 }
 
 const dayOf = (date: Date) => toUtcDay(date).toISOString().slice(0, 10);
@@ -202,7 +211,7 @@ export function countTasksNeedingReview(tasks: readonly Pick<Task, 'workflowStat
     return tasks.filter((task) => !task.isDayBreak && task.workflowState === 'needs_review').length;
 }
 
-/** Late and not noted, beside everything. */
-export function groupByAttention(entries: readonly TaskBinEntry[]): { needsAttention: TaskBinEntry[]; all: readonly TaskBinEntry[] } {
-    return { needsAttention: entries.filter((entry) => entry.isOverdue && !entry.isNoted), all: entries };
+/** What is late, beside everything. Late tasks that were noted are left out unless `showNoted` asks for them. */
+export function groupByAttention(entries: readonly TaskBinEntry[], { showNoted = false } = {}): { needsAttention: TaskBinEntry[]; all: readonly TaskBinEntry[] } {
+    return { needsAttention: entries.filter((entry) => entry.isOverdue && (showNoted || !entry.isNoted)), all: entries };
 }

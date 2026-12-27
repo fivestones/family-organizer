@@ -12,6 +12,13 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-28 — Phase 7, the rest of the phone's More tab: Allowance Distribution and the task series pages.** Every page of the phone is now built on PowerSync, and the page that said one had not been moved is gone.
+  - **The phone can pay allowances.** The old page only showed what a payment would be. The web's page and the phone's now draw from one hook, [`usePaydayDesk`](../lib/payday/usePaydayDesk.ts): the periods, the sums, the questions asked first, paying and correcting, and trying again under the same request so that nobody is paid twice.
+  - **The task series manager and the review are the web's lists.** How a series is going is worked out once, in the [data layer](../packages/data/src/tasks/overview.ts), and so is which chore's days say that a task is late. The review approves what was handed in, with a grade or without, and puts a late task out of the way until a day.
+  - **The editor saves by itself,** a moment after each change and when the page or the app is left. The old one had a button. While nothing is unsaved it shows what the database has, so a page left open does not write over what someone changed on the web. A task that has updates, files, fields or notes is not deleted without asking.
+  - **Its tasks move with what is under them.** The old page moved one line at a time, which left subtasks under the wrong heading.
+  - **Fixed on the web too:** "Show noted tasks" in the review showed nothing more, because the list of what needs attention left noted tasks out whatever was asked. The old page still has it.
+  - Checked over a local database with React Native stood in for, and payday in three browsers. Nobody has looked at any of these pages on a phone.
 - **2026-12-28 — Phase 7, the phone's More tab: its menu, Settings, Family Members, Routine Markers, Files and Dev Tools.** The old pages, on PowerSync, with their developer's notes put into plain words.
   - **Family Members can change the family.** The old page only listed it and said that the rest was next. A parent adds someone, changes a name, role, color or place in the order, sets a PIN, logs someone out everywhere, or removes them, by the same rules as on the web. A photo is chosen from the phone's own, cut square, and made into the three sizes by the phone.
   - **A photo and a PIN need the server, and a new person's name does not.** When the photo or the PIN is refused, the sheet stays open and says why, the person stays saved, and pressing the button again goes on from there without adding them twice.
