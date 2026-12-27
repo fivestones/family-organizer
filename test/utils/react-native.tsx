@@ -17,11 +17,11 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
     'aria-checked': accessibilityState.checked,
     'aria-valuetext': accessibilityValue.text,
 });
-/** What of how a view looks a test can ask about: its color, how clear it is, and how long it takes to become so. */
+/** What of how a view looks a test can ask about: its color, how clear it is, how long it takes to become so, and a size it is given. */
 const lookOf = (style: Props | Props[] | undefined): Props =>
     Array.isArray(style)
         ? Object.assign({}, ...style.map((part) => Object.fromEntries(Object.entries(lookOf(part || undefined)).filter(([, value]) => value !== undefined))))
-        : { backgroundColor: style?.backgroundColor, opacity: style?.opacity, transitionDuration: style?.transitionDuration === undefined ? undefined : `${style.transitionDuration}ms` };
+        : { backgroundColor: style?.backgroundColor, opacity: style?.opacity, width: style?.width, height: style?.height, transitionDuration: style?.transitionDuration === undefined ? undefined : `${style.transitionDuration}ms` };
 /** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`, and `[left, width]` where it is not as wide as a phone. Unset, it is at the top, and told that it is as tall as the screen. */
 export const placed = new Map<string, [top: number, height: number, left?: number, width?: number]>();
 /** The device's screen, a phone's unless a test changes it. Every view is told it has all of it. */

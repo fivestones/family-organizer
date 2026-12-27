@@ -25,6 +25,7 @@ import { MonthView } from './MonthView';
 import { ScopeSheet } from './ScopeChooser';
 import { useCalendarSettings } from './settings';
 import { SettingsSheet } from './SettingsSheet';
+import { useSides } from './sides';
 
 // The old Calendar tab, with its reads and writes on PowerSync.
 
@@ -55,6 +56,8 @@ export function Calendar() {
   const { isWide, isLow } = useWayUp();
   const [dayCount, rowCount] = isLow ? [settings.wideDayCount, 1] : [settings.visibleDayCount, settings.dayRowCount];
   const setDayCount = isLow ? settings.setWideDayCount : null;
+  const { sides, watch } = useSides();
+  const panel = isWide ? { panelSize: settings.panelWidth, onPanelSize: settings.setPanelWidth } : { panelSize: settings.panelHeight, onPanelSize: settings.setPanelHeight };
 
   // The calendar is on this device's clock, as the times on it are.
   const now = useNow(60_000);
@@ -196,7 +199,8 @@ export function Calendar() {
   const toggleSheet = (name) => setOpenSheet((open) => (open === name ? null : name));
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[styles.safeArea, { paddingLeft: sides.left, paddingRight: sides.right }]} edges={['top']}>
+      {watch}
       <View style={styles.container}>
         <Header
           viewMode={viewMode}
@@ -224,11 +228,11 @@ export function Calendar() {
         <View style={styles.container}>
           <DragProvider onMove={handleMove} today={today} style={styles.container}>
             {viewMode === 'day' ? (
-              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} onDay={selectDay} />
+              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} sides={sides} onDay={selectDay} />
             ) : viewMode === 'agenda' ? (
               <AgendaView {...viewProps} {...scrollProps} lastDay={wallClock(lastDay).day} hasFilters={hasFilters} />
             ) : (
-              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} onPickMonth={setAsksFor} isWide={isWide} isLow={isLow} />
+              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} onPickMonth={setAsksFor} isWide={isWide} isLow={isLow} {...panel} />
             )}
           </DragProvider>
           {/* Over the calendar, which goes on being used behind them. */}

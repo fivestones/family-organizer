@@ -15,9 +15,15 @@ import { NepaliDatesNotice } from '../../../mobile/src/powersync/NepaliDates';
 // The phone's Calendar tab over a real local database. React Native, the long list and the finger that drags are stood
 // in for, so this is what the calendar says and does, and not how it looks or how a drag feels.
 
-const { kept, params } = vi.hoisted(() => ({ kept: new Map<string, unknown>(), params: { current: {} as Record<string, unknown> } }));
+const { ends, kept, params, turned } = vi.hoisted(() => ({
+    /** What the phone says to keep clear of at its ends, and which way it says its screen is turned. */
+    ends: { left: 0, right: 0 },
+    turned: { interfaceOrientation: 0 },
+    kept: new Map<string, unknown>(),
+    params: { current: {} as Record<string, unknown> },
+}));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
-vi.mock('react-native-safe-area-context', async () => ({ SafeAreaProvider: ({ children }: any) => children, SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-safe-area-context', async () => ({ SafeAreaProvider: ({ children }: any) => children, SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 47, bottom: 34, ...ends }) }));
 vi.mock('react-native-mmkv', () => {
     const get = (key: string) => kept.get(key);
     return { createMMKV: () => ({ getString: get, getNumber: get, getBoolean: get, set: (key: string, value: unknown) => kept.set(key, value) }) };
@@ -25,9 +31,14 @@ vi.mock('react-native-mmkv', () => {
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, notificationAsync: async () => undefined, selectionAsync: async () => undefined, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('react-native-reanimated', async () => {
     const { View, Text } = await import('@/test/utils/react-native');
-    const { useRef } = await import('react');
+    const { useEffect, useRef } = await import('react');
     const same = (value: unknown) => value;
-    return { default: { View, Text }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, FadeIn: { duration: same } };
+    return {
+        default: { View, Text }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, runOnJS: same, FadeIn: { duration: same },
+        SensorType: { ACCELEROMETER: 1 },
+        useAnimatedSensor: () => ({ sensor: { value: turned } }),
+        useAnimatedReaction: (look: () => unknown, react: (now: unknown, before: unknown) => void) => useEffect(() => react(look(), null)),
+    };
 });
 // A mouse is the finger, already held for long enough.
 vi.mock('react-native-gesture-handler', () => {
@@ -168,7 +179,7 @@ const day = (key: string) => screen.getByTestId(`calendar-day-${key}`);
 const panel = () => within(screen.getByTestId('calendar-day-panel'));
 const inDay = async (key: string) => {
     await press(day(key));
-    return panel().queryAllByRole('button').map((found) => found.getAttribute('aria-label')).filter((label) => !/^(Add event|Parent login)/.test(label!));
+    return panel().queryAllByRole('button').map((found) => found.getAttribute('aria-label')).filter((label) => !/^(Add event|Parent login|Hide the day)/.test(label!));
 };
 /** Drags with a mouse, which stands in for a finger that has been held down. `midway` is before it is let go of. */
 async function drag(element: HTMLElement, from: [number, number], to: [number, number], midway?: () => void) {
@@ -186,6 +197,7 @@ beforeEach(() => {
     kept.clear();
     placed.clear();
     Object.assign(glass, { width: 393, height: 852 });
+    Object.assign(ends, { left: 0, right: 0 });
     // Room for five weeks, about what a phone has.
     placed.set('calendar-weeks-list', [150, 380]);
     vi.clearAllMocks();
@@ -432,6 +444,74 @@ describe('on its side', () => {
         expect(panel().getByText('Wednesday, April 7')).toBeInTheDocument();
         await turn(shown);
         expect(list.scrollTop / 72).toBe(week);
+    });
+
+    it('keeps clear of the end with the island, and uses the other', async () => {
+        kept.set('cal.viewMode', 'day');
+        const shown = await open(eli);
+        const width = () => Math.round(parseFloat(screen.getAllByTestId(/^calendar-hours-\d/)[0].style.width) * 5 + 44 + 28);
+        // The phone gives both ends the same, and says which way it is turned only once it has been asked.
+        Object.assign(ends, { left: 59, right: 59 });
+        turned.interfaceOrientation = 0;
+        await turn(shown);
+        expect(width()).toBe(852 - 59 - 59);
+        for (const way of [90, 270]) {
+            turned.interfaceOrientation = way;
+            await act(async () => shown.rerender(<Phone manager={phoneSession(device, eli)}><NepaliDatesNotice><CalendarTab /></NepaliDatesNotice></Phone>));
+            expect(width()).toBe(852 - 59 - 10);
+        }
+    });
+});
+
+describe('the day’s events in the month', () => {
+    const handle = () => screen.getByTestId('calendar-panel-handle');
+    const height = () => screen.getByTestId('calendar-day-panel').style.height;
+    const again = (shown: Awaited<ReturnType<typeof open>>) => act(async () => shown.rerender(<Phone manager={phoneSession(device, eli)}><NepaliDatesNotice><CalendarTab /></NepaliDatesNotice></Phone>));
+
+    it('are made larger and smaller by a handle, and stay as they were left', async () => {
+        placed.set('calendar-day-panel', [600, 200]);
+        const shown = await open(eli);
+        // They are as tall as they need to be until someone says otherwise.
+        expect(height()).toBe('auto');
+        await drag(handle(), [200, 600], [200, 500]);
+        await again(shown);
+        expect(height()).toBe('300px');
+        expect(kept.get('cal.panelHeight')).toBe(300);
+        // Never so tall that no weeks are left, nor too small to read.
+        await drag(handle(), [200, 600], [200, 0]);
+        expect(kept.get('cal.panelHeight')).toBe(Math.round(852 * 0.62));
+        await drag(handle(), [200, 600], [200, 725]);
+        expect(kept.get('cal.panelHeight')).toBe(88);
+        expect(await inDay(TODAY)).toHaveLength(3);
+    });
+
+    it('go away when pulled all the way, and come back', async () => {
+        placed.set('calendar-day-panel', [600, 200]);
+        kept.set('cal.panelHeight', 260);
+        await open(eli);
+        await drag(handle(), [200, 600], [200, 790]);
+        expect(kept.get('cal.panelHeight')).toBe(-260);
+        expect(panel().queryByText(/event/)).toBeNull();
+        expect(button('Show the day’s events')).toHaveAttribute('aria-expanded', 'false');
+        vi.setSystemTime(Date.now() + 1000);
+        await press(button('Show the day’s events'));
+        expect(kept.get('cal.panelHeight')).toBe(260);
+        expect(panel().getByText('Book fair')).toBeInTheDocument();
+        // The handle is also a button, for whoever does not pull.
+        await press(button('Hide the day’s events'));
+        expect(panel().queryByText('Book fair')).toBeNull();
+    });
+
+    it('have a width of their own beside the weeks', async () => {
+        kept.set('cal.panelHeight', 260);
+        const shown = await open(eli);
+        Object.assign(glass, { width: 852, height: 393 });
+        await again(shown);
+        const width = () => screen.getByTestId('calendar-day-panel').style.width;
+        expect(width()).toBe(`${Math.round(852 * 0.28)}px`);
+        // Its stand-in is as wide as the screen, which is as far as it goes.
+        await drag(handle(), [600, 200], [1200, 200]);
+        expect([kept.get('cal.panelWidth'), kept.get('cal.panelHeight')]).toEqual([252, 260]);
     });
 });
 
@@ -864,6 +944,29 @@ describe('Nepali dates', () => {
         await press(await screen.findByRole('button', { name: /^Corrected dates for 2084/ }));
         expect(within(screen.getByTestId('nepali-dates')).getByText(/Confirmed by Dana$/)).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    });
+
+    it('that were corrected can be left to another parent, who is told so', async () => {
+        await open(dana);
+        await correct();
+        const see = async () => press(within(await screen.findByTestId('nepali-dates-notice')).getByRole('button', { name: 'See changes' }));
+        await see();
+        // Dana is the only parent.
+        expect(screen.queryByRole('button', { name: /^Leave it to/ })).toBeNull();
+        await device.receive('family_members', [{ id: uuid(4), name: 'Lee', role: 'parent', sort_order: 3 }]);
+        await press(await screen.findByRole('button', { name: 'Leave it to Lee' }));
+        await waitFor(() => expect(screen.queryByTestId('nepali-dates-notice')).toBeNull());
+        expect(await device.rows('SELECT correction_id, family_member_id FROM nepali_corrections_left')).toEqual([{ correction_id: CORRECTION, family_member_id: DANA }]);
+        expect(await device.rows('SELECT confirmed_by FROM nepali_corrections')).toEqual([{ confirmed_by: null }]);
+        // Dana can still look, and confirm after all.
+        await press(button('Calendar settings'));
+        await press(await screen.findByRole('button', { name: /Left to Lee$/ }));
+        expect(screen.queryByRole('button', { name: /^Leave it to/ })).toBeNull();
+        expect(button('Confirm')).toBeInTheDocument();
+        // Lee leaves it too, so it is with nobody.
+        await device.receive('nepali_corrections_left', [{ id: `${CORRECTION}.${uuid(4)}`, correction_id: CORRECTION, family_member_id: uuid(4), left_at: created_at }]);
+        await screen.findByTestId('nepali-dates-notice');
+        expect(await screen.findByText('Lee has seen this and left it to you.')).toBeInTheDocument();
     });
 
     it('that put an event in another month are pointed out, before the others', async () => {

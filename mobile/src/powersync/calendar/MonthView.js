@@ -1,20 +1,21 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, dayName, monthName } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
-import { radii, spacing, withAlpha } from '../../theme/tokens';
-import { AddButton } from './AddButton';
-import { WEEKDAY_LABELS, eventTime, monthOf, monthsInSight, nepaliDay } from './calendar-data';
-import { DraggableEvent, DropArea, DropTarget } from './Drag';
+import { radii, spacing } from '../../theme/tokens';
+import { WEEKDAY_LABELS, monthOf, monthsInSight, nepaliDay } from './calendar-data';
+import { DayPanel } from './DayPanel';
+import { DropArea, DropTarget } from './Drag';
 import { monthTints } from './tints';
 import { Weeks, weekToShow } from './Weeks';
 
 // The month view: weeks to scroll through without end, and under them what is on the day chosen. It is two calendars at
 // once and neither is the main one, so no month is set apart from the next. The month being looked at in each is named
 // at the top and colored in the weeks, and the names and colors move on together as it is scrolled. On its side, a phone
-// has what is on the day beside the weeks.
+// has what is on the day beside the weeks. How much of the screen that takes is for whoever is looking to say.
 
 const WEEK_HEIGHT = 72;
 /** On a phone on its side. */
@@ -108,7 +109,7 @@ function MonthNames({ months, showGregorian, showBs, tints, onPick, styles }) {
       accessibilityRole="button"
       accessibilityLabel={`${name ?? 'No BS dates here'}. Go to another date`}
     >
-      <Animated.Text key={name} entering={isFaded ? FadeIn.duration(FADE_MS) : undefined} style={[styles.monthName, !name && styles.monthNameUnknown]} numberOfLines={1} accessibilityRole="header">
+      <Animated.Text key={name} entering={isFaded ? FadeIn.duration(FADE_MS) : undefined} style={[styles.monthName, !name && styles.monthNameUnknown]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} accessibilityRole="header">
         {name ?? 'No BS dates here'}
       </Animated.Text>
       <Ionicons name="chevron-down" size={13} color={colors.inkMuted} />
@@ -137,10 +138,12 @@ function fades(previous, next, at) {
 /**
  * `eventsOn` gives a day's events. `jump` is what to show, a new one each time someone asks to be taken somewhere, and
  * `onScrolled` is told the days in sight: `{ first, last, middle }`. `onPickMonth` is given the calendar whose month's
- * name was tapped. `isWide` is for a screen on its side, and `isLow` for one that is a phone's.
+ * name was tapped. `isWide` is for a screen on its side, and `isLow` for one that is a phone's. `panelSize` is how large
+ * the day's events were last made.
  */
-export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled, onPickMonth, isWide, isLow }) {
+export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled, onPickMonth, isWide, isLow, panelSize, onPanelSize }) {
   const { colors } = useAppTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createMonthViewStyles(colors, isLow), [colors, isLow]);
   const tints = useMemo(() => monthTints(colors), [colors]);
 
@@ -191,11 +194,9 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
     [eventsOn, months, onSelectDay, selectedDay, showBs, showGregorian, styles, tints, today]
   );
 
-  const events = eventsOn(selectedDay);
-  const nepaliSelected = showBs ? nepaliDay(selectedDay) : null;
   return (
-    <View style={[styles.container, isWide && styles.containerWide]}>
-      <View style={isWide ? styles.weeksWide : styles.weeks}>
+    <View style={[styles.container, isWide ? styles.containerWide : styles.containerTall]}>
+      <View style={[styles.weeks, !isWide && styles.weeksTall]}>
         <MonthNames {...{ months, showGregorian, showBs, tints, styles }} onPick={onPickMonth} />
         <View style={styles.weekdayRow}>
           {WEEKDAY_LABELS.map((label) => (
@@ -207,60 +208,16 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
         </DropArea>
       </View>
 
-      <View style={isWide ? styles.panelWide : styles.panel} testID="calendar-day-panel">
-        <View style={styles.panelHeaderRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.panelTitle}>{dayName(selectedDay, 'full', { today })}</Text>
-            <Text style={styles.metaText}>
-              {nepaliSelected ? <Text style={styles.panelNepali}>{`${nepaliSelected.month} ${nepaliSelected.day}`}</Text> : null}
-              {`${nepaliSelected ? ' · ' : ''}${events.length} event${events.length === 1 ? '' : 's'}${personName ? ` · ${personName}` : ''}`}
-            </Text>
-          </View>
-          <AddButton label="Add event for selected day" canAdd={canAdd} isPaused={isPaused} onPress={() => (canAdd ? onAdd(selectedDay) : onLogin())} />
-        </View>
-
-        {error ? (
-          <Text style={styles.errorText}>{error.message || 'Failed to load'}</Text>
-        ) : isLoading ? (
-          <Text style={styles.emptyText}>Loading...</Text>
-        ) : events.length === 0 ? (
-          <Text style={styles.emptyText}>No events</Text>
-        ) : (
-          <ScrollView style={styles.eventScroll} contentContainerStyle={styles.eventList} showsVerticalScrollIndicator={false}>
-            {events.map((event) => (
-              <DraggableEvent
-                key={event.occurrenceKey}
-                event={event}
-                day={selectedDay}
-                onPress={onOpenEvent}
-                enabled={canEdit}
-                accessibilityLabel={`${event.title || 'Untitled event'}, ${eventTime(event, today)}`}
-              >
-                <View style={[styles.eventCard, !canEdit && styles.eventCardReadOnly]}>
-                  <View style={styles.eventRowTop}>
-                    <Text style={styles.eventTitle} numberOfLines={1}>{event.title || 'Untitled event'}</Text>
-                    <View style={[styles.eventBadge, event.isAllDay ? styles.eventBadgeAllDay : styles.eventBadgeTimed]}>
-                      <Text style={[styles.eventBadgeText, event.isAllDay ? styles.eventBadgeTextAllDay : styles.eventBadgeTextTimed]}>
-                        {event.isAllDay ? 'All day' : 'Timed'}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={styles.eventMeta}>{eventTime(event, today)}</Text>
-                  {event.tags.length ? (
-                    <View style={styles.eventTagRow}>
-                      {event.tags.map((tag) => (
-                        <View key={tag.id} style={styles.eventTag}>
-                          <Text style={styles.eventTagText}>{tag.name}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-                </View>
-              </DraggableEvent>
-            ))}
-          </ScrollView>
-        )}
-      </View>
+      <DayPanel
+        key={isWide ? 'beside' : 'under'}
+        isWide={isWide}
+        size={panelSize}
+        onSize={onPanelSize}
+        day={selectedDay}
+        events={eventsOn(selectedDay)}
+        bottom={isLow ? bottom + spacing.sm : spacing.md}
+        {...{ today, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onAdd, onLogin, onOpenEvent }}
+      />
     </View>
   );
 }
@@ -273,10 +230,13 @@ const createMonthViewStyles = (colors, isLow) =>
     },
     containerWide: {
       flexDirection: 'row',
-      gap: spacing.md,
+    },
+    // The day's events under the weeks go from side to side.
+    containerTall: {
+      paddingHorizontal: 0,
     },
     weeks: { flex: 1 },
-    weeksWide: { flex: 1.35 },
+    weeksTall: { paddingHorizontal: spacing.sm },
     weekdayRow: {
       flexDirection: 'row',
       paddingVertical: isLow ? 3 : 6,
@@ -413,133 +373,6 @@ const createMonthViewStyles = (colors, isLow) =>
       fontSize: 11,
       lineHeight: 12,
       color: colors.ink,
-      fontWeight: '700',
-    },
-    // Selected day panel
-    panel: {
-      backgroundColor: colors.panelElevated,
-      borderTopWidth: 1,
-      borderTopColor: colors.line,
-      padding: spacing.md,
-      gap: spacing.sm,
-      maxHeight: 240,
-    },
-    panelWide: {
-      flex: 1,
-      backgroundColor: colors.panelElevated,
-      borderWidth: 1,
-      borderColor: colors.line,
-      borderTopLeftRadius: radii.md,
-      borderTopRightRadius: radii.md,
-      borderBottomWidth: 0,
-      padding: spacing.md,
-      gap: spacing.sm,
-    },
-    panelHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    panelTitle: {
-      color: colors.ink,
-      fontWeight: '800',
-      fontSize: 15,
-      lineHeight: 20,
-    },
-    metaText: {
-      color: colors.inkMuted,
-      fontSize: 12,
-      lineHeight: 18,
-    },
-    panelNepali: {
-      color: colors.ink,
-      fontSize: 13,
-      fontWeight: '700',
-    },
-    emptyText: {
-      color: colors.inkMuted,
-      fontSize: 13,
-    },
-    errorText: {
-      color: colors.danger,
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    eventScroll: {
-      flexGrow: 0,
-      flexShrink: 1,
-    },
-    eventList: {
-      gap: spacing.xs,
-    },
-    eventCard: {
-      borderWidth: 1,
-      borderColor: colors.line,
-      borderRadius: radii.sm,
-      backgroundColor: colors.panel,
-      padding: spacing.sm,
-      gap: 4,
-    },
-    eventCardReadOnly: {
-      backgroundColor: withAlpha(colors.locked, 0.08),
-    },
-    eventRowTop: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
-    },
-    eventTitle: {
-      flex: 1,
-      color: colors.ink,
-      fontWeight: '700',
-      fontSize: 14,
-    },
-    eventBadge: {
-      borderRadius: radii.pill,
-      paddingHorizontal: 7,
-      paddingVertical: 2,
-      borderWidth: 1,
-    },
-    eventBadgeAllDay: {
-      backgroundColor: withAlpha(colors.accentCalendar, 0.1),
-      borderColor: withAlpha(colors.accentCalendar, 0.24),
-    },
-    eventBadgeTimed: {
-      backgroundColor: withAlpha(colors.warning, 0.12),
-      borderColor: withAlpha(colors.warning, 0.24),
-    },
-    eventBadgeText: {
-      fontSize: 10,
-      fontWeight: '700',
-    },
-    eventBadgeTextAllDay: {
-      color: colors.accentCalendar,
-    },
-    eventBadgeTextTimed: {
-      color: colors.warning,
-    },
-    eventMeta: {
-      color: colors.inkMuted,
-      fontSize: 11,
-      fontWeight: '600',
-    },
-    eventTagRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 4,
-    },
-    eventTag: {
-      borderRadius: radii.pill,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderWidth: 1,
-      borderColor: withAlpha(colors.accentCalendar, 0.24),
-      backgroundColor: withAlpha(colors.accentCalendar, 0.08),
-    },
-    eventTagText: {
-      color: colors.accentCalendar,
-      fontSize: 10,
       fontWeight: '700',
     },
   });

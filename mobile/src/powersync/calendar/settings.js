@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react';
 import { createMMKV } from 'react-native-mmkv';
 
 // How this device shows the calendar, kept on it and read at once, so the calendar never opens on another view first.
-// They are under the names the old Calendar tab gave them. `wideDayCount` is for a screen on its side.
+// They are under the names the old Calendar tab gave them, but for `wideDayCount`, for a screen on its side, and the sizes
+// of the month view's panel, which it did not have.
 
 let storage;
 const store = () => (storage ??= createMMKV({ id: 'calendar-settings' }));
@@ -17,6 +18,9 @@ const SETTINGS = {
   wideDayCount: { key: 'cal.wideDayCount', initial: 5, allowed: WIDE_DAY_COUNTS },
   dayRowCount: { key: 'cal.dayRowCount', initial: 1, fit: between(1, 2) },
   dayHourHeight: { key: 'cal.dayHourHeight', initial: 44, fit: between(32, 112) },
+  // How large the day's events were last made in the month view, under the weeks and beside them (`DayPanel`).
+  panelHeight: { key: 'cal.panelHeight', initial: 0 },
+  panelWidth: { key: 'cal.panelWidth', initial: 0 },
   showGregorian: { key: 'cal.showGregorian', initial: true },
   showBs: { key: 'cal.showBs', initial: true },
   excludedMemberIds: { key: 'cal.excludedMembers', initial: [] },
@@ -58,6 +62,8 @@ export function useCalendarSettings() {
     setWideDayCount: useCallback((wideDayCount) => change({ wideDayCount }), [change]),
     setDayRowCount: useCallback((dayRowCount) => change({ dayRowCount }), [change]),
     setDayHourHeight: useCallback((dayHourHeight) => change({ dayHourHeight }), [change]),
+    setPanelHeight: useCallback((panelHeight) => change({ panelHeight }), [change]),
+    setPanelWidth: useCallback((panelWidth) => change({ panelWidth }), [change]),
     // A day always has a date on it: turning off the only one shown turns the other on.
     setShowGregorian: useCallback((showGregorian) => change({ showGregorian, ...(!showGregorian && { showBs: true }) }), [change]),
     setShowBs: useCallback((showBs) => change({ showBs, ...(!showBs && { showGregorian: true }) }), [change]),
