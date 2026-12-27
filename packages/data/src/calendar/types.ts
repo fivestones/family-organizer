@@ -26,6 +26,11 @@ export interface CalendarItem {
     /** The day after an all-day event's last, `YYYY-MM-DD`, or a timed event's end, ISO 8601. */
     endDate: string;
     timeZone: string | null;
+    /**
+     * The Nepali date it keeps to, `2084-03-01` for Asar 1. Its start is on that date, and moves when Nepal's calendar turns
+     * out to be other than was expected. `null` for an event that keeps to its Gregorian date.
+     */
+    nepaliStart: string | null;
     status: CalendarItemStatus;
     eventType: string;
     visibility: string;

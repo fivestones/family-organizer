@@ -264,6 +264,14 @@ const SPECS: Spec[] = [
         change: (i) => ({ dismissed_at: `2026-03-09T1${i}:00:00.000Z` }),
         insert: NOBODY, update: OWN, delete: NOBODY,
     },
+    {
+        // What the server corrected in the Nepali calendar. A parent says it has been seen, in their own name.
+        table: 'nepali_corrections',
+        row: (n) => ({ id: u(94, n), data: { confirmed_by: DANA, confirmed_at: NOON } }),
+        seed: (n) => `INSERT INTO nepali_corrections (id, changes) VALUES ('${u(94, n)}', '{}')`,
+        change: (i) => ({ confirmed_by: PEOPLE[i][1].familyMemberId, confirmed_at: `2026-03-09T1${i}:00:00.000Z` }),
+        insert: NOBODY, update: PARENTS, delete: NOBODY,
+    },
 ];
 
 describe.each(SPECS)('who may write $table', (spec) => {
@@ -412,7 +420,7 @@ describe('the tables a device may write', () => {
     });
 
     it('do not include money, messages, or anything the server keeps for itself', () => {
-        const never = ['envelope_balances', 'allowance_transactions', 'messages', 'message_threads', 'message_thread_members', 'message_attachments', 'message_reactions', 'message_acknowledgements', 'auth_sessions', 'sync_uploads', 'installation', 'calendar_sync_accounts', 'calendar_sync_calendars', 'calendar_item_sync_state', 'calendar_sync_runs', 'shortcut_tokens', 'push_devices', 'maintenance_runs', 'schema_migrations'];
+        const never = ['envelope_balances', 'allowance_transactions', 'messages', 'message_threads', 'message_thread_members', 'message_attachments', 'message_reactions', 'message_acknowledgements', 'auth_sessions', 'sync_uploads', 'installation', 'calendar_sync_accounts', 'calendar_sync_calendars', 'calendar_item_sync_state', 'calendar_sync_runs', 'shortcut_tokens', 'push_devices', 'maintenance_runs', 'nepali_years', 'schema_migrations'];
         expect(Object.keys(POLICY).filter((table) => never.includes(table))).toEqual([]);
     });
 });

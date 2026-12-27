@@ -464,7 +464,7 @@ export const POLICY = {
         key: ['id'],
         columns: {
             id: uuid, title: text, description: text, location: text, url: text, start_date: day, end_date: day, starts_at: instant, ends_at: instant,
-            time_zone: text, status: oneOf('tentative', 'confirmed', 'cancelled'), event_type: text, visibility: text,
+            time_zone: text, nepali_start: text, status: oneOf('tentative', 'confirmed', 'cancelled'), event_type: text, visibility: text,
             transparency: oneOf('opaque', 'transparent'), priority: integer, uid: text, sequence: integer, dtstamp: instant, last_modified: instant,
             rrule: text, rdates: { kind: 'texts' }, exdates: { kind: 'texts' }, recurring_event_id: uuid, recurrence_id: text,
             recurrence_id_range: text, organizer: json, attendees: json, alarms: json, x_props: json, travel_duration_before_minutes: integer,
@@ -489,6 +489,19 @@ export const POLICY = {
             calendar_item_id: uuid, tag_id: uuid,
         },
         ...parentsWrite,
+    },
+
+    // The server writes what was corrected. A parent says it has been seen, for all of them, and the first to say so has.
+    nepali_corrections: {
+        key: ['id'],
+        columns: { id: uuid, confirmed_by: uuid, confirmed_at: instant },
+        settle: (principal, current, sent) => ({ values: isParent(principal) && current.confirmed_at != null ? {} : sent }),
+        insert: nobody,
+        update(principal, _current, next) {
+            if (!isParent(principal)) return 'not_allowed';
+            return next.confirmed_at != null && next.confirmed_by === principal.familyMemberId ? null : 'not_yours';
+        },
+        delete: nobody,
     },
 
     history_events: {

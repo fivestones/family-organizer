@@ -102,6 +102,8 @@ streams:
       - >-
         SELECT id, family_member_id, version, effective_from, amount, unit, rrule, start_date, payout_delay_days, created_by, created_at, request_id
         FROM allowance_terms
+      # What published calendars say of a Nepali year, in place of the app's own table for it.
+      - SELECT year::text AS id, year, month_lengths FROM nepali_years
       # What the family posts for itself, the dashboards, and the files on a history entry.
       - SELECT id, title, rich_text_content, link_url, created_by, expires_at, archived_at, created_at, updated_at FROM announcements
       - SELECT id, slug, name, default_duration_ms, loop_when_empty, created_at, updated_at FROM content_categories
@@ -191,13 +193,20 @@ streams:
       # The calendar. What the import keeps about an event it brought in stays on the server.
       - SELECT id, name, created_at, updated_at FROM calendar_tags
       - >-
-        SELECT id, title, description, location, url, start_date, end_date, starts_at, ends_at, time_zone, status, event_type, visibility, transparency,
-        priority, uid, sequence, dtstamp, last_modified, rrule, rdates, exdates, recurring_event_id, recurrence_id, recurrence_id_range, organizer,
+        SELECT id, title, description, location, url, start_date, end_date, starts_at, ends_at, time_zone, nepali_start, status, event_type, visibility,
+        transparency, priority, uid, sequence, dtstamp, last_modified, rrule, rdates, exdates, recurring_event_id, recurrence_id, recurrence_id_range, organizer,
         attendees, alarms, x_props, travel_duration_before_minutes, travel_duration_after_minutes, source_type, source_read_only, source_sync_status,
         source_calendar_name, source_external_id, source_remote_url, created_at, updated_at
         FROM calendar_items
       - SELECT calendar_item_id || '.' || family_member_id AS id, calendar_item_id, family_member_id FROM calendar_item_members
       - SELECT calendar_item_id || '.' || tag_id AS id, calendar_item_id, tag_id FROM calendar_item_tags
+
+  # What correcting the Nepali calendar changed, for the parents.
+  nepali_corrections_parent:
+    auto_subscribe: true
+    query: >-
+      SELECT id, found_at, changes, confirmed_by, confirmed_at
+      FROM nepali_corrections WHERE auth.parameter('type') = 'parent'
 
   # What the server refused, for the person who made the write.
   refusals_member:

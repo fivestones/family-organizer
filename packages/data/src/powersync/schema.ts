@@ -301,7 +301,7 @@ const calendar_tags = new Table({ name: text, created_at: text, updated_at: text
 
 const calendar_items = new Table(
     {
-        title: text, description: text, location: text, url: text, start_date: text, end_date: text, starts_at: text, ends_at: text, time_zone: text,
+        title: text, description: text, location: text, url: text, start_date: text, end_date: text, starts_at: text, ends_at: text, time_zone: text, nepali_start: text,
         status: text, event_type: text, visibility: text, transparency: text, priority: integer, uid: text, sequence: integer, dtstamp: text,
         last_modified: text, rrule: text, rdates: text, exdates: text, recurring_event_id: text, recurrence_id: text, recurrence_id_range: text,
         organizer: text, attendees: text, alarms: text, x_props: text, travel_duration_before_minutes: integer, travel_duration_after_minutes: integer,
@@ -314,6 +314,11 @@ const calendar_items = new Table(
 const calendar_item_members = new Table({ calendar_item_id: text, family_member_id: text }, { indexes: { item: ['calendar_item_id'], member: ['family_member_id'] } });
 
 const calendar_item_tags = new Table({ calendar_item_id: text, tag_id: text }, { indexes: { item: ['calendar_item_id'], tag: ['tag_id'] } });
+
+/** What published calendars say of a Nepali year, where it is not what the app comes with. */
+const nepali_years = new Table({ year: integer, month_lengths: text });
+
+const nepali_corrections = new Table({ found_at: text, changes: text, confirmed_by: text, confirmed_at: text });
 
 const write_refusals = new Table({
     family_member_id: text, mutation: text, reason: text, table_name: text, row_id: text, refused_at: text, dismissed_at: text,
@@ -334,7 +339,7 @@ export const AppSchema = new Schema({
     allowance_paydays, allowance_terms,
     announcements, content_categories, content_queue_items, family_rules, family_rule_versions, content_attachments, family_dashboard_layouts, family_dashboard_widgets, dashboard_configs, history_event_attachments,
     message_threads, message_thread_members, messages, message_attachments, message_reactions, message_acknowledgements,
-    calendar_tags, calendar_items, calendar_item_members, calendar_item_tags,
+    calendar_tags, calendar_items, calendar_item_members, calendar_item_tags, nepali_years, nepali_corrections,
     write_refusals, local_transactions,
 });
 

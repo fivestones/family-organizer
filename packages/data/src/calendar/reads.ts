@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import { currentDevice } from '../powersync/current';
 import { toFamilyMember } from '../powersync/family';
 import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
 import { all, asRecord, flag, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
+import { useNepaliVersion } from './nepali-years';
 import type { CalendarItem, CalendarItemStatus, CalendarItemSyncStatus, CalendarTag } from './types';
 
 // The calendar as a device holds it, read at one moment: every event with whom it is for and its tags. A family's
@@ -61,6 +63,7 @@ export function toCalendarItem(row: ItemRow): Omit<CalendarItem, 'pertainsTo' | 
         startDate: (isAllDay ? row.start_date : row.starts_at) ?? '',
         endDate: (isAllDay ? row.end_date : row.ends_at) ?? '',
         timeZone: row.time_zone,
+        nepaliStart: row.nepali_start,
         status: STATUSES.includes(row.status as CalendarItemStatus) ? (row.status as CalendarItemStatus) : 'confirmed',
         eventType: row.event_type ?? 'default',
         visibility: row.visibility ?? 'default',
@@ -135,7 +138,13 @@ const NO_CALENDAR: Calendar = { items: [], tags: [] };
 
 /** Live. Every event on the calendar, with whom each is for and its tags, and every tag. */
 export function useCalendar(options?: ReadOptions): QueryResult<Calendar> {
-    return useLiveRead(currentDevice().db, CALENDAR_TABLES, readCalendar, toCalendar, NO_CALENDAR, [], options);
+    const read = useLiveRead(currentDevice().db, CALENDAR_TABLES, readCalendar, toCalendar, NO_CALENDAR, [], options);
+    // An event that keeps to a Nepali date is on other days once the calendar is corrected, whether or not its row changes.
+    const version = useNepaliVersion();
+    const { items, tags } = read.data;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const data = useMemo(() => ({ items: [...items], tags }), [items, tags, version]);
+    return { ...read, data };
 }
 
 const NO_TAGS: CalendarTag[] = [];

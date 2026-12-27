@@ -719,6 +719,8 @@ export interface CalendarItemsTable {
     starts_at: Instant | null;
     ends_at: Instant | null;
     time_zone: string | null;
+    /** The Nepali date it keeps to, `2084-03-01` for Asar 1. */
+    nepali_start: string | null;
     status: Generated<'tentative' | 'confirmed' | 'cancelled'>;
     event_type: Generated<string>;
     visibility: Generated<string>;
@@ -748,6 +750,23 @@ export interface CalendarItemsTable {
     source_remote_url: string | null;
     created_at: InstantWithDefault;
     updated_at: InstantWithDefault;
+}
+
+/** What published calendars say of a Nepali year, in place of the app's own table for it. */
+export interface NepaliYearsTable {
+    year: number;
+    /** From Baisakh to Chait. */
+    month_lengths: number[];
+    read_at: InstantWithDefault;
+}
+
+export interface NepaliCorrectionsTable {
+    id: Generated<string>;
+    found_at: InstantWithDefault;
+    /** `NepaliChanges`, in the data layer. */
+    changes: Json;
+    confirmed_by: string | null;
+    confirmed_at: Instant | null;
 }
 
 export interface CalendarItemMembersTable {
@@ -1019,6 +1038,8 @@ export interface Database {
     calendar_items: CalendarItemsTable;
     calendar_item_members: CalendarItemMembersTable;
     calendar_item_tags: CalendarItemTagsTable;
+    nepali_years: NepaliYearsTable;
+    nepali_corrections: NepaliCorrectionsTable;
     calendar_sync_accounts: CalendarSyncAccountsTable;
     calendar_sync_calendars: CalendarSyncCalendarsTable;
     calendar_item_sync_state: CalendarItemSyncStateTable;
@@ -1200,7 +1221,7 @@ export const DATABASE_COLUMNS = {
     calendar_tags: { id: true, name: true, created_at: true, updated_at: true },
     calendar_items: {
         id: true, title: true, description: true, location: true, url: true, start_date: true, end_date: true, starts_at: true, ends_at: true,
-        time_zone: true, status: true, event_type: true, visibility: true, transparency: true, priority: true, uid: true, sequence: true,
+        time_zone: true, nepali_start: true, status: true, event_type: true, visibility: true, transparency: true, priority: true, uid: true, sequence: true,
         dtstamp: true, last_modified: true, rrule: true, rdates: true, exdates: true, recurring_event_id: true, recurrence_id: true,
         recurrence_id_range: true, organizer: true, attendees: true, alarms: true, x_props: true, travel_duration_before_minutes: true,
         travel_duration_after_minutes: true, source_type: true, source_read_only: true, source_sync_status: true, source_calendar_name: true,
@@ -1208,6 +1229,8 @@ export const DATABASE_COLUMNS = {
     },
     calendar_item_members: { calendar_item_id: true, family_member_id: true },
     calendar_item_tags: { calendar_item_id: true, tag_id: true },
+    nepali_years: { year: true, month_lengths: true, read_at: true },
+    nepali_corrections: { id: true, found_at: true, changes: true, confirmed_by: true, confirmed_at: true },
     calendar_sync_accounts: {
         id: true, provider: true, account_label: true, username: true, password_ciphertext: true, password_key_version: true,
         apple_principal_url: true, apple_calendar_home_url: true, status: true, selected_calendar_ids: true, sync_window_past_days: true,

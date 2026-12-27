@@ -36,6 +36,8 @@ const server = spawn('node', ['server.js'], {
         NODE_ENV: 'production',
         DEVICE_ACCESS_KEY: 'sync-e2e-device-key',
         DATA_BACKEND: 'powersync',
+        // A test's dates are its own, and no test asks anything of somebody else's site.
+        NEPALI_CALENDAR_CHECK: 'off',
     },
 });
 

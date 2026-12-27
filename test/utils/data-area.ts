@@ -46,6 +46,7 @@ const KEY: Record<string, readonly string[]> = {
     message_acknowledgements: ['message_id', 'family_member_id', 'kind'],
     calendar_item_members: ['calendar_item_id', 'family_member_id'],
     calendar_item_tags: ['calendar_item_id', 'tag_id'],
+    nepali_years: ['year'],
 };
 
 const deviceValue = (value: unknown): unknown => {

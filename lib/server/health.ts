@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import type { AppDatabase } from '@/lib/server/db';
 import { backendDisagreement } from '@/lib/server/installation';
+import { nepaliCalendarConcern } from '@/lib/server/nepali-calendar';
 
 // What the health report says about the database, the sync service's hold on it, and the backups. It is written
 // to be read by a person: each thing that wants attention is a sentence.
@@ -88,7 +89,8 @@ export async function readDataHealth(db: AppDatabase, now: Date = new Date(), ti
         const { backend } = await db.selectFrom('installation').select('backend').executeTakeFirstOrThrow();
         const health = describeDataHealth(slots.rows, Object.fromEntries(runs.map((row) => [row.kind, row.last_at ?? undefined])), now, offsiteArrangement(process.env.BACKUP_OFFSITE_REMOTE), backend === 'powersync');
         const disagreement = backendDisagreement(process.env.DATA_BACKEND, backend);
-        return disagreement ? { ...health, attention: [disagreement, ...health.attention] } : health;
+        const nepali = backend === 'powersync' ? await nepaliCalendarConcern(db, now) : null;
+        return { ...health, attention: [...(disagreement ? [disagreement] : []), ...health.attention, ...(nepali ? [nepali] : [])] };
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {

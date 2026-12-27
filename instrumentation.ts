@@ -8,4 +8,6 @@ export async function register() {
     if (!process.env.DATABASE_URL) return;
     const { migrateOnStartOrStop } = await import('./lib/server/migrate-on-start');
     await migrateOnStartOrStop();
+    const { keepNepaliCalendarRight } = await import('./lib/server/nepali-calendar');
+    keepNepaliCalendarRight();
 }

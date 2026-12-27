@@ -2,6 +2,8 @@ import { RRule } from 'rrule';
 import { addDays, dayToDate, daysBetween } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf, type Written } from './clock';
+import { nepaliCalendar, readNepali } from './nepali';
+import { nepaliDates, nepaliRepeatOf, nepaliStartOn } from './nepali-repeat';
 import { isRemovedElsewhere, type CalendarItem } from './types';
 
 // When a repeating event happens.
@@ -12,10 +14,12 @@ import { isRemovedElsewhere, type CalendarItem } from './types';
 // A rule is worked out on the clock of the event's own time zone, so that a lesson at 4 PM stays at 4 PM when the
 // clocks change, and a Saturday one stays on Saturday where that is still Friday in UTC. To the rule that clock is
 // UTC: its 4 PM is 16:00Z, turned into the moment it stands for only once the rule has given its dates.
+//
+// One that keeps to a Nepali date is on that date of the Nepali month or year instead (nepali-repeat.ts).
 
 /** What an event says about when it happens. A row being edited may still leave some of it out. */
 export type Timed = Pick<CalendarItem, 'id' | 'startDate' | 'endDate' | 'isAllDay'> &
-    Partial<{ [Field in 'timeZone' | 'rrule' | 'recurringEventId' | 'recurrenceId' | 'sourceType' | 'sourceSyncStatus' | 'status']: CalendarItem[Field] }> & {
+    Partial<{ [Field in 'timeZone' | 'nepaliStart' | 'rrule' | 'recurringEventId' | 'recurrenceId' | 'sourceType' | 'sourceSyncStatus' | 'status']: CalendarItem[Field] }> & {
         rdates?: readonly string[] | null;
         exdates?: readonly string[] | null;
     };
@@ -75,6 +79,18 @@ export function readRule(item: Timed, start: Date, zone: string | null): RRule |
     }
 }
 
+/** What gives a repeating event its dates, on its own clock. */
+export interface Dates {
+    between(from: Date, to: Date, isInclusive?: boolean): Date[];
+}
+/** The dates its rule gives, or those of the Nepali date it keeps to. `null` when its rule cannot be read. */
+export function readDates(item: Timed, start: Date, zone: string | null, calendar = nepaliCalendar()): Dates | null {
+    const rule = readRule(item, start, zone);
+    const nepali = readNepali(item.nepaliStart);
+    const repeat = rule && nepali && nepaliRepeatOf(item.rrule ?? '');
+    return repeat ? nepaliDates(nepali, repeat, start, rule.options.until ?? null, calendar) : rule;
+}
+
 /**
  * The dates of one event that fall at least partly between two moments, soonest first. An event that does not repeat
  * has its one.
@@ -85,12 +101,14 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
     const zone = item.isAllDay ? null : zoneOf(item);
     const start = item.isAllDay ? dayToDate(item.startDate) : clockAt(new Date(item.startDate), zone);
     const length = item.isAllDay ? Math.max(1, daysBetween(item.startDate, item.endDate)) * DAY_MS : Math.max(0, new Date(item.endDate).getTime() - new Date(item.startDate).getTime());
-    const rule = readRule(item, start, zone);
+    const dates = readDates(item, start, zone);
+    /** Which Nepali date it is, for one that keeps to its own. */
+    const nepaliOn = (day: Day) => (item.nepaliStart && nepaliStartOn(day, nepaliCalendar())) || null;
 
     // Its own first date always counts, whether or not the rule gives it. A day either side of the window leaves room
     // for the clocks changing within it.
     const starts = new Set([start.getTime()]);
-    const given = rule?.between(new Date(clockAt(from, zone).getTime() - length - DAY_MS), new Date(clockAt(to, zone).getTime() + DAY_MS), true);
+    const given = dates?.between(new Date(clockAt(from, zone).getTime() - length - DAY_MS), new Date(clockAt(to, zone).getTime() + DAY_MS), true);
     for (const date of given ?? []) starts.add(date.getTime());
     // An added date with no time is at the event's own.
     for (const { clock, isDay } of writtenIn(item.rdates, zone)) starts.add(isDay || item.isAllDay ? dayToDate(dayOf(clock)).getTime() + (start.getTime() % DAY_MS) : clock.getTime());
@@ -102,9 +120,10 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
         .filter((time) => !without.has(dayOf(new Date(time))))
         .map((time) => {
             const clock = new Date(time);
-            if (item.isAllDay) return { ...item, startDate: dayOf(clock), endDate: addDays(dayOf(clock), length / DAY_MS), occurrenceKey: `${item.id}:${dayOf(clock)}` };
+            const nepali = item.nepaliStart ? { nepaliStart: nepaliOn(dayOf(clock)) } : null;
+            if (item.isAllDay) return { ...item, ...nepali, startDate: dayOf(clock), endDate: addDays(dayOf(clock), length / DAY_MS), occurrenceKey: `${item.id}:${dayOf(clock)}` };
             const startsAt = time === start.getTime() ? new Date(item.startDate) : momentAt(clock, zone);
-            return { ...item, startDate: startsAt.toISOString(), endDate: new Date(startsAt.getTime() + length).toISOString(), occurrenceKey: `${item.id}:${startsAt.toISOString()}` };
+            return { ...item, ...nepali, startDate: startsAt.toISOString(), endDate: new Date(startsAt.getTime() + length).toISOString(), occurrenceKey: `${item.id}:${startsAt.toISOString()}` };
         })
         .filter((occurrence) => isWithin(occurrence, from, to));
 }

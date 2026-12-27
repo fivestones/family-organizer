@@ -37,6 +37,8 @@ export interface TypedDates {
     endDate: Day;
     startTime: string;
     endTime: string;
+    /** The first day was written as a Nepali date. */
+    isNepali?: true;
 }
 
 export interface TypedEvent {
@@ -125,6 +127,9 @@ function searchFor(pattern: string): RegExp {
     return search;
 }
 
+/** Devanagari digits are read as the others are. */
+const plainDigits = (text: string) => text.replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
+
 class Words {
     /** The words, with what has been read blanked out. */
     left: string;
@@ -134,8 +139,7 @@ class Words {
         readonly written: string,
         leaveOut: readonly string[]
     ) {
-        // Devanagari digits are read as the others are.
-        this.left = written.replace(/[०-९]/g, (digit) => String('०१२३४५६७८९'.indexOf(digit)));
+        this.left = plainDigits(written);
         for (const words of leaveOut) {
             const at = words ? written.toLowerCase().indexOf(words.toLowerCase()) : -1;
             if (at >= 0) this.blank(at, words.length, KEPT);
@@ -211,6 +215,14 @@ const monthFrom = (word: string): { month: number; isNepali: boolean } | null =>
     const nepali = among(NEPALI_MONTHS);
     return nepali >= 0 ? { month: nepali, isNepali: true } : null;
 };
+
+/** Whether a date is written in Bikram Samvat, by its month or by its year. */
+function isNepaliDate(text: string, today: Day): boolean {
+    const year = /(\d{4})[-/]\d{1,2}[-/]\d{1,2}(?:\s*(bs|ad))?/i.exec(text);
+    if (year) return year[2] ? year[2].toLowerCase() === 'bs' : Number(year[1]) > Number(today.slice(0, 4)) + 45;
+    const month = text.match(/[A-Za-z\u0900-\u097F]+/g)?.map(monthFrom).find((found) => found !== null);
+    return month?.isNepali ?? false;
+}
 
 /** The day that words matched by `DATE` name. `from` is the first it can be when they give no year. */
 function dayFrom(words: string, today: Day, from: Day = today): Day | null {
@@ -610,6 +622,7 @@ export function readTyped(written: string, context: TypedContext): TypedEvent {
         endDate: times === null ? last : addDays(last, Math.floor(end / 1440)),
         startTime: clockOf(start),
         endTime: clockOf(end % 1440),
+        ...(words.parts.some(({ kind, text }) => kind === 'date' && isNepaliDate(plainDigits(text), today)) && { isNepali: true as const }),
     };
     return { ...said, dates, rrule: repeat && ruleOf({ ...repeat, ...stopOf(stop, startDate, today) }, startDate) };
 }
