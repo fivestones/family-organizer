@@ -20,6 +20,7 @@ import {
   useChoreBoard,
   useChoreSeries,
   useRefusals,
+  useWorkAheadSeries,
   xpForDay,
 } from '../lib/data';
 import { useAppTheme } from '../theme/ThemeProvider';
@@ -33,6 +34,7 @@ import { createSheetStyles, DayPicker, MemberPicker } from './Pickers';
 import { useSession } from './session';
 import { SkippedChores } from './SkippedChores';
 import { SyncState } from './SyncState';
+import { PullForward } from './tasks/PullForward';
 import { useFamilyDay, useNow, useShownDay } from './time';
 import { membersToView, useViewedMember } from './viewed';
 
@@ -64,6 +66,7 @@ export function Chores() {
 
   const board = useChoreBoard(day);
   const { data: choreSeries } = useChoreSeries();
+  const { data: workAhead } = useWorkAheadSeries();
   const error = board.error || familyDayState.error;
   // Until the day just chosen has been read, the board is still the last one's.
   const isLoading = !error && (board.isLoading || board.data.day !== day || familyDayState.isLoading);
@@ -538,6 +541,12 @@ export function Chores() {
                                   <Ionicons name="chevron-forward" size={12} color={colors.accentTasks} />
                                 </Pressable>
                               ) : null}
+
+                              {day === today
+                                ? workAhead
+                                    .filter(({ series }) => series.choreId === chore.id && (!series.familyMemberId || series.familyMemberId === viewedMemberId))
+                                    .map(({ series, tasks }) => <PullForward key={series.id} series={series} chore={chore} tasks={tasks} today={today} />)
+                                : null}
 
                               <View style={styles.toggleRow}>
                                 <View style={{ flex: 1 }}>

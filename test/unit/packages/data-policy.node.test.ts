@@ -323,10 +323,21 @@ describe('task series', () => {
 
     it('are made, changed and removed by parents, with their grade scales and what each task asks for', () => {
         expect(forEveryone({ op: 'PUT', table: 'task_series', id: id(130), data: { name: 'Maths', family_member_id: ELI } })).toEqual(parentsOnly('insert'));
-        expect(forEveryone({ op: 'PATCH', table: 'task_series', id: id(130), data: { pull_forward_count: 1 } }, { id: id(130), pull_forward_count: 0 })).toEqual(parentsOnly('update'));
+        expect(forEveryone({ op: 'PATCH', table: 'task_series', id: id(130), data: { name: 'Math' } }, { id: id(130), name: 'Maths', family_member_id: ELI, work_ahead_allowed: true })).toEqual(parentsOnly('update'));
         expect(forEveryone({ op: 'DELETE', table: 'task_series', id: id(130) }, { id: id(130) })).toEqual(parentsOnly('delete'));
         expect(forEveryone({ op: 'PUT', table: 'grade_types', id: id(120), data: { name: 'Percent', kind: 'number', low_value: 0, high_value: 100 } })).toEqual(parentsOnly('insert'));
         expect(forEveryone({ op: 'PUT', table: 'task_response_fields', id: id(150), data: { task_id: id(131), type: 'photo', label: 'A photo' } })).toEqual(parentsOnly('insert'));
+    });
+
+    it('are gone on with early by the child whose they are, where a parent has allowed it', () => {
+        const pull = { op: 'PATCH', table: 'task_series', id: id(130), data: { pull_forward_count: 1, pulled_forward_on: '2026-03-09', updated_at: '2026-03-09T18:00:00.000Z' } } as const;
+        const series = { id: id(130), name: 'Maths', family_member_id: ELI, work_ahead_allowed: true, pull_forward_count: 0, pulled_forward_on: null };
+        expect(forEveryone(pull, series)).toEqual({ parent: 'update', eli: 'update', fay: 'not_yours', sharedKid: 'update' });
+        // Nobody's by name, it is whoever's its chore is.
+        expect(forEveryone(pull, { ...series, family_member_id: null })).toEqual(allow('update'));
+        expect(forEveryone(pull, { ...series, work_ahead_allowed: false })).toEqual(parentsOnly('update'));
+        expect(forEveryone({ ...pull, data: { ...pull.data, work_ahead_allowed: 1 } }, { ...series, work_ahead_allowed: false })).toEqual(parentsOnly('update'));
+        expect(forEveryone({ ...pull, data: { ...pull.data, planned_end_date: '2026-04-01' } }, series)).toEqual(parentsOnly('update'));
     });
 
     it('have their tasks worked through by anyone, and laid out by parents', () => {

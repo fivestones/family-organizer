@@ -1,11 +1,9 @@
 import {
-  areTodayTasksFinished,
   assigneesOn,
   childProgressPercent,
   choreStart,
   countCompletedTaskDayBlocks,
   countTaskDayBlocks,
-  dayName,
   dayToDate,
   hasFeedbackContent,
   isActionableTask,
@@ -27,13 +25,12 @@ const isFinished = ({ tasks }) => {
 
 /**
  * A series on a day, against its chore's calendar: the tasks it shows, how far along it is, how far ahead or behind, and
- * its next sitting, where that may be brought forward. A series with no chore has no days, and shows no tasks.
+ * its next sitting, where that may be done early. A series with no chore has no days, and shows no tasks.
  */
 export function seriesOnDay({ series, tasks }, chore, day, today) {
   const doable = tasks.filter((task) => isActionableTask(task, tasks));
   const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), seriesQueue(series, today)) : [];
   const standing = chore ? seriesStanding(series, chore, tasks, today) : null;
-  const pullable = series.workAheadAllowed ? standing?.next ?? null : null;
   return {
     series,
     tasks,
@@ -46,16 +43,8 @@ export function seriesOnDay({ series, tasks }, chore, day, today) {
     plannedEnd: standing ? standing.plannedEnd : series.plannedEndDate,
     projectedEnd: standing?.projectedEnd ?? null,
     drift: standing?.drift ?? { status: 'on_target', days: 0, label: 'On target' },
-    pullable,
-    // Today's own tasks come first: only when they are out of the way is there anything to bring forward.
-    canPullNow: day === today && Boolean(pullable) && areTodayTasksFinished(scheduled),
+    next: series.workAheadAllowed ? standing?.next ?? null : null,
   };
-}
-
-/** What a parent is told while the next sitting may be brought forward, but not until today's tasks are done. */
-export function pullLater({ pullable, canPullNow, scheduled }, day, today) {
-  if (!pullable || canPullNow || day !== today || scheduled.length === 0) return null;
-  return `Once today’s tasks are done, you can pull the ones for ${dayName(pullable.day, 'short', { today })} forward.`;
 }
 
 export const driftTone = (drift) => (drift.status === 'behind' ? 'warning' : drift.status === 'ahead' ? 'accent' : 'success');

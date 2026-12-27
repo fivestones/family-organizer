@@ -11,6 +11,16 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, a child does the next day's tasks early.** From David's answer to who may pull a sitting forward: where the series allows it, the child does it themselves, wherever they were looking when they finished the day's tasks.
+
+  **Who may.** A kid could not, on the phone, the web or the server. Now a kid may bring forward and put back the next sitting of [their own series](../packages/data/src/policy/tables.ts), where a parent has turned on "Allow work-ahead", and may change nothing else about it. A parent may for anyone. With nobody logged in, whoever does it says who they are, as for checking off, and the history has their name.
+
+  **Where, and how it is said.** One piece, on [the web](../components/sync/task-series/PullForward.tsx) and [the phone](../mobile/src/powersync/tasks/PullForward.js), with [the timing and the words](../packages/data/src/tasks/pull-forward.ts) shared. It is on the chore itself, in the web's lists of chores and of tasks and on the phone's Chores tab; on My Task Series and the phone's Tasks tab; and on the phone's pages for a series and for a task, where the last task is marked done. It shows only once it can be used: "That's everything for today", with the button "Do tomorrow's tasks today" or "Do Thursday's tasks today". Then it says that those tasks are part of today now, with "Put them back" until someone begins them. That replaces an undo that was gone after ten seconds, or when the page was left. A parent is still told beforehand, on a series and not on a chore, when it will be possible.
+
+  **Checked.** The timing, the words and the rules in unit tests, each person's right to do it against a real Postgres, and both apps' screens in component tests. A child does it from the chore and puts it back in Chromium, Firefox and WebKit, against the real sync service.
+
+  **Known.** On a day its chore is not due, a series has no chore to show on the web, so there is nowhere there to do its tasks early. The phone's Tasks tab lists them on any day.
+
 - **2026-12-27 — Phase 7, the 32nd of a Nepali month, and the committee's own calendar.** From David's rules for what a corrected calendar does to an event at the end of a month, and the sources he named. How it now works is in [Nepali dates that stay right](#nepali-dates-that-stay-right).
 
   **An event on the 32nd is on the 1st of the next month in a month with 31 days.** It was on the 31st. It still means the 32nd, and is back on it in a year that has one. Changing it on such a 1st changes the date it means, not the one it landed on.
@@ -859,6 +869,8 @@ It starts from `instant.perms.ts`; [Appendix B](#appendix-b--the-write-rules-tod
 - **The PIN hash** is set through a server route, never by a device.
 - **Money** is written only by the server ([below](#money-is-written-only-by-the-server)).
 - **A completion that stands belongs to whoever completed it.** A write that would hand it to someone else is refused, for a parent as for a kid. This is what makes first claim win: the second device's `PUT` finds the first's row, is judged as an update of it, and is refused. No screen changes a completion's owner today, so nobody loses anything.
+
+One thing is less strict, from David's decision of December 27, 2026: a kid may bring their own series' next sitting forward, and put it back, where a parent has allowed working ahead on it.
 
 Two things are looser, also on purpose. **A kid checks off and unchecks anyone's chore, and is named on it.** An older child marks off a younger one's chore once it is done, because the younger ones have no device to do it on. The completion stays the younger child's, and `marked_by` names the one who made the change, so the paper trail is on the row as well as in the history. Under the Instant rules a kid could make a completion for a brother or sister but never change it afterwards, so a mistake could not be undone. David decided this on 18 October 2026: "a normal and very important part of the app", which is "not meant to be a locked down environment".
 

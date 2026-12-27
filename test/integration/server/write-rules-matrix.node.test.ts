@@ -116,7 +116,13 @@ const SPECS: Spec[] = [
         insert: CHECKING_OFF, update: CHECKING_OFF, delete: PARENTS,
     },
     { table: 'grade_types', row: (n) => ({ id: u(11, n), data: { name: `Scale ${n}`, kind: 'number', low_value: 0, high_value: 10 } }), change: (i) => ({ name: `Renamed ${i}` }), insert: PARENTS, update: PARENTS, delete: PARENTS },
-    { table: 'task_series', row: (n) => ({ id: u(12, n), data: { name: `Series ${n}` } }), change: (i) => ({ pull_forward_count: i + 1 }), insert: PARENTS, update: PARENTS, delete: PARENTS },
+    {
+        // A kid goes on to their own next tasks early, where a parent has allowed it, and changes nothing else.
+        table: 'task_series',
+        row: (n) => ({ id: u(12, n), data: { name: `Series ${n}`, family_member_id: ELI, work_ahead_allowed: 1 } }),
+        change: (i) => ({ pull_forward_count: i + 1 }),
+        insert: PARENTS, update: CHECKING_OFF, delete: PARENTS,
+    },
     {
         // Anyone works through a series' tasks. Only a parent says what is in it.
         table: 'tasks',
@@ -357,7 +363,7 @@ describe('a row someone may change, but not every part of it', () => {
         await database.sql.exec(`
             INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES ('${COMPLETION}', '${DISHES}', '${ELI}', '${DAY}', '${NOON}');
             INSERT INTO countdown_runs (id, family_member_id, day, status, started_at) VALUES ('${RUN}', '${ELI}', '${DAY}', 'running', '${NOON}');
-            INSERT INTO task_series (id, name) VALUES ('${SERIES}', 'Maths'), ('${OTHER_SERIES}', 'Reading');
+            INSERT INTO task_series (id, name, family_member_id) VALUES ('${SERIES}', 'Maths', '${ELI}'), ('${OTHER_SERIES}', 'Reading', '${ELI}');
             INSERT INTO tasks (id, task_series_id, title, sort_order) VALUES ('${TASK}', '${SERIES}', 'Exercises', 0);
         `);
     });
@@ -371,6 +377,8 @@ describe('a row someone may change, but not every part of it', () => {
         ['whose their own countdown run is', { op: 'PATCH', table: 'countdown_runs', id: RUN, data: { family_member_id: FAY } }, 'column_not_allowed'],
         ['which day their own countdown run is for', { op: 'PATCH', table: 'countdown_runs', id: RUN, data: { day: '2026-03-10' } }, 'column_not_allowed'],
         ['which series a task is in', { op: 'PATCH', table: 'tasks', id: TASK, data: { task_series_id: OTHER_SERIES } }, 'column_not_allowed'],
+        ['whether their own series may be worked ahead on', { op: 'PATCH', table: 'task_series', id: SERIES, data: { work_ahead_allowed: 1 } }, 'not_allowed'],
+        ['what comes next in a series that may not', { op: 'PATCH', table: 'task_series', id: SERIES, data: { pull_forward_count: 1, pulled_forward_on: DAY } }, 'not_allowed'],
     ] as Array<[string, DeviceOperation, string]>)('a kid does not change %s', async (_what, operation, expected) => {
         expect(await reason(eli, operation)).toBe(expected);
     });
@@ -409,8 +417,9 @@ describe('a row someone may change, but not every part of it', () => {
         expect((await database.sql.query(`SELECT completed_by, date_due::text AS day, allowance_awarded FROM chore_completions WHERE id = $1`, [COMPLETION])).rows).toEqual([{ completed_by: ELI, day: DAY, allowance_awarded: false }]);
         expect((await database.sql.query(`SELECT family_member_id, day::text AS day FROM countdown_runs WHERE id = $1`, [RUN])).rows).toEqual([{ family_member_id: ELI, day: DAY }]);
         expect((await database.sql.query(`SELECT task_series_id FROM tasks WHERE id = $1`, [TASK])).rows).toEqual([{ task_series_id: SERIES }]);
+        expect((await database.sql.query(`SELECT work_ahead_allowed, pull_forward_count FROM task_series WHERE id = $1`, [SERIES])).rows).toEqual([{ work_ahead_allowed: false, pull_forward_count: 0 }]);
         // Each refusal was recorded for the person who was refused.
-        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(19);
+        expect((await database.sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM write_refusals`)).rows[0].n).toBe(21);
     });
 });
 

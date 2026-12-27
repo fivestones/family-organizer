@@ -1911,7 +1911,10 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
                                 triggerSave();
                             }}
                         />
-                        <label className="text-sm font-medium">Allow work-ahead (pull forward)</label>
+                        <div>
+                            <label className="text-sm font-medium">Allow work-ahead (pull forward)</label>
+                            <p className="text-xs text-muted-foreground">Once a day’s tasks are done, the child can go on to the next day’s.</p>
+                        </div>
                     </div>
                 </div>
             </div>

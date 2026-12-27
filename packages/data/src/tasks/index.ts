@@ -13,7 +13,8 @@ export type {
     TaskWorkflowState,
 } from './types';
 export { TASK_ACTIVE_STATES, TASK_BUCKET_STATES, TASK_WORKFLOW_STATES } from './types';
-export { readChoreSeries, readTaskSeries, toChoreSeries, toSeriesWithTasks, useChoreSeries, useTaskSeriesWithTasks, TASK_TABLES, type RawTaskSeries } from './reads';
+export { mayPullForward, pullForwardOf, type PullForward } from './pull-forward';
+export { readChoreSeries, readTaskSeries, readWorkAheadSeries, toChoreSeries, toSeriesWithTasks, useChoreSeries, useTaskSeriesWithTasks, useWorkAheadSeries, TASK_TABLES, type RawTaskSeries } from './reads';
 export { isPulledForward, isSeriesActiveForDate, seriesQueue, tasksForDate, type SeriesQueue } from './scheduler';
 export {
     bucketedTasks,

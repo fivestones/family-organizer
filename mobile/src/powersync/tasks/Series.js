@@ -9,9 +9,7 @@ import {
   isDay,
   latestUpdate,
   momentName,
-  pullSeriesForward,
   taskStatusLabel,
-  undoSeriesPullForward,
   updateTime,
   useChores,
   useTaskSeriesWithTasks,
@@ -26,7 +24,8 @@ import { useFamilyDay } from '../time';
 import { openDiscussion, openLink, openTask, openTaskHistory } from './open';
 import { Button, Chip, EmptyBox, Pill, single, STATE_TONES, TaskPageMessage, useIsNarrow, useTaskStyles } from './pieces';
 import { useTaskSteps } from './steps';
-import { driftTone, hasResponse, pullLater, responseSummary, seriesOnDay, taskLine, taskLinks, tasksWithHeadings } from './tasks-data';
+import { PullForward } from './PullForward';
+import { driftTone, hasResponse, responseSummary, seriesOnDay, taskLine, taskLinks, tasksWithHeadings } from './tasks-data';
 
 // One series on one day: what is to be done, what is stuck, waiting for a parent, passed over or done, and moving any of
 // it on. The old page, with its reads and writes on PowerSync.
@@ -40,15 +39,13 @@ export function Series() {
   const styles = useTaskStyles();
   const isNarrow = useIsNarrow();
   const isWide = useWindowDimensions().width >= 980;
-  const { family, frozen, member: currentUser } = useSession();
+  const { family, member: currentUser } = useSession();
   const { openHousehold } = useCheckingOff();
   const clock = useFamilyDay();
   const { today } = clock;
   const asked = single(params.date);
   const day = isDay(asked) ? asked : today;
   const [previewing, setPreviewing] = useState(null);
-  const [pulledSeriesId, setPulledSeriesId] = useState(null);
-  const [isPulling, setIsPulling] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
 
   const allSeries = useTaskSeriesWithTasks();
@@ -65,7 +62,6 @@ export function Series() {
   if (!item) return <TaskPageMessage title="Task Series">The series could not be found. Open it from the Tasks tab and try again.</TaskPageMessage>;
 
   const { series, tasks, drift } = item;
-  const later = pullLater(item, day, today);
   const isParent = currentUser?.role === 'parent';
   const ownerId = series.familyMemberId || single(params.memberId);
   const ownerName = ownerId ? memberName(family, ownerId) : 'Unassigned';
@@ -91,25 +87,6 @@ export function Series() {
       { text: 'Open Task', onPress: () => open(task) },
     ]);
   }
-
-  async function pull(work) {
-    setIsPulling(true);
-    try {
-      await work();
-    } catch (problem) {
-      Alert.alert('Unable to change the schedule', problem?.message || 'Please try again.');
-    } finally {
-      setIsPulling(false);
-    }
-  }
-  const pullForward = () => pull(async () => {
-    await pullSeriesForward(series.id, item.pullable, chore?.id || null);
-    setPulledSeriesId(series.id);
-  });
-  const undoPull = () => pull(async () => {
-    await undoSeriesPullForward(series.id);
-    setPulledSeriesId(null);
-  });
 
   function headingRow({ task, percent }) {
     return (
@@ -181,7 +158,7 @@ export function Series() {
         <Text style={styles.body}>{[ownerName, chore?.title, shortDay(day)].filter(Boolean).join(' • ')}</Text>
         <View style={styles.line}>
           <Pill label={drift.label} tone={driftTone(drift)} />
-          {item.pullable ? <Text style={styles.body}>Next {shortDay(item.pullable.day)}</Text> : null}
+          {item.next ? <Text style={styles.body}>Next {shortDay(item.next.day)}</Text> : null}
         </View>
         <View style={styles.track}>
           <View style={[styles.fill, { width: `${Math.max(8, (item.completedBlocks / Math.max(item.totalBlocks, 1)) * 100)}%` }]} />
@@ -199,11 +176,7 @@ export function Series() {
           <Button label="History" onPress={() => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' })} />
           {isParent ? <Button label="Edit" onPress={() => router.push(`/sync/more/task-series/${series.id}`)} /> : null}
           {isParent ? <Button label="Review Queue" onPress={() => router.push({ pathname: '/sync/more/task-series/review', params: { seriesId: series.id } })} /> : null}
-          {/* Which sitting comes next is a parent's to say. */}
-          {isParent && item.canPullNow ? <Button label="Pull Forward" kind="primary" disabled={isPulling || frozen} onPress={() => void pullForward()} /> : null}
-          {pulledSeriesId ? <Button label="Undo Pull" disabled={isPulling || frozen} onPress={() => void undoPull()} /> : null}
         </View>
-        {isParent && later ? <Text style={styles.body}>{later}</Text> : null}
       </View>
       <View style={styles.card}>
         <Text style={styles.eyebrow}>Latest activity</Text>
@@ -245,6 +218,7 @@ export function Series() {
             <View style={styles.list}>{rows.map((row) => (row.isHeading ? headingRow(row) : taskRow(row.task)))}</View>
           </>
         ) : <Text style={styles.body}>No active tasks are scheduled {day === today ? 'right now' : 'for this day'}.</Text>}
+        {day === today ? <PullForward series={series} chore={chore} tasks={tasks} today={today} tellsLater /> : null}
       </View>
       {BUCKETS.map((bucket) => {
         const inBucket = bucketedTasks(tasks, bucket);

@@ -193,6 +193,19 @@ export function useTaskSeriesWithTasks(options?: ReadOptions): QueryResult<Serie
     return useLiveRead(currentDevice().db, TASK_TABLES, readTaskSeries, toSeriesWithTasks, NONE, [], options);
 }
 
+/** The series whose next tasks may be done early, with their tasks. */
+export async function readWorkAheadSeries(reader: Reader): Promise<RawTaskSeries> {
+    const series = await all<SeriesRow>(reader, sqlFor.selectFrom('task_series').selectAll().where('work_ahead_allowed', '=', 1).where('chore_id', 'is not', null).orderBy('created_at').orderBy('id'));
+    const ids = series.map((row) => row.id);
+    const tasks = ids.length > 0 ? await all<TaskRow>(reader, sqlFor.selectFrom('tasks').selectAll().where('task_series_id', 'in', ids).orderBy('task_series_id').orderBy('sort_order').orderBy('id')) : [];
+    return { series, tasks, files: [], fields: [], updates: [], updateFiles: [], values: [] };
+}
+
+/** Live. The series whose next tasks may be done early, for a screen that only offers that: their tasks come without files, updates or what they ask for. */
+export function useWorkAheadSeries(options?: ReadOptions): QueryResult<SeriesWithTasks[]> {
+    return useLiveRead(currentDevice().db, ['task_series', 'tasks'], readWorkAheadSeries, toSeriesWithTasks, NONE, [], options);
+}
+
 type ChoreSeriesRow = Pick<SeriesRow, 'id' | 'chore_id'>;
 
 export const readChoreSeries = (reader: Reader): Promise<ChoreSeriesRow[]> =>

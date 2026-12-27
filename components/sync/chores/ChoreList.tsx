@@ -7,6 +7,7 @@ import { ChevronRight, Loader2, Trash2 } from 'lucide-react';
 import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
 import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
+import { PullForward } from '@/components/sync/task-series/PullForward';
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';
 import { useToast } from '@/components/ui/use-toast';
 import { uploadFilesToS3 } from '@/lib/file-uploads';
@@ -1118,6 +1119,7 @@ function ChoreList({
                                             )}
                                         </div>
                                     </div>
+                                    {selectedDateIsToday && <PullForward series={series} tasks={allTasks} chore={chore} today={today} className="mt-2" />}
                                 </div>
                             );
                         }
@@ -1172,6 +1174,7 @@ function ChoreList({
                                         {isExpanded ? 'hide tasks' : 'view more'}
                                     </button>
                                 )}
+                                {selectedDateIsToday && <PullForward series={series} tasks={allTasks} chore={chore} today={today} className="mt-2" />}
                             </div>
                         );
                     })}

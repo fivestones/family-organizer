@@ -18,7 +18,7 @@ export interface AskAbout {
     /** What was tapped: "Feed the dog". */
     title: string;
     /** What it is: a chore unless said otherwise. */
-    kind?: 'chore' | 'task' | 'countdown';
+    kind?: 'chore' | 'task' | 'series' | 'countdown';
     /** Whose it is, who is outlined among the names. */
     ownerId?: string | null;
 }
@@ -126,7 +126,7 @@ export function CheckingOffProvider({ children }: { children: ReactNode }) {
 
     const value = useMemo(() => ({ members, names, askWho, askToLogIn }), [members, names, askWho, askToLogIn]);
     const ownerName = asking?.ownerId ? names.get(asking.ownerId) : null;
-    const question = asking?.kind === 'countdown' ? 'Who’s starting this?' : 'Who’s checking this off?';
+    const question = asking?.kind === 'countdown' ? 'Who’s starting this?' : asking?.kind === 'series' ? 'Who’s getting ahead?' : 'Who’s checking this off?';
 
     return (
         <CheckingOffContext.Provider value={value}>
@@ -152,7 +152,7 @@ export function CheckingOffProvider({ children }: { children: ReactNode }) {
                     <p className="font-medium">{question}</p>
                     {asking ? (
                         <p className="mb-2 text-sm text-muted-foreground">
-                            {ownerName ? `${asking.title} is ${ownerName}’s ${asking.kind === 'task' ? 'task' : asking.kind === 'countdown' ? 'countdown' : 'chore'}.` : asking.title}
+                            {ownerName ? `${asking.title} is ${ownerName}’s ${asking.kind ?? 'chore'}.` : asking.title}
                         </p>
                     ) : null}
                     <Names label={question} members={members} names={names} picked={null} ownerId={asking?.ownerId} onPick={settle} />

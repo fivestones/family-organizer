@@ -53,8 +53,11 @@ const OWN_PREFERENCES = [
     'default_envelope_id',
 ] as const;
 
-/** What the history calls checking off a chore or moving its task on, and taking that back. */
-const CHECKING_OFF = ['chore_marked_done', 'chore_marked_undone', 'task_progress_updated', 'task_restored'];
+/** What bringing a series' next tasks forward changes, and putting them back. */
+const PULLING_FORWARD = ['pull_forward_count', 'pulled_forward_on', 'updated_at'] as const;
+
+/** What the history calls checking off a chore or moving its task on, taking that back, and going on to the next tasks. */
+const CHECKING_OFF = ['chore_marked_done', 'chore_marked_undone', 'task_progress_updated', 'task_restored', 'task_series_pull_forward'];
 
 export const POLICY = {
     settings: {
@@ -263,7 +266,15 @@ export const POLICY = {
             target_end_date: day, planned_end_date: day, baseline_day_break_count: integer, work_ahead_allowed: boolean, pull_forward_count: integer,
             pulled_forward_on: day, break_type: text, break_start_date: day, break_delay_value: number, break_delay_unit: text, created_at: instant, updated_at: instant,
         },
-        ...parentsWrite,
+        insert: parentsOnly,
+        // A kid goes on to their own next tasks early, where a parent has allowed that. All else about a series is a parent's.
+        update(principal, current, _next, changed) {
+            if (isParent(principal)) return null;
+            if (!only(changed, PULLING_FORWARD) || current.work_ahead_allowed !== true) return 'not_allowed';
+            const self = kidSelf(principal);
+            return self === null || current.family_member_id == null || current.family_member_id === self ? null : 'not_yours';
+        },
+        delete: parentsOnly,
     },
 
     tasks: {

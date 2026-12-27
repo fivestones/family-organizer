@@ -99,6 +99,27 @@ describe('the Chores tab on the phone', () => {
         expect(router.navigate).toHaveBeenCalledWith({ pathname: '/sync/tasks', params: { scrollToSeriesId: SERIES, memberId: ELI } });
     });
 
+    it('says nothing on a chore of doing its next tasks early until that can be done, and then does it there', async () => {
+        const task = (n: number, more = {}) => ({ id: uuid(70 + n), task_series_id: SERIES, title: `Page ${n}`, sort_order: n, is_day_break: 0, workflow_state: 'not_started', last_active_state: 'not_started', created_at: '2027-03-01T00:00:00.000Z', ...more });
+        const series = (more = {}) => ({ id: SERIES, name: 'Reading', chore_id: DISHES, family_member_id: ELI, work_ahead_allowed: 1, pull_forward_count: 0, created_at: '2027-03-01T00:00:00.000Z', ...more });
+        await open(eli);
+        const onDishes = () => within(screen.getByTestId(`chore-card-${DISHES}`)).queryByTestId(`pull-forward-${SERIES}`);
+        await device.receive('tasks', [task(1), task(2, { is_day_break: 1 }), task(3)]);
+        await device.receive('task_series', [series()]);
+        expect(onDishes()).toBeNull();
+        await device.receive('tasks', [task(1, { workflow_state: 'done', completed_on: TODAY })]);
+        await waitFor(() => expect(onDishes()).toBeInTheDocument());
+        await goTo(TOMORROW);
+        expect(onDishes()).toBeNull();
+        await goTo(TODAY);
+        await press(within(onDishes()!).getByRole('button', { name: 'Do tomorrow’s tasks today' }));
+        expect(await screen.findByText('Tomorrow’s tasks are part of today now.')).toBeInTheDocument();
+        expect(await device.rows(`SELECT pull_forward_count FROM task_series`)).toEqual([{ pull_forward_count: 1 }]);
+        // Where a parent has not allowed it, there is never a word of it.
+        await device.receive('task_series', [series({ work_ahead_allowed: 0 })]);
+        await waitFor(() => expect(onDishes()).toBeNull());
+    });
+
     it('marks a chore done, and not done again', async () => {
         await open(eli);
         await press(mark(DISHES, ELI));

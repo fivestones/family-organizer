@@ -202,11 +202,11 @@ describe('the Tasks tab on the phone', () => {
         expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/task', params: { taskId: PAGE_TWO, seriesId: READING, date: TODAY, review: '' } });
     });
 
-    it('tells a parent, before the day’s tasks are done, that the next ones can be pulled forward after them', async () => {
-        const later = /^Once today’s tasks are done, you can pull the ones for .+ forward\.$/;
+    it('tells a parent, before the day’s tasks are done, that the next ones can be done after them', async () => {
+        const later = 'Once today’s tasks are done, tomorrow’s tasks can be done today too.';
         await open(Tasks, dana, { memberId: ELI });
         expect(await screen.findByText(later)).toBeInTheDocument();
-        expect(screen.queryByTestId(`tasks-tab-pull-${READING}`)).toBeNull();
+        expect(screen.queryByTestId(`pull-forward-${READING}`)).toBeNull();
 
         cleanup();
         await device.close();
@@ -215,34 +215,63 @@ describe('the Tasks tab on the phone', () => {
         expect(screen.queryByText(later)).toBeNull();
     });
 
-    it('lets a parent, and nobody else, pull the next tasks forward once the day’s are done, and undo it', async () => {
+    /** The day's sitting done, and two more to come. */
+    const finishToday = async () => {
         const row = (id: string, title: string, sort_order: number, more = {}) => ({ id, task_series_id: READING, title, sort_order, is_day_break: 0, workflow_state: 'not_started', last_active_state: 'not_started', created_at, ...more });
-        const finishToday = async () => {
-            const done = { workflow_state: 'done', completed_on: TODAY };
-            for (const task of [
-                row(CHAPTER, 'Chapter one', 0, done),
-                row(PAGE_ONE, 'Page one', 1, { ...done, parent_task_id: CHAPTER }),
-                row(PAGE_TWO, 'Page two', 2, { ...done, parent_task_id: CHAPTER }),
-                row(uuid(44), '', 6, { is_day_break: 1 }),
-                row(uuid(45), 'Page four', 7),
-            ]) await device.receive('tasks', [task]);
-        };
-        await open(Tasks, dana, { memberId: ELI }, finishToday);
-        await press(await screen.findByTestId(`tasks-tab-pull-${READING}`));
-        expect(await screen.findByText(/^Reading: the tasks for .+ were pulled forward\.$/)).toBeInTheDocument();
-        expect(await device.rows(`SELECT pull_forward_count, pulled_forward_on FROM task_series WHERE id = '${READING}'`)).toEqual([{ pull_forward_count: 1, pulled_forward_on: TODAY }]);
-        // Tomorrow's sitting is today's now, and with it to do there is nothing more to pull.
+        const done = { workflow_state: 'done', completed_on: TODAY };
+        for (const task of [
+            row(CHAPTER, 'Chapter one', 0, done),
+            row(PAGE_ONE, 'Page one', 1, { ...done, parent_task_id: CHAPTER }),
+            row(PAGE_TWO, 'Page two', 2, { ...done, parent_task_id: CHAPTER }),
+            row(uuid(44), '', 6, { is_day_break: 1 }),
+            row(uuid(45), 'Page four', 7),
+        ]) await device.receive('tasks', [task]);
+    };
+    const pulled = () => device.rows(`SELECT pull_forward_count, pulled_forward_on FROM task_series WHERE id = '${READING}'`);
+
+    it.each([['a parent', dana], ['the child themselves', eli]])('lets %s do the next tasks today once the day’s are done, and put them back', async (_who, person) => {
+        await open(Tasks, person, { memberId: ELI }, finishToday);
+        const offer = within(await screen.findByTestId(`pull-forward-${READING}`));
+        expect(offer.getByText('That’s everything for today.')).toBeInTheDocument();
+        await press(offer.getByRole('button', { name: 'Do tomorrow’s tasks today' }));
+        expect(await screen.findByText('Tomorrow’s tasks are part of today now.')).toBeInTheDocument();
+        expect(await pulled()).toEqual([{ pull_forward_count: 1, pulled_forward_on: TODAY }]);
+        expect(await device.rows(`SELECT action_type, actor_id FROM history_events`)).toEqual([{ action_type: 'task_series_pull_forward', actor_id: person.familyMemberId }]);
         expect(await screen.findByTestId(`tasks-task-${PAGE_THREE}`)).toBeInTheDocument();
-        expect(screen.queryByTestId(`tasks-tab-pull-${READING}`)).toBeNull();
-        await press(screen.getByTestId('tasks-tab-undo-pull'));
-        await waitFor(() => expect(screen.queryByTestId('tasks-tab-undo-pull')).toBeNull());
-        expect(await device.rows(`SELECT pull_forward_count FROM task_series WHERE id = '${READING}'`)).toEqual([{ pull_forward_count: 0 }]);
+        await press(screen.getByRole('button', { name: 'Put them back' }));
+        expect(await screen.findByRole('button', { name: 'Do tomorrow’s tasks today' })).toBeInTheDocument();
+        expect(await pulled()).toMatchObject([{ pull_forward_count: 0 }]);
+    });
+
+    it('leaves that to them: not for a brother or sister, and with nobody logged in only once they say who they are', async () => {
+        await open(Tasks, fay, { memberId: ELI }, finishToday);
+        expect(cards()).toEqual([READING]);
+        expect(screen.queryByTestId(`pull-forward-${READING}`)).toBeNull();
 
         cleanup();
         await device.close();
-        await open(Tasks, eli, {}, finishToday);
-        expect(cards()).toEqual([READING]);
-        expect(screen.queryByTestId(`tasks-tab-pull-${READING}`)).toBeNull();
+        await open(Tasks, { type: 'kid', familyMemberId: null }, { memberId: ELI }, finishToday);
+        await press(await screen.findByRole('button', { name: 'Do tomorrow’s tasks today' }));
+        const names = within(screen.getByRole('dialog'));
+        expect(names.getByText('Who’s getting ahead?')).toBeInTheDocument();
+        expect(names.getByText('Reading is Eli’s series.')).toBeInTheDocument();
+        await press(names.getByRole('button', { name: 'Eli' }));
+        expect(await screen.findByText('Tomorrow’s tasks are part of today now.')).toBeInTheDocument();
+        expect(await device.rows(`SELECT actor_id FROM history_events`)).toEqual([{ actor_id: ELI }]);
+    });
+
+    it('offers it where the last task was finished, on the series’ page and on the task’s own', async () => {
+        await open(Series, eli, { seriesId: READING, date: TODAY }, finishToday);
+        expect(await screen.findByRole('button', { name: 'Do tomorrow’s tasks today' })).toBeInTheDocument();
+        cleanup();
+        await device.close();
+        await open(TaskPage, eli, { taskId: PAGE_TWO, seriesId: READING, date: TODAY }, finishToday);
+        expect(await screen.findByRole('button', { name: 'Do tomorrow’s tasks today' })).toBeInTheDocument();
+        // Yesterday's page is not where to get ahead of today.
+        cleanup();
+        await device.close();
+        await open(TaskPage, eli, { taskId: PAGE_TWO, seriesId: READING, date: YESTERDAY }, finishToday);
+        expect(screen.queryByTestId(`pull-forward-${READING}`)).toBeNull();
     });
 });
 

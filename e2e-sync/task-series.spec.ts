@@ -73,3 +73,40 @@ test('a kid sees their own series on My Task Series', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'My Task Series' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible();
 });
+
+test('a kid who has done today’s tasks does tomorrow’s from the chore, and puts them back', async ({ page }) => {
+    const [BREAK, LAST] = ['00000000-0000-4000-8000-000000000073', '00000000-0000-4000-8000-000000000074'];
+    // One task to a day: Chapter one is done today, and Chapter two is tomorrow's.
+    await query(`UPDATE task_series SET work_ahead_allowed = true WHERE id = $1`, [SERIES]);
+    await query(`UPDATE tasks SET workflow_state = 'not_started', last_active_state = 'not_started' WHERE id = $1`, [HANDED_IN]);
+    await query(`UPDATE tasks SET sort_order = 2 WHERE id = $1`, [NEXT]);
+    await query(`INSERT INTO tasks (id, task_series_id, title, sort_order, is_day_break) VALUES ($1, $3, '', 1, true), ($2, $3, 'Chapter three', 4, false)`, [BREAK, LAST, SERIES]);
+    const pulled = async () => (await query<{ pull_forward_count: number }>(`SELECT pull_forward_count FROM task_series WHERE id = $1`, [SERIES]))[0]!.pull_forward_count;
+
+    await open(page);
+    await signInAs(page, 'Eli');
+    await page.goto('/chores');
+    const chore = page.getByRole('listitem').filter({ hasText: 'Dishes' }).first();
+    await expect(chore.getByRole('link', { name: 'Chapter one' })).toBeVisible();
+    const offer = page.getByTestId(`pull-forward-${SERIES}`);
+    await expect(offer).toHaveCount(0);
+
+    await chore.locator('div:has(> a:text-is("Chapter one")) input[type="checkbox"]').click();
+    await expect(offer).toContainText('That’s everything for today.');
+    await offer.getByRole('button', { name: 'Do tomorrow’s tasks today' }).click();
+    await expect(offer).toContainText('Tomorrow’s tasks are part of today now.');
+    await expect(chore.getByRole('link', { name: 'Chapter two' })).toBeVisible();
+    await expect.poll(pulled).toBe(1);
+    // The server took it from a kid.
+    expect(await query(`SELECT 1 FROM write_refusals`)).toEqual([]);
+    expect(await query(`SELECT actor_id FROM history_events WHERE action_type = 'task_series_pull_forward'`)).toEqual([{ actor_id: ELI }]);
+
+    await offer.getByRole('button', { name: 'Put them back' }).click();
+    await expect.poll(pulled).toBe(0);
+    await expect(chore.getByRole('link', { name: 'Chapter one' })).toBeVisible();
+
+    // The same on the page for tasks.
+    await page.goto('/tasks');
+    await page.getByTestId(`pull-forward-${SERIES}`).getByRole('button', { name: 'Do tomorrow’s tasks today' }).click();
+    await expect.poll(pulled).toBe(1);
+});

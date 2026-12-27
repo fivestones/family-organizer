@@ -13,6 +13,7 @@ import { useFamilyDay } from '../time';
 import { Composer } from './Composer';
 import { openDiscussion, openSeries, openTaskHistory } from './open';
 import { Button, single, TaskPageMessage, useTaskStyles } from './pieces';
+import { PullForward } from './PullForward';
 import { useTaskSteps } from './steps';
 import { FileChips, UpdateHistory } from './Updates';
 
@@ -112,6 +113,7 @@ export function TaskPage() {
                   onOpenFile={setPreviewing}
                 />
               )}
+              {day === today ? <PullForward series={series} chore={chore} tasks={tasks} today={today} /> : null}
             </View>
           </View>
           <View style={[layout.column, isWide && layout.half]}>

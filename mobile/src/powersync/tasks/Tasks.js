@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AvatarPhotoImage } from '../../components/AvatarPhotoImage';
-import { dayName, membersOnLogin, pullSeriesForward, taskStatusLabel, undoSeriesPullForward, useChores, useTaskSeriesWithTasks } from '../../lib/data';
+import { dayName, membersOnLogin, taskStatusLabel, useChores, useTaskSeriesWithTasks } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../../theme/tokens';
 import { CheckingOffStrip, useCheckingOff } from '../CheckingOff';
@@ -17,7 +17,8 @@ import { useFamilyDay, useShownDay } from '../time';
 import { useViewedMember } from '../viewed';
 import { openDiscussion, openSeries, openTask, openTaskHistory } from './open';
 import { Pill, single, useIsNarrow } from './pieces';
-import { driftTone, memberSeries, pullLater } from './tasks-data';
+import { PullForward } from './PullForward';
+import { driftTone, memberSeries } from './tasks-data';
 
 // The old Tasks tab, with its reads and writes on PowerSync.
 
@@ -34,7 +35,7 @@ export function Tasks() {
   const { colors } = useAppTheme();
   const isNarrow = useIsNarrow();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { family, frozen, member: currentUser } = useSession();
+  const { family, member: currentUser } = useSession();
   const { openHousehold } = useCheckingOff();
   const clock = useFamilyDay();
   const { today } = clock;
@@ -44,8 +45,6 @@ export function Tasks() {
   const [filter, setFilter] = useState('active_now');
   const [filterDropdownVisible, setFilterDropdownVisible] = useState(false);
   const [dateDropdownVisible, setDateDropdownVisible] = useState(false);
-  const [pulled, setPulled] = useState(null);
-  const [isPulling, setIsPulling] = useState(false);
   const [target, setTarget] = useState(null);
   const scrollViewRef = useRef(null);
   const cardTops = useRef({});
@@ -100,30 +99,6 @@ export function Tasks() {
     };
   }, [Boolean(found), isTargetShown, target]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function pullForward(item) {
-    setIsPulling(true);
-    try {
-      await pullSeriesForward(item.series.id, item.pullable, item.chore?.id || null);
-      setPulled({ seriesId: item.series.id, name: item.series.name || 'Untitled series', day: item.pullable.day });
-    } catch (problem) {
-      Alert.alert('Unable to pull tasks forward', problem?.message || 'Please try again.');
-    } finally {
-      setIsPulling(false);
-    }
-  }
-
-  async function undoPull() {
-    setIsPulling(true);
-    try {
-      await undoSeriesPullForward(pulled.seriesId);
-      setPulled(null);
-    } catch (problem) {
-      Alert.alert('Unable to undo', problem?.message || 'Please try again.');
-    } finally {
-      setIsPulling(false);
-    }
-  }
-
   // A message is someone's own, so a discussion needs whoever it is to log in.
   const discuss = (series) => (currentUser ? openDiscussion(series) : openHousehold());
 
@@ -158,22 +133,19 @@ export function Tasks() {
     </Pressable>
   );
 
-  const actionButton = (label, onPress, { testID, primary = false, disabled = false } = {}) => (
+  const actionButton = (label, onPress, testID) => (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
       onPress={onPress}
-      style={[styles.actionButton, primary && styles.actionButtonPrimary, disabled && styles.faint]}
+      style={styles.actionButton}
     >
-      <Text style={[styles.actionButtonText, primary && styles.actionButtonTextPrimary]}>{label}</Text>
+      <Text style={styles.actionButtonText}>{label}</Text>
     </Pressable>
   );
 
   function seriesCard(item) {
     const { series } = item;
-    const later = pullLater(item, day, today);
     const drift = <Pill label={item.drift.label} tone={driftTone(item.drift)} accent={colors.accentTasks} />;
     return (
       <View
@@ -189,7 +161,7 @@ export function Tasks() {
             <Text style={styles.seriesTitle}>{series.name || 'Untitled series'}</Text>
             <Text style={styles.cardBody}>
               {item.chore?.title || 'Task series'}
-              {item.pullable ? ` • Next ${dayName(item.pullable.day, 'short', { today })}` : ''}
+              {item.next ? ` • Next ${dayName(item.next.day, 'short', { today })}` : ''}
             </Text>
           </View>
           {drift}
@@ -221,16 +193,13 @@ export function Tasks() {
           </View>
         ) : null}
 
+        {day === today ? <PullForward series={series} chore={item.chore} tasks={item.tasks} today={today} tellsLater /> : null}
+
         <View style={styles.taskActionRow}>
-          {actionButton('Open Checklist', () => openSeries({ seriesId: series.id, date: day, memberId }), { testID: `tasks-tab-open-checklist-${series.id}` })}
-          {actionButton('History', () => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' }), { testID: `tasks-tab-open-history-${series.id}` })}
-          {actionButton('Discussion', () => void discuss(series), { testID: `tasks-tab-open-discussion-${series.id}` })}
-          {/* Which sitting comes next is a parent's to say. */}
-          {item.canPullNow && currentUser?.role === 'parent'
-            ? actionButton('Pull Forward', () => void pullForward(item), { testID: `tasks-tab-pull-${series.id}`, primary: true, disabled: isPulling || frozen })
-            : null}
+          {actionButton('Open Checklist', () => openSeries({ seriesId: series.id, date: day, memberId }), `tasks-tab-open-checklist-${series.id}`)}
+          {actionButton('History', () => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' }), `tasks-tab-open-history-${series.id}`)}
+          {actionButton('Discussion', () => void discuss(series), `tasks-tab-open-discussion-${series.id}`)}
         </View>
-        {later && currentUser?.role === 'parent' ? <Text style={styles.cardBody}>{later}</Text> : null}
       </View>
     );
   }
@@ -296,13 +265,6 @@ export function Tasks() {
             <Notices style={styles.notices} />
             <ScrollView ref={scrollViewRef} style={styles.flex} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
               <CheckingOffStrip onPick={(person) => viewMember(person.id)} />
-
-              {pulled ? (
-                <View style={styles.card}>
-                  <Text style={styles.cardBody}>{pulled.name}: the tasks for {dayName(pulled.day, 'full', { today })} were pulled forward.</Text>
-                  {actionButton('Undo', () => void undoPull(), { testID: 'tasks-tab-undo-pull', primary: true, disabled: isPulling || frozen })}
-                </View>
-              ) : null}
 
               {error ? message(error.message || 'Failed to load task series')
                 : isLoading ? message('Loading task series…')
@@ -370,7 +332,6 @@ const createStyles = (colors) =>
   StyleSheet.create({
     ...createSheetStyles(colors),
     flex: { flex: 1, minWidth: 0 },
-    faint: { opacity: 0.5 },
     safeArea: { flex: 1, backgroundColor: colors.canvasStrong },
     root: { flex: 1, backgroundColor: colors.canvasStrong },
     topBar: {
@@ -488,9 +449,7 @@ const createStyles = (colors) =>
       borderColor: withAlpha(colors.accentTasks, 0.22),
       backgroundColor: colors.panel,
     },
-    actionButtonPrimary: { backgroundColor: colors.accentTasks, borderColor: colors.accentTasks },
     actionButtonText: { color: colors.ink, fontWeight: '800', fontSize: 13 },
-    actionButtonTextPrimary: { color: colors.onAccent },
     filterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 10, paddingHorizontal: spacing.sm, borderRadius: radii.md },
     filterRowSelected: { backgroundColor: withAlpha(colors.accentTasks, 0.08) },
     filterRowText: { flex: 1, color: colors.ink, fontSize: 15, fontWeight: '700' },
