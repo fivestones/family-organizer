@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, keepsToChoices, keepsToHint, keepsToOf, nepaliDayName, repeatsInWords, untilOf, withUntil } from '../../lib/data';
+import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, keepsToChoices, keepsToHint, keepsToOf, repeatsInWords, untilOf, withUntil } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { clockTime, nepaliDay, startOf } from './calendar-data';

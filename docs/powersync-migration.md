@@ -19,6 +19,10 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **New messages are told** by [a notice of the phone's own](../mobile/src/powersync/messages/MessageNotices.js), at once or together, as each person has set, by [the rules](../lib/message-notices.ts) that the website now uses too. The old phone app had this, and it did not work as meant: what it compared was when a person last read a thread, so a notice came for reading and not for a message. Now it is the newest message. One in the thread on the screen is not told. Those kept back are one notice given to the phone for later, which leaves out what was read or removed since. Pressing a notice opens its thread. The phone asks for leave to notify when Messages is first opened, and not when someone logs in.
 
+  **The phone's code is linted now** as part of `npm run lint`. It had rules that nothing ran. Putting this on the staging branch showed why they matter: a merge there had left Tasks using a name it no longer had, which would have stopped that tab in the next build. The type check does not see that in JavaScript.
+
+  **On the iPhone** since December 27, 2026, with everything of that day before it. Staging's server is at the version before this one, from which it does not differ in anything the phone uses.
+
   **Checked.** Component tests draw [the tab](../test/dom/mobile/messages.dom.test.tsx) and run [the notices](../test/dom/mobile/message-notices.dom.test.tsx) over a real local database, with React Native, the phone's notices and the server stood in for. The server's side has its own tests, which the web's Messages already had. **Not checked:** how it looks, how it moves with the keyboard, and the notices themselves, on a device.
 
   **Known.** Putting a thread away and how much each may interrupt are still set on the web only, as before. A phone hears of a new message only while the app is running: when it is closed, or has been in the background for more than a moment, the notice comes once it is opened. The old app was the same. It gave the server an address to send notices to, and nothing on the server has ever sent one.

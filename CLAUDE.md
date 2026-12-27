@@ -19,7 +19,7 @@ npm run mobile:start     # Start Expo dev server
 npm run mobile:ios       # Run on iOS simulator
 
 # Checks (GitHub runs these, the unit tests and a production build on every push to main: .github/workflows/)
-npm run lint
+npm run lint             # the phone's code by its own rules, then everything else
 npm run typecheck        # tsc for the web app, then for mobile/
 
 # Testing
