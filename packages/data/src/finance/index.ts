@@ -7,6 +7,7 @@ export {
     isMoney,
     mainCurrencyOf,
     mainFirst,
+    sourceEnvelope,
     spendable,
     startingCurrency,
     type CurrencyUse,

@@ -1,6 +1,6 @@
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { createConnector, type UploadBody } from '../powersync/connector';
-import { untilArrived } from '../powersync/arrival';
+import { hasArrived, untilArrived } from '../powersync/arrival';
 import type { Device } from '../powersync/device';
 import type { DevicePlatform, InstallationConfig } from './platform';
 import { LOGIN_IDLE_MS, loginRule, MARKER_IDLE_MS, SHARED } from './login-rule';
@@ -11,9 +11,14 @@ import { principalKey, type Principal } from './principal';
 //
 // A database belongs to one principal. The interface is given one at a time: the signed-in person's. When someone
 // else takes over, the database left behind is closed to the interface; if it still holds changes that have not
-// been sent, it goes on sending them in the background, as the person who made them, and is emptied when it has.
-// One database is kept between visits: that of whoever the device rests on, whom it returns to when someone who
-// logged in over them is logged out. Whom a device rests on, and how long a login lasts, is `loginRule`'s to say.
+// been sent, it goes on sending them in the background, as the person who made them. Then its session is ended.
+//
+// What it holds is kept for their next login, which shows it at once and is only sent what has changed since. Nothing
+// opens it until then but their PIN, which the server checks, and it syncs nothing. It is emptied when they have not
+// come back for a long time, are no longer in the family or no longer a parent, or the server itself ended the session.
+//
+// The device goes back to whoever it rests on when someone who logged in over them is logged out. Whom a device rests
+// on, and how long a login lasts, is `loginRule`'s to say.
 //
 // With nobody logged in, a device rests on the shared session, and someone may be picked to check off chores. That
 // is not a login: it is kept on this device alone, asks nothing of the server, and only says who made a change.
@@ -32,13 +37,20 @@ type HeldState =
     /** Its person has left. It is only finishing sending what it holds. */
     | 'draining'
     /** Its session has ended with changes still unsent. They wait for its person to sign in again. */
-    | 'waiting';
+    | 'waiting'
+    /** Its person has logged out with nothing unsent. It has no session, and what it holds is there for their next login. */
+    | 'kept';
 
 interface HeldSession {
     principal: Principal;
     token: string;
     state: HeldState;
+    /** When its person logged out, for one that is kept. */
+    keptSince?: number;
 }
+
+/** How long what someone was sent stays on a device they do not come back to. */
+const KEPT_MS = 60 * 24 * 60 * 60_000;
 
 interface StoredState {
     installationId: string;
@@ -172,6 +184,7 @@ export class SessionManager {
         void manager.enqueue(async () => {
             for (const [key, held] of Object.entries(manager.state.sessions)) if (held.state === 'draining') manager.sendInBackground(key);
             await manager.sendWhileResting();
+            await manager.emptyOutdated();
             if (await manager.findSharedView()) manager.show({});
         });
         return manager;
@@ -203,7 +216,7 @@ export class SessionManager {
      * Otherwise they are only using it, and it goes back to whoever it rests on when they are done.
      *
      * Whoever was here stays on the screen until the next person's database holds what every page needs, so that the
-     * screen changes once, to a page with something on it.
+     * screen changes once, to a page with something on it. One kept from their last login does already.
      */
     signIn(input: { familyMemberId?: string | null; pin?: string | null; remember?: boolean } = {}): Promise<void> {
         return this.enqueue(async () => {
@@ -227,6 +240,7 @@ export class SessionManager {
             await this.refresh();
             for (const left of Array.from(new Set(before))) if (left && left !== key && left !== resting) await this.leave(left);
             await this.sendWhileResting();
+            await this.emptyOutdated();
             void this.endSessionsOwed();
         });
     }
@@ -377,15 +391,16 @@ export class SessionManager {
     /**
      * Holds a session the server has opened. An earlier one of the same person's may still be here: resting, draining,
      * or waiting with changes that could not be sent. The new one takes its place, and whatever their database holds
-     * is now sent under it.
+     * is now sent under it. A database kept from their last login has no session.
      */
     private async hold(principal: Principal, token: string): Promise<string> {
         const key = principalKey(principal);
         const earlier = this.state.sessions[key];
-        if (earlier && earlier.token !== token) this.state.toEnd.push(earlier.token);
+        const isInUse = earlier !== undefined && earlier.state !== 'kept';
+        if (isInUse && earlier.token !== token) this.state.toEnd.push(earlier.token);
         this.stopSending(key);
         // Closed, so that it is opened again connected under the new session.
-        if (earlier) await this.closeDatabase(key);
+        if (isInUse) await this.closeDatabase(key);
         this.state.sessions[key] = { principal, token, state: 'active' };
         return key;
     }
@@ -447,7 +462,7 @@ export class SessionManager {
     private async closePrepared(except: string): Promise<void> {
         const key = this.prepared;
         this.prepared = null;
-        if (key && key !== except && !this.state.sessions[key]) await this.closeDatabase(key);
+        if (key && key !== except && (this.state.sessions[key]?.state ?? 'kept') === 'kept') await this.closeDatabase(key);
     }
 
     /** How many changes a database is still waiting to send: one for each mutation, however many rows it wrote. */
@@ -485,24 +500,17 @@ export class SessionManager {
     }
 
     /**
-     * Someone has stopped using a database. With nothing left to send it is emptied and its session ended. With
-     * something left, the session is narrowed to draining and the sending goes on in the background.
+     * Someone has stopped using a database. With nothing left to send its session is ended. With something left, the
+     * session is narrowed to draining and the sending goes on in the background.
      */
     private async leave(key: string): Promise<void> {
         const held = this.state.sessions[key];
-        if (!held) return;
+        if (!held || held.state === 'kept') return;
         if (held.state === 'waiting') {
             await this.closeDatabase(key);
             return;
         }
-        if ((await this.pendingCount(key)) === 0) {
-            await this.empty(key);
-            this.state.toEnd.push(held.token);
-            delete this.state.sessions[key];
-            await this.save();
-            void this.endSessionsOwed();
-            return;
-        }
+        if ((await this.pendingCount(key)) === 0) return this.keep(key);
         held.state = 'draining';
         await this.save();
         // Best effort: an active session can upload too, so nothing is lost if the server cannot be told yet.
@@ -532,8 +540,8 @@ export class SessionManager {
     }
 
     /**
-     * Keeps a database that is not shown sending until it has nothing left. One its person has left is then emptied and
-     * its session ended. The one the device rests on only stops syncing.
+     * Keeps a database that is not shown sending until it has nothing left. The session of one its person has left is
+     * then ended. The one the device rests on only stops syncing.
      */
     private sendInBackground(key: string): void {
         if (this.sending.has(key)) return;
@@ -554,11 +562,7 @@ export class SessionManager {
                     await this.rest(key);
                     return;
                 }
-                await this.empty(key);
-                this.state.toEnd.push(held.token);
-                delete this.state.sessions[key];
-                await this.save();
-                void this.endSessionsOwed();
+                await this.keep(key);
                 await this.refresh();
             });
             if (!stopped && this.sending.has(key)) timer = setTimeout(() => void check(), 500);
@@ -571,6 +575,37 @@ export class SessionManager {
     private stopSending(key: string): void {
         this.sending.get(key)?.();
         this.sending.delete(key);
+    }
+
+    /** Ends the session of a database with nothing left to send, and keeps what it holds for its person's next login. */
+    private async keep(key: string): Promise<void> {
+        const held = this.state.sessions[key];
+        if (!held) return;
+        await this.rest(key);
+        await this.closeDatabase(key);
+        this.state.toEnd.push(held.token);
+        this.state.sessions[key] = { principal: held.principal, token: '', state: 'kept', keptSince: this.platform.now().getTime() };
+        await this.save();
+        void this.endSessionsOwed();
+    }
+
+    /**
+     * Empties what is kept for someone who has not been back for a long time, or who is not who they were: no longer in
+     * the family, or no longer a parent. The family is asked of the database on the screen, once it knows.
+     */
+    private async emptyOutdated(): Promise<void> {
+        const kept = Object.entries(this.state.sessions).filter(([, { state }]) => state === 'kept');
+        const { current } = this.state;
+        if (kept.length === 0 || !current) return;
+        const db = await this.database(current);
+        const roles = hasArrived(db, 1) ? new Map((await db.getAll<{ id: string; role: string | null }>('SELECT id, role FROM family_members')).map(({ id, role }) => [id, role])) : null;
+        const isTheSame = ({ familyMemberId, type }: Principal) => !roles || familyMemberId === null || (roles.has(familyMemberId) && (roles.get(familyMemberId) === 'parent') === (type === 'parent'));
+        for (const [key, { principal, keptSince = 0 }] of kept) {
+            if (key === this.prepared || (isTheSame(principal) && this.platform.now().getTime() - keptSince < KEPT_MS)) continue;
+            await this.empty(key);
+            delete this.state.sessions[key];
+            await this.save();
+        }
     }
 
     /** Takes everything out of a database and closes it. */

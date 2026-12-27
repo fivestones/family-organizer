@@ -113,6 +113,14 @@ export function spendable(balances: Balances, main: string): string[] {
     return Object.entries(mainFirst(balances, main)).filter(([, amount]) => amount > 0).map(([currency]) => currency);
 }
 
+/** Which envelope money comes out of: the one chosen, or else the only one with anything in it, about which nobody is asked. */
+export function sourceEnvelope<Held extends { id: string; balances: Balances }>(envelopes: readonly Held[], chosenId: string | null): Held | undefined {
+    const chosen = envelopes.find(({ id }) => id === chosenId);
+    if (chosen || envelopes.length === 1) return chosen ?? envelopes[0];
+    const holding = envelopes.filter(({ balances }) => Object.values(balances).some((amount) => amount > 0));
+    return holding.length === 1 ? holding[0] : undefined;
+}
+
 /**
  * The currency a withdrawal or a transfer starts on. With only one there, that one, and nobody is asked. With
  * several, the main currency if it is among them, and otherwise none: the person has to say.

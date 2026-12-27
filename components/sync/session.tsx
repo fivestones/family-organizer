@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { SessionManager, SessionSnapshot } from '@family-organizer/data/session/manager';
 import { Waiting } from './Waiting';
 import { useFamilyMember, useFamilyMembers, useNepaliYears, type FamilyMember, type Principal } from '@/lib/data';
@@ -38,17 +38,34 @@ export function SessionProvider({ manager, snapshot, children }: { manager: Sess
     const marker = useMemo(() => family.find((each) => each.id === snapshot.marker) ?? null, [family, snapshot.marker]);
     const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member, marker, family }), [family, manager, marker, member, principal, snapshot]);
     if (principal.familyMemberId && (isLoading || member?.id !== principal.familyMemberId || (member.role === 'parent') !== (principal.type === 'parent'))) {
-        if (isLoading) return <Waiting>Loading your profile…</Waiting>;
-        return <div className="grid min-h-64 place-items-center gap-3 p-6" role="status">
-            <p>{error?.message || 'This profile is unavailable.'}</p>
-            <button className="underline" onClick={() => void manager.signOut()}>Sign out</button>
-        </div>;
+        return <NoProfile problem={isLoading ? undefined : error?.message} onSignOut={() => void manager.signOut()} />;
     }
     // Someone picked before the page was loaded: what it asks, it asks them, so it waits to know who they are.
     if (snapshot.marker && !marker && isLoadingFamily) return <Waiting>Loading…</Waiting>;
     // Every date is right from the first one drawn.
     if (!knowsNepaliYears) return <Waiting>Loading…</Waiting>;
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/** How long someone's own record may take to come. A login's first moments can say that everything is here before it is. */
+const PROFILE_WAIT_MS = 8000;
+
+/** In place of the app until the person's own record is here, or once it seems that it will not be. */
+function NoProfile({ problem, onSignOut }: { problem: string | undefined; onSignOut: () => void }) {
+    const [isLate, setIsLate] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setIsLate(true), PROFILE_WAIT_MS);
+        return () => clearTimeout(timer);
+    }, []);
+    if (!problem && !isLate) return <Waiting>Loading your profile…</Waiting>;
+    return (
+        <div className="grid min-h-64 place-items-center gap-3 p-6" role="status">
+            <p>{problem || 'This profile is unavailable.'}</p>
+            <button className="underline" onClick={onSignOut}>
+                Log out
+            </button>
+        </div>
+    );
 }
 
 export function useSession(): Session {

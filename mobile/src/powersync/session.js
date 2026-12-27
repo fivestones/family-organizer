@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useFamilyMembers, useNepaliYears } from '../lib/data';
 import { Loading } from './Loading';
 
@@ -28,12 +28,25 @@ export function SessionProvider({ manager, snapshot, frozen, children }) {
   // Their own record says what they may see, so a login waits for it. It has to agree with what they logged in as.
   const { member } = value;
   if (principal.familyMemberId && (!member || (member.role === 'parent') !== (principal.type === 'parent'))) {
-    if (isLoading) return <Loading message="Loading your profile…" actions={[{ label: 'Log out', onPress: () => manager.signOut() }]} />;
-    return <Loading message={error?.message || 'This profile is unavailable.'} stopped actions={[{ label: 'Log out', onPress: () => manager.signOut() }]} />;
+    return <NoProfile problem={isLoading ? null : error?.message} onLogOut={() => manager.signOut()} />;
   }
   // Every date is right from the first one drawn.
   if (!knowsNepaliYears) return <Loading message="Loading the household…" />;
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/** How long someone's own record may take to come. A login's first moments can say that everything is here before it is. */
+const PROFILE_WAIT_MS = 8000;
+
+/** In place of the app until the person's own record is here, or once it seems that it will not be. */
+function NoProfile({ problem, onLogOut }) {
+  const [isLate, setIsLate] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setIsLate(true), PROFILE_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const stopped = Boolean(problem) || isLate;
+  return <Loading message={stopped ? problem || 'This profile is unavailable.' : 'Loading your profile…'} stopped={stopped} actions={[{ label: 'Log out', onPress: onLogOut }]} />;
 }
 
 export function useSession() {

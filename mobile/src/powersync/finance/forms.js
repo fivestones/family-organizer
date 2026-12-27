@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
-import { currencyName, isMoney, requestFinance, setDefaultEnvelope, spendable, updateEnvelope } from '../../lib/data';
+import { currencyName, isMoney, requestFinance, setDefaultEnvelope, sourceEnvelope, spendable, updateEnvelope } from '../../lib/data';
 import { heldIn } from '../../../../lib/money';
 import { currencyAsked, NOTHING_ASKED, whyNotAmount, whyNotMove } from '../../../../lib/money-asked';
 import { formatBalances } from '../../../../lib/money-format';
@@ -199,7 +199,8 @@ function MoneyFrom({ from, asked, onChange, money }) {
 
 function useMoneyOut({ owner, envelopes, money, awaited }) {
   const mine = envelopes.filter((other) => other.familyMemberId === owner.id);
-  const [envelopeId, setEnvelopeId] = useState(() => startingEnvelope(mine));
+  // The only one with anything in it, before the one that is their default.
+  const [envelopeId, setEnvelopeId] = useState(() => sourceEnvelope(mine, null)?.id ?? startingEnvelope(mine));
   const [asked, setAsked] = useState(NOTHING_ASKED);
   const [description, setDescription] = useState('');
   const from = mine.find((envelope) => envelope.id === envelopeId);

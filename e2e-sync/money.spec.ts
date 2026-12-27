@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { APP_URL, DEVICE_KEY, ELI, query, resetFamily } from './support/family';
-import { expectSynced, signInAs } from './support/session';
+import { expectSynced, signInAs, signOut } from './support/session';
 import { withSyncHeld } from './support/sync-service';
 
 // The family's money in its own currency, in a real browser, against the real sync service and finance route. The
@@ -94,6 +94,30 @@ async function secondDevice(browser: Browser, options: BrowserContextOptions = {
     const context = await browser.newContext({ baseURL: APP_URL, ...options });
     return context.newPage();
 }
+
+test('someone who logs in again has their money on the screen at once, with the same person\'s page open', async ({ page }) => {
+    await openElisMoney(page);
+    await expect(page).toHaveURL(/\?member=/);
+    await deposit(page, '12.50');
+    await expect(page.getByTestId('envelope-balance').first()).toContainText('12.50');
+    await signOut(page);
+    await expect(page.getByTestId('person-button')).toHaveAttribute('data-member-name', '');
+
+    // The sync service answers nothing now, so what is on the screen is what this browser kept.
+    await withSyncHeld(async () => {
+        const said: string[] = [];
+        await page.exposeFunction('noteStatus', (text: string) => void said.push(text));
+        await page.evaluate(() => {
+            new MutationObserver(() => {
+                for (const each of Array.from(document.querySelectorAll('[role=status]'))) (window as any).noteStatus(each.textContent);
+            }).observe(document.body, { childList: true, subtree: true });
+        });
+        await signInAs(page, 'Dana', '2468');
+        await expect(page.getByTestId('envelope-balance').first()).toContainText('12.50', { timeout: 2_000 });
+        await expect(page.getByTestId('money-page').getByRole('button', { name: 'Eli' })).toBeVisible();
+        expect(said.join(' ')).not.toContain('unavailable');
+    });
+});
 
 test('$13.63 made of two deposits is withdrawn whole, in one currency nobody was asked about', async ({ page }) => {
     await openElisMoney(page);

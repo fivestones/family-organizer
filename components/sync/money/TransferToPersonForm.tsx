@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { mainFirst, useEnvelopes, type Envelope, type UnitDefinition } from '@/lib/data';
+import { mainFirst, sourceEnvelope, useEnvelopes, type Envelope, type UnitDefinition } from '@/lib/data';
 import { currencyAsked, NOTHING_ASKED, whyNotMove } from '@/lib/money-asked';
 import { formatBalances } from '@/lib/money-format';
 import { MoneySourceFields } from './MoneySourceFields';
@@ -52,7 +52,7 @@ function TransferToPersonFields({ onSubmit, sourceMemberId, allFamilyMembers, so
 
     const recipients = allFamilyMembers.filter((member) => member.id !== sourceMemberId);
     const recipient = recipients.length === 1 ? recipients[0] : recipients.find((member) => member.id === chosenRecipient);
-    const from = sourceMemberEnvelopes.length === 1 ? sourceMemberEnvelopes[0] : sourceMemberEnvelopes.find((envelope) => envelope.id === envelopeId);
+    const from = sourceEnvelope(sourceMemberEnvelopes, envelopeId);
     const currency = currencyAsked(asked, from, mainCurrency);
 
     // Money sent to a person goes into the envelope they have chosen as their default.

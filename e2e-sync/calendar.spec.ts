@@ -282,6 +282,13 @@ test.describe('Nepali dates', () => {
         await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
         await expect.poll(() => query(`SELECT family_member_id FROM nepali_corrections_left`)).toEqual([{ family_member_id: DANA }]);
 
+        // On this device too, once the other parent logs in on it, with nothing opened again; and still not for the first.
+        await signInAs(page, 'Lee', '2468');
+        await expect(page.getByTestId('nepali-dates-notice')).toContainText(said);
+        await signInAs(page, 'Dana', '2468');
+        await expect(page.locator('table').first()).toBeVisible();
+        await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
+
         // The other parent's device, on another page.
         const other = await (await browser.newContext({ timezoneId: 'Asia/Kathmandu' })).newPage();
         await other.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);

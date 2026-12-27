@@ -7,7 +7,7 @@ import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogT
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { mainFirst, type Envelope, type UnitDefinition } from '@/lib/data';
+import { mainFirst, sourceEnvelope, type Envelope, type UnitDefinition } from '@/lib/data';
 import { currencyAsked, NOTHING_ASKED, whyNotMove } from '@/lib/money-asked';
 import { formatBalances } from '@/lib/money-format';
 import { MoneySourceFields } from './MoneySourceFields';
@@ -46,8 +46,7 @@ function WithdrawFields({ onSubmit, memberEnvelopes, unitDefinitions, mainCurren
     const [description, setDescription] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // Someone with one envelope is not asked which.
-    const from = memberEnvelopes.length === 1 ? memberEnvelopes[0] : memberEnvelopes.find((envelope) => envelope.id === envelopeId);
+    const from = sourceEnvelope(memberEnvelopes, envelopeId);
     const currency = currencyAsked(asked, from, mainCurrency);
     const reason = whyNotMove({ from, currency, amount: asked.amount, isAwaited: Boolean(from && awaited.has(from.id)), units: unitDefinitions });
 

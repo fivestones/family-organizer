@@ -144,8 +144,8 @@ describe('taking money out', () => {
         const user = await openPage();
         await user.click(screen.getByRole('button', { name: 'Withdraw' }));
         const dialog = await screen.findByRole('dialog');
-        expect(reason(dialog)).toBe('Choose an envelope');
-        await pick(user, 'From Envelope', /Spend/);
+        // Nor for an envelope: the others are empty.
+        expect(within(dialog).getByLabelText('From Envelope')).toHaveTextContent('Spend');
         expect(within(dialog).queryByLabelText('Currency/Unit')).toBeNull();
         expect(reason(dialog)).toBe('Enter an amount');
         expect(within(dialog).getByRole('button', { name: 'Confirm Withdraw' })).toBeDisabled();

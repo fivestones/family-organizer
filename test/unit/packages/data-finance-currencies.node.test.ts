@@ -7,6 +7,7 @@ import {
     isMoney,
     mainCurrencyOf,
     mainFirst,
+    sourceEnvelope,
     spendable,
     startingCurrency,
     type CurrencyUse,
@@ -73,6 +74,21 @@ describe('the main currency', () => {
             expect([place, currency && isCurrencyCode(currency)]).toEqual([place, true]);
         }
         expect(currencyOfLocale('en-AQ')).toBeNull();
+    });
+});
+
+describe('the envelope money comes out of', () => {
+    const [savings, clothes, gifts] = [{ id: 'savings', balances: { USD: 5 } }, { id: 'clothes', balances: { USD: 0 } }, { id: 'gifts', balances: { NPR: 100 } }];
+
+    it('is the only one, or the only one with anything in it, until another is chosen', () => {
+        expect(sourceEnvelope([clothes], null)).toBe(clothes);
+        expect(sourceEnvelope([clothes, savings], null)).toBe(savings);
+        expect(sourceEnvelope([clothes, savings], 'clothes')).toBe(clothes);
+    });
+
+    it('is asked about when there are several, or nothing in any', () => {
+        expect(sourceEnvelope([clothes, savings, gifts], null)).toBeUndefined();
+        expect(sourceEnvelope([clothes, { ...savings, balances: {} }], null)).toBeUndefined();
     });
 });
 

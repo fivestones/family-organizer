@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
 import { mainFirst, useCurrencies, useEnvelopes, useFamilyMembers, useUnitDefinitions } from '@/lib/data';
 import { totalBalances } from '@/lib/money';
@@ -8,7 +9,9 @@ import MemberAllowanceDetail from './MemberAllowanceDetail';
 
 /** The family's money: everyone with what they hold in all, and one member's envelopes beside them. */
 export default function FamilyAllowanceView() {
-    const [selectedMemberId, setSelectedMemberId] = useState<string | null | 'All'>(null);
+    // Whose page is open is in the address, so that it is still open once someone has logged in, or the page is loaded again.
+    const selectedMemberId = useSearchParams()!.get('member');
+    const setSelectedMemberId = (memberId: string | null) => window.history.replaceState(null, '', memberId ? `/familyMemberDetail?member=${encodeURIComponent(memberId)}` : '/familyMemberDetail');
     const members = useFamilyMembers();
     const envelopes = useEnvelopes();
     const { data: unitDefinitions } = useUnitDefinitions();

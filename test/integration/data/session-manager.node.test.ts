@@ -238,7 +238,7 @@ describe('someone about to log in', () => {
 });
 
 describe('a different kid signing in', () => {
-    it('becomes the person the device rests on, and the first kid\'s database is emptied and their session ended', async () => {
+    it('becomes the person the device rests on, and the first kid\'s session is ended, with what they were sent kept for their next login', async () => {
         await manager.signIn({ familyMemberId: ELI, remember: true });
         await deliverChores(manager.getSnapshot().device!.db);
 
@@ -248,9 +248,75 @@ describe('a different kid signing in', () => {
         expect(platform.openFiles()).toEqual([file(`kid-${FAY}`)]);
         await until(async () => (await sessionStates())[`kid-${ELI}`] === 'ended', 'the server has been told that the first kid is done');
         expect((await sessionStates())[`kid-${FAY}`]).toBe('active');
-        const left = await platform.peek(file(`kid-${ELI}`));
-        expect(await left.getAll(`SELECT 1 FROM chores`)).toEqual([]);
-        await left.close();
+        expect((await platform.storage.get('family-organizer.sessions'))!).toContain('"state":"kept"');
+
+        await manager.signIn({ familyMemberId: ELI, remember: true });
+        expect(await manager.getSnapshot().device!.db.getAll(`SELECT title FROM chores`)).toEqual([{ title: 'Dishes' }]);
+        expect(platform.syncingFiles()).toEqual([file(`kid-${ELI}`)]);
+        expect(who()).toEqual({ type: 'kid', familyMemberId: ELI });
+    });
+});
+
+describe('what is kept of someone who has logged out', () => {
+    /** Everyone the sync service would have sent, once it has sent all of the first part. */
+    const deliverFamily = async (people: Array<[string, string]>) => {
+        const { db } = manager.getSnapshot().device!;
+        for (const [id, role] of people) await db.execute(`INSERT OR REPLACE INTO family_members (id, name, role) VALUES (?, 'Someone', ?)`, [id, role]);
+        await db.execute(`DELETE FROM ps_crud`);
+        await db.execute(`INSERT OR REPLACE INTO ps_sync_state (priority, last_synced_at) VALUES (2147483647, unixepoch())`);
+    };
+    const holds = async (key: string) => {
+        const db = await platform.peek(file(key));
+        const rows = await db.getAll(`SELECT 1 FROM chores`);
+        await db.close();
+        return rows.length;
+    };
+    beforeEach(async () => {
+        await manager.signIn();
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+        await deliverChores(manager.getSnapshot().device!.db);
+        await manager.signOut();
+    });
+
+    it('opens to nothing but their PIN, holds no session, and is there when the app is opened again', async () => {
+        await until(async () => (await sessionStates())[`parent-${DANA}`] === 'ended', 'the parent\'s session has ended');
+        const stored = JSON.parse((await platform.storage.get('family-organizer.sessions'))!);
+        expect(stored.sessions[`parent-${DANA}`]).toEqual({ principal: { type: 'parent', familyMemberId: DANA }, token: '', state: 'kept', keptSince: Date.parse('2026-03-09T12:00:00.000Z') });
+        await manager.stop();
+        manager = await SessionManager.start(platform, config);
+        expect(platform.openFiles()).toEqual([file('kid-shared')]);
+        await expect(manager.signIn({ familyMemberId: DANA, pin: '0000' })).rejects.toThrow(SignInError);
+        expect(who()).toEqual(SHARED_KID);
+        await manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
+        expect(await manager.getSnapshot().device!.db.getAll(`SELECT title FROM chores`)).toEqual([{ title: 'Dishes' }]);
+    });
+
+    it('is closed again when they are picked and then do not log in', async () => {
+        manager.prepare({ type: 'parent', familyMemberId: DANA });
+        await until(() => platform.openFiles().includes(file(`parent-${DANA}`)), 'their database is open');
+        await manager.signIn({ familyMemberId: ELI });
+        expect(platform.openFiles()).toEqual([file('kid-shared'), file(`kid-${ELI}`)].sort());
+        expect(await holds(`parent-${DANA}`)).toBe(1);
+    });
+
+    it('is emptied once they are no longer a parent, or no longer in the family', async () => {
+        await deliverFamily([[DANA, 'parent'], [ELI, 'child']]);
+        await manager.signIn({ familyMemberId: ELI });
+        await manager.signOut();
+        expect(await holds(`parent-${DANA}`)).toBe(1);
+
+        await deliverFamily([[DANA, 'child'], [ELI, 'child']]);
+        await manager.signIn();
+        expect(await holds(`parent-${DANA}`)).toBe(0);
+        expect(JSON.parse((await platform.storage.get('family-organizer.sessions'))!).sessions[`parent-${DANA}`]).toBeUndefined();
+    });
+
+    it('is emptied when they have not been back for two months', async () => {
+        await manager.stop();
+        platform.setNow('2026-05-20T12:00:00.000Z');
+        manager = await SessionManager.start(platform, config);
+        await until(async () => !(await platform.storage.get('family-organizer.sessions'))!.includes(DANA), 'theirs has been emptied');
+        expect(await holds(`parent-${DANA}`)).toBe(0);
     });
 });
 
@@ -313,12 +379,9 @@ describe('a parent stepping in on a child\'s device', () => {
 
         expect(await onServer(`SELECT completed_by, marked_by FROM chore_completions`)).toEqual([{ completed_by: ELI, marked_by: DANA }]);
         expect(await onServer(`SELECT principal, mutation, outcome FROM sync_uploads`)).toEqual([{ principal: `parent-${DANA}`, mutation: 'completeChore', outcome: { ok: true } }]);
-        // Once it has all been sent, the parent's database is emptied and their session ended.
+        // Once it has all been sent, the parent's session is ended, and what they were sent stays for their next login.
         await until(async () => (await sessionStates())[`parent-${DANA}`] === 'ended', 'the parent\'s session has ended');
         expect(platform.openFiles()).toEqual([file(`kid-${ELI}`)]);
-        const left = await platform.peek(file(`parent-${DANA}`));
-        expect(await left.getAll(`SELECT 1 FROM chore_completions`)).toEqual([]);
-        await left.close();
     });
 
     it('has their session narrowed to draining while something of theirs is still being sent', async () => {
