@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ensureFirstEnvelope, findExchangeRate, requestFinance, setDefaultEnvelope, updateEnvelope, type Envelope, type Principal } from '@family-organizer/data';
+import { ensureFirstEnvelope, findExchangeRate, requestFinance, setDefaultEnvelope, updateEnvelope, type Envelope, type LedgerEntry, type Principal } from '@family-organizer/data';
 import { readArrived } from '@family-organizer/data/finance/awaited';
-import { readCurrencyUses, readEnvelopes, readLedger, toEnvelopes } from '@family-organizer/data/finance/reads';
+import { balancesAfter, readCurrencyUses, readEnvelopes, readLedger, readWithdrawals, toEntry, toEnvelopes } from '@family-organizer/data/finance/reads';
 import { OfflineError, ServerRefusedError } from '@family-organizer/data/powersync/server';
 import type { TestDevice } from '@/test/utils/device';
 import { household, realServer, type Household } from '@/test/utils/data-area';
@@ -134,6 +134,60 @@ describe('a member\'s envelopes', () => {
         await requestFinance({ operation: 'archive', envelopeId: old, transferToEnvelopeId: savings });
         expect(await home.sync(kids)).toMatchObject([{ ok: false, reason: 'conflict' }]);
         expect((await envelopesOn(kids, ELI)).map((envelope) => [envelope.name, envelope.isDefault])).toEqual([['Savings', false], ['Spending', true]]);
+    });
+});
+
+describe('what was held after each line of the ledger', () => {
+    const entry = (id: string, envelopeId: string, type: string, amount: number, more: Partial<LedgerEntry> = {}): LedgerEntry => ({ id, envelopeId, type, amount, currency: 'USD', description: '', sourceEnvelopeId: null, destinationEnvelopeId: null, createdBy: null, createdAt: '2027-03-01T00:00:00.000Z', ...more });
+    const across = { sourceEnvelopeId: 'spend', destinationEnvelopeId: 'save' };
+    // Newest first.
+    const ledger = [
+        entry('e', 'save', 'deposit', 7, { currency: 'npr' }),
+        entry('d', 'spend', 'withdrawal', -3),
+        entry('c', 'save', 'transfer-in', 4, across),
+        entry('b', 'spend', 'transfer-out', -4, across),
+        entry('a', 'spend', 'deposit', 10),
+    ];
+    const after = (envelopes: string[], balances: Record<string, number>) => Object.fromEntries(balancesAfter(ledger, new Set(envelopes), balances));
+
+    it('counts back from what there is now, in each currency, for one envelope', () => {
+        expect(after(['spend'], { USD: 3 })).toEqual({ d: 3, b: 6, a: 10 });
+        expect(after(['save'], { USD: 4, NPR: 7 })).toEqual({ e: 7, c: 4 });
+    });
+
+    it('is of all of them together otherwise, which a transfer between two of them does not change', () => {
+        expect(after(['spend', 'save'], { USD: 7, NPR: 7 })).toEqual({ e: 7, d: 7, c: 10, b: 10, a: 10 });
+    });
+
+    it('is what the device was sent, from the server\'s own ledger', async () => {
+        const device = await home.deviceFor(parent, { online: true });
+        const savings = await ensureFirstEnvelope(ELI);
+        for (const amount of [5, 7.25]) await requestFinance({ operation: 'deposit', envelopeId: savings, amount, currency: 'USD' });
+        await requestFinance({ operation: 'withdraw', envelopeId: savings, amount: 2, currency: 'USD' });
+        await home.sync(device);
+        const rows = await readLedger(device.device.db, {});
+        const [envelope] = await envelopesOn(device, ELI);
+        const held = balancesAfter(rows.map(toEntry), new Set([savings]), envelope!.balances);
+        expect(rows.map(({ id, transaction_type }) => [transaction_type, held.get(id)])).toEqual([['withdrawal', 10.25], ['deposit', 12.25], ['deposit', 5], ['init', 0]]);
+    });
+});
+
+describe('a withdrawal that waits for a parent', () => {
+    it('reaches every device, and so does what the parent said', async () => {
+        const kid = await home.deviceFor(eli, { online: true });
+        const savings = await ensureFirstEnvelope(ELI);
+        const dana = await home.deviceFor(parent, { online: true });
+        await requestFinance({ operation: 'deposit', envelopeId: savings, amount: 9, currency: 'USD' });
+        await home.use(kid);
+        const withdrawal = await requestFinance<string>({ operation: 'withdraw', envelopeId: savings, amount: 4, currency: 'USD', description: 'A kite' });
+        await home.sync(dana);
+        expect(await readWithdrawals(dana.device.db)).toMatchObject([{ id: withdrawal, family_member_id: ELI, envelope_name: 'Savings', amount: -4, description: 'A kite', outcome: null }]);
+
+        await home.use(dana);
+        await requestFinance({ operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'declined', note: 'Not today' });
+        await home.sync(kid);
+        expect(await readWithdrawals(kid.device.db)).toMatchObject([{ id: withdrawal, outcome: 'declined', decided_by: DANA, note: 'Not today' }]);
+        expect((await envelopesOn(kid, ELI))[0]!.balances).toEqual({ USD: 9 });
     });
 });
 

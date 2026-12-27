@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { claimRateRefresh, combineBalances, goalProgress, totalBalances } from '../../../../lib/money';
+import { claimRateRefresh, combineBalances, goalProgress, heldIn, totalBalances } from '../../../../lib/money';
 import { WAITING } from '../../../../lib/money-asked';
 import { formatBalances } from '../../../../lib/money-format';
+import { outcomeInWords, waitingFor } from '../../../../lib/withdrawals';
 import { ScreenScaffold } from '../../components/ScreenScaffold';
 import {
+  balancesAfter,
   dayName,
   describePayday,
   momentName,
@@ -20,6 +22,7 @@ import {
   useLedger,
   usePaydayVersions,
   useUnitDefinitions,
+  useWithdrawals,
   versionOn,
 } from '../../lib/data';
 import { withAlpha } from '../../theme/tokens';
@@ -34,6 +37,7 @@ import { Chips } from './fields';
 import { DeleteForm, DepositForm, EnvelopeForm, TransferForm, WithdrawForm } from './forms';
 import { useLook } from './look';
 import { countOfEnvelopes, heldInWords, ledgerLines } from './money';
+import { WithdrawalList } from './Withdrawals';
 
 // The Finance tab: what everyone holds, or one person, and moving it.
 
@@ -44,10 +48,11 @@ const ACTIONS = [
   { kind: 'withdraw', label: 'Withdraw', Form: WithdrawForm },
   { kind: 'transfer', label: 'Transfer', Form: TransferForm },
 ];
-/** What a kid may do, with their own money. The rest is a parent's. */
-const SELF_SERVE = new Set(['add-envelope', 'transfer']);
+/** What a kid may do, with their own money. A withdrawal of theirs waits for a parent to agree. The rest is a parent's. */
+const SELF_SERVE = new Set(['add-envelope', 'transfer', 'withdraw']);
 const AT_A_TIME = 20;
 const EVERY_CURRENCY = 'all';
+const EVERY_ENVELOPE = 'all';
 const isOf = (id) => (envelope) => envelope.familyMemberId === id;
 
 function Panel({ title, meta, children }) {
@@ -154,12 +159,26 @@ function Envelope({ envelope, money, rates, isAwaited, onEdit }) {
   );
 }
 
-/** What has happened to the money, the latest first, and more of it when asked. `ledger` and `names` are as read. */
-function Transactions({ person, ledger, names, money, nameOf, today }) {
+/**
+ * What has happened to the money, the latest first, and more of it when asked, each with what was held after it: by the
+ * envelope that is chosen, or by all of the person's. `ledger`, `names` and `withdrawals` are as read, and `envelopes` those in use.
+ */
+function Transactions({ person, ledger, names, envelopes, withdrawals, money, nameOf, today }) {
   const { styles } = useLook();
+  const [envelopeId, setEnvelopeId] = useState(EVERY_ENVELOPE);
   const [currency, setCurrency] = useState(EVERY_CURRENCY);
   const [shown, setShown] = useState(AT_A_TIME);
-  const lines = useMemo(() => ledgerLines(ledger.data, names.data, nameOf, person?.id), [ledger.data, nameOf, names.data, person?.id]);
+  // One person's can be looked at by themselves, those that were deleted last.
+  const theirs = useMemo(
+    () => names.data.filter(({ familyMemberId }) => !person || familyMemberId === person.id).sort((left, right) => Number(left.isArchived) - Number(right.isArchived) || left.name.localeCompare(right.name)),
+    [names.data, person]
+  );
+  const isOne = theirs.some(({ id }) => id === envelopeId);
+  const inSight = useMemo(() => new Set(isOne ? [envelopeId] : theirs.map(({ id }) => id)), [envelopeId, isOne, theirs]);
+  // What the whole family has between them is nobody's balance.
+  const after = useMemo(() => (person ? balancesAfter(ledger.data, inSight, totalBalances(envelopes.filter(({ id }) => inSight.has(id)))) : new Map()), [envelopes, inSight, ledger.data, person]);
+  const asked = useMemo(() => new Map(withdrawals.map((withdrawal) => [withdrawal.id, withdrawal])), [withdrawals]);
+  const lines = useMemo(() => ledgerLines(ledger.data, names.data, nameOf, person?.id, inSight), [inSight, ledger.data, nameOf, names.data, person?.id]);
   const currencies = useMemo(() => Array.from(new Set(lines.map((line) => line.currency).filter(Boolean))).sort(), [lines]);
   // One that nothing here is in, as after going to someone else, is no filter.
   const only = currencies.includes(currency) ? currency : EVERY_CURRENCY;
@@ -169,6 +188,14 @@ function Transactions({ person, ledger, names, money, nameOf, today }) {
 
   return (
     <Panel title="Recent Transactions" meta={latest.length > 0 ? `${person ? person.name : 'Family'} • latest ${latest.length}` : person ? person.name : 'Family'}>
+      {person && theirs.length > 1 ? (
+        <Chips
+          testID="finance-envelope-filter"
+          options={[{ value: EVERY_ENVELOPE, label: 'All envelopes' }, ...theirs.map(({ id, name, isArchived }) => ({ value: id, label: `${name || 'Untitled envelope'}${isArchived ? ' (deleted)' : ''}` }))]}
+          chosen={isOne ? envelopeId : EVERY_ENVELOPE}
+          onChoose={setEnvelopeId}
+        />
+      ) : null}
       {currencies.length > 1 ? (
         <Chips testID="finance-filter" options={[{ value: EVERY_CURRENCY, label: 'All' }, ...currencies.map((code) => ({ value: code, label: code }))]} chosen={only} onChoose={setCurrency} />
       ) : null}
@@ -188,8 +215,16 @@ function Transactions({ person, ledger, names, money, nameOf, today }) {
                     </Text>
                   )}
                 </View>
-                <Text style={styles.hint}>{momentName(line.createdAt, 'short', { today })} • {line.where}</Text>
+                <View style={styles.entryTop}>
+                  <Text style={[styles.hint, styles.fills]}>{momentName(line.createdAt, 'short', { today })} • {line.where}</Text>
+                  {line.amount === null || !after.has(line.id) ? null : (
+                    <Text style={[styles.hint, styles.entryAfter]} testID={`finance-after-${line.id}`}>
+                      {isOne ? 'Balance' : 'Total'} {formatBalances({ [line.currency]: heldIn({ balances: { [line.currency]: after.get(line.id) } }, line.currency, money.units) }, money.units)}
+                    </Text>
+                  )}
+                </View>
                 {line.description ? <Text style={styles.hint}>{line.description}</Text> : null}
+                {asked.has(line.id) ? <Text style={[styles.hint, asked.get(line.id).outcome === null && styles.waitingText]}>{outcomeInWords(asked.get(line.id), nameOf)}</Text> : null}
               </View>
             ))}
           </View>
@@ -235,6 +270,8 @@ export function Finance() {
   // Read here and not where they are drawn, so that going from one person to another reads nothing again.
   const ledger = useLedger();
   const names = useEnvelopeNames();
+  const { data: withdrawals } = useWithdrawals();
+  const waiting = waitingFor(withdrawals, person?.id);
   const money = useMemo(() => ({ main: currencies.main, choices: currencies.choices, currencies: currencies.money, units }), [currencies, units]);
 
   const inSight = useMemo(() => (person ? envelopes.filter(isOf(person.id)) : envelopes), [envelopes, person]);
@@ -362,6 +399,12 @@ export function Finance() {
             {person && !isLoading && inSight.length === 0 ? <Text style={styles.hint}>Add an envelope first, usually “Savings”. Then money can go in and out of it.</Text> : null}
           </Panel>
 
+          {waiting.length > 0 ? (
+            <Panel title="Waiting for a Parent" meta={waiting.length === 1 ? '1 withdrawal' : `${waiting.length} withdrawals`}>
+              <WithdrawalList withdrawals={waiting} namesThem={!person} />
+            </Panel>
+          ) : null}
+
           <Panel title="Allowance Settings" meta={person ? person.name : 'Everyone'}>
             {isLoading ? null : (
               <View style={styles.cards}>
@@ -400,10 +443,10 @@ export function Finance() {
             )}
           </Panel>
 
-          <Transactions key={person?.id ?? 'all'} person={person} ledger={ledger} names={names} money={money} nameOf={nameOf} today={today} />
+          <Transactions key={person?.id ?? 'all'} person={person} ledger={ledger} names={names} envelopes={envelopes} withdrawals={withdrawals} money={money} nameOf={nameOf} today={today} />
         </ScrollView>
       </ScreenScaffold>
-      {owner ? <Form owner={owner} people={people} envelopes={envelopes} envelope={open.envelope} money={money} awaited={awaited} onClose={close} /> : null}
+      {owner ? <Form owner={owner} needsParent={!isParent} people={people} envelopes={envelopes} envelope={open.envelope} money={money} awaited={awaited} onClose={close} /> : null}
     </>
   );
 }

@@ -4,6 +4,7 @@ import { currencyName, isMoney, requestFinance, setDefaultEnvelope, sourceEnvelo
 import { heldIn } from '../../../../lib/money';
 import { currencyAsked, NOTHING_ASKED, whyNotAmount, whyNotMove } from '../../../../lib/money-asked';
 import { formatBalances } from '../../../../lib/money-format';
+import { NEEDS_A_PARENT } from '../../../../lib/withdrawals';
 import { withAlpha } from '../../theme/tokens';
 import { useGoing } from '../messages/going';
 import { Amount, Chips, CurrencyChoice, EnvelopeOptions, Field, Words } from './fields';
@@ -215,8 +216,9 @@ function useMoneyOut({ owner, envelopes, money, awaited }) {
   };
 }
 
-/** Money out of an envelope, to be spent. */
-export function WithdrawForm({ onClose, ...given }) {
+/** Money out of an envelope, to be spent. `needsParent` for whoever is not one: a parent hands it over, and so has to agree. */
+export function WithdrawForm({ onClose, needsParent, ...given }) {
+  const { styles } = useLook();
   const { owner, money } = given;
   const sheet = useGoing(onClose);
   const { mine, from, asked, setAsked, currency, description, setDescription, chooseFrom, reason } = useMoneyOut(given);
@@ -225,8 +227,8 @@ export function WithdrawForm({ onClose, ...given }) {
       sheet={sheet}
       title="Withdraw Funds"
       about={about(owner, mine)}
-      submitLabel="Withdraw"
-      savingLabel="Withdrawing…"
+      submitLabel={needsParent ? 'Ask' : 'Withdraw'}
+      savingLabel={needsParent ? 'Asking…' : 'Withdrawing…'}
       reason={reason}
       onSubmit={() => requestFinance({ operation: 'withdraw', envelopeId: from.id, amount: Number(asked.amount), currency, description: description.trim() || `Withdrawal from ${from.name}` })}
     >
@@ -235,8 +237,9 @@ export function WithdrawForm({ onClose, ...given }) {
         <EnvelopeOptions testID="finance-source-envelope" envelopes={mine} chosen={from?.id} onChoose={chooseFrom} meta={({ balances }) => heldInWords(balances, money.main, money.units)} />
       </Field>
       <Field label="Description (optional)">
-        <Words testID="finance-money-description-input" accessibilityLabel="Description" value={description} onChangeText={setDescription} placeholder="Cash out" />
+        <Words testID="finance-money-description-input" accessibilityLabel="Description" value={description} onChangeText={setDescription} placeholder={needsParent ? 'What it is for' : 'Cash out'} />
       </Field>
+      {needsParent ? <Text style={styles.hint}>{NEEDS_A_PARENT}</Text> : null}
     </FormSheet>
   );
 }

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createHash, randomUUID } from 'crypto';
 import { sql, type Transaction } from 'kysely';
-import type { AllowanceSettlementResult, AllowanceVersionResult, FinanceRequest, FinanceResult, ReconcileResult } from '@family-organizer/data/finance/types';
+import type { AllowanceSettlementResult, AllowanceVersionResult, FinanceRequest, FinanceResult, ReconcileResult, WithdrawalOutcome } from '@family-organizer/data/finance/types';
 import { allowanceRule, upForGrabsClaims } from '@family-organizer/data/chores/allowance';
 import { dayToDate } from '@family-organizer/data/chores/family-day';
 import { basePartsOf, memberPeriods, versionOn, type AllowanceSchedule, type ScheduledPeriod } from '@family-organizer/data/chores/payday';
@@ -379,12 +379,15 @@ async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extr
     if (!isDeposit && held < amount) throw new FinanceError(`Insufficient ${currency} funds in ${envelope.name}. Available: ${held}, Tried: ${amount}`);
     await setBalance(trx, envelopeId, currency, isDeposit ? held + amount : held - amount);
     const entry = await post(trx, actor, at, { envelopeId, type: isDeposit ? 'deposit' : 'withdrawal', amount: isDeposit ? amount : -amount, currency, description });
+    // A parent is who hands the money over. Until one agrees it is only set aside.
+    const waits = !isDeposit && !actor.isParent;
+    if (waits) await trx.insertInto('withdrawal_approvals').values({ id: entry }).execute();
 
     await recordHistory(trx, {
         occurredAt: at,
         domain: 'finance',
         actionType: isDeposit ? 'envelope_deposit' : 'envelope_withdrawal',
-        summary: `${isDeposit ? 'Deposited' : 'Withdrew'} ${amountText(amount, currency)} ${isDeposit ? 'to' : 'from'} ${envelopeLabel(envelope, owner)}`,
+        summary: `${isDeposit ? 'Deposited' : waits ? 'Asked to withdraw' : 'Withdrew'} ${amountText(amount, currency)} ${isDeposit ? 'to' : 'from'} ${envelopeLabel(envelope, owner)}`,
         source: 'manual',
         actorId: actor.memberId,
         affectedMemberIds: [envelope.family_member_id],
@@ -392,6 +395,63 @@ async function depositOrWithdraw(trx: Trx, actor: Actor, at: Date, request: Extr
         metadata: { amount, currency, description, envelopeId, envelopeName: envelope.name, memberId: envelope.family_member_id, memberName: owner?.name ?? null },
     });
     return entry;
+}
+
+const DECIDED: Record<WithdrawalOutcome, { action: string; verb: string; summary: string }> = {
+    agreed: { action: 'withdrawal_agreed', verb: 'agreed to', summary: 'Agreed to' },
+    declined: { action: 'withdrawal_declined', verb: 'declined', summary: 'Declined' },
+    canceled: { action: 'withdrawal_canceled', verb: 'took back', summary: 'Took back' },
+};
+
+/**
+ * A parent agrees to a withdrawal that a kid made or declines it, or the kid takes it back. Answers with the ledger row
+ * that put the money back, or with the withdrawal's own when it stands. Asked again it answers the same.
+ */
+async function decideWithdrawal(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'withdraw-decide' }>): Promise<string> {
+    const { outcome } = request;
+    const withdrawalId = id(request.withdrawalId, 'Withdrawal ID');
+    if (!Object.prototype.hasOwnProperty.call(DECIDED, outcome)) throw new FinanceError('Agree to it, decline it or take it back.');
+    if (outcome !== 'canceled') mustBeParent(actor);
+    const note = outcome === 'declined' ? optionalText(request.note) : null;
+
+    const gone = () => new FinanceError('That withdrawal was not found.', 404);
+    const withdrawal = await trx.selectFrom('allowance_transactions').select(['envelope_id', 'amount', 'currency', 'description', 'created_by']).where('id', '=', withdrawalId).executeTakeFirst();
+    const [ownerId] = withdrawal ? await ownersOf(trx, [withdrawal.envelope_id]) : [];
+    if (!withdrawal || !ownerId) throw gone();
+    if (outcome === 'canceled' && withdrawal.created_by !== actor.memberId) throw new FinanceError('Only whoever asked for a withdrawal can take it back.', 403);
+
+    const owner = await lockMember(trx, ownerId, 'Envelope owner not found.');
+    const envelopes = await lockEnvelopesOf(trx, ownerId);
+    const asked = await trx.selectFrom('withdrawal_approvals').selectAll().where('id', '=', withdrawalId).forUpdate().executeTakeFirst();
+    if (!asked) throw gone();
+    if (asked.outcome) {
+        if (asked.outcome === outcome) return asked.returned_transaction_id ?? withdrawalId;
+        const by = (await namesOf(trx, [asked.decided_by])).get(asked.decided_by ?? '')?.name ?? 'Someone';
+        throw new FinanceError(`${by} already ${DECIDED[asked.outcome].verb} this withdrawal.`, 409, 'stale');
+    }
+
+    const [amount, currency] = [Math.abs(withdrawal.amount), withdrawal.currency];
+    let returned: string | null = null;
+    // It goes back where it came from, or into their default if that has been put away since.
+    const envelope = envelopes.find((candidate) => candidate.id === withdrawal.envelope_id) ?? pickEnvelope(owner, envelopes);
+    if (outcome !== 'agreed') {
+        if (!envelope) throw new FinanceError(`${owner.name} has no envelope to put it back into.`, 409);
+        await setBalance(trx, envelope.id, currency, (await balanceOf(trx, envelope.id, currency)) + amount);
+        returned = await post(trx, actor, at, { envelopeId: envelope.id, type: 'withdrawal-returned', amount, currency, description: withdrawal.description });
+    }
+    await trx.updateTable('withdrawal_approvals').set({ outcome, decided_by: actor.memberId, decided_at: at, note, returned_transaction_id: returned }).where('id', '=', withdrawalId).execute();
+    await recordHistory(trx, {
+        occurredAt: at,
+        domain: 'finance',
+        actionType: DECIDED[outcome].action,
+        summary: `${DECIDED[outcome].summary} ${possessive(owner.name)} withdrawal of ${amountText(amount, currency)}`,
+        source: 'manual',
+        actorId: actor.memberId,
+        affectedMemberIds: [ownerId],
+        allowanceTransactionId: returned ?? withdrawalId,
+        metadata: { amount, currency, withdrawalId, envelopeId: envelope?.id ?? null, envelopeName: envelope?.name ?? null, memberId: ownerId, memberName: owner.name, ...(note ? { description: note } : {}) },
+    });
+    return returned ?? withdrawalId;
 }
 
 async function transfer(trx: Trx, actor: Actor, at: Date, request: Extract<FinanceRequest, { operation: 'transfer' | 'transfer-person' }>): Promise<string> {
@@ -1013,6 +1073,8 @@ function carryOut(trx: Trx, actor: Actor, at: Date, request: FinanceRequest): Pr
         case 'deposit':
         case 'withdraw':
             return depositOrWithdraw(trx, actor, at, request);
+        case 'withdraw-decide':
+            return decideWithdrawal(trx, actor, at, request);
         case 'transfer':
         case 'transfer-person':
             return transfer(trx, actor, at, request);

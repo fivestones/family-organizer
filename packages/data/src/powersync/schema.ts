@@ -168,6 +168,9 @@ const allowance_transactions = new Table(
     { indexes: { envelope: ['envelope_id', 'created_at'] } }
 );
 
+// What a parent said to a withdrawal that a kid made. Its id is the withdrawal's own.
+const withdrawal_approvals = new Table({ outcome: text, decided_by: text, decided_at: text, note: text, returned_transaction_id: text });
+
 const exchange_rates = new Table({ base_currency: text, target_currency: text, rate: real, fetched_at: text });
 
 // What each paid or skipped allowance period covered, and who each fixed reward went to. Written by the server.
@@ -337,7 +340,7 @@ export const AppSchema = new Schema({
     settings, unit_definitions, family_members, chores, chore_versions, time_off, time_off_jobs, chore_skips, chore_completions, routines, routine_steps, routine_marker_statuses,
     countdown_runs, history_events, history_event_members,
     grade_types, task_series, tasks, task_attachments, task_response_fields, task_updates, task_update_attachments, task_response_field_values,
-    allowance_envelopes, envelope_balances, allowance_transactions, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,
+    allowance_envelopes, envelope_balances, allowance_transactions, withdrawal_approvals, exchange_rates, allowance_settlements, allowance_settlement_items, allowance_reward_payments,
     allowance_paydays, allowance_terms,
     announcements, content_categories, content_queue_items, family_rules, family_rule_versions, content_attachments, family_dashboard_layouts, family_dashboard_widgets, dashboard_configs, history_event_attachments,
     message_threads, message_thread_members, messages, message_attachments, message_reactions, message_acknowledgements,

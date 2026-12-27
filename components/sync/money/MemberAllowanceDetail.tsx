@@ -20,12 +20,14 @@ import {
     useEnvelopes,
     useExchangeRates,
     useFamilyMember,
+    useWithdrawals,
     type Envelope,
     type ReconcileResult,
     type UnitDefinition,
 } from '@/lib/data';
 import { claimRateRefresh, combineBalances, totalBalances as sumBalances } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
+import { waitingFor } from '@/lib/withdrawals';
 import AddEditEnvelopeForm from './AddEditEnvelopeForm';
 import CombinedBalanceDisplay from './CombinedBalanceDisplay';
 import DeleteEnvelopeDialog from './DeleteEnvelopeDialog';
@@ -36,6 +38,7 @@ import TransactionHistoryView from './TransactionHistoryView';
 import TransferFundsForm from './TransferFundsForm';
 import TransferToPersonForm from './TransferToPersonForm';
 import WithdrawForm from './WithdrawForm';
+import { WithdrawalList } from './Withdrawals';
 
 interface MemberAllowanceDetailProps {
     memberId: string;
@@ -73,6 +76,7 @@ export default function MemberAllowanceDetail({ memberId, allFamilyMembers, unit
     const currenciesRead = useCurrencies();
     const { data: rates } = useExchangeRates();
     const awaited = useAwaitedEnvelopes();
+    const waiting = waitingFor(useWithdrawals().data, memberId);
     const member = memberRead.data ?? undefined;
     const envelopes: Envelope[] = envelopesRead.data;
     const currencies = currenciesRead.data;
@@ -197,7 +201,7 @@ export default function MemberAllowanceDetail({ memberId, allFamilyMembers, unit
     const handleWithdraw = async (envelopeId: string, amount: number, currency: string, description?: string) => {
         try {
             await requestFinance({ operation: 'withdraw', envelopeId, amount, currency, description });
-            toast({ title: 'Success', description: 'Withdrawal successful.' });
+            toast(isParent ? { title: 'Success', description: 'Withdrawal successful.' } : { title: 'Asked', description: `${amountText(amount, currency)} is set aside until a parent agrees.` });
             setIsWithdrawing(false);
         } catch (err) {
             failed('Withdrawal Failed', err);
@@ -281,6 +285,16 @@ export default function MemberAllowanceDetail({ memberId, allFamilyMembers, unit
                         </div>
                     </section>
 
+                    {waiting.length > 0 ? (
+                        <section aria-labelledby="waiting-withdrawals" className="rounded-md border border-emerald-200 bg-emerald-50/60 p-4">
+                            <h3 id="waiting-withdrawals" className="text-lg font-semibold">
+                                Waiting for a Parent
+                            </h3>
+                            <p className="mb-3 text-sm text-muted-foreground">Set aside, and no longer counted in the envelope.</p>
+                            <WithdrawalList withdrawals={waiting} />
+                        </section>
+                    ) : null}
+
                     <section>
                         <div className="mb-3 flex items-center justify-between">
                             <h3 className="text-lg font-semibold">Envelopes</h3>
@@ -339,6 +353,7 @@ export default function MemberAllowanceDetail({ memberId, allFamilyMembers, unit
                 unitDefinitions={unitDefinitions}
                 mainCurrency={currencies.main}
                 awaited={awaited}
+                needsParent={!isParent}
             />
             <TransferToPersonForm
                 isOpen={isSending}

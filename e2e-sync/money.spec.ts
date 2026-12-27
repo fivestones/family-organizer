@@ -138,6 +138,45 @@ test('$13.63 made of two deposits is withdrawn whole, in one currency nobody was
     expect(await balances()).toEqual([]);
 });
 
+test('money a kid takes out waits for a parent on another device, who declines it, and it is back', async ({ page, browser }) => {
+    test.slow();
+    await openElisMoney(page);
+    await deposit(page, '20');
+    await expect(page.getByTestId('envelope-balance')).toContainText('20.00');
+    await signOut(page);
+    await signInAs(page, 'Eli');
+
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+    const form = page.getByRole('dialog');
+    await expect(form).toContainText('A parent has to agree to this.');
+    await form.locator('#withdraw-amount').fill('5');
+    await form.locator('#withdraw-description').fill('A kite');
+    await form.getByRole('button', { name: 'Ask to Withdraw' }).click();
+    await expect(form).toHaveCount(0);
+    const waiting = page.getByRole('region', { name: 'Waiting for a Parent' });
+    await expect(waiting).toContainText('$5.00A kite');
+    await expect(waiting.getByRole('button', { name: /^Take Back/ })).toBeVisible();
+    await expect(page.getByTestId('envelope-balance')).toContainText('15.00');
+    await expect(page.getByTestId('withdrawals-notice')).toHaveCount(0);
+
+    const other = await secondDevice(browser);
+    await openAsDana(other, '/calendar');
+    await expect(other.getByTestId('withdrawals-notice')).toContainText('Eli wants to withdraw $5.00.');
+    await other.getByRole('button', { name: 'Review' }).click();
+    await other.getByRole('button', { name: 'Decline: $5.00 for Eli' }).click();
+    await other.getByLabel('Why (optional)').fill('Not today');
+    await other.getByRole('dialog').getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect(other.getByRole('dialog')).toHaveCount(0);
+    await expect(other.getByTestId('withdrawals-notice')).toHaveCount(0);
+    await other.context().close();
+
+    await expect(waiting).toHaveCount(0);
+    await expect(page.getByTestId('envelope-balance')).toContainText('20.00');
+    await page.getByRole('button', { name: 'View History' }).click();
+    await expect(page.getByText('Declined by Dana: Not today')).toBeVisible();
+    await expect(page.getByTestId(/^balance-after-/)).toHaveText(['Total $20.00', 'Total $15.00', 'Total $20.00']);
+});
+
 test('clothes money goes straight into Clothes, and a form opened before it arrives says it is waiting', async ({ page, context, browser }) => {
     test.slow();
     await openElisMoney(page);

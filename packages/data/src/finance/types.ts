@@ -54,6 +54,11 @@ export type FinanceRequest =
       })
     | (AskedOnce & { operation: 'deposit'; envelopeId: string; amount: number; currency: string; description?: string })
     | (AskedOnce & { operation: 'withdraw'; envelopeId: string; amount: number; currency: string; description?: string })
+    /**
+     * What becomes of a withdrawal that a kid made: a parent agrees to it or declines it, or the kid takes it back. For
+     * the last two the money goes back into the envelope, or into their default one if that is gone.
+     */
+    | { operation: 'withdraw-decide'; withdrawalId: string; outcome: WithdrawalOutcome; note?: string }
     /** Between two envelopes of one member. */
     | (AskedOnce & { operation: 'transfer'; sourceEnvelopeId: string; destinationEnvelopeId: string; amount: number; currency: string })
     /** To an envelope of anyone's. */
@@ -139,7 +144,7 @@ export interface LedgerEntry {
     /** For a transfer, where the money came from and where it went. */
     sourceEnvelopeId: string | null;
     destinationEnvelopeId: string | null;
-    /** `deposit`, `withdrawal`, `transfer-in`, and so on. An old entry keeps the word it was written with. */
+    /** `deposit`, `withdrawal`, `withdrawal-returned`, `transfer-in`, and so on. An old entry keeps the word it was written with. */
     type: string;
     /** Negative for money leaving the envelope. */
     amount: number;
@@ -149,6 +154,29 @@ export interface LedgerEntry {
     createdBy: string | null;
     /** ISO 8601. */
     createdAt: string;
+}
+
+export type WithdrawalOutcome = 'agreed' | 'declined' | 'canceled';
+
+/** Money that a kid took out of their own envelope, which a parent has to agree to. */
+export interface Withdrawal {
+    /** The id of its ledger entry. */
+    id: string;
+    memberId: string;
+    envelopeId: string;
+    envelopeName: string;
+    /** Positive. */
+    amount: number;
+    currency: string;
+    description: string;
+    /** ISO 8601. */
+    askedAt: string;
+    /** `null` while it waits for a parent. */
+    outcome: WithdrawalOutcome | null;
+    decidedBy: string | null;
+    decidedAt: string | null;
+    /** Why it was declined, if the parent said. */
+    note: string | null;
 }
 
 /** The last rate fetched between two currencies: one of `baseCurrency` is `rate` of `targetCurrency`. */

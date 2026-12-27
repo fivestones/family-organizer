@@ -399,6 +399,15 @@ export interface AllowanceTransactionsTable {
     created_at: InstantWithDefault;
 }
 
+export interface WithdrawalApprovalsTable {
+    id: string;
+    outcome: 'agreed' | 'declined' | 'canceled' | null;
+    decided_by: string | null;
+    decided_at: Instant | null;
+    note: string | null;
+    returned_transaction_id: string | null;
+}
+
 export interface ExchangeRatesTable {
     base_currency: string;
     target_currency: string;
@@ -1019,6 +1028,7 @@ export interface Database {
     allowance_envelopes: AllowanceEnvelopesTable;
     envelope_balances: EnvelopeBalancesTable;
     allowance_transactions: AllowanceTransactionsTable;
+    withdrawal_approvals: WithdrawalApprovalsTable;
     exchange_rates: ExchangeRatesTable;
     allowance_settlements: AllowanceSettlementsTable;
     allowance_settlement_items: AllowanceSettlementItemsTable;
@@ -1155,6 +1165,7 @@ export const DATABASE_COLUMNS = {
         id: true, envelope_id: true, source_envelope_id: true, destination_envelope_id: true, transaction_type: true, amount: true, currency: true,
         description: true, created_by: true, distribution_key: true, created_at: true,
     },
+    withdrawal_approvals: { id: true, outcome: true, decided_by: true, decided_at: true, note: true, returned_transaction_id: true },
     exchange_rates: { base_currency: true, target_currency: true, rate: true, fetched_at: true },
     allowance_settlements: {
         id: true, family_member_id: true, period_start: true, period_end: true, revision: true, outcome: true, unit: true,

@@ -102,7 +102,7 @@ function getFinanceDescriptionLine(event: HistoryEventLike | null | undefined) {
     if (event?.domain !== 'finance') return null;
 
     const actionType = String(event.actionType || '');
-    if (actionType !== 'envelope_deposit' && actionType !== 'envelope_withdrawal') {
+    if (!['envelope_deposit', 'envelope_withdrawal', 'withdrawal_declined'].includes(actionType)) {
         return null;
     }
 

@@ -91,6 +91,7 @@ streams:
         SELECT id, envelope_id, source_envelope_id, destination_envelope_id, transaction_type, amount, currency, description, created_by, distribution_key,
         created_at
         FROM allowance_transactions
+      - SELECT id, outcome, decided_by, decided_at, note, returned_transaction_id FROM withdrawal_approvals
       - SELECT base_currency || '.' || target_currency AS id, base_currency, target_currency, rate, fetched_at FROM exchange_rates
       # What each paid or skipped allowance period covered, and who each fixed reward went to.
       - >-

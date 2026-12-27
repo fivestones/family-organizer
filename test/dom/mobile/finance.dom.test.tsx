@@ -9,6 +9,7 @@ import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { Alert } from '@/test/utils/react-native';
 import { Finance } from '../../../mobile/src/powersync/finance/Finance';
+import { WithdrawalsNotice } from '../../../mobile/src/powersync/finance/Withdrawals';
 
 // The phone's Finance tab, over a real local database. What the server does is stood in for: it takes the request, and
 // the test delivers the rows it would have written. React Native is stood in for too, so this is what the tab says and
@@ -39,8 +40,9 @@ vi.mock('react-native-reanimated', async () => {
     const { View } = await import('@/test/utils/react-native');
     return { default: { View }, useSharedValue: (value: unknown) => ({ value }), useAnimatedStyle: () => ({}), withTiming: (value: unknown) => value };
 });
-vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+vi.mock('react-native-safe-area-context', async () => ({ SafeAreaProvider: ({ children }: any) => children, SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
 vi.mock('../../../mobile/src/providers/NetworkStatusProvider', () => ({ useNetworkStatus: () => ({ isOnline: true, isOffline: false }) }));
 vi.mock('../../../mobile/src/providers/DeviceSessionProvider', () => ({ useDeviceSession: () => ({ clearDeviceSession: vi.fn() }) }));
@@ -209,14 +211,23 @@ describe('the transactions', () => {
         ]);
         await press(screen.getByTestId(`finance-member-filter-${ELI}`));
         expect(words()).toEqual([
-            'Sent−$1.00 | to Fay, from SpendFor the movie',
-            'Transfer$2.00 | Spend to Save',
-            'Withdrawal−$3.00 | from Spend',
-            'Deposit+$20.00 | into SpendBirthday',
+            'Sent−$1.00 | to Fay, from SpendTotal $22.00For the movie',
+            'Transfer$2.00 | Spend to SaveTotal $23.00',
+            'Withdrawal−$3.00 | from SpendTotal $23.00',
+            'Deposit+$20.00 | into SpendTotal $26.00Birthday',
+            'New envelope | Spend',
+        ]);
+        // One envelope's, each with what that one held after it.
+        await press(screen.getByTestId(`finance-envelope-filter-${SPEND}`));
+        expect(words()).toEqual([
+            'Sent−$1.00 | to Fay, from SpendBalance $12.00For the movie',
+            'Transfer−$2.00 | to SaveBalance $13.00',
+            'Withdrawal−$3.00 | from SpendBalance $15.00',
+            'Deposit+$20.00 | into SpendBalance $18.00Birthday',
             'New envelope | Spend',
         ]);
         await press(screen.getByTestId(`finance-member-filter-${FAY}`));
-        expect(words()).toEqual(['Received+$1.00 | from Eli, into FunFor the movie']);
+        expect(words()).toEqual(['Received+$1.00 | from Eli, into FunTotal $3.00For the movie']);
     });
 
     it('are twenty at a time, and can be of one currency', async () => {
@@ -384,6 +395,69 @@ describe('moving money, for a parent', () => {
         await press(screen.getByTestId('finance-open-deposit'));
         await press(screen.getByTestId(`finance-envelope-${SAVE}`));
         expect(screen.queryByTestId('finance-sheet')).toBeNull();
+    });
+});
+
+describe('a withdrawal that a kid makes', () => {
+    const waiting = async (more: Record<string, unknown> = {}) => {
+        const id = await entry(SPEND, 'withdrawal', -5, { description: 'A kite', created_by: ELI });
+        await device.receive('withdrawal_approvals', [{ id, outcome: null, ...more }]);
+        return id;
+    };
+
+    it('is theirs to ask for, and says that a parent has to agree', async () => {
+        await open(eli, { memberId: ELI });
+        const sheet = await start('withdraw');
+        expect(sheet).toHaveTextContent('A parent has to agree to this.');
+        await write('finance-money-amount-input', '5');
+        expect(screen.getByTestId('finance-submit-action')).toHaveTextContent('Ask');
+        await submit();
+        expect(asked).toEqual([expect.objectContaining({ operation: 'withdraw', envelopeId: SPEND, amount: 5, currency: 'USD' })]);
+    });
+
+    it('is shown to them as waiting, and can be taken back', async () => {
+        let id = '';
+        await open(eli, { memberId: ELI, prepare: async () => void (id = await waiting()) });
+        expect(screen.getByTestId(`finance-entry-${id}`)).toHaveTextContent('Waiting for a parent to agree');
+        const card = await screen.findByTestId(`withdrawal-${id}`);
+        expect(card).toHaveTextContent('A kite$5.00From Spend');
+        expect(within(card).queryByText('Agree')).toBeNull();
+        await press(within(card).getByLabelText('Take back: $5.00 for Eli'));
+        expect(asked).toEqual([expect.objectContaining({ operation: 'withdraw-decide', withdrawalId: id, outcome: 'canceled' })]);
+    });
+
+    it('is a parent\'s to agree to, or to decline with a word of why', async () => {
+        let id = '';
+        await open(dana, { prepare: async () => void (id = await waiting()) });
+        await screen.findByTestId(`withdrawal-${id}`);
+        const card = () => within(screen.getByTestId(`withdrawal-${id}`));
+        expect(card().queryByText('Take back')).toBeNull();
+        await press(card().getByLabelText('Decline: $5.00 for Eli'));
+        expect(asked).toEqual([]);
+        await act(async () => void fireEvent.change(card().getByLabelText('Why (optional)'), { target: { value: ' Not today ' } }));
+        await press(card().getByLabelText('Decline: $5.00 for Eli'));
+        expect(asked).toEqual([expect.objectContaining({ operation: 'withdraw-decide', withdrawalId: id, outcome: 'declined', note: 'Not today' })]);
+
+        await act(() => device.receive('withdrawal_approvals', [{ id, outcome: 'declined', decided_by: DANA, note: 'Not today', decided_at: '2027-03-10T12:00:00.000Z' }]));
+        await waitFor(() => expect(screen.queryByTestId(`withdrawal-${id}`)).toBeNull());
+        expect(screen.getByTestId(`finance-entry-${id}`)).toHaveTextContent('Declined by Dana: Not today');
+    });
+
+    it('is said over whichever page a parent has open, and to nobody else', async () => {
+        await open(dana);
+        const shown = render(<Phone manager={phoneSession(device, dana)}><WithdrawalsNotice><i /></WithdrawalsNotice></Phone>);
+        expect(shown.queryByTestId('withdrawals-notice')).toBeNull();
+        let id = '';
+        await act(async () => void (id = await waiting()));
+        expect(await shown.findByTestId('withdrawals-notice')).toHaveTextContent('Eli wants to withdraw $5.00.');
+        await press(shown.getByText('Review'));
+        await press(within(await shown.findByTestId('withdrawals')).getByLabelText('Agree: $5.00 for Eli'));
+        expect(asked).toEqual([expect.objectContaining({ operation: 'withdraw-decide', withdrawalId: id, outcome: 'agreed' })]);
+        shown.unmount();
+
+        const kid = render(<Phone manager={phoneSession(device, eli)}><WithdrawalsNotice><i /></WithdrawalsNotice></Phone>);
+        await act(async () => {});
+        expect(kid.queryByTestId('withdrawals-notice')).toBeNull();
     });
 });
 

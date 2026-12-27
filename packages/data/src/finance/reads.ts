@@ -7,7 +7,7 @@ import type { QueryResult, ReadOptions } from '../query-result';
 import { useSetting } from '../settings/hooks';
 import { useUnitDefinitions } from '../units/hooks';
 import { currencyChoices, isMoney, mainCurrencyOf, type CurrencyUse } from './currencies';
-import type { Envelope, ExchangeRate, LedgerEntry } from './types';
+import type { Envelope, ExchangeRate, LedgerEntry, Withdrawal, WithdrawalOutcome } from './types';
 
 // Money as a device reads it: from its own database, like everything else. Nothing here asks the server.
 
@@ -85,7 +85,7 @@ export function useEnvelopeNames(options?: ReadOptions): QueryResult<EnvelopeNam
     );
 }
 
-function toEntry(row: EntryRow): LedgerEntry {
+export function toEntry(row: EntryRow): LedgerEntry {
     return {
         id: row.id,
         envelopeId: row.envelope_id ?? '',
@@ -120,6 +120,76 @@ export async function readLedger(reader: Reader, filter: LedgerFilter = {}): Pro
 export function useLedger(filter: LedgerFilter = {}, options?: ReadOptions): QueryResult<LedgerEntry[]> {
     const key = `${filter.envelopeIds ? [...filter.envelopeIds].sort().join(',') : '*'}|${filter.limit ?? ''}`;
     return useLiveRead(currentDevice().db, ['allowance_transactions'], (reader) => readLedger(reader, filter), (rows) => rows.map(toEntry), NO_ENTRIES, [key], options);
+}
+
+/**
+ * What was held after each line of a ledger, in that line's currency: by one envelope, or by several together. `entries`
+ * is the ledger of just those envelopes, newest first, and `balances` what they hold now, from which this counts back. So
+ * the latest line always comes to what is shown to be there. Money moved from one of them to another changes nothing.
+ */
+export function balancesAfter(entries: readonly LedgerEntry[], envelopeIds: ReadonlySet<string>, balances: Readonly<Record<string, number>>): Map<string, number> {
+    const held = new Map(Object.entries(balances).map(([currency, amount]) => [currency.toUpperCase(), amount]));
+    const after = new Map<string, number>();
+    for (const entry of entries) {
+        if (!envelopeIds.has(entry.envelopeId)) continue;
+        const currency = entry.currency.toUpperCase();
+        const now = held.get(currency) ?? 0;
+        after.set(entry.id, now);
+        const staysAmongThem = entry.type.startsWith('transfer-') && envelopeIds.has(entry.sourceEnvelopeId ?? '') && envelopeIds.has(entry.destinationEnvelopeId ?? '');
+        if (!staysAmongThem) held.set(currency, now - entry.amount);
+    }
+    return after;
+}
+
+interface WithdrawalRow {
+    id: string;
+    envelope_id: string;
+    envelope_name: string | null;
+    family_member_id: string;
+    amount: number;
+    currency: string;
+    description: string | null;
+    created_at: string;
+    outcome: string | null;
+    decided_by: string | null;
+    decided_at: string | null;
+    note: string | null;
+}
+
+/** Withdrawals that a parent has to agree to, or had to, of anyone who is still in the family, newest first. */
+export const readWithdrawals = (reader: Reader): Promise<WithdrawalRow[]> =>
+    all<WithdrawalRow>(
+        reader,
+        sqlFor
+            .selectFrom('withdrawal_approvals as approval')
+            .innerJoin('allowance_transactions as entry', 'entry.id', 'approval.id')
+            .innerJoin('allowance_envelopes as envelope', 'envelope.id', 'entry.envelope_id')
+            .where('envelope.family_member_id', 'is not', null)
+            .select(['approval.id', 'entry.envelope_id', 'envelope.name as envelope_name', 'envelope.family_member_id', 'entry.amount', 'entry.currency', 'entry.description', 'entry.created_at', 'approval.outcome', 'approval.decided_by', 'approval.decided_at', 'approval.note'])
+            .orderBy('entry.created_at', 'desc')
+            .orderBy('approval.id')
+    );
+
+const toWithdrawal = (row: WithdrawalRow): Withdrawal => ({
+    id: row.id,
+    memberId: row.family_member_id,
+    envelopeId: row.envelope_id,
+    envelopeName: row.envelope_name ?? '',
+    amount: Math.abs(row.amount),
+    currency: row.currency,
+    description: row.description ?? '',
+    askedAt: row.created_at,
+    outcome: row.outcome as WithdrawalOutcome | null,
+    decidedBy: row.decided_by,
+    decidedAt: row.decided_at,
+    note: row.note,
+});
+
+const NO_WITHDRAWALS: Withdrawal[] = [];
+
+/** Live. The withdrawals that kids have made, those still waiting for a parent among them, newest first. */
+export function useWithdrawals(options?: ReadOptions): QueryResult<Withdrawal[]> {
+    return useLiveRead(currentDevice().db, ['withdrawal_approvals', 'allowance_transactions', 'allowance_envelopes'], readWithdrawals, (rows) => rows.map(toWithdrawal), NO_WITHDRAWALS, [], options);
 }
 
 const NO_USES: CurrencyUse[] = [];

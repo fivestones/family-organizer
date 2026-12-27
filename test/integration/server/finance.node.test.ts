@@ -129,8 +129,8 @@ describe('money in and out', () => {
             { type: 'deposit', amount: 12.5, currency: 'USD', description: 'Birthday', by: DANA },
         ]);
         expect(await history()).toEqual([
+            { action: 'envelope_withdrawal', summary: "Asked to withdraw $2.50 from Eli's Savings", actor: ELI },
             { action: 'envelope_deposit', summary: "Deposited $12.50 to Eli's Savings", actor: DANA },
-            { action: 'envelope_withdrawal', summary: "Withdrew $2.50 from Eli's Savings", actor: ELI },
         ]);
         expect(await rows(`SELECT metadata FROM history_events WHERE action_type = 'envelope_deposit'`)).toEqual([
             { metadata: { amount: 12.5, currency: 'USD', description: 'Birthday', envelopeId: savings, envelopeName: 'Savings', memberId: ELI, memberName: 'Eli' } },
@@ -181,6 +181,88 @@ describe('money in and out', () => {
         await database.sql.exec(`UPDATE installation SET writes_frozen = true`);
 
         await refused(PARENT, { operation: 'deposit', envelopeId: savings, amount: 1, currency: 'USD' }, 503);
+    });
+});
+
+describe('a withdrawal that a kid makes', () => {
+    const decide = (principal: Principal, withdrawalId: string, outcome: 'agreed' | 'declined' | 'canceled', note?: string) => ask(principal, { operation: 'withdraw-decide', withdrawalId, outcome, note });
+    const approvals = () => rows(`SELECT id, outcome, decided_by AS by, note, returned_transaction_id AS returned FROM withdrawal_approvals`);
+    let savings: string;
+    let withdrawal: string;
+    beforeEach(async () => {
+        savings = await firstEnvelope(ELI);
+        await deposit(savings, 20);
+        withdrawal = (await ask(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 5, currency: 'USD', description: 'A kite' })) as string;
+    });
+
+    it('is out of the envelope at once and waits for a parent, while a parent\'s own does not', async () => {
+        expect(await holds(savings)).toEqual({ USD: 15 });
+        expect(await approvals()).toEqual([{ id: withdrawal, outcome: null, by: null, note: null, returned: null }]);
+
+        // What waits cannot be spent a second time.
+        await refused(ELI_HIMSELF, { operation: 'withdraw', envelopeId: savings, amount: 16, currency: 'USD' }, 400);
+        await ask(PARENT, { operation: 'withdraw', envelopeId: savings, amount: 1, currency: 'USD' });
+        expect(await approvals()).toHaveLength(1);
+    });
+
+    it('stands once a parent agrees', async () => {
+        expect(await decide(PARENT, withdrawal, 'agreed')).toBe(withdrawal);
+        expect(await holds(savings)).toEqual({ USD: 15 });
+        expect(await approvals()).toEqual([{ id: withdrawal, outcome: 'agreed', by: DANA, note: null, returned: null }]);
+        expect(await history()).toContainEqual({ action: 'withdrawal_agreed', summary: "Agreed to Eli's withdrawal of $5.00", actor: DANA });
+    });
+
+    it('is put back when a parent declines, with why, in a ledger row of its own', async () => {
+        const returned = await decide(PARENT, withdrawal, 'declined', '  Wait for Saturday ');
+        expect(await holds(savings)).toEqual({ USD: 20 });
+        expect(await approvals()).toEqual([{ id: withdrawal, outcome: 'declined', by: DANA, note: 'Wait for Saturday', returned }]);
+        expect(await rows(`SELECT transaction_type AS type, amount, description, created_by AS by FROM allowance_transactions WHERE id = $1`, [returned])).toEqual([{ type: 'withdrawal-returned', amount: 5, description: 'A kite', by: DANA }]);
+        expect(await history()).toContainEqual({ action: 'withdrawal_declined', summary: "Declined Eli's withdrawal of $5.00", actor: DANA });
+        // The ledger still comes to the balance.
+        expect(await rows(`SELECT sum(amount)::float AS sum FROM allowance_transactions WHERE envelope_id = $1`, [savings])).toEqual([{ sum: 20 }]);
+    });
+
+    it('can be taken back by whoever asked, and by nobody else', async () => {
+        await refused(PARENT, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'canceled' }, 403, 'Only whoever asked');
+        await refused(FAY_HERSELF, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'canceled' }, 403);
+        await decide(ELI_HIMSELF, withdrawal, 'canceled');
+        expect(await holds(savings)).toEqual({ USD: 20 });
+        expect(await approvals()).toMatchObject([{ outcome: 'canceled', by: ELI }]);
+    });
+
+    it('is a parent\'s to agree to or decline', async () => {
+        for (const outcome of ['agreed', 'declined'] as const) {
+            await refused(ELI_HIMSELF, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome }, 403);
+            await refused(SHARED, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome }, 403);
+        }
+    });
+
+    it('is decided once: the same answer again changes nothing, and another is told who came first', async () => {
+        const returned = await decide(PARENT, withdrawal, 'declined');
+        const after = await everything();
+        expect(await decide(PARENT, withdrawal, 'declined')).toBe(returned);
+        expect(await everything()).toEqual(after);
+        await refused(PARENT, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'agreed' }, 409, 'Dana already declined this withdrawal.');
+        await refused(ELI_HIMSELF, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'canceled' }, 409, 'Dana already declined');
+    });
+
+    it('goes back into the default envelope when its own has been put away since', async () => {
+        const kites = await another(ELI, 'Kites');
+        await deposit(kites, 8);
+        const asked = (await ask(ELI_HIMSELF, { operation: 'withdraw', envelopeId: kites, amount: 8, currency: 'USD' })) as string;
+        await ask(PARENT, { operation: 'archive', envelopeId: kites, transferToEnvelopeId: savings, newDefaultEnvelopeId: null });
+
+        await decide(PARENT, asked, 'declined');
+        expect(await holds(kites)).toEqual({});
+        expect(await holds(savings)).toEqual({ USD: 23 });
+    });
+
+    it('is not any other ledger row, nor one that does not exist', async () => {
+        const put = (await deposit(savings, 1)) as string;
+        const own = (await ask(PARENT, { operation: 'withdraw', envelopeId: savings, amount: 1, currency: 'USD' })) as string;
+        for (const withdrawalId of [put, own, id(999)]) await refused(PARENT, { operation: 'withdraw-decide', withdrawalId, outcome: 'agreed' }, 404, 'That withdrawal was not found.');
+        await refused(PARENT, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'lost' } as any, 400);
+        await refused(PARENT, { operation: 'withdraw-decide', withdrawalId: withdrawal, outcome: 'toString' } as any, 400);
     });
 });
 

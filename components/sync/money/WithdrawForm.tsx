@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { mainFirst, sourceEnvelope, type Envelope, type UnitDefinition } from '@/lib/data';
 import { currencyAsked, NOTHING_ASKED, whyNotMove } from '@/lib/money-asked';
 import { formatBalances } from '@/lib/money-format';
+import { NEEDS_A_PARENT } from '@/lib/withdrawals';
 import { MoneySourceFields } from './MoneySourceFields';
 import { WhyNot } from './WhyNot';
 
@@ -23,6 +24,8 @@ interface WithdrawFormProps {
     mainCurrency: string;
     /** Envelopes whose new balance is still on its way to this device. */
     awaited: ReadonlySet<string>;
+    /** Whoever is asking is not a parent, and one has to agree. */
+    needsParent: boolean;
 }
 
 /** Takes money out of an envelope. */
@@ -40,7 +43,7 @@ export default function WithdrawForm({ isOpen, onClose, ...rest }: WithdrawFormP
 }
 
 // Mounted when the dialog opens, so every opening starts afresh.
-function WithdrawFields({ onSubmit, memberEnvelopes, unitDefinitions, mainCurrency, awaited }: Omit<WithdrawFormProps, 'isOpen' | 'onClose'>) {
+function WithdrawFields({ onSubmit, memberEnvelopes, unitDefinitions, mainCurrency, awaited, needsParent }: Omit<WithdrawFormProps, 'isOpen' | 'onClose'>) {
     const [envelopeId, setEnvelopeId] = useState<string | null>(null);
     const [asked, setAsked] = useState(NOTHING_ASKED);
     const [description, setDescription] = useState('');
@@ -91,8 +94,9 @@ function WithdrawFields({ onSubmit, memberEnvelopes, unitDefinitions, mainCurren
 
                 <div className="grid w-full items-center gap-1.5">
                     <Label htmlFor="withdraw-description">Description (Optional)</Label>
-                    <Input id="withdraw-description" type="text" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="e.g., Cash withdrawal" disabled={isSubmitting} />
+                    <Input id="withdraw-description" type="text" value={description} onChange={(event) => setDescription(event.target.value)} placeholder={needsParent ? 'What it is for' : 'e.g., Cash withdrawal'} disabled={isSubmitting} />
                 </div>
+                {needsParent ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">{NEEDS_A_PARENT}</p> : null}
             </div>
             <DialogFooter>
                 <DialogClose asChild>
@@ -105,6 +109,8 @@ function WithdrawFields({ onSubmit, memberEnvelopes, unitDefinitions, mainCurren
                         <>
                             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Withdrawing...
                         </>
+                    ) : needsParent ? (
+                        'Ask to Withdraw'
                     ) : (
                         'Confirm Withdraw'
                     )}

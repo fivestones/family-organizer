@@ -32,6 +32,7 @@ import { FirstParentSetup } from './auth/FirstParentSetup';
 import { useIdle } from './auth/useIdle';
 import { UserMenu } from './auth/UserMenu';
 import { DeclinedProvider } from './declined';
+import { WithdrawalsNotice } from './money/Withdrawals';
 import { NepaliDatesNotice } from './NepaliDates';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
@@ -253,6 +254,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                 </Notice>
             ) : null}
             <NepaliDatesNotice />
+            <WithdrawalsNotice />
             <LeftoverChanges onInstant={false} nameOf={(id) => names.get(id)} />
             <RefusalList />
         </>

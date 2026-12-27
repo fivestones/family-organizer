@@ -4,8 +4,10 @@ import { Button } from '@/components/ui/button';
 import { ArrowLeft, Filter } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { momentName, useEnvelopeNames, useFamilyMembers, useLedger, type UnitDefinition } from '@/lib/data';
+import { balancesAfter, momentName, useEnvelopeNames, useEnvelopes, useFamilyMembers, useLedger, useWithdrawals, type UnitDefinition } from '@/lib/data';
+import { heldIn, totalBalances } from '@/lib/money';
 import { formatBalances } from '@/lib/money-format';
+import { outcomeInWords } from '@/lib/withdrawals';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge'; // For transaction type
 
@@ -84,6 +86,8 @@ const getTransactionDetails = (tx: Transaction, isIntraMemberTransfer: boolean):
                 return `Withdrawal to ${destMemberName} (${destEnvName})`;
             }
             return `Withdrawal from ${envName}`; // Basic withdrawal
+        case 'withdrawal-returned':
+            return `Withdrawal put back into ${envName}`;
         case 'transfer-in': // Intra-member transfer IN
             // This type might not be used if using transfer-in-person for all receipts?
             // Assuming it means received from same member's other envelope
@@ -129,6 +133,11 @@ const getDisplayTransactionType = (tx: Transaction, isIntraMemberTransfer: boole
             return 'Deposit';
         case 'withdrawal':
             return 'Withdrawal';
+        case 'withdrawal-returned':
+            return 'Put back';
+        case 'transfer-in':
+        case 'transfer-out':
+            return 'Transfer';
         case 'transfer-in-person':
             return 'Received';
         case 'transfer-out-person':
@@ -142,6 +151,7 @@ const getDisplayTransactionType = (tx: Transaction, isIntraMemberTransfer: boole
 
 const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, familyMemberId, unitDefinitions, onClose }) => {
     const [filterCurrency, setFilterCurrency] = useState<string | null>(null); // null means 'all'
+    const [filterEnvelopeId, setFilterEnvelopeId] = useState<string | null>(null);
 
     // --- Data ---
     // The ledger is read flat from this device's database; an entry is given the names of its envelopes and
@@ -159,6 +169,19 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
         () => new Map(familyMembers.map((member) => [member.id, member.name || 'Unknown'])),
         [familyMembers]
     );
+    const inUse = useEnvelopes(mode === 'member' ? familyMemberId : undefined);
+    const withdrawals = useWithdrawals();
+    const withdrawalsById = useMemo(() => new Map(withdrawals.data.map((withdrawal) => [withdrawal.id, withdrawal])), [withdrawals.data]);
+    // Those someone can look at alone: one member's, with those that were deleted last.
+    const envelopeChoices = useMemo(
+        () => (mode === 'member' ? envelopeNames.data.filter(({ id }) => memberEnvelopeIds?.includes(id)).sort((a, b) => Number(a.isArchived) - Number(b.isArchived) || a.name.localeCompare(b.name)) : []),
+        [envelopeNames.data, memberEnvelopeIds, mode]
+    );
+    /** What was held after each: in the envelope that is chosen, or in all of them. */
+    const balances = useMemo(() => {
+        const inSight = new Set(filterEnvelopeId ? [filterEnvelopeId] : (memberEnvelopeIds ?? envelopeNames.data.map(({ id }) => id)));
+        return balancesAfter(ledger.data, inSight, totalBalances(inUse.data.filter(({ id }) => inSight.has(id))));
+    }, [envelopeNames.data, filterEnvelopeId, inUse.data, ledger.data, memberEnvelopeIds]);
     const data: Transaction[] = useMemo(() => {
         const envelopesById = new Map(envelopeNames.data.map((envelope) => [envelope.id, envelope]));
         const named = (envelopeId: string | null) => {
@@ -189,8 +212,10 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
 
         let finalTxs = rawTxs;
 
+        // Of one envelope alone, everything in or out of it is shown, and each as that.
+        if (filterEnvelopeId) finalTxs = rawTxs.filter((tx) => tx.envelope?.id === filterEnvelopeId);
         // Only filter if in member view mode
-        if (mode === 'member' && familyMemberId) {
+        else if (mode === 'member' && familyMemberId) {
             finalTxs = rawTxs.filter((tx) => {
                 // Check if it's an intra-member transfer-out
                 const srcEnv = tx.sourceEnvelope;
@@ -206,7 +231,7 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
         // Sort the results
         finalTxs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         return finalTxs;
-    }, [data, isLoading, error, mode, familyMemberId]);
+    }, [data, isLoading, error, filterEnvelopeId, mode, familyMemberId]);
 
     // Get unique currencies for the filter dropdown
     const availableCurrencies = useMemo(() => {
@@ -238,18 +263,33 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
 
     return (
         <Card className="h-full flex flex-col">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 border-b">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b pb-2">
                 <div className="flex items-center space-x-2">
                     <Button variant="ghost" size="icon" onClick={onClose} aria-label="Go Back">
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <CardTitle className="text-lg font-semibold">{mode === 'member' ? 'Member Transactions' : 'All Transactions'}</CardTitle>
                 </div>
-                {/* Currency Filter */}
-                <div className="flex items-center space-x-2">
-                    <Filter className="h-4 w-4 text-muted-foreground" />
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Filter className="h-4 w-4 text-muted-foreground" aria-hidden />
+                    {envelopeChoices.length > 1 ? (
+                        <Select value={filterEnvelopeId ?? 'all'} onValueChange={(value) => setFilterEnvelopeId(value === 'all' ? null : value)}>
+                            <SelectTrigger className="w-[160px]" aria-label="Envelope">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All Envelopes</SelectItem>
+                                {envelopeChoices.map(({ id, name, isArchived }) => (
+                                    <SelectItem key={id} value={id}>
+                                        {name}
+                                        {isArchived ? ' (deleted)' : ''}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    ) : null}
                     <Select value={filterCurrency || 'all'} onValueChange={(value) => setFilterCurrency(value === 'all' ? null : value)}>
-                        <SelectTrigger className="w-[120px]">
+                        <SelectTrigger className="w-[140px]" aria-label="Currency">
                             <SelectValue placeholder="Filter Currency" />
                         </SelectTrigger>
                         <SelectContent>
@@ -273,6 +313,7 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
                                 // Determine if this 'transfer-in' is the one we kept for an intra-member transfer
                                 const isIntraMemberTransfer =
                                     mode === 'member' && // Only apply in member mode
+                                    !filterEnvelopeId &&
                                     tx.transactionType === 'transfer-in' &&
                                     tx.sourceEnvelope?.familyMember?.id === familyMemberId &&
                                     tx.destinationEnvelope?.familyMember?.id === familyMemberId;
@@ -284,6 +325,8 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
                                 const displayAmount = isIntraMemberTransfer ? Math.abs(tx.amount) : tx.amount; // Use absolute only for the styled intra-member one
                                 const formattedAmountString = formatBalances({ [tx.currency]: Math.abs(displayAmount) }, unitDefinitions); // Format absolute for consistency display
                                 const displayType = getDisplayTransactionType(tx, isIntraMemberTransfer);
+                                const withdrawal = withdrawalsById.get(tx.id);
+                                const balance = tx.transactionType === 'init' ? undefined : balances.get(tx.id);
 
                                 return (
                                     <li key={tx.id} className="flex items-center space-x-4 border-b pb-3 last:border-b-0">
@@ -311,11 +354,21 @@ const TransactionHistoryView: React.FC<TransactionHistoryViewProps> = ({ mode, f
                                             )}
                                             <p className="text-xs text-muted-foreground pt-1">{momentName(tx.createdAt, 'short')}</p>
                                             {actorLabel && <p className="text-xs text-muted-foreground pt-1">Created by {actorLabel}</p>}
+                                            {withdrawal && (
+                                                <p className={`pt-1 text-xs font-medium ${withdrawal.outcome === null ? 'text-amber-700' : 'text-muted-foreground'}`}>
+                                                    {outcomeInWords(withdrawal, (id) => familyMemberNamesById.get(id) ?? 'someone')}
+                                                </p>
+                                            )}
                                         </div>
-                                        {/* Transaction Type Badge */}
-                                        <Badge variant="outline" className="flex-shrink-0">
-                                            {displayType}
-                                        </Badge>
+                                        {/* Transaction type, and what there was after it */}
+                                        <div className="flex flex-shrink-0 flex-col items-end gap-1.5">
+                                            <Badge variant="outline">{displayType}</Badge>
+                                            {balance !== undefined && (
+                                                <p className="text-xs tabular-nums text-muted-foreground" data-testid={`balance-after-${tx.id}`}>
+                                                    {filterEnvelopeId ? 'Balance' : 'Total'} {formatBalances({ [tx.currency]: heldIn({ balances: { [tx.currency]: balance } }, tx.currency, unitDefinitions) }, unitDefinitions)}
+                                                </p>
+                                            )}
+                                        </div>
                                     </li>
                                 );
                             })}
