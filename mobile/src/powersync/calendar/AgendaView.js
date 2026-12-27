@@ -8,11 +8,15 @@ import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { AddButton } from './AddButton';
 import { eventTime, isImported } from './calendar-data';
 
-// The old Calendar tab's agenda: the days that have anything on, from a month ago onward, with what is on each.
+// The old Calendar tab's agenda: the days that have anything on, from a month ago onward, with what is on each. It goes
+// on for as long as there is anything to come.
 
 const DAYS_BEFORE = 30;
-const DAYS_AFTER = 365 * 3;
 const DAYS_AT_FIRST = 30;
+/** With no more single events and nothing for longer than between two February 29ths, nothing repeats any more. */
+const DAYS_OF_NOTHING = 366 * 4;
+/** Where the month view ends. */
+const LAST_OF_ALL = '2200-01-01';
 const EVENTS_AT_ONCE = 40;
 const DATE_HEADER_HEIGHT = 38;
 const EVENT_ROW_HEIGHT = 68;
@@ -20,14 +24,19 @@ const VIEWABILITY = { itemVisiblePercentThreshold: 50, minimumViewTime: 100 };
 const typeOf = (row) => row.type;
 const keyOf = (row) => row.key;
 
-/** Rows from a month ago to a month ahead, and on from there past `opensAt` and until there are `wanted` events from today or no more. */
-function agendaRows(eventsOn, today, opensAt, wanted) {
+/**
+ * Rows from a month before `opensAt` to a month after it, and on from there until there are `wanted` events or no more.
+ * `lastDay` is the last day an event that does not repeat is on.
+ */
+function agendaRows(eventsOn, opensAt, lastDay, wanted) {
   const rows = [];
   let ahead = 0;
-  for (let offset = -DAYS_BEFORE; offset <= DAYS_AFTER; offset += 1) {
-    const day = addDays(today, offset);
-    if (offset > DAYS_AT_FIRST && ahead >= wanted && day > opensAt) break;
+  let nothingFor = 0;
+  for (let offset = -DAYS_BEFORE; offset <= DAYS_AT_FIRST || ahead < wanted; offset += 1) {
+    const day = addDays(opensAt, offset);
+    if ((nothingFor > DAYS_OF_NOTHING && day > lastDay) || day > LAST_OF_ALL) break;
     const events = eventsOn(day);
+    nothingFor = events.length > 0 ? 0 : nothingFor + 1;
     if (events.length === 0) continue;
     if (offset >= 0) ahead += events.length;
     rows.push({ type: 'day', key: day, day, count: events.length });
@@ -42,21 +51,26 @@ function rowToShow(rows, day) {
   return next >= 0 ? next : Math.max(0, rows.findLastIndex((row) => row.type === 'day'));
 }
 
-/** `eventsOn`, `jump` and `onScrolled` are as for the month view. */
-export function AgendaView({ today, jump, eventsOn, hasFilters, canAdd, isPaused, isLoading, error, onAdd, onOpenEvent, onScrolled }) {
+/** `eventsOn`, `jump` and `onScrolled` are as for the month view. `lastDay` is the last with an event that does not repeat. */
+export function AgendaView({ today, jump, eventsOn, lastDay, hasFilters, canAdd, isPaused, isLoading, error, onAdd, onOpenEvent, onScrolled }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const [wanted, setWanted] = useState(EVENTS_AT_ONCE);
   // It opens on today, unless it was somewhere else when someone logged in.
-  const [opensAt] = useState(jump.first ?? today);
-  const rows = useMemo(() => agendaRows(eventsOn, today, opensAt, wanted), [eventsOn, opensAt, today, wanted]);
+  const [{ opensAt, wanted }, setReach] = useState(() => ({ opensAt: jump.first ?? today, wanted: EVENTS_AT_ONCE }));
+  const rows = useMemo(() => agendaRows(eventsOn, opensAt, lastDay, wanted), [eventsOn, lastDay, opensAt, wanted]);
 
   const list = useRef(null);
   const jumped = useRef(jump);
   useEffect(() => {
     if (jump === jumped.current) return;
     jumped.current = jump;
-    void list.current?.scrollToIndex({ index: rowToShow(rows, jump.day ?? jump.first), animated: true });
+    const to = jump.day ?? jump.first;
+    if (rows.length > 0 && to >= rows[0].day && to <= rows[rows.length - 1].day) {
+      void list.current?.scrollToIndex({ index: rowToShow(rows, to), animated: true });
+      return;
+    }
+    // Further than it has got to, either way, it begins again from there.
+    setReach({ opensAt: to, wanted: EVENTS_AT_ONCE });
   }, [jump, rows]);
 
   const handleViewable = useCallback(
@@ -133,13 +147,14 @@ export function AgendaView({ today, jump, eventsOn, hasFilters, canAdd, isPaused
   return (
     <View style={styles.container}>
       <FlashList
+        key={opensAt}
         ref={list}
         data={rows}
         renderItem={renderItem}
         getItemType={typeOf}
         keyExtractor={keyOf}
         initialScrollIndex={rowToShow(rows, opensAt)}
-        onEndReached={() => setWanted((count) => count + EVENTS_AT_ONCE)}
+        onEndReached={() => setReach((reach) => ({ ...reach, wanted: reach.wanted + EVENTS_AT_ONCE }))}
         onEndReachedThreshold={0.5}
         onViewableItemsChanged={handleViewable}
         viewabilityConfig={VIEWABILITY}

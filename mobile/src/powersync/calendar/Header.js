@@ -9,6 +9,8 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../../theme/tokens';
+import { ANY_WAY_UP } from '../turning';
+import { WIDE_DAY_COUNTS } from './settings';
 
 // The old Calendar tab's header: which view, which month, today, and the two sheets.
 
@@ -21,13 +23,19 @@ const VIEW_MODE_LABELS = {
 const VIEW_MODE_OPTIONS = ['month', 'day', 'agenda'];
 
 /**
- * `titles` are what is being looked at, in each of the calendars that are shown: the month view says so itself.
+ * `titles` are what is being looked at, `{ calendar, name }` in each of the calendars that are shown: the month view
+ * says so itself. `onPickDate` is given the calendar whose name was tapped. With `isLow` it takes up less height, and
+ * with `onDayCountChange` it offers how many days are shown.
  * `children` go beside the filter and settings, such as whether everything has been sent.
  */
 export function Header({
   viewMode,
   onViewModeChange,
   titles = [],
+  onPickDate,
+  isLow,
+  dayCount,
+  onDayCountChange,
   showTodayButton,
   onTodayPress,
   hasActiveFilters,
@@ -40,7 +48,7 @@ export function Header({
   const [dropdownVisible, setDropdownVisible] = useState(false);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, isLow && styles.containerLow]}>
       {/* Left: View mode dropdown */}
       <Pressable
         style={styles.viewPicker}
@@ -55,10 +63,25 @@ export function Header({
       {/* Center: what is being looked at, and back to today */}
       <View style={styles.center}>
         {titles.length > 0 ? (
-          <View style={styles.titles} testID="calendar-titles">
-            {titles.map((title) => (
-              <Text key={title} style={styles.title} numberOfLines={1}>{title}</Text>
+          <View style={isLow ? styles.titlesLow : styles.titles} testID="calendar-titles">
+            {titles.map(({ calendar, name }) => (
+              <Pressable key={calendar} style={styles.titleButton} onPress={() => onPickDate(calendar)} hitSlop={{ left: 12, right: 12 }} accessibilityRole="button" accessibilityLabel={`${name}. Go to another date`}>
+                <Text style={styles.title} numberOfLines={1}>{name}</Text>
+                <Ionicons name="chevron-down" size={11} color={colors.inkMuted} />
+              </Pressable>
             ))}
+          </View>
+        ) : null}
+        {onDayCountChange ? (
+          <View style={styles.dayCounts}>
+            {WIDE_DAY_COUNTS.map((count) => {
+              const isOn = count === dayCount;
+              return (
+                <Pressable key={count} style={[styles.dayCount, isOn && styles.dayCountOn]} onPress={() => onDayCountChange(count)} accessibilityRole="button" accessibilityState={{ selected: isOn }} accessibilityLabel={`Show ${count} days`}>
+                  <Text style={[styles.dayCountText, isOn && styles.dayCountTextOn]}>{count}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
         {showTodayButton ? (
@@ -100,6 +123,7 @@ export function Header({
         visible={dropdownVisible}
         transparent
         animationType="fade"
+        supportedOrientations={ANY_WAY_UP}
         onRequestClose={() => setDropdownVisible(false)}
       >
         <Pressable style={styles.dropdownOverlay} onPress={() => setDropdownVisible(false)}>
@@ -145,6 +169,10 @@ const createHeaderStyles = (colors) =>
       gap: spacing.xs,
       minHeight: 44,
     },
+    containerLow: {
+      minHeight: 38,
+      paddingVertical: 2,
+    },
     viewPicker: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -172,8 +200,34 @@ const createHeaderStyles = (colors) =>
       flexShrink: 1,
       alignItems: 'center',
     },
+    titlesLow: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      gap: spacing.md,
+    },
+    titleButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+    },
+    dayCounts: {
+      flexDirection: 'row',
+      borderRadius: radii.pill,
+      padding: 2,
+      backgroundColor: withAlpha(colors.locked, 0.22),
+    },
+    dayCount: {
+      minWidth: 34,
+      alignItems: 'center',
+      borderRadius: radii.pill,
+      paddingVertical: 4,
+    },
+    dayCountOn: { backgroundColor: colors.panel },
+    dayCountText: { color: colors.inkMuted, fontSize: 13, fontWeight: '800' },
+    dayCountTextOn: { color: colors.accentCalendar },
     // Two calendars, neither of them the main one.
     title: {
+      flexShrink: 1,
       color: colors.ink,
       fontWeight: '800',
       fontSize: 14,

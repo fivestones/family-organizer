@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, dayName, wallClock, weekdayName } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
@@ -114,7 +115,8 @@ function Landing({ day, hourHeight, colors, styles }) {
 }
 
 function DayRow({ row, first, count, onJump, today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, colors, styles }) {
-  const room = useWindowDimensions().width - HOUR_LABEL_WIDTH - EDGE_WIDTH;
+  const { left, right } = useSafeAreaInsets();
+  const room = useWindowDimensions().width - left - right - HOUR_LABEL_WIDTH - EDGE_WIDTH;
   // Days that do not fit are scrolled to sideways, the names over them going along.
   const columnWidth = Math.max(MIN_COLUMN_WIDTH, room / count);
   const totalHeight = hourHeight * 24;

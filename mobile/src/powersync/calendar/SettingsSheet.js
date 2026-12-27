@@ -1,17 +1,21 @@
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { PullSheet } from './PullSheet';
+import { WIDE_DAY_COUNTS } from './settings';
 
 // What the calendar shows on this device. `settings` is what useCalendarSettings gives.
 
 const DAY_COUNT_OPTIONS = [1, 2, 3, 5, 7, 14];
 const ROW_COUNT_OPTIONS = [1, 2];
 
+
 export function SettingsSheet({ visible, onClose, settings }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createSettingsStyles(colors), [colors]);
+  const { width, height } = useWindowDimensions();
+  const isPhone = Math.min(width, height) < 500;
 
   return (
     <PullSheet visible={visible} title="Calendar Settings" onClose={onClose} testID="calendar-settings">
@@ -72,6 +76,29 @@ export function SettingsSheet({ visible, onClose, settings }) {
             })}
           </View>
         </View>
+
+        {isPhone ? (
+          <View style={styles.optionGroup}>
+            <Text style={styles.optionLabel}>Days visible with the phone on its side</Text>
+            <View style={styles.optionChips}>
+              {WIDE_DAY_COUNTS.map((n) => {
+                const active = settings.wideDayCount === n;
+                return (
+                  <Pressable
+                    key={`wc-${n}`}
+                    style={[styles.optionChip, active && styles.optionChipActive]}
+                    onPress={() => settings.setWideDayCount(n)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={`Show ${n} days on its side`}
+                  >
+                    <Text style={[styles.optionChipText, active && styles.optionChipTextActive]}>{n}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.optionGroup}>
           <Text style={styles.optionLabel}>Rows</Text>

@@ -5,3 +5,4 @@ export { comingUp, eventsOn, occurrencesOf, replacedDates, type Occurrence, type
 export { repeatsInWords } from './repeats';
 export { changeEvent, removeEvent, scopesOf, seriesOf, type ChangedEvent, type DateScope, type EventChange } from './series';
 export { isRemovedElsewhere } from './types';
+export { NEPALI_YEARS, fromNepaliDay, nepaliMonthLength, toNepaliDay, type NepaliDay } from './nepali';

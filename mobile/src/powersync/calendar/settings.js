@@ -2,15 +2,19 @@ import { useCallback, useState } from 'react';
 import { createMMKV } from 'react-native-mmkv';
 
 // How this device shows the calendar, kept on it and read at once, so the calendar never opens on another view first.
-// They are under the names the old Calendar tab gave them.
+// They are under the names the old Calendar tab gave them. `wideDayCount` is for a screen on its side.
 
 let storage;
 const store = () => (storage ??= createMMKV({ id: 'calendar-settings' }));
+
+/** How many days a phone on its side can show beside each other. */
+export const WIDE_DAY_COUNTS = [3, 5, 7];
 
 const between = (least, most) => (value) => Math.max(least, Math.min(most, value));
 const SETTINGS = {
   viewMode: { key: 'cal.viewMode', initial: 'month', allowed: ['month', 'day', 'agenda'] },
   visibleDayCount: { key: 'cal.dayCount', initial: 1, fit: between(1, 14) },
+  wideDayCount: { key: 'cal.wideDayCount', initial: 5, allowed: WIDE_DAY_COUNTS },
   dayRowCount: { key: 'cal.dayRowCount', initial: 1, fit: between(1, 2) },
   dayHourHeight: { key: 'cal.dayHourHeight', initial: 44, fit: between(32, 112) },
   showGregorian: { key: 'cal.showGregorian', initial: true },
@@ -51,6 +55,7 @@ export function useCalendarSettings() {
     ...settings,
     setViewMode: useCallback((viewMode) => change({ viewMode }), [change]),
     setVisibleDayCount: useCallback((visibleDayCount) => change({ visibleDayCount }), [change]),
+    setWideDayCount: useCallback((wideDayCount) => change({ wideDayCount }), [change]),
     setDayRowCount: useCallback((dayRowCount) => change({ dayRowCount }), [change]),
     setDayHourHeight: useCallback((dayHourHeight) => change({ dayHourHeight }), [change]),
     // A day always has a date on it: turning off the only one shown turns the other on.

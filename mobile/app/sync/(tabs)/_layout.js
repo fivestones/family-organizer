@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Tabs, router } from 'expo-router';
+import { Tabs, router, useSegments } from 'expo-router';
 import { Alert, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AvatarPhotoImage } from '../../../src/components/AvatarPhotoImage';
@@ -8,6 +8,7 @@ import { countUnreadThreadMemberships } from '../../../src/lib/message-membershi
 import { useCheckingOff } from '../../../src/powersync/CheckingOff';
 import { createInitials, memberName } from '../../../src/powersync/names';
 import { useSession } from '../../../src/powersync/session';
+import { useTurning, useWayUp } from '../../../src/powersync/turning';
 import { useNetworkStatus } from '../../../src/providers/NetworkStatusProvider';
 import { useAppTheme } from '../../../src/theme/ThemeProvider';
 import { radii, spacing, shadows, withAlpha } from '../../../src/theme/tokens';
@@ -20,6 +21,9 @@ export default function TabsLayout() {
   const { openHousehold } = useCheckingOff();
   const { isOffline } = useNetworkStatus();
   const isNarrow = useWindowDimensions().width < 600;
+  // On its side a phone has no height to spare. Turned back, it has the tabs again.
+  const { isLow } = useWayUp();
+  useTurning(useSegments().at(-1) === 'calendar');
   const [profileMenuVisible, setProfileMenuVisible] = useState(false);
   const afterMenu = useRef(null);
   const { data: threads } = useMessageThreads({ enabled: Boolean(currentUser) });
@@ -91,6 +95,7 @@ export default function TabsLayout() {
             shadowRadius: 18,
             shadowOffset: { width: 0, height: -4 },
             elevation: 14,
+            ...(isLow && { display: 'none' }),
           },
           tabBarItemStyle: {
             paddingTop: 2,

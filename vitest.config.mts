@@ -1,12 +1,24 @@
 import { defineConfig } from 'vitest/config';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { transformWithOxc, type Plugin } from 'vite';
+import { transformAsync } from '@babel/core';
+import { createRequire } from 'node:module';
+
+/**
+ * What the phone's build does to code for gestures and animations, which changes what it means: a variable set in one
+ * part of a gesture is not seen by the next. A test of code that has not been through it can pass where a phone fails.
+ */
+const worklets = createRequire(import.meta.url).resolve('react-native-worklets/plugin');
+const asOnThePhone = (code: string, id: string) =>
+    /from 'react-native-(?:gesture-handler|reanimated)'/.test(code)
+        ? transformAsync(code, { filename: id, babelrc: false, configFile: false, parserOpts: { plugins: ['jsx'] }, plugins: [worklets] }).then((built) => built?.code ?? code)
+        : code;
 
 /** The phone's screens are JSX in `.js` files, which Metro takes and Vite does not. */
 const phoneJsx: Plugin = {
     name: 'phone-jsx',
     enforce: 'pre',
-    transform: (code, id) => (/\/mobile\/(?:app|src)\/.*\.js$/.test(id) ? transformWithOxc(code, id, { lang: 'jsx' }) : null),
+    transform: async (code, id) => (/\/mobile\/(?:app|src)\/.*\.js$/.test(id) ? transformWithOxc(await asOnThePhone(code, id), id, { lang: 'jsx' }) : null),
 };
 
 export default defineConfig({

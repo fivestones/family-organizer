@@ -1,5 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, dayName, monthName } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
@@ -7,20 +9,27 @@ import { AddButton } from './AddButton';
 import { WEEKDAY_LABELS, eventTime, monthOf, monthsInSight, nepaliDay } from './calendar-data';
 import { DraggableEvent, DropArea, DropTarget } from './Drag';
 import { monthTints } from './tints';
-import { WEEK_HEIGHT, Weeks, weekToShow } from './Weeks';
+import { Weeks, weekToShow } from './Weeks';
 
 // The month view: weeks to scroll through without end, and under them what is on the day chosen. It is two calendars at
 // once and neither is the main one, so no month is set apart from the next. The month being looked at in each is named
-// at the top and colored in the weeks, and the names and colors move on together as it is scrolled.
+// at the top and colored in the weeks, and the names and colors move on together as it is scrolled. On its side, a phone
+// has what is on the day beside the weeks.
 
-const DayCell = React.memo(function DayCell({ day, isFirst, tint, isInGregorian, isInNepali, isSelected, isToday, allDayCount, timedCount, showGregorian, showBs, onPress, styles }) {
+const WEEK_HEIGHT = 72;
+/** On a phone on its side. */
+const LOW_WEEK_HEIGHT = 50;
+/** How long one month takes to give way to the next. One that passes sooner is not faded in at all. */
+const FADE_MS = 450;
+
+const DayCell = React.memo(function DayCell({ day, isFirst, isSelected, isToday, allDayCount, timedCount, showGregorian, showBs, onPress, styles }) {
   const nepali = showBs ? nepaliDay(day) : null;
   const hasGregorian = showGregorian || nepali === null;
   const begins = hasGregorian && day.endsWith('-01') ? monthName(day, 'short') : nepali?.date === 1 ? nepali.month : null;
   const eventCount = allDayCount + timedCount;
   const dots = [...Array(Math.min(allDayCount, 2)).fill(styles.dayEventDotAllDay), ...Array(Math.min(timedCount, 2)).fill(styles.dayEventDotTimed)];
   return (
-    <DropTarget day={day} testID={`calendar-cell-${day}`} style={[styles.dayCell, { backgroundColor: tint }, !isFirst && styles.dayCellDividerLeft]}>
+    <DropTarget day={day} testID={`calendar-cell-${day}`} style={[styles.dayCell, !isFirst && styles.dayCellDividerLeft]}>
       <Pressable
         testID={`calendar-day-${day}`}
         accessibilityRole="button"
@@ -31,10 +40,10 @@ const DayCell = React.memo(function DayCell({ day, isFirst, tint, isInGregorian,
       >
         <View style={[styles.dayNumbers, isToday && styles.dayNumbersToday]}>
           {hasGregorian ? (
-            <Text style={[styles.dayNumber, !isInGregorian && styles.dayNumberOutside, isToday && styles.dayNumberToday]}>{Number(day.slice(8))}</Text>
+            <Text style={[styles.dayNumber, isToday && styles.dayNumberToday]}>{Number(day.slice(8))}</Text>
           ) : null}
           {nepali ? (
-            <Text style={[styles.dayNumber, styles.dayNumberNepali, !isInNepali && styles.dayNumberOutside, isToday && styles.dayNumberToday]}>{nepali.day}</Text>
+            <Text style={[styles.dayNumber, styles.dayNumberNepali, isToday && styles.dayNumberToday]}>{nepali.day}</Text>
           ) : null}
         </View>
         {begins ? (
@@ -53,44 +62,101 @@ const DayCell = React.memo(function DayCell({ day, isFirst, tint, isInGregorian,
   );
 });
 
-/** Says which month is being looked at in each calendar, in the color its days have. */
-function MonthNames({ months, showGregorian, showBs, tints, styles }) {
+/** The days of a week that are in the same month as each other: `{ month, from, to }`. */
+function monthsIn(days, monthOfDay) {
+  const runs = [];
+  days.forEach((day, index) => {
+    const month = monthOfDay(day);
+    const last = runs[runs.length - 1];
+    if (last && last.month === month) last.to = index + 1;
+    else runs.push({ month, from: index, to: index + 1 });
+  });
+  return runs.filter(({ month }) => month !== null);
+}
+
+/** One calendar's color over a week, under its days. Every month's is there, and all but the one looked at are clear. */
+function MonthColor({ calendar, days, runs, shown, color, isFaded, styles }) {
+  return runs.map(({ month, from, to }, index) => (
+    <Animated.View
+      key={index}
+      pointerEvents="none"
+      testID={`calendar-color-${calendar}-${days[from]}-${days[to - 1]}`}
+      style={[
+        styles.monthColor,
+        {
+          left: `${(from / 7) * 100}%`,
+          width: `${((to - from) / 7) * 100}%`,
+          backgroundColor: color,
+          opacity: month === shown ? 1 : 0,
+          transitionProperty: 'opacity',
+          transitionDuration: isFaded ? FADE_MS : 0,
+          transitionTimingFunction: 'ease-in-out',
+        },
+      ]}
+    />
+  ));
+}
+
+/** Says which month is being looked at in each calendar, in the color its days have, and takes one to another. */
+function MonthNames({ months, showGregorian, showBs, tints, onPick, styles }) {
+  const { colors } = useAppTheme();
   const isKnown = months.nepali !== null;
+  const month = (calendar, name, isFaded, isEnd) => (
+    <Pressable
+      style={[styles.month, isEnd && styles.monthAtEnd, name ? { backgroundColor: tints[calendar].name, borderColor: tints[calendar].edge } : styles.monthUnknown]}
+      onPress={() => onPick(calendar)}
+      accessibilityRole="button"
+      accessibilityLabel={`${name ?? 'No BS dates here'}. Go to another date`}
+    >
+      <Animated.Text key={name} entering={isFaded ? FadeIn.duration(FADE_MS) : undefined} style={[styles.monthName, !name && styles.monthNameUnknown]} numberOfLines={1} accessibilityRole="header">
+        {name ?? 'No BS dates here'}
+      </Animated.Text>
+      <Ionicons name="chevron-down" size={13} color={colors.inkMuted} />
+    </Pressable>
+  );
   return (
     <View style={styles.months} testID="calendar-months">
-      {showGregorian || !isKnown ? (
-        <View style={[styles.month, { backgroundColor: tints.gregorian }]}>
-          <Text style={styles.monthName} numberOfLines={1} accessibilityRole="header">{monthName(`${months.gregorian}-01`, 'full')}</Text>
-        </View>
-      ) : null}
-      {showBs ? (
-        <View style={[styles.month, isKnown ? { backgroundColor: tints.nepali } : styles.monthUnknown]}>
-          <Text style={[styles.monthName, showGregorian && styles.monthNameNepali, !isKnown && styles.monthNameUnknown]} numberOfLines={1} accessibilityRole="header">
-            {isKnown ? months.nepali : 'No BS dates here'}
-          </Text>
-        </View>
-      ) : null}
+      {showGregorian || !isKnown ? month('gregorian', monthName(`${months.gregorian}-01`, 'full'), months.fadesGregorian, false) : null}
+      {showBs ? month('nepali', months.nepali, months.fadesNepali, showGregorian || !isKnown) : null}
     </View>
   );
 }
 
+/** Which of the months that change are to fade: not one that comes before the last has finished. `at` is when each changed. */
+function fades(previous, next, at) {
+  const now = Date.now();
+  const fadesIn = (calendar) => {
+    if (previous[calendar] === next[calendar]) return true;
+    const isSlow = now - at[calendar] > FADE_MS;
+    at[calendar] = now;
+    return isSlow;
+  };
+  return { fadesGregorian: fadesIn('gregorian'), fadesNepali: fadesIn('nepali') };
+}
+
 /**
  * `eventsOn` gives a day's events. `jump` is what to show, a new one each time someone asks to be taken somewhere, and
- * `onScrolled` is told the days in sight: `{ first, last, middle }`.
+ * `onScrolled` is told the days in sight: `{ first, last, middle }`. `onPickMonth` is given the calendar whose month's
+ * name was tapped. `isWide` is for a screen on its side, and `isLow` for one that is a phone's.
  */
-export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled }) {
+export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled, onPickMonth, isWide, isLow }) {
   const { colors } = useAppTheme();
-  const styles = useMemo(() => createMonthViewStyles(colors), [colors]);
+  const styles = useMemo(() => createMonthViewStyles(colors, isLow), [colors, isLow]);
   const tints = useMemo(() => monthTints(colors), [colors]);
 
   const [months, setMonths] = useState(() => {
     const first = jump.first ?? weekToShow(jump.day, 5);
     return monthsInSight(first, addDays(first, 34));
   });
+  const seen = useRef({ months, at: { gregorian: 0, nepali: 0 } });
   const handleSight = useCallback(
     (first, last) => {
       const next = monthsInSight(first, last);
-      setMonths((previous) => (previous.gregorian === next.gregorian && previous.nepali === next.nepali ? previous : next));
+      const { months: previous, at } = seen.current;
+      if (previous.gregorian !== next.gregorian || previous.nepali !== next.nepali) {
+        seen.current.months = next;
+        setMonths({ ...next, ...fades(previous, next, at) });
+      }
       onScrolled({ first, last, middle: first });
     },
     [onScrolled]
@@ -99,20 +165,16 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
   const renderWeek = useCallback(
     (days) => (
       <View style={styles.weekRow}>
+        <MonthColor calendar="gregorian" days={days} runs={monthsIn(days, (day) => (showGregorian || nepaliDay(day) === null ? monthOf(day) : null))} shown={months.gregorian} color={tints.gregorian.layer} isFaded={months.fadesGregorian} styles={styles} />
+        {showBs ? <MonthColor calendar="nepali" days={days} runs={monthsIn(days, (day) => nepaliDay(day)?.monthAndYear ?? null)} shown={months.nepali} color={tints.nepali.layer} isFaded={months.fadesNepali} styles={styles} /> : null}
         {days.map((day, index) => {
           const events = eventsOn(day);
           const allDayCount = events.filter((event) => event.isAllDay).length;
-          const nepali = showBs ? nepaliDay(day) : null;
-          const isInGregorian = (showGregorian || nepali === null) && monthOf(day) === months.gregorian;
-          const isInNepali = nepali !== null && nepali.monthAndYear === months.nepali;
           return (
             <DayCell
               key={index}
               day={day}
               isFirst={index === 0}
-              tint={tints.of(isInGregorian, isInNepali)}
-              isInGregorian={isInGregorian}
-              isInNepali={isInNepali}
               isSelected={day === selectedDay}
               isToday={day === today}
               allDayCount={allDayCount}
@@ -132,19 +194,20 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
   const events = eventsOn(selectedDay);
   const nepaliSelected = showBs ? nepaliDay(selectedDay) : null;
   return (
-    <View style={styles.container}>
-      <MonthNames {...{ months, showGregorian, showBs, tints, styles }} />
-      <View style={styles.weekdayRow}>
-        {WEEKDAY_LABELS.map((label) => (
-          <Text key={label} style={styles.weekdayLabel}>{label}</Text>
-        ))}
+    <View style={[styles.container, isWide && styles.containerWide]}>
+      <View style={isWide ? styles.weeksWide : styles.weeks}>
+        <MonthNames {...{ months, showGregorian, showBs, tints, styles }} onPick={onPickMonth} />
+        <View style={styles.weekdayRow}>
+          {WEEKDAY_LABELS.map((label) => (
+            <Text key={label} style={styles.weekdayLabel}>{label}</Text>
+          ))}
+        </View>
+        <DropArea testID="calendar-weeks" style={styles.gridContainer}>
+          <Weeks testID="calendar-weeks-list" weekHeight={isLow ? LOW_WEEK_HEIGHT : WEEK_HEIGHT} jump={jump} renderWeek={renderWeek} onSight={handleSight} />
+        </DropArea>
       </View>
 
-      <DropArea testID="calendar-weeks" style={styles.gridContainer}>
-        <Weeks testID="calendar-weeks-list" jump={jump} renderWeek={renderWeek} onSight={handleSight} />
-      </DropArea>
-
-      <View style={styles.panel} testID="calendar-day-panel">
+      <View style={isWide ? styles.panelWide : styles.panel} testID="calendar-day-panel">
         <View style={styles.panelHeaderRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.panelTitle}>{dayName(selectedDay, 'full', { today })}</Text>
@@ -202,15 +265,21 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
   );
 }
 
-const createMonthViewStyles = (colors) =>
+const createMonthViewStyles = (colors, isLow) =>
   StyleSheet.create({
     container: {
       flex: 1,
       paddingHorizontal: spacing.sm,
     },
+    containerWide: {
+      flexDirection: 'row',
+      gap: spacing.md,
+    },
+    weeks: { flex: 1 },
+    weeksWide: { flex: 1.35 },
     weekdayRow: {
       flexDirection: 'row',
-      paddingVertical: 6,
+      paddingVertical: isLow ? 3 : 6,
       backgroundColor: colors.bg,
     },
     weekdayLabel: {
@@ -230,32 +299,41 @@ const createMonthViewStyles = (colors) =>
     },
     month: {
       flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
       borderRadius: radii.sm,
       borderWidth: 1,
-      borderColor: withAlpha(colors.ink, 0.08),
       paddingHorizontal: 10,
-      paddingVertical: 3,
+      paddingVertical: isLow ? 0 : 3,
+    },
+    monthAtEnd: {
+      justifyContent: 'flex-end',
     },
     monthUnknown: {
       borderColor: 'transparent',
     },
     monthName: {
+      flexShrink: 1,
       color: colors.ink,
       fontWeight: '800',
       fontSize: 17,
       lineHeight: 26,
-    },
-    monthNameNepali: {
-      textAlign: 'right',
     },
     monthNameUnknown: {
       color: colors.inkMuted,
       fontWeight: '600',
       fontSize: 13,
     },
+    monthColor: {
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+    },
     weekRow: {
       flexDirection: 'row',
-      height: WEEK_HEIGHT,
+      height: isLow ? LOW_WEEK_HEIGHT : WEEK_HEIGHT,
+      backgroundColor: colors.panelElevated,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.line,
     },
@@ -297,18 +375,14 @@ const createMonthViewStyles = (colors) =>
     dayNumberNepali: {
       fontSize: 17,
     },
-    dayNumberOutside: {
-      color: colors.inkMuted,
-      fontWeight: '600',
-    },
     dayNumberToday: {
       color: colors.onAccent,
       fontWeight: '800',
     },
     monthBegins: {
       color: colors.ink,
-      fontSize: 12,
-      lineHeight: 19,
+      fontSize: isLow ? 10 : 12,
+      lineHeight: isLow ? 12 : 19,
       fontWeight: '800',
       paddingHorizontal: 2,
     },
@@ -316,7 +390,7 @@ const createMonthViewStyles = (colors) =>
       textAlign: 'right',
     },
     dayEventDots: {
-      minHeight: 12,
+      minHeight: isLow ? 8 : 12,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 3,
@@ -349,6 +423,17 @@ const createMonthViewStyles = (colors) =>
       padding: spacing.md,
       gap: spacing.sm,
       maxHeight: 240,
+    },
+    panelWide: {
+      flex: 1,
+      backgroundColor: colors.panelElevated,
+      borderWidth: 1,
+      borderColor: colors.line,
+      borderTopLeftRadius: radii.md,
+      borderTopRightRadius: radii.md,
+      borderBottomWidth: 0,
+      padding: spacing.md,
+      gap: spacing.sm,
     },
     panelHeaderRow: {
       flexDirection: 'row',

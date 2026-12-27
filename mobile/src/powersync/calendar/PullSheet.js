@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
+import { usePull } from './pull';
 
 // A sheet over the bottom of the calendar that leaves the rest of it in use, so that what is changed on the sheet is
 // seen behind it. Its top is pulled up to show more of it and down to show less, and all the way down to put it away.
@@ -14,8 +15,6 @@ const SLIDE_MS = 220;
 const LEAST = 132;
 /** What is left of the calendar over the most there is of it. */
 const LEFT_OVER = 24;
-/** Let go of while moving, it goes on for this long. */
-const CARRY_SECONDS = 0.15;
 
 /** How much of a sheet can be shown: a little, half, or as much as there is room for or it has. */
 function stopsFor(room, needed) {
@@ -82,36 +81,28 @@ export function PullSheet({ visible, title, actions, onClose, testID, children }
     else over.current?.measureInWindow((_x, y, _width, height) => setCovered(Math.max(0, y + height - keyboardTop)));
   }, [keyboardTop, room]);
 
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  }, [onClose]);
-  const pull = useMemo(() => {
-    let from = 0;
-    let to = shown;
-    return Gesture.Pan()
-      .runOnJS(true)
-      .onStart(({ absoluteY }) => {
-        from = absoluteY;
-        to = shown;
-      })
-      .onUpdate(({ absoluteY }) => {
-        to = Math.max(0, Math.min(room - LEFT_OVER, shown + from - absoluteY));
-        hidden.value = room - to;
-      })
-      .onEnd(({ velocityY = 0 }) => {
-        const goesTo = to - velocityY * CARRY_SECONDS - covered;
-        if (goesTo < LEAST * 0.6) {
-          Keyboard.dismiss();
-          close.current();
-          return;
-        }
-        const nearest = stops.reduce((best, height, index) => (Math.abs(height - goesTo) < Math.abs(stops[best] - goesTo) ? index : best), 0);
-        setStop(nearest);
-        // Back to where it was, if that is the nearest: nothing else would say so.
-        hidden.value = withTiming(room - Math.min(room - LEFT_OVER, stops[nearest] + covered), { duration: SLIDE_MS });
-      });
-  }, [covered, hidden, room, shown, stops]);
+  // How much of it there was when it was taken hold of.
+  const held = useRef(shown);
+  const pull = usePull({
+    onStart: () => {
+      held.current = shown;
+    },
+    onPull: (up) => {
+      hidden.value = room - Math.max(0, Math.min(room - LEFT_OVER, held.current + up));
+    },
+    onLetGo: (up) => {
+      const goesTo = held.current + up - covered;
+      if (goesTo < LEAST * 0.6) {
+        Keyboard.dismiss();
+        onClose();
+        return;
+      }
+      const nearest = stops.reduce((best, height, index) => (Math.abs(height - goesTo) < Math.abs(stops[best] - goesTo) ? index : best), 0);
+      setStop(nearest);
+      // Back to where it was, if that is the nearest: nothing else would say so.
+      hidden.value = withTiming(room - Math.min(room - LEFT_OVER, stops[nearest] + covered), { duration: SLIDE_MS });
+    },
+  });
 
   const place = useAnimatedStyle(() => ({ transform: [{ translateY: hidden.value }] }));
   if (!isDrawn) return null;
@@ -124,7 +115,7 @@ export function PullSheet({ visible, title, actions, onClose, testID, children }
   return (
     <View ref={over} style={styles.over} pointerEvents="box-none" collapsable={false} onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.height)}>
       <Animated.View testID={testID} style={[styles.sheet, { height: room }, place]}>
-        <GestureDetector gesture={pull}>
+        <GestureDetector gesture={pull.gesture}>
           <View onLayout={({ nativeEvent }) => setTopHeight(nativeEvent.layout.height)} collapsable={false}>
             <Pressable
               accessibilityRole="adjustable"
@@ -132,7 +123,7 @@ export function PullSheet({ visible, title, actions, onClose, testID, children }
               accessibilityValue={{ text: `${Math.round((stops[stop] / Math.max(1, room)) * 100)}% open` }}
               accessibilityActions={[{ name: 'increment', label: 'Show more' }, { name: 'decrement', label: 'Show less' }]}
               onAccessibilityAction={({ nativeEvent }) => resize(nativeEvent.actionName === 'increment' ? 1 : -1)}
-              onPress={() => resize(isMost ? -stop : 1)}
+              onPress={() => !pull.wasPulled() && resize(isMost ? -stop : 1)}
               style={styles.handleArea}
             >
               <View style={styles.handle} />

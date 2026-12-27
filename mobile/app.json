@@ -5,7 +5,7 @@
     "icon": "./assets/icon-ios-1024x1024.png",
     "scheme": "familyorganizer",
     "version": "0.0.1",
-    "orientation": "portrait",
+    "orientation": "default",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,

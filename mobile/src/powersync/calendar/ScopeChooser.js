@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
+import { ANY_WAY_UP } from '../turning';
 
 // Which dates of a repeating event a change is for.
 
@@ -55,7 +56,7 @@ export function ScopeChooser({ action, scopes, onChoose, onClose }) {
 /** The same, on a sheet of its own. */
 export function ScopeSheet({ visible, onClose, ...choice }) {
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose} presentationStyle="overFullScreen">
+    <Modal visible={visible} animationType="fade" transparent onRequestClose={onClose} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
       <ScopeChooser onClose={onClose} {...choice} />
     </Modal>
   );

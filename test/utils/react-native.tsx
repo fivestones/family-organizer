@@ -17,9 +17,11 @@ const named = ({ testID, accessibilityLabel, accessibilityRole, accessibilitySta
     'aria-checked': accessibilityState.checked,
     'aria-valuetext': accessibilityValue.text,
 });
-/** The one thing of how a view looks that a test can ask about. */
-const colorOf = (style: Props | Props[] | undefined): string | undefined =>
-    Array.isArray(style) ? style.map((part) => part && colorOf(part)).filter(Boolean).at(-1) : style?.backgroundColor;
+/** What of how a view looks a test can ask about: its color, how clear it is, and how long it takes to become so. */
+const lookOf = (style: Props | Props[] | undefined): Props =>
+    Array.isArray(style)
+        ? Object.assign({}, ...style.map((part) => Object.fromEntries(Object.entries(lookOf(part || undefined)).filter(([, value]) => value !== undefined))))
+        : { backgroundColor: style?.backgroundColor, opacity: style?.opacity, transitionDuration: style?.transitionDuration === undefined ? undefined : `${style.transitionDuration}ms` };
 /** Where a view with a test id is on the screen, for a test about what is in sight: `[top, height]`, and `[left, width]` where it is not as wide as a phone. Unset, it is at the top, and told that it is as tall as the screen. */
 export const placed = new Map<string, [top: number, height: number, left?: number, width?: number]>();
 /** The device's screen, a phone's unless a test changes it. Every view is told it has all of it. */
@@ -46,7 +48,7 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
         },
     }), [testID]);
     React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: placed.get(testID)?.[1] ?? screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <div ref={element} {...named(props)} style={{ backgroundColor: colorOf(props.style) }} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
+    return <div ref={element} {...named(props)} style={lookOf(props.style)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
 });
 
 export const View = Box;

@@ -7,7 +7,7 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
-import { Alert, placed } from '@/test/utils/react-native';
+import { Alert, placed, screen as glass } from '@/test/utils/react-native';
 import { Calendar } from '../../../mobile/src/powersync/calendar/Calendar';
 
 // The phone's Calendar tab over a real local database. React Native, the long list and the finger that drags are stood
@@ -25,7 +25,7 @@ vi.mock('react-native-reanimated', async () => {
     const { View, Text } = await import('@/test/utils/react-native');
     const { useRef } = await import('react');
     const same = (value: unknown) => value;
-    return { default: { View, Text }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same };
+    return { default: { View, Text }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, FadeIn: { duration: same } };
 });
 // A mouse is the finger, already held for long enough.
 vi.mock('react-native-gesture-handler', () => {
@@ -50,7 +50,8 @@ vi.mock('react-native-gesture-handler', () => {
             {children}
         </div>
     );
-    return { Gesture: { Pan }, GestureDetector };
+    const GestureHandlerRootView = ({ testID, children }: any) => <div data-testid={testID}>{children}</div>;
+    return { Gesture: { Pan }, GestureDetector, GestureHandlerRootView };
 });
 // Seven rows, about what a phone has room for, from the one it was opened at or told to go to.
 vi.mock('@shopify/flash-list', async () => {
@@ -139,7 +140,19 @@ const scrollBy = (weeks: number) =>
         list.scrollTop += weeks * 72;
         fireEvent.scroll(list);
     });
-const color = (key: string) => screen.getByTestId(`calendar-cell-${key}`).style.backgroundColor;
+/** The color laid over a day by a calendar's month: `[how strong, how long it took]`. */
+const layer = (calendar: string, key: string) => {
+    const over = screen.getAllByTestId(new RegExp(`^calendar-color-${calendar}-`)).find((found) => {
+        const [first, last] = [found.dataset.testid!.slice(-21, -11), found.dataset.testid!.slice(-10)];
+        return first <= key && key <= last;
+    });
+    return over ? [over.style.opacity, over.style.transitionDuration] : ['0', ''];
+};
+/** Which of the months being looked at color a day. */
+const color = (key: string) => {
+    const [gregorian, nepali] = ['gregorian', 'nepali'].map((calendar) => layer(calendar, key)[0] === '1');
+    return gregorian ? (nepali ? 'both' : 'gregorian') : nepali ? 'nepali' : 'neither';
+};
 const day = (key: string) => screen.getByTestId(`calendar-day-${key}`);
 const panel = () => within(screen.getByTestId('calendar-day-panel'));
 const inDay = async (key: string) => {
@@ -161,6 +174,7 @@ beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) });
     kept.clear();
     placed.clear();
+    Object.assign(glass, { width: 393, height: 852 });
     // Room for five weeks, about what a phone has.
     placed.set('calendar-weeks-list', [150, 380]);
     vi.clearAllMocks();
@@ -197,14 +211,29 @@ describe('the month', () => {
 
     it('colors the month being looked at in each calendar, and both where they overlap', async () => {
         await open(eli);
-        const [nepaliOnly, both, gregorianOnly, neither] = [color('2027-02-22'), color(TODAY), color('2027-03-20'), color('2027-02-10')];
-        expect(new Set([nepaliOnly, both, gregorianOnly, neither]).size).toBe(4);
-        // Each month has one color for all of its days, up to the day the other calendar's month begins or ends.
-        expect([color('2027-02-28'), color('2027-03-01'), color('2027-03-14'), color('2027-03-15')]).toEqual([nepaliOnly, both, both, gregorianOnly]);
+        expect([color('2027-02-22'), color(TODAY), color('2027-03-20'), color('2027-02-10')]).toEqual(['nepali', 'both', 'gregorian', 'neither']);
+        // Up to the day the other calendar's month begins or ends.
+        expect([color('2027-02-28'), color('2027-03-01'), color('2027-03-14'), color('2027-03-15')]).toEqual(['nepali', 'both', 'both', 'gregorian']);
         // Two weeks on, the next Nepali month is the one in sight, and March still is.
         await scrollBy(2);
         expect(months()).toEqual(['March 2027', 'चैत २०८३']);
-        expect([color(TODAY), color('2027-03-20'), color('2027-04-05'), color('2027-04-14')]).toEqual([gregorianOnly, both, nepaliOnly, neither]);
+        expect([color(TODAY), color('2027-03-20'), color('2027-04-05'), color('2027-04-14')]).toEqual(['gregorian', 'both', 'nepali', 'neither']);
+    });
+
+    it('fades one month into the next, unless they are going past too fast for it', async () => {
+        await open(eli);
+        await scrollBy(4);
+        expect(months()[0]).toBe('April 2027');
+        expect(layer('gregorian', '2027-04-05')).toEqual(['1', '450ms']);
+        expect(layer('gregorian', '2027-03-31')).toEqual(['0', '450ms']);
+        // Another month before that one could have finished.
+        vi.setSystemTime(Date.now() + 100);
+        await scrollBy(4);
+        expect(months()[0]).toBe('May 2027');
+        expect(layer('gregorian', '2027-05-05')).toEqual(['1', '0ms']);
+        vi.setSystemTime(Date.now() + 2000);
+        await scrollBy(4);
+        expect(layer('gregorian', '2027-06-05')).toEqual(['1', '450ms']);
     });
 
     it('has no break between months, and says where each begins', async () => {
@@ -284,6 +313,117 @@ describe('the month', () => {
     });
 });
 
+describe('going to a date', () => {
+    const picker = () => within(screen.getByTestId('date-picker'));
+    const choose = (name: string | RegExp) => press(picker().getByRole('button', { name }));
+
+    it('is in the calendar whose month’s name was tapped', async () => {
+        await open(eli);
+        await press(button('March 2027. Go to another date'));
+        expect(picker().getByRole('button', { name: 'Gregorian' })).toHaveAttribute('aria-selected', 'true');
+        await choose('Next year');
+        await choose('November 2028');
+        await press(screen.getByTestId('date-picker-2028-11-23'));
+        expect(screen.queryByTestId('calendar-jump')).toBeNull();
+        expect(months()).toEqual(['November 2028', 'मंसिर २०८५']);
+        expect(panel().getByText('Thursday, November 23, 2028')).toBeInTheDocument();
+    });
+
+    it('takes a year in Bikram Samvat as it is typed, in either kind of digits', async () => {
+        await open(eli);
+        await press(button('फागुन २०८३. Go to another date'));
+        expect(picker().getByRole('button', { name: 'Bikram Samvat' })).toHaveAttribute('aria-selected', 'true');
+        await write('Year', '2057');
+        await choose('असोज २०५७');
+        // Its days are that month's, with the other calendar's under them.
+        expect(within(screen.getByTestId('date-picker-2000-10-05')).getByText('१९')).toBeInTheDocument();
+        await choose('असोज २०५७. Choose another month');
+        await write('Year', '२०५८');
+        await choose('असोज २०५८');
+        await choose('Go to असोज २०५८');
+        expect(months()).toEqual(['September 2001', 'असोज २०५८']);
+        expect(panel().getByText('Monday, September 17, 2001')).toBeInTheDocument();
+    });
+
+    it('keeps its place when changed from one calendar to the other', async () => {
+        await open(eli);
+        await press(button('March 2027. Go to another date'));
+        await choose('March 2027');
+        await choose('Bikram Samvat');
+        expect(picker().getByRole('button', { name: /^फागुन २०८३/ })).toBeInTheDocument();
+        await choose('Next month');
+        await choose('Next month');
+        await choose('Gregorian');
+        expect(picker().getByRole('button', { name: /^April 2027/ })).toBeInTheDocument();
+    });
+
+    it('is asked for from the other views too, whose months are named over them', async () => {
+        kept.set('cal.viewMode', 'day');
+        await open(eli);
+        await press(button('फागुन २०८३. Go to another date'));
+        await choose('चैत २०८३');
+        await press(screen.getByTestId('date-picker-2027-03-31'));
+        expect(screen.getByLabelText('Wednesday, March 31')).toBeInTheDocument();
+        await press(button(/^Current view: Day/));
+        await press(button('Switch to Agenda view'));
+        await press(button('March 2027. Go to another date'));
+        await choose('September 2027');
+        await choose('Go to September 2027');
+        expect(screen.getByText('Garden party')).toBeInTheDocument();
+        // Years before anything, it is at the first there is.
+        await press(button('September 2027. Go to another date'));
+        await write('Year', '1990');
+        await choose('May 1990');
+        await choose('Go to May 1990');
+        expect(screen.getByText('Wednesday, March 3')).toBeInTheDocument();
+        expect(screen.getByText('Book fair')).toBeInTheDocument();
+    });
+});
+
+describe('on its side', () => {
+    /** Turns the phone, with the calendar's place kept as the phone keeps it. */
+    const turn = async (shown: Awaited<ReturnType<typeof open>>, principal = eli) => {
+        Object.assign(glass, { width: glass.height, height: glass.width });
+        await act(async () => shown.rerender(<Phone manager={phoneSession(device, principal)}><Calendar /></Phone>));
+    };
+    const shownDays = () => screen.getAllByTestId(/^calendar-hours-\d/).map((found) => found.dataset.testid!.slice(-10));
+
+    it('shows several days beside each other, as many as were last chosen for it', async () => {
+        kept.set('cal.viewMode', 'day');
+        const shown = await open(eli);
+        expect(shownDays()).toEqual([TODAY]);
+        await turn(shown);
+        expect(shownDays()).toEqual([TODAY, '2027-03-11', '2027-03-12', '2027-03-13', '2027-03-14']);
+        await press(button('Show 3 days'));
+        expect(shownDays()).toHaveLength(3);
+        // A week of them begins on Sunday, and goes on by a week.
+        await press(button('Show 7 days'));
+        expect(shownDays()).toEqual(['2027-03-07', '2027-03-08', '2027-03-09', TODAY, '2027-03-11', '2027-03-12', '2027-03-13']);
+        expect(screen.queryByRole('button', { name: 'Jump to today' })).toBeNull();
+        await press(button('Next days'));
+        expect(shownDays()[0]).toBe('2027-03-14');
+        await press(button('Jump to today'));
+        await turn(shown);
+        expect(shownDays()).toEqual([TODAY]);
+        expect(screen.queryByRole('button', { name: 'Show 3 days' })).toBeNull();
+        expect([kept.get('cal.wideDayCount'), kept.get('cal.dayCount')]).toEqual([7, undefined]);
+    });
+
+    it('has the month’s weeks where they were, with the day beside them', async () => {
+        const shown = await open(eli);
+        await scrollBy(4);
+        const list = screen.getByTestId('calendar-weeks-list');
+        const week = list.scrollTop / 72;
+        await turn(shown);
+        expect(list.scrollTop / 50).toBe(week);
+        expect(months()[0]).toBe('April 2027');
+        await press(day('2027-04-07'));
+        expect(panel().getByText('Wednesday, April 7')).toBeInTheDocument();
+        await turn(shown);
+        expect(list.scrollTop / 72).toBe(week);
+    });
+});
+
 describe('the filters and settings', () => {
     /** Pulls a sheet's top by so many points, down when they are more than none. */
     const pull = (name: string, by: number) => drag(screen.getByRole('adjustable', { name: `${name}, show more or less` }), [200, 400], [200, 400 + by]);
@@ -331,6 +471,15 @@ describe('an event', () => {
         for (const said of ['Studio two', 'Eli', 'Every week on Wednesday, 6 times', 'Wednesday, March 10']) expect(sheet.getByText(said)).toBeInTheDocument();
         expect(sheet.queryByRole('button', { name: 'Edit this event' })).toBeNull();
         expect(sheet.getByText('Read only. A parent can change events.')).toBeInTheDocument();
+    });
+
+    it('goes away when its top is pulled down, and stays when it is pulled a little', async () => {
+        await open(eli);
+        await press(button(/^Piano lesson/));
+        await drag(screen.getByTestId('calendar-event-top'), [200, 300], [200, 350]);
+        expect(screen.getByTestId('calendar-event')).toBeInTheDocument();
+        await drag(screen.getByTestId('calendar-event-top'), [200, 300], [200, 460]);
+        expect(screen.queryByTestId('calendar-event')).toBeNull();
     });
 
     it('is added by a parent, with a tag there is and a new one, and the day it is on is shown', async () => {
@@ -637,6 +786,29 @@ describe('the agenda', () => {
         expect(screen.getByText('Saturday, September 4')).toBeInTheDocument();
         await press(button(/^Garden party/));
         expect(within(screen.getByTestId('calendar-event')).getByText('Garden party')).toBeInTheDocument();
+    });
+
+    it('has no last year, for what repeats every year or is far off', async () => {
+        kept.set('cal.viewMode', 'agenda');
+        const shown = await open(eli);
+        await device.receive('calendar_items', [
+            { id: uuid(16), title: 'Leap day', status: 'confirmed', start_date: '2028-02-29', end_date: '2028-03-01', rrule: 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at },
+        ]);
+        await device.receive('calendar_items', [
+            { id: uuid(17), title: 'Time capsule', status: 'confirmed', start_date: '2066-05-01', end_date: '2066-05-02', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at },
+        ]);
+        shown.unmount();
+        render(<Phone manager={phoneSession(device, eli)}><Calendar /></Phone>);
+        await screen.findByText('Dentist');
+        await press(button('March 2027. Go to another date'));
+        const picker = within(screen.getByTestId('date-picker'));
+        await write('Year', '2064');
+        await press(picker.getByRole('button', { name: 'February 2064' }));
+        await press(picker.getByRole('button', { name: 'Go to February 2064' }));
+        expect(screen.getByText('Friday, February 29, 2064')).toBeInTheDocument();
+        expect(screen.getByText('Time capsule')).toBeInTheDocument();
+        await press(button('Jump to today'));
+        expect(screen.getByText('Dentist')).toBeInTheDocument();
     });
 
     it('with nothing on it has a parent add the first event', async () => {

@@ -10,6 +10,7 @@ import { preloadServerConfig, preloadServerUrl, refreshServerConfig } from '../s
 import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
 import { PowerSyncHome } from '../src/powersync/PowerSyncHome';
 import { OLD_ROUTES } from '../src/powersync/old-routes';
+import { UPRIGHT } from '../src/powersync/turning';
 import { initInstantDb, resetInstantDb } from '../src/lib/instant-db';
 import { InstantAppNotice } from '../src/providers/InstantAppNotice';
 
@@ -131,6 +132,7 @@ function RootNavigator() {
     headerShown: false,
     contentStyle: { backgroundColor: colors.bg },
     animation: 'fade',
+    orientation: UPRIGHT,
   };
 
   // Each app has its own pages and none of the other's, so an address kept from before the family moved leads nowhere

@@ -1,13 +1,12 @@
-import NepaliDate from 'nepali-date-converter';
 import { calendarItemMatchesTextQuery } from '../../../../lib/calendar-search';
-import { addDays, daysBetween, daySpanName, deviceTimeZone, isRemovedElsewhere, momentName, monthName, occurrencesOf, replacedDates, wallClock, weekdayOf } from '../../lib/data';
+import { addDays, daysBetween, daySpanName, deviceTimeZone, isRemovedElsewhere, momentName, monthName, occurrencesOf, replacedDates, toNepaliDay, wallClock, weekdayOf } from '../../lib/data';
 
 // What the calendar shows, worked out from every event this device holds. A day is a `YYYY-MM-DD` key, as everywhere on
 // PowerSync, and an event is on the days it has on this device's clock.
 
 export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const NEPALI_MONTHS = ['वैशाख', 'जेठ', 'असार', 'साउन', 'भदौ', 'असोज', 'कात्तिक', 'मंसिर', 'पुष', 'माघ', 'फागुन', 'चैत'];
-const inDevanagari = (value) => String(value).replace(/\d/g, (digit) => '०१२३४५६७८९'[Number(digit)]);
+export const inDevanagari = (value) => String(value).replace(/\d/g, (digit) => '०१२३४५६७८९'[Number(digit)]);
 
 /** The start of a day on this device's clock. */
 export const startOf = (day) => new Date(`${day}T00:00:00`);
@@ -15,25 +14,24 @@ export const monthOf = (day) => day.slice(0, 7);
 export const weekStart = (day) => addDays(day, -weekdayOf(day));
 export const daysFrom = (day, count) => Array.from({ length: count }, (_, index) => addDays(day, index));
 
-// Baisakh 1, 2000 to Chaitra 30, 2090. The converter has the lengths of these years' months and no others: past them it
-// says that it does not know, and before them it is wrong without saying so.
-const [NEPALI_FROM, NEPALI_TO] = ['1943-04-14', '2034-04-13'];
+export const nepaliMonthName = (month) => NEPALI_MONTHS[month];
 const nepaliDays = new Map();
-/** A day in Bikram Samvat, or `null` for one outside the years it is known for. */
+/** A day in Bikram Samvat, as it is written, or `null` for one outside the years it is known for. */
 export function nepaliDay(day) {
-  if (day < NEPALI_FROM || day > NEPALI_TO) return null;
   if (!nepaliDays.has(day)) {
-    const date = new NepaliDate(startOf(day));
-    const month = NEPALI_MONTHS[date.getMonth()];
-    nepaliDays.set(day, { date: date.getDate(), day: inDevanagari(date.getDate()), month, monthAndYear: `${month} ${inDevanagari(date.getYear())}` });
+    const found = toNepaliDay(day);
+    nepaliDays.set(day, found && { date: found.date, day: inDevanagari(found.date), month: NEPALI_MONTHS[found.month], monthAndYear: `${NEPALI_MONTHS[found.month]} ${inDevanagari(found.year)}` });
   }
   return nepaliDays.get(day);
 }
 
-/** The names of the months a day is in: `[gregorian, nepali]`, `null` for a calendar that is not shown. */
+/** The names of the months a day is in: `{ calendar, name }` for each of the calendars that are shown. */
 export function monthTitles(day, { showGregorian, showBs }) {
   const nepali = showBs ? nepaliDay(day)?.monthAndYear ?? null : null;
-  return [showGregorian || !nepali ? monthName(day, 'full') : null, nepali];
+  return [
+    ...(showGregorian || !nepali ? [{ calendar: 'gregorian', name: monthName(day, 'full') }] : []),
+    ...(nepali ? [{ calendar: 'nepali', name: nepali }] : []),
+  ];
 }
 
 const mostOf = (days, monthIn) => {

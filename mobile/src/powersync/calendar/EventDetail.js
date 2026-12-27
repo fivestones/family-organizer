@@ -1,6 +1,5 @@
 import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { dayName, repeatsInWords, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
@@ -8,21 +7,20 @@ import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { memberName } from '../names';
 import { useSession } from '../session';
 import { eventTime, isImported, startsAt } from './calendar-data';
+import { ModalSheet } from './ModalSheet';
 
 /** What there is to know about an event. `series` is the repeating event it is a date of, if it is one. */
 export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, onClose }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createDetailStyles(colors), [colors]);
-  const { bottom } = useSafeAreaInsets();
   const { family } = useSession();
   const repeats = series ? repeatsInWords(series) || series.rrule : null;
 
   return (
-    <View style={styles.backdrop} testID="calendar-event">
-      <Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[styles.sheet, { paddingBottom: Math.max(spacing.lg, bottom) }]}>
-        <View style={styles.handle} />
-
+    <ModalSheet
+      testID="calendar-event"
+      onClose={onClose}
+      header={
         <View style={styles.header}>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.title}>{event.title || 'Untitled event'}</Text>
@@ -33,117 +31,88 @@ export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, o
             <Ionicons name="close" size={20} color={colors.inkMuted} />
           </Pressable>
         </View>
-
-        <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.badgeRow}>
-            <View style={[styles.badge, event.isAllDay ? styles.badgeAllDay : styles.badgeTimed]}>
-              <Text style={[styles.badgeText, event.isAllDay ? styles.badgeTextAllDay : styles.badgeTextTimed]}>
-                {event.isAllDay ? 'All day' : 'Timed'}
-              </Text>
-            </View>
-            {isImported(event) ? (
-              <View style={styles.badgeImported}>
-                <Text style={styles.badgeImportedText}>Apple Calendar{event.sourceCalendarName ? ` · ${event.sourceCalendarName}` : ''}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          {event.description ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Description</Text>
-              <Text style={styles.descriptionText}>{event.description}</Text>
-            </View>
-          ) : null}
-
-          {event.location ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Location</Text>
-              <Text style={styles.sectionText}>{event.location}</Text>
-            </View>
-          ) : null}
-
-          {event.tags.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Tags</Text>
-              <View style={styles.tagRow}>
-                {event.tags.map((tag) => (
-                  <View key={tag.id} style={styles.tag}>
-                    <Text style={styles.tagText}>{tag.name}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {event.pertainsTo.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>People</Text>
-              <View style={styles.tagRow}>
-                {event.pertainsTo.map((member) => (
-                  <View key={member.id} style={styles.memberChip}>
-                    <Text style={styles.memberChipText}>{memberName(family, member.id)}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {repeats ? (
-            <View style={styles.section}>
-              <Text style={styles.sectionLabel}>Recurrence</Text>
-              <Text style={styles.sectionText}>{repeats}</Text>
-            </View>
-          ) : null}
-        </ScrollView>
-
-        <View style={styles.actions}>
-          {!canEdit ? (
-            <Text style={styles.readOnlyHint}>Read only. A parent can change events.</Text>
-          ) : isPaused ? (
-            <Text style={styles.readOnlyHint}>Changes are paused on the family server.</Text>
-          ) : (
-            <Pressable style={styles.editButton} onPress={onEdit} accessibilityRole="button" accessibilityLabel="Edit this event">
-              <Ionicons name="pencil" size={16} color={colors.onAccent} />
-              <Text style={styles.editButtonText}>Edit</Text>
-            </Pressable>
-          )}
+      }
+      footer={
+        !canEdit ? (
+          <Text style={styles.readOnlyHint}>Read only. A parent can change events.</Text>
+        ) : isPaused ? (
+          <Text style={styles.readOnlyHint}>Changes are paused on the family server.</Text>
+        ) : (
+          <Pressable style={styles.editButton} onPress={onEdit} accessibilityRole="button" accessibilityLabel="Edit this event">
+            <Ionicons name="pencil" size={16} color={colors.onAccent} />
+            <Text style={styles.editButtonText}>Edit</Text>
+          </Pressable>
+        )
+      }
+    >
+      <View style={styles.badgeRow}>
+        <View style={[styles.badge, event.isAllDay ? styles.badgeAllDay : styles.badgeTimed]}>
+          <Text style={[styles.badgeText, event.isAllDay ? styles.badgeTextAllDay : styles.badgeTextTimed]}>
+            {event.isAllDay ? 'All day' : 'Timed'}
+          </Text>
         </View>
+        {isImported(event) ? (
+          <View style={styles.badgeImported}>
+            <Text style={styles.badgeImportedText}>Apple Calendar{event.sourceCalendarName ? ` · ${event.sourceCalendarName}` : ''}</Text>
+          </View>
+        ) : null}
       </View>
-    </View>
+
+      {event.description ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Description</Text>
+          <Text style={styles.descriptionText}>{event.description}</Text>
+        </View>
+      ) : null}
+
+      {event.location ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Location</Text>
+          <Text style={styles.sectionText}>{event.location}</Text>
+        </View>
+      ) : null}
+
+      {event.tags.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Tags</Text>
+          <View style={styles.tagRow}>
+            {event.tags.map((tag) => (
+              <View key={tag.id} style={styles.tag}>
+                <Text style={styles.tagText}>{tag.name}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {event.pertainsTo.length > 0 ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>People</Text>
+          <View style={styles.tagRow}>
+            {event.pertainsTo.map((member) => (
+              <View key={member.id} style={styles.memberChip}>
+                <Text style={styles.memberChipText}>{memberName(family, member.id)}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {repeats ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Recurrence</Text>
+          <Text style={styles.sectionText}>{repeats}</Text>
+        </View>
+      ) : null}
+    </ModalSheet>
   );
 }
 
 const createDetailStyles = (colors) =>
   StyleSheet.create({
-    backdrop: {
-      flex: 1,
-      backgroundColor: withAlpha(colors.ink, 0.35),
-      justifyContent: 'flex-end',
-    },
-    scrim: {
-      flex: 1,
-    },
-    sheet: {
-      maxHeight: '75%',
-      backgroundColor: colors.panel,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
-      borderWidth: 1,
-      borderColor: colors.line,
-      paddingTop: spacing.sm,
-    },
-    handle: {
-      alignSelf: 'center',
-      width: 46,
-      height: 5,
-      borderRadius: 999,
-      backgroundColor: withAlpha(colors.locked, 0.76),
-      marginBottom: spacing.sm,
-    },
     header: {
       flexDirection: 'row',
       alignItems: 'flex-start',
-      paddingHorizontal: spacing.lg,
       gap: spacing.sm,
     },
     title: {
@@ -167,14 +136,6 @@ const createDetailStyles = (colors) =>
       borderWidth: 1,
       borderColor: colors.line,
       backgroundColor: colors.panelElevated,
-    },
-    body: {
-      paddingHorizontal: spacing.lg,
-      marginTop: spacing.md,
-    },
-    bodyContent: {
-      gap: spacing.md,
-      paddingBottom: spacing.md,
     },
     badgeRow: {
       flexDirection: 'row',
@@ -268,12 +229,6 @@ const createDetailStyles = (colors) =>
       color: colors.ink,
       fontSize: 11,
       fontWeight: '700',
-    },
-    actions: {
-      paddingHorizontal: spacing.lg,
-      paddingTop: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.line,
     },
     editButton: {
       flexDirection: 'row',

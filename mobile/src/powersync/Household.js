@@ -7,6 +7,7 @@ import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { getServerUrl } from '../lib/server-url';
 import { memberName } from './names';
 import { useSession } from './session';
+import { ANY_WAY_UP, useWayUp } from './turning';
 
 /** The names to log in from, and what a household has set up. */
 export function Household({ onClose }) {
@@ -15,6 +16,7 @@ export function Household({ onClose }) {
   const { data: schedule } = useSetting('householdSchedule');
   const { data: zone } = useSetting('householdTimeZone');
   const { colors } = useAppTheme();
+  const { isWide } = useWayUp();
   const { clearDeviceSession } = useDeviceSession();
   const [selected, select] = useState(null);
   const [pin, setPin] = useState('');
@@ -46,7 +48,7 @@ export function Household({ onClose }) {
   }
 
   return (
-    <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={onClose}>
+    <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={onClose} supportedOrientations={isWide ? ANY_WAY_UP : undefined}>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.bg }}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.row}>

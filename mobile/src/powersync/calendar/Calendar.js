@@ -11,8 +11,9 @@ import { Notices } from '../Notices';
 import { useSession } from '../session';
 import { SyncState } from '../SyncState';
 import { useNow, useShownDay } from '../time';
+import { ANY_WAY_UP, useWayUp } from '../turning';
 import { AgendaView } from './AgendaView';
-import { calendarDays, isLeftIn, isSameMonth, monthTitles, movedDates } from './calendar-data';
+import { calendarDays, isLeftIn, isSameMonth, monthTitles, movedDates, startsAt, weekStart } from './calendar-data';
 import { moveEvent } from './changes';
 import { DayView } from './DayView';
 import { DragProvider } from './Drag';
@@ -20,6 +21,7 @@ import { EventDetail } from './EventDetail';
 import { EventForm } from './EventForm';
 import { FilterSheet } from './FilterSheet';
 import { Header } from './Header';
+import { JumpSheet } from './JumpSheet';
 import { MonthView } from './MonthView';
 import { ScopeSheet } from './ScopeChooser';
 import { useCalendarSettings } from './settings';
@@ -48,13 +50,19 @@ export function Calendar() {
   const { openHousehold } = useCheckingOff();
   const canEdit = member?.role === 'parent';
   const settings = useCalendarSettings();
-  const { viewMode, visibleDayCount, dayRowCount, excludedMemberIds, excludedTagIds, setViewMode, setVisibleDayCount } = settings;
+  const { viewMode, excludedMemberIds, excludedTagIds, setViewMode, setVisibleDayCount } = settings;
+
+  // On its side, a phone has room for more days but only one row of them. A whole week of them begins on Sunday.
+  const { isWide, isLow } = useWayUp();
+  const [dayCount, rowCount] = isLow ? [settings.wideDayCount, 1] : [settings.visibleDayCount, settings.dayRowCount];
+  const setDayCount = isLow ? settings.setWideDayCount : null;
 
   // The calendar is on this device's clock, as the times on it are.
   const now = useNow(60_000);
   const today = wallClock(new Date(now)).day;
   const [opened] = useState(takeLeft);
   const [selectedDay, selectDay] = useShownDay(today, opened?.selectedDay);
+  const firstDay = isLow && dayCount === 7 ? weekStart(selectedDay) : selectedDay;
   const [jump, setJump] = useState(() => (opened?.first ? { first: opened.first } : { day: selectedDay }));
   // What a view that scrolls has in sight. The day view has the days it was given.
   const inSight = useRef(null);
@@ -74,6 +82,8 @@ export function Calendar() {
   const [textQuery, setTextQuery] = useState(opened?.textQuery ?? '');
   const hasFilters = excludedMemberIds.length > 0 || excludedTagIds.length > 0 || textQuery.trim() !== '';
   const days = useMemo(() => calendarDays(items), [items]);
+  // The last day anything is on that is not one of a repeating event's dates, which may have no last.
+  const lastDay = useMemo(() => items.reduce((last, item) => (!item.rrule && startsAt(item) > last ? startsAt(item) : last), new Date(0)), [items]);
   const eventsOn = useMemo(() => {
     if (!hasFilters) return days;
     const filters = { excludedMemberIds, excludedTagIds, textQuery };
@@ -128,17 +138,21 @@ export function Calendar() {
   }, [linkedCount, linkedDay, linkedView, selectDay, setViewMode, setVisibleDayCount]);
 
   // The month view names its own months.
-  const titles = viewMode === 'month' ? [] : monthTitles(viewMode === 'day' ? selectedDay : scrolled?.middle ?? jump.first ?? today, settings).filter(Boolean);
-  const isTodayShown = viewMode === 'day' ? selectedDay <= today && today < addDays(selectedDay, visibleDayCount * dayRowCount) : scrolled?.isTodayIn ?? true;
+  const inView = viewMode === 'day' ? firstDay : scrolled?.middle ?? jump.first ?? jump.day;
+  const titles = viewMode === 'month' ? [] : monthTitles(inView, settings);
+  const isTodayShown = viewMode === 'day' ? firstDay <= today && today < addDays(firstDay, dayCount * rowCount) : scrolled?.isTodayIn ?? true;
+
+  // The calendar whose month's name was tapped, to go to another date in it.
+  const [asksFor, setAsksFor] = useState(null);
 
   /** Chooses a day, and goes to it if it is not in sight. */
   function showDay(day) {
     selectDay(day);
     if (inSight.current && (day < inSight.current.first || day > inSight.current.last)) setJump({ day });
   }
-  function goToToday() {
-    selectDay(today);
-    setJump({ day: today });
+  function goTo(day) {
+    selectDay(day);
+    setJump({ day });
   }
 
   function add(day) {
@@ -190,8 +204,12 @@ export function Calendar() {
             setViewMode(mode);
           }}
           titles={titles}
+          onPickDate={setAsksFor}
+          isLow={isLow}
+          dayCount={dayCount}
+          onDayCountChange={viewMode === 'day' ? setDayCount : null}
           showTodayButton={!isTodayShown}
-          onTodayPress={goToToday}
+          onTodayPress={() => goTo(today)}
           hasActiveFilters={hasFilters}
           onFilterPress={() => toggleSheet('filters')}
           onSettingsPress={() => toggleSheet('settings')}
@@ -203,11 +221,11 @@ export function Calendar() {
         <View style={styles.container}>
           <DragProvider onMove={handleMove} today={today} style={styles.container}>
             {viewMode === 'day' ? (
-              <DayView {...viewProps} now={now} day={selectedDay} visibleDayCount={visibleDayCount} dayRowCount={dayRowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} onDay={selectDay} />
+              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} onDay={selectDay} />
             ) : viewMode === 'agenda' ? (
-              <AgendaView {...viewProps} {...scrollProps} hasFilters={hasFilters} />
+              <AgendaView {...viewProps} {...scrollProps} lastDay={wallClock(lastDay).day} hasFilters={hasFilters} />
             ) : (
-              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} />
+              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} onPickMonth={setAsksFor} isWide={isWide} isLow={isLow} />
             )}
           </DragProvider>
           {/* Over the calendar, which goes on being used behind them. */}
@@ -227,7 +245,7 @@ export function Calendar() {
         </View>
       </View>
 
-      <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={closeSheet} presentationStyle="overFullScreen">
+      <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={closeSheet} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
         {sheet.isForm ? (
           <EventForm
             key={sheet.opened}
@@ -253,6 +271,15 @@ export function Calendar() {
         ) : null}
       </Modal>
 
+      <JumpSheet
+        asked={asksFor}
+        day={selectedDay}
+        opensAt={inView}
+        today={today}
+        calendars={[...(settings.showGregorian ? ['gregorian'] : []), ...(settings.showBs ? ['nepali'] : [])]}
+        onGo={goTo}
+        onClose={() => setAsksFor(null)}
+      />
       <ScopeSheet
         visible={moving.visible}
         action="Move"

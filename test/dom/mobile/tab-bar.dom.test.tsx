@@ -13,6 +13,7 @@ import MessagesPage from '../../../mobile/app/sync/(tabs)/messages';
 // The phone's tab bar on PowerSync: its tabs, their badges, and the last one, which is whoever is logged in.
 
 const router = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn() }));
+const turned = vi.hoisted(() => ({ page: 'dashboard', setOptions: vi.fn() }));
 vi.mock('expo-router', async () => {
     const { Children } = await import('react');
     // A button for each tab, by its title, with its badge.
@@ -31,7 +32,7 @@ vi.mock('expo-router', async () => {
         </nav>
     );
     Tabs.Screen = () => null;
-    return { router, Tabs };
+    return { router, Tabs, useSegments: () => ['sync', '(tabs)', turned.page], useNavigation: () => turned };
 });
 const network = vi.hoisted(() => ({ isOnline: true, isOffline: false }));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
@@ -68,6 +69,17 @@ afterEach(async () => {
 });
 
 describe('the phone’s tab bar', () => {
+    it('lets the phone be turned on the Calendar, and on no other tab', async () => {
+        const manager = await open({ type: 'kid', familyMemberId: ELI });
+        expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'portrait_up' });
+        cleanup();
+        turned.page = 'calendar';
+        render(<Phone manager={manager}><TabsLayout /></Phone>);
+        await screen.findByTestId('tab-chores');
+        expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'all' });
+        turned.page = 'dashboard';
+    });
+
     it('has the old tabs in their order, opens on Today, and counts what is unread', async () => {
         await open({ type: 'kid', familyMemberId: ELI });
         expect(screen.getByRole('navigation')).toHaveAttribute('data-first', 'dashboard');
