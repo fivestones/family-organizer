@@ -13,6 +13,7 @@ import { DevTools } from '../../../mobile/src/powersync/more/DevTools';
 import { More } from '../../../mobile/src/powersync/more/More';
 import { RoutineMarkers } from '../../../mobile/src/powersync/more/RoutineMarkers';
 import { FamilyMembers } from '../../../mobile/src/powersync/more/family/FamilyMembers';
+import { Payday } from '../../../mobile/src/powersync/more/payday/Payday';
 import { Settings } from '../../../mobile/src/powersync/more/settings/Settings';
 
 // The phone's More tab and the pages it opens, over a real local database, with the server stood in for.
@@ -357,5 +358,92 @@ describe('family members', () => {
     it('cannot be changed while the server has paused changes', async () => {
         await open(dana, <FamilyMembers />, { frozen: true });
         for (const name of ['Add Member', 'Edit Eli', 'Move Fay up']) expect(button(name).getAttribute('aria-disabled')).toBe('true');
+    });
+});
+
+describe('payday', () => {
+    const [DISHES, HENS, ENVELOPE, GIFT] = [uuid(21), uuid(22), uuid(23), uuid(24)];
+    const LAST_WEEK = `payday-period-${ELI}:2027-03-01`;
+    /** Eli is paid $7 for each Monday to Sunday, and did the dishes on five days of last week. Fay earns only rewards. */
+    async function lastWeek() {
+        const chore = (id: string, title: string, version: Record<string, unknown>) => Promise.all([
+            device.receive('chores', [{ id, title, sort_order: 0, exdates: '[]', hide_from_day_list: 0, created_at: '2027-03-01T00:00:00.000Z' }]),
+            device.receive('chore_versions', [{
+                id: `${id}.2027-03-01`, chore_id: id, effective_from: '2027-03-01', start_date: '2027-03-01', rrule: 'FREQ=DAILY', is_ended: 0, assignee_ids: JSON.stringify([ELI]), rotation_type: 'none', is_joint: 0,
+                is_up_for_grabs: 0, reward_type: 'weight', weight: 1, changed_at: '2027-03-01T00:00:00.000Z', ...version,
+            }]),
+        ]);
+        await chore(DISHES, 'Dishes', {});
+        await chore(HENS, 'Clean the henhouse', { rrule: null, start_date: '2027-03-06', assignee_ids: JSON.stringify([ELI, FAY]), is_up_for_grabs: 1, reward_type: 'fixed', weight: null, reward_amount: 2, reward_currency: 'USD' });
+        const done = (choreId: string, day: string) => ({ id: uuid(100 + Number(day.slice(8)) + (choreId === HENS ? 50 : 0)), chore_id: choreId, completed_by: ELI, marked_by: ELI, date_due: day, completed_at: `${day}T18:00:00.000Z` });
+        await device.receive('chore_completions', [...['01', '02', '03', '04', '05'].map((day) => done(DISHES, `2027-03-${day}`)), done(HENS, '2027-03-06')]);
+        await device.receive('allowance_terms', [{ id: uuid(30), family_member_id: ELI, version: 1, effective_from: '2027-03-01', amount: 7, unit: 'USD', rrule: 'FREQ=WEEKLY;BYDAY=MO', start_date: '2027-03-01', payout_delay_days: 0, created_at: '2027-03-01T00:00:00.000Z' }]);
+        await device.receive('allowance_paydays', [{ id: uuid(31), version: 1, effective_from: '2027-03-01', rrule: 'FREQ=WEEKLY;BYDAY=MO', start_date: '2027-03-01', payout_delay_days: 0, created_at: '2027-03-01T00:00:00.000Z' }]);
+        await device.receive('allowance_envelopes', [{ id: ENVELOPE, family_member_id: ELI, name: 'Savings' }]);
+        await device.receive('allowance_transactions', [{ id: GIFT, envelope_id: ENVELOPE, transaction_type: 'deposit', amount: 2, currency: 'USD', description: 'For the henhouse', created_at: '2027-03-07T10:00:00.000Z' }]);
+    }
+    const settling = () => asked.filter(({ path }) => path === '/api/finance/mutations').map(({ body }) => (typeof body === 'string' ? JSON.parse(body) : body));
+    const deposited = (repeated = false) => ({ status: 200, body: { ok: true, result: { amountsByCurrency: { USD: 7 }, repeated } } });
+
+    it('shows what a week came to, and pays what is typed instead once an unusual amount is agreed to', async () => {
+        answers['/api/finance/mutations'] = () => deposited();
+        await open(dana, <Payday />, { prepare: lastWeek });
+        const week = within(await screen.findByTestId(LAST_WEEK));
+        expect(week.getByText('5 of 7 weight done · 71.4%')).toBeTruthy();
+        expect(week.getByText('$5.00')).toBeTruthy();
+        expect(week.getByText('Up-for-grabs chores, paid in full')).toBeTruthy();
+        expect(week.getByText('$7.00')).toBeTruthy();
+        expect(within(screen.getByTestId(`payday-period-${ELI}:2027-03-08`)).getByText('In progress')).toBeTruthy();
+
+        await write(week.getByTestId(`payday-amount-${ELI}:2027-03-01`), '60');
+        expect(week.getByText('Edited from $5.00')).toBeTruthy();
+        await press(week.getByRole('button', { name: /^Deposit for/ }));
+        expect(Alert.alert.mock.calls.at(-1)![0]).toBe('Confirm unusual allowance amount');
+        expect(settling()).toEqual([]);
+
+        await write(week.getByTestId(`payday-amount-${ELI}:2027-03-01`), '6');
+        await press(week.getByRole('button', { name: /^Deposit for/ }));
+        await waitFor(() => expect(settling()).toHaveLength(1));
+        expect(settling()[0]).toMatchObject({ operation: 'allowance-settle', memberId: ELI, periods: [{ periodStart: '2027-03-01', periodEnd: '2027-03-07', expected: { USD: 7 }, outcome: 'paid', amount: 8, confirmDebit: false }] });
+        await waitFor(() => expect(screen.getAllByText(/Period Deposited/).length).toBeGreaterThan(0));
+    });
+
+    it('pays those chosen together, and sends a payment whose answer never came again as itself', async () => {
+        await open(dana, <Payday />, { prepare: lastWeek });
+        const ready = within(await screen.findByTestId('payday-ready'));
+        expect(ready.getByText('1 period · Fixed rewards')).toBeTruthy();
+        const pay = () => screen.getByTestId('payday-pay-selected');
+        expect(pay().getAttribute('aria-disabled')).toBe('true');
+        await press(screen.getByTestId(`payday-choose-${ELI}`));
+
+        answers['/api/finance/mutations'] = () => { throw new TypeError('Network request failed'); };
+        await press(pay());
+        expect(Alert.alert.mock.calls.at(-1)![1]).toContain('Eli · $7.00. Total $7.00.');
+        await answer('Pay selected');
+        await waitFor(() => expect(pay().textContent).toBe('Try Again $7.00'));
+
+        answers['/api/finance/mutations'] = () => deposited(true);
+        await press(pay());
+        await answer('Pay selected');
+        await waitFor(() => expect(screen.getByTestId('payday-outcomes').textContent).toBe('Eli: Already recorded. No money moved again.'));
+        const [first, second] = settling();
+        expect(second.requestId).toBe(first.requestId);
+    });
+
+    it('says which deposit paid a reward by hand', async () => {
+        answers['/api/finance/mutations'] = () => ({ status: 200, body: { ok: true, result: null } });
+        await open(dana, <Payday />, { prepare: lastWeek });
+        await press(await screen.findByRole('button', { name: 'A Reward Was Paid by Hand' }));
+        expect(screen.getByTestId('reward-why-not').textContent).toBe('Choose the deposit that paid it');
+        await press(await screen.findByTestId(`reward-option-${GIFT}`));
+        await press(screen.getByTestId('reward-submit-action'));
+        await waitFor(() => expect(settling()).toHaveLength(1));
+        expect(settling()[0]).toMatchObject({ operation: 'allowance-reward-link', completionId: uuid(156), transactionId: GIFT });
+    });
+
+    it('is a parent’s', async () => {
+        await open(eli, <Payday />, { prepare: lastWeek });
+        expect(screen.getByText(/Log in as a parent to see what everyone has earned/)).toBeTruthy();
+        expect(screen.queryByTestId(LAST_WEEK)).toBeNull();
     });
 });

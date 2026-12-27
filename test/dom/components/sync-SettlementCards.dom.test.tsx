@@ -19,7 +19,7 @@ function figures() {
 
 describe('the chore share of a period never settled', () => {
     it('is marked edited only when the amount typed differs from the share as the currency counts it', () => {
-        const period = { totalWeight: 8, completedWeight: 1, percentage: 12.5, share: { GBP: 0.63 }, fixedRewardsEarned: {}, upForGrabsContributionPercentage: 0 };
+        const period = { totalWeight: 8, completedWeight: 1, upForGrabsWeight: 0, share: { GBP: 0.63 }, fixedRewards: {}, baseParts: [] };
         const { rerender } = render(<PeriodBreakdown period={period} currency="GBP" unitDefinitions={UNITS} editedAmount={0.63} precision={2} />);
         expect(screen.queryByText(/Edited from/)).toBeNull();
 
@@ -28,12 +28,16 @@ describe('the chore share of a period never settled', () => {
     });
 
     it('says how a base that changed partway through was shared out, and pays each unit it was in', () => {
-        const period = { totalWeight: 246, completedWeight: 208, percentage: 84.55, share: { GBP: 11.33 }, split: '9 days at £12.00 · 21 days at £14.00', fixedRewardsEarned: {}, upForGrabsContributionPercentage: 0 };
+        const baseParts = [
+            { termsId: 'before', firstDay: '2026-11-01', lastDay: '2026-11-09', amount: 12, unit: 'GBP', fraction: 0.3 },
+            { termsId: 'after', firstDay: '2026-11-10', lastDay: '2026-11-30', amount: 14, unit: 'GBP', fraction: 0.7 },
+        ];
+        const period = { totalWeight: 246, completedWeight: 208, upForGrabsWeight: 0, share: { GBP: 11.33 }, fixedRewards: {}, baseParts };
         const { rerender } = render(<PeriodBreakdown period={period} currency="GBP" unitDefinitions={UNITS} />);
         expect(figures()[0]).toContain('9 days at £12.00 · 21 days at £14.00');
 
         // Typing another amount changes the share in its own unit, and leaves the other as it was.
-        rerender(<PeriodBreakdown period={{ ...period, share: { GBP: 5, EUR: 8 }, fixedRewardsEarned: { GBP: 2 } }} currency="EUR" unitDefinitions={UNITS} editedAmount={10} />);
+        rerender(<PeriodBreakdown period={{ ...period, share: { GBP: 5, EUR: 8 }, fixedRewards: { GBP: 2 } }} currency="EUR" unitDefinitions={UNITS} editedAmount={10} />);
         expect(screen.getByTestId('period-breakdown')).toHaveTextContent('This period pays£7.00, €10.00');
         expect(figures()[0]).toContain('Edited from €8.00');
     });

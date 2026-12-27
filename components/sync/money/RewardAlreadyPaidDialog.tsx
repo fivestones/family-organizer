@@ -7,14 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { WhyNot } from './WhyNot';
 import { formatBalances, type UnitDefinition } from '@/lib/money-format';
 import { dayName, momentDayName, useEnvelopes, useLedger } from '@/lib/data';
-
-export interface UnpaidReward {
-    completionId: string;
-    choreTitle: string;
-    dateDue: string;
-    amount: number;
-    unit: string;
-}
+import type { UnpaidReward } from '@/lib/payday/period-words';
 
 interface RewardAlreadyPaidDialogProps {
     open: boolean;
@@ -37,9 +30,11 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const { data: envelopes } = useEnvelopes(memberId, { enabled: open });
+    const { data: envelopes, isLoading: areEnvelopesLoading } = useEnvelopes(memberId, { enabled: open });
     const envelopeIds = useMemo(() => envelopes.map((envelope) => envelope.id), [envelopes]);
-    const { data: ledger } = useLedger({ envelopeIds, limit: 200 }, { enabled: open && envelopeIds.length > 0 });
+    const { data: ledger, isLoading: isLedgerLoading } = useLedger({ envelopeIds, limit: 200 }, { enabled: open && envelopeIds.length > 0 });
+
+    const isLoading = areEnvelopesLoading || isLedgerLoading;
 
     const reward = rewards.find((candidate) => candidate.completionId === completionId) ?? (rewards.length === 1 ? rewards[0] : undefined);
     const deposits = useMemo(
@@ -108,7 +103,7 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                             Deposit that paid {reward.choreTitle}, {dayName(reward.dateDue, 'full')}
                         </p>
-                        {deposits.length === 0 ? (
+                        {deposits.length === 0 && !isLoading ? (
                             <p className="text-sm text-muted-foreground">No deposits in {reward.unit.toUpperCase()} to {memberName}&apos;s envelopes.</p>
                         ) : (
                             <div className="max-h-64 space-y-2 overflow-y-auto">
@@ -137,7 +132,7 @@ export default function RewardAlreadyPaidDialog({ open, onOpenChange, memberId, 
                         Record as paid
                     </Button>
                 </DialogFooter>
-                <WhyNot id="why-not-record-paid" reason={isSaving ? null : !reward ? 'Choose the reward that was paid' : transactionId ? null : deposits.length > 0 ? 'Choose the deposit that paid it' : 'There is no deposit to match it to'} />
+                <WhyNot id="why-not-record-paid" reason={isSaving ? null : !reward ? 'Choose the reward that was paid' : transactionId ? null : isLoading || deposits.length > 0 ? 'Choose the deposit that paid it' : 'There is no deposit to match it to'} />
             </DialogContent>
         </Dialog>
     );
