@@ -85,6 +85,41 @@ export function useMessageThreads(options?: ReadOptions): QueryResult<MessageThr
     return useLiveRead(device.db, ['message_threads', 'message_thread_members'], readThreads, (raw) => toThreads(raw, memberId), NO_THREADS, [memberId], options);
 }
 
+export type UnreadRow = { thread_id: string | null; unread: number };
+
+/** How many messages from others have come into each of someone's threads since they last had it open. */
+export async function readUnread(reader: Reader, memberId: string): Promise<UnreadRow[]> {
+    return all<UnreadRow>(
+        reader,
+        sqlFor
+            .selectFrom('messages')
+            .innerJoin('message_thread_members', 'message_thread_members.thread_id', 'messages.thread_id')
+            .select(['messages.thread_id as thread_id', (count) => count.fn.count<number>('messages.id').as('unread')])
+            .where('message_thread_members.family_member_id', '=', memberId)
+            .where('messages.author_id', 'is not', memberId)
+            .where('messages.deleted_at', 'is', null)
+            .where((each) => each.or([each('message_thread_members.last_read_at', 'is', null), each('messages.created_at', '>', each.ref('message_thread_members.last_read_at'))]))
+            .groupBy('messages.thread_id')
+    );
+}
+
+const NONE_UNREAD: ReadonlyMap<string, number> = new Map();
+
+/** Live. How many unread messages each of the signed-in person's threads has. One with none is not in it. */
+export function useUnreadCounts(options?: ReadOptions): QueryResult<ReadonlyMap<string, number>> {
+    const device = currentDevice();
+    const memberId = device.principal.familyMemberId ?? null;
+    return useLiveRead(
+        device.db,
+        ['messages', 'message_thread_members'],
+        (reader) => (memberId ? readUnread(reader, memberId) : Promise.resolve([])),
+        (rows): ReadonlyMap<string, number> => new Map(rows.flatMap(({ thread_id, unread }) => (thread_id ? [[thread_id, Number(unread)] as const] : []))),
+        NONE_UNREAD,
+        [memberId],
+        options
+    );
+}
+
 function toFile(row: FileRow): MessageFile {
     const peaks = fromJson(row.waveform_peaks);
     return {

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCurrentMember } from '@/components/sync/session';
-import { messageServerTime, useFamilyMembers, useMessageThreads } from '@/lib/data';
+import { messageServerTime, threadInWords, threadPreview, useFamilyMembers, useMessageThreads } from '@/lib/data';
 import {
     nextDigestAt,
     normalizeDigestMode,
@@ -12,7 +12,6 @@ import {
 } from '@/lib/message-notification-preferences';
 import { createMessageServerTimeAnchor, getMessageServerNowMs, getMonotonicNowMs, type MessageServerTimeAnchor } from '@/lib/message-server-time';
 import { digestText, stillStanding, whatIsNew, type HeldNotice } from '@/lib/message-notices';
-import { getThreadDisplayName } from '@/lib/message-thread-display';
 
 function queueKey(memberId: string) {
     return `family_organizer_message_digest_queue:${memberId}`;
@@ -63,8 +62,8 @@ export function MessageNotificationBridge() {
                     id: thread.id,
                     latestMessageAt: thread.latestMessageAt || '',
                     latestMessageAuthorId: thread.latestMessageAuthorId,
-                    latestMessagePreview: thread.latestMessagePreview || '',
-                    title: getThreadDisplayName(thread, familyMemberNamesById, currentUser?.id),
+                    latestMessagePreview: thread.latestMessagePreview ? threadPreview(thread, familyMemberNamesById, currentUser?.id ?? '') : '',
+                    title: threadInWords(thread, familyMemberNamesById, currentUser?.id ?? '').name,
                     membership: thread.membership,
                 })),
         [currentUser?.id, familyMemberNamesById, threadsQuery.data]

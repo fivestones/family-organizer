@@ -10,7 +10,7 @@ import {
     updateThreadPreferences,
     type Principal,
 } from '@family-organizer/data';
-import { readThreadMessages, readThreads, toMessages, toThreads } from '@family-organizer/data/messages/reads';
+import { readThreadMessages, readThreads, readUnread, toMessages, toThreads } from '@family-organizer/data/messages/reads';
 import { OfflineError, ServerRefusedError } from '@family-organizer/data/powersync/server';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
@@ -45,6 +45,28 @@ const spaceOut = async (ids: readonly string[]) => {
 };
 
 describe('threads on a device', () => {
+    it('say how many messages from others have come since they were last open', async () => {
+        const device = await home.deviceFor(eli, { online: true });
+        const threadId = await openThread({ threadType: 'group', participantIds: [DANA, FAY], title: 'Den' });
+        const mine = (await sendMessage({ threadId, body: 'mine' })).messageId;
+        await home.sync(device);
+        expect(await readUnread(device.device.db, ELI)).toEqual([]);
+
+        const other = await home.deviceFor(fay, { online: true });
+        const first = (await sendMessage({ threadId, body: 'one' })).messageId;
+        await sendMessage({ threadId, body: 'two' });
+        await home.sync(other);
+        // What she wrote is no news to her, and she has not had the thread open for what he did.
+        expect(await readUnread(other.device.db, FAY)).toEqual([{ thread_id: threadId, unread: 1 }]);
+        await markThreadRead(threadId, first);
+        await home.sync(other);
+        expect(await readUnread(other.device.db, FAY)).toEqual([]);
+
+        await home.sync(device);
+        expect(await readUnread(device.device.db, ELI)).toEqual([{ thread_id: threadId, unread: 2 }]);
+        expect(mine).toBeTruthy();
+    });
+
     it('arrive with who is in each, and the signed-in person\'s own place in it', async () => {
         const device = await home.deviceFor(eli, { online: true });
         const { familyThreadId, parentsOnlyThreadId } = await ensureStandingThreads();

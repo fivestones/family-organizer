@@ -231,7 +231,8 @@ function AttachmentAudioPlayer({
     );
 }
 
-function AttachmentPreviewDialog({
+/** A document over the page: a PDF or a text to read, and anything else to download. */
+export function AttachmentPreviewDialog({
     attachment,
     onClose,
 }: {

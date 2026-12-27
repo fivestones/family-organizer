@@ -3,8 +3,7 @@
 import React, { useMemo } from 'react';
 import Link from 'next/link';
 import { MessageCircle } from 'lucide-react';
-import { useFamilyMembers, useMessageThreads } from '@/lib/data';
-import { getThreadDisplayName, getThreadPreviewText } from '@/lib/message-thread-display';
+import { threadInWords, threadPreview, useFamilyMembers, useMessageThreads } from '@/lib/data';
 import { formatTimeAgo } from '@/components/sync/dashboard/dashboard-utils';
 import type { WidgetProps } from './types';
 import { registerWidget } from './widget-store';
@@ -39,8 +38,8 @@ function UnreadMessagesWidget({ memberId }: WidgetProps) {
             if (thread.latestMessageAt > lastRead) {
                 result.push({
                     id: thread.id,
-                    displayName: getThreadDisplayName(thread, familyMemberNamesById, memberId),
-                    previewText: getThreadPreviewText(thread),
+                    displayName: threadInWords(thread, familyMemberNamesById, memberId).name,
+                    previewText: threadPreview(thread, familyMemberNamesById, memberId),
                     latestMessageAt: thread.latestMessageAt,
                 });
             }

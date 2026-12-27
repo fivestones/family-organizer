@@ -1,42 +1,239 @@
 import { createHash } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
-import { APP_URL, DEVICE_KEY, ELI, query, resetFamily } from './support/family';
+import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { APP_URL, DANA, DEVICE_KEY, ELI, FAY, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
-// Messages on PowerSync, in two real browsers at once, against the real sync service and message routes.
+// Messages on PowerSync, against the real sync service and message routes, with two real browsers at once where one
+// person is to see what another does.
 
 test.beforeEach(async () => {
     await resetFamily();
 });
 
-async function openAs(page: Page, name: string, pin?: string) {
+async function openAs(page: Page, name: string, pin?: string, { path = '/messages', opens = 'Family' }: { path?: string; opens?: string } = {}) {
     await page.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
     await page.goto('/');
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-phase', 'ready');
     await signInAs(page, name, pin);
-    await page.goto('/messages');
+    await page.goto(path);
     // The family thread, made when the page first opens, reaches the device and is opened. Two WebKit browsers at
     // once start their databases slowly on one machine, so this waits longer than the default.
-    await expect(page.getByRole('heading', { name: 'Family', level: 2 })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole('heading', { name: opens, level: 2 })).toBeVisible({ timeout: 45_000 });
 }
 
-test('one kid writes in the family thread while another watches it: the other sees them typing, then the message', async ({ page: fay, playwright, browserName }) => {
-    // Two devices are two browsers. Two pages of one WebKit share its network process and stall each other's sync.
-    const otherDevice = await playwright[browserName].launch();
-    const eli = await (await otherDevice.newContext({ baseURL: APP_URL })).newPage();
-    await openAs(eli, 'Eli');
-    await openAs(fay, 'Fay', '1357');
+const field = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const said = (page: Page, text: string) => page.getByTestId('message').filter({ hasText: text });
+/** Presses something of a message that is beside it while it is pointed at. */
+async function inMenuOf(message: Locator, item: string) {
+    await message.hover();
+    await message.getByRole('button', { name: 'More about this message' }).click();
+    await message.page().getByRole('menuitem', { name: item, exact: true }).click();
+}
 
-    const composer = eli.getByPlaceholder('Write a message...');
-    await composer.click();
-    await composer.pressSequentially('Dinner at six');
-    await expect(fay.getByText('Eli is typing...')).toBeVisible();
+test.describe('with someone else there', () => {
+    let otherDevice: Browser;
+    let eli: Page;
+    test.beforeEach(async ({ playwright, browserName }) => {
+        // Two devices are two browsers. Two pages of one WebKit share its network process and stall each other's sync.
+        otherDevice = await playwright[browserName].launch();
+        eli = await (await otherDevice.newContext({ baseURL: APP_URL })).newPage();
+        await openAs(eli, 'Eli');
+    });
+    test.afterEach(() => otherDevice.close());
 
-    await eli.getByRole('button', { name: 'Send message' }).click();
-    // In the thread, and as the thread's preview in the list.
-    await expect(fay.getByText('Dinner at six')).toHaveCount(2);
-    await expect(fay.getByText('Eli is typing...')).toBeHidden();
-    expect(await query(`SELECT author_id, body FROM messages`)).toEqual([{ author_id: ELI, body: 'Dinner at six' }]);
+    test('one kid writes in the family thread while another watches it: the other sees them typing, then the message', async ({ page: fay }) => {
+        await openAs(fay, 'Fay', '1357');
 
-    await otherDevice.close();
+        await field(eli).click();
+        await field(eli).pressSequentially('Dinner at six');
+        await expect(fay.getByText('Eli is typing…')).toBeVisible();
+
+        await eli.getByRole('button', { name: 'Send message' }).click();
+        await expect(said(fay, 'Dinner at six')).toHaveCount(1);
+        await expect(fay.getByRole('navigation', { name: 'Conversations' }).getByText('Eli: Dinner at six')).toBeVisible();
+        await expect(fay.getByText('Eli is typing…')).toBeHidden();
+        // Sent, and never there twice, and read by whoever has it in front of them.
+        await expect(said(eli, 'Dinner at six')).toHaveCount(1);
+        await expect(said(eli, 'Dinner at six').getByLabel('Read by Fay')).toBeVisible();
+        expect(await query(`SELECT author_id, body FROM messages`)).toEqual([{ author_id: ELI, body: 'Dinner at six' }]);
+    });
+
+    test('a parent asks for a message to be acknowledged, and sees who has', async ({ page: dana }) => {
+        await openAs(dana, 'Dana', '2468');
+        // Only a parent can ask.
+        await expect(eli.getByRole('button', { name: 'Ask for an acknowledgment, or mark as urgent' })).toHaveCount(0);
+        await dana.getByRole('button', { name: 'Ask for an acknowledgment, or mark as urgent' }).click();
+        await dana.getByRole('menuitem', { name: /Ask everyone to acknowledge/ }).click();
+        await field(dana).fill('Dentist at three');
+        await field(dana).press('Enter');
+        await expect(field(dana)).toHaveValue('');
+        await expect(said(dana, 'Dentist at three')).toContainText('0 of 2 acknowledged');
+
+        const asked = said(eli, 'Dentist at three');
+        await asked.getByRole('button', { name: 'Acknowledge', exact: true }).click();
+        await expect(asked).toContainText('You acknowledged · 1 of 2 acknowledged');
+        await said(dana, 'Dentist at three').getByRole('button', { name: '1 of 2 acknowledged' }).click();
+        const details = dana.getByRole('dialog', { name: 'Message details' });
+        await expect(details.locator('section').filter({ hasText: 'Not acknowledged yet' })).toContainText('Fay');
+        await expect(details.locator('section').filter({ has: dana.getByRole('heading', { name: 'Acknowledged', exact: true }) })).toContainText('Eli');
+    });
+});
+
+test('a message is changed, answered, given a reaction and deleted', async ({ page }) => {
+    await openAs(page, 'Dana', '2468');
+    await field(page).fill('Diner at six');
+    await field(page).press('Enter');
+    // What is half written waits while a message is changed.
+    await field(page).fill('And after that');
+    await inMenuOf(said(page, 'Diner at six'), 'Edit');
+    await expect(field(page)).toHaveValue('Diner at six');
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    // It can be read without being pointed at.
+    expect(await cancel.evaluate((button) => getComputedStyle(button).color)).toBe('rgb(44, 107, 237)');
+    await cancel.click();
+    await expect(field(page)).toHaveValue('And after that');
+
+    await inMenuOf(said(page, 'Diner at six'), 'Edit');
+    await field(page).fill('Dinner at six');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    const dinner = said(page, 'Dinner at six');
+    await expect(dinner).toContainText('Edited');
+    await expect(field(page)).toHaveValue('And after that');
+
+    await dinner.first().hover();
+    await dinner.first().getByRole('button', { name: 'React' }).click();
+    await page.getByRole('button', { name: 'React with 👍' }).click();
+    await expect(dinner.getByRole('button', { name: 'Reactions: 👍 You' })).toBeVisible();
+
+    await dinner.first().hover();
+    await dinner.first().getByRole('button', { name: 'Reply' }).click();
+    await field(page).press('Enter');
+    const answer = said(page, 'And after that');
+    await expect(answer.getByRole('button', { name: 'Go to what You said' })).toContainText('Dinner at six');
+    expect(await query(`SELECT count(*)::int AS answers FROM messages WHERE reply_to_id IS NOT NULL`)).toEqual([{ answers: 1 }]);
+
+    await inMenuOf(answer, 'Delete');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByText('You deleted this message.')).toBeVisible();
+    await expect(said(page, 'And after that')).toHaveCount(0);
+});
+
+test('what could not be sent stays in the conversation, to be sent once there is a connection', async ({ context, page }) => {
+    await openAs(page, 'Eli');
+    await context.setOffline(true);
+    await field(page).fill('Nearly there');
+    await field(page).press('Enter');
+    await expect(said(page, 'Nearly there')).toContainText('Not sent');
+    await context.setOffline(false);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(said(page, 'Nearly there').getByLabel('Sent')).toBeVisible();
+    await expect(said(page, 'Nearly there')).toHaveCount(1);
+    expect(await query(`SELECT body FROM messages`)).toEqual([{ body: 'Nearly there' }]);
+});
+
+test('one button starts a conversation with one person or a group, whose people are named once', async ({ page }) => {
+    await openAs(page, 'Dana', '2468');
+    const list = page.getByRole('navigation', { name: 'Conversations' });
+
+    await page.getByRole('button', { name: 'New message' }).click();
+    await page.getByRole('checkbox', { name: 'Eli' }).click();
+    await page.getByRole('button', { name: 'Message Eli' }).click();
+    await expect(page.getByRole('heading', { name: 'Eli', level: 2 })).toBeVisible();
+
+    await page.getByRole('button', { name: 'New message' }).click();
+    await page.getByRole('checkbox', { name: 'Eli' }).click();
+    await page.getByRole('checkbox', { name: 'Fay' }).click();
+    await page.getByRole('button', { name: 'Start a group of 3' }).click();
+    await expect(page.getByRole('heading', { name: 'Eli, Fay', level: 2 })).toBeVisible();
+    await expect.poll(() => query(`SELECT thread_type FROM message_threads WHERE thread_type IN ('direct', 'group') ORDER BY 1`)).toEqual([{ thread_type: 'direct' }, { thread_type: 'group' }]);
+    // Once the server's own name for it, made of everyone in it, has arrived.
+    await field(page).fill('Hello both');
+    await field(page).press('Enter');
+    await expect(list.getByText('You: Hello both')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Eli, Fay', level: 2 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Conversation' }).getByText(/Dana/)).toHaveCount(0);
+
+    // Put away, it waits in the archive, and is taken out again there.
+    await page.getByRole('button', { name: 'More about this conversation' }).click();
+    await page.getByRole('menuitem', { name: 'Archive' }).click();
+    await expect(list.getByRole('button', { name: /Eli, Fay/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Archived conversations' }).click();
+    await list.getByRole('button', { name: /Eli, Fay/ }).click();
+    await page.getByRole('button', { name: 'More about this conversation' }).click();
+    await page.getByRole('menuitem', { name: 'Unarchive' }).click();
+    await page.getByRole('button', { name: 'Back to all messages' }).first().click();
+    await expect(list.getByRole('button', { name: /Eli, Fay/ })).toBeVisible();
+});
+
+/** A long conversation with a photo and a recording in it, put straight into the server. */
+async function seedConversation() {
+    const thread = '00000000-0000-4000-8000-0000000000f1';
+    const message = (n: number) => `00000000-0000-4000-8000-${String(1000 + n).padStart(12, '0')}`;
+    await query(`INSERT INTO message_threads (id, thread_type, visibility, thread_key, title, created_by, latest_message_at, latest_message_author_id, latest_message_preview) VALUES ($1, 'group', 'members', 'seeded', 'Den', $2, now(), $3, 'Line 130')`, [thread, DANA, ELI]);
+    for (const member of [DANA, ELI, FAY]) await query(`INSERT INTO message_thread_members (thread_id, family_member_id) VALUES ($1, $2)`, [thread, member]);
+    const values = Array.from({ length: 130 }, (_, index) => `('${message(index + 1)}', '${thread}', '${index % 7 < 4 ? ELI : FAY}', 'Line ${index + 1}', now() - interval '${(130 - index) * 2} minutes')`);
+    await query(`INSERT INTO messages (id, thread_id, author_id, body, created_at) VALUES ${values.join(',')}`);
+    await query(
+        `INSERT INTO message_attachments (id, message_id, name, type, url, kind, size_bytes, width, height, duration_sec) VALUES
+            (gen_random_uuid(), $1, 'den.jpeg', 'image/jpeg', 'seeded/den.jpeg', 'image', 1000, 400, 300, NULL),
+            (gen_random_uuid(), $2, 'song.m4a', 'audio/mp4', 'seeded/song.m4a', 'audio', 1000, NULL, NULL, 65)`,
+        [message(130), message(129)]
+    );
+    return thread;
+}
+
+test('a conversation opens at its newest message, with its photos and recordings in it, and goes back as it is scrolled', async ({ page }) => {
+    const thread = await seedConversation();
+    await openAs(page, 'Dana', '2468', { path: `/messages?threadId=${thread}`, opens: 'Den' });
+    await expect(page.getByText('Eli, Fay, you')).toBeVisible();
+
+    const newest = said(page, 'Line 130');
+    await expect(newest).toBeInViewport();
+    // Its place is kept whether or not the photo has come, and the recording is played where it is.
+    const photo = newest.getByRole('button', { name: 'Open den.jpeg' });
+    const size = (await photo.boundingBox())!;
+    expect(Math.round(size.width)).toBe(300);
+    expect(Math.round(size.height)).toBe(225);
+    await expect(said(page, 'Line 129').getByRole('button', { name: 'Play song.m4a' })).toBeVisible();
+    await expect(said(page, 'Line 129')).toContainText('1:05');
+    // The time stands clear of the words.
+    const [words, time] = await newest.evaluate((message) => {
+        const text = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+        const boxOf = (wanted: (words: string) => boolean) => {
+            text.currentNode = message;
+            while (text.nextNode()) {
+                if (!wanted(text.currentNode.textContent ?? '')) continue;
+                const range = document.createRange();
+                range.selectNodeContents(text.currentNode);
+                const { left, right, top, bottom } = range.getBoundingClientRect();
+                return { left, right, top, bottom };
+            }
+            return null;
+        };
+        return [boxOf((words) => words === 'Line 130'), boxOf((words) => /^(Now|\d+m)$/.test(words))];
+    });
+    expect(time!.left >= words!.right || time!.top >= words!.bottom).toBe(true);
+
+    await expect(said(page, 'Line 1').filter({ hasText: /Line 1(?!\d)/ })).toHaveCount(0);
+    await expect(async () => {
+        await page.getByTestId('messages').evaluate((list) => list.scrollTo({ top: -list.scrollHeight }));
+        await expect(said(page, 'Line 1').filter({ hasText: /Line 1(?!\d)/ })).toBeInViewport({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'To the newest message' }).click();
+    await expect(newest).toBeInViewport();
+});
+
+test('on a phone the list and a conversation take the page in turn', async ({ page }) => {
+    await openAs(page, 'Eli');
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.getByRole('button', { name: 'Back to all messages' }).click();
+    await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeVisible();
+    await expect(field(page)).toBeHidden();
+    expect(new URL(page.url()).search).toBe('');
+    await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: /Family/ }).click();
+    await expect(field(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Messages', level: 1 })).toBeHidden();
+    // Nothing is wider than the page.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

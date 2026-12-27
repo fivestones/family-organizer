@@ -27,13 +27,14 @@ import {
     useCalendar,
     useChoreBoard,
     useFamilyMembers,
+    threadInWords,
+    threadPreview,
     useMessageThreads,
     useTaskSeriesWithTasks,
     type Day,
     type TaskUpdate,
     type TaskWorkflowState,
 } from '@/lib/data';
-import { getThreadDisplayName, getThreadPreviewText } from '@/lib/message-thread-display';
 import {
     buildCalendarLabel,
     formatTimeAgo,
@@ -525,8 +526,8 @@ export default function PersonalDashboard() {
                 if (thread.latestMessageAt > String(membership.lastReadAt || '')) {
                     result.push({
                         id: thread.id,
-                        displayName: getThreadDisplayName(thread, memberNamesById, activeMemberId),
-                        previewText: getThreadPreviewText(thread),
+                        displayName: threadInWords(thread, memberNamesById, activeMemberId).name,
+                        previewText: threadPreview(thread, memberNamesById, activeMemberId),
                         latestMessageAt: thread.latestMessageAt,
                     });
                 }
