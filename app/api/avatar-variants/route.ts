@@ -63,6 +63,10 @@ function toPhotoUrls(basePath: string): Record<AvatarSize, string> {
     };
 }
 
+function isAvatarKey(key: unknown): key is string {
+    return typeof key === 'string' && /^(profile-photo\/member-[a-z0-9_-]+|family-photo\/all)\/[a-f0-9-]+\/(64|320|1200)\.png$/.test(key);
+}
+
 function getAvatarFile(formData: FormData, size: AvatarSize): File {
     const value = formData.get(`file${size}`);
     if (!(value instanceof File)) {
@@ -75,6 +79,22 @@ function getAvatarFile(formData: FormData, size: AvatarSize): File {
         throw new Error(`${size}px avatar exceeds upload limits`);
     }
     return value;
+}
+
+/** The photos a person or the family had, once they have another. The browser removes them with a server action. */
+export async function DELETE(request: NextRequest) {
+    const asked = await requireSession(request);
+    if (!asked.ok) return asked.response;
+    if (!isParent(asked.session.principal)) return jsonError(403, 'parent_required', 'Parent access required');
+
+    const body = await request.json().catch(() => null);
+    const keys: unknown[] = Array.isArray(body?.keys) ? body.keys : [];
+    if (keys.length === 0 || keys.length > AVATAR_SIZES.length || !keys.every(isAvatarKey)) return jsonError(400, 'invalid_keys', 'Those are not a photo of someone in the family.');
+
+    await getS3InternalClient().send(
+        new DeleteObjectsCommand({ Bucket: getRequiredEnv('S3_BUCKET_NAME'), Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true } })
+    );
+    return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export async function POST(request: NextRequest) {

@@ -11,6 +11,15 @@ export interface InstallationConfig {
     powersyncUrl: string;
 }
 
+/** What is asked of the app's own server. */
+export interface ServerRequest {
+    method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+    /** Sent as JSON, except a `FormData`, which carries files. */
+    body?: unknown;
+    /** How long the answer may take, on a device that gives up waiting: for what the server has to ask of another. */
+    waitMs?: number;
+}
+
 export interface ServerResponse {
     status: number;
     json(): Promise<any>;
@@ -37,7 +46,7 @@ export interface DevicePlatform {
         set(key: string, value: string): Promise<void>;
     };
     /** Calls the app's own server. Rejects when the server cannot be reached. */
-    request(path: string, init?: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; sessionToken?: string }): Promise<ServerResponse>;
+    request(path: string, init?: ServerRequest & { sessionToken?: string }): Promise<ServerResponse>;
     /** A full address for the sync service from what the configuration gives. */
     resolveUrl(pathOrUrl: string): string;
     createId(): string;

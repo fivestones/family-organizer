@@ -1,3 +1,4 @@
+import type { ServerRequest } from '../session/platform';
 import type { Device } from './device';
 
 // The things only the server may do — money, a message, a PIN — are asked of it, as the signed-in person. They
@@ -23,7 +24,7 @@ export class ServerRefusedError extends Error {
     }
 }
 
-export async function askServer<Answer = unknown>(device: Device, path: string, init: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown } = {}): Promise<Answer> {
+export async function askServer<Answer = unknown>(device: Device, path: string, init: ServerRequest = {}): Promise<Answer> {
     let response;
     try {
         response = await device.request(path, init);

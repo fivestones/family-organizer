@@ -113,7 +113,7 @@ export const TextInput = React.forwardRef<HTMLInputElement, Props>(({ value, onC
     <input ref={ref} onFocus={onFocus} onBlur={onBlur} data-testid={testID} aria-label={accessibilityLabel} placeholder={placeholder} value={value} onChange={(event) => onChangeText(event.target.value)} />
 ));
 TextInput.displayName = 'TextInput';
-export const Switch = ({ value, onValueChange, accessibilityLabel }: Props) => <input type="checkbox" aria-label={accessibilityLabel} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
+export const Switch = ({ value, onValueChange, accessibilityLabel, disabled }: Props) => <input type="checkbox" aria-label={accessibilityLabel} disabled={disabled} checked={value} onChange={(event) => onValueChange(event.target.checked)} />;
 export function Modal({ visible = true, onDismiss, children }: Props) {
     const wasVisible = React.useRef(visible);
     React.useEffect(() => {
@@ -149,6 +149,7 @@ export const AppState = {
     change: (state: string) => heardOfApp.forEach((hear) => hear(state)),
 };
 export const Clipboard = { setString: vi.fn() };
+export const Share = { share: vi.fn(async () => undefined) };
 export const Linking = { openURL: vi.fn(async () => undefined) };
 /** What a screen asks with `Alert`. A test presses one of the buttons it was given. */
 export const Alert = { alert: vi.fn() };

@@ -60,7 +60,7 @@ export default function TabsLayout() {
 
   function handleOpenSettings() {
     setProfileMenuVisible(false);
-    router.navigate('/sync/more');
+    router.navigate('/sync/more/settings');
   }
 
   return (

@@ -8,7 +8,6 @@ import type { TestDevice } from '@/test/utils/device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import TabsLayout from '../../../mobile/app/sync/(tabs)/_layout';
-import MorePage from '../../../mobile/app/sync/(tabs)/more';
 
 // The phone's tab bar on PowerSync: its tabs, their badges, and the last one, which is whoever is logged in.
 
@@ -99,6 +98,9 @@ describe('the phone’s tab bar', () => {
         await press(screen.getByTestId('tab-profile-menu'));
         await press(screen.getByTestId('profile-menu-logout-button'));
         expect(manager.signOut).toHaveBeenCalledOnce();
+        await press(screen.getByTestId('tab-profile-menu'));
+        await press(screen.getByTestId('profile-menu-settings-button'));
+        expect(router.navigate).toHaveBeenCalledWith('/sync/more/settings');
     });
 
     it('is where to log in when nobody is, and says when the phone is offline', async () => {
@@ -109,11 +111,5 @@ describe('the phone’s tab bar', () => {
         await press(await screen.findByTestId(`sync-member-${ELI}`));
         await press(screen.getByTestId('sync-unlock'));
         expect(manager.signIn).toHaveBeenCalledWith({ familyMemberId: ELI, pin: '', remember: false });
-    });
-
-    it('says so on a page that has not moved', async () => {
-        device = null as never;
-        render(<MorePage />);
-        expect(screen.getByText('More isn’t here yet')).toBeInTheDocument();
     });
 });

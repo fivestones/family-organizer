@@ -101,15 +101,17 @@ export async function createWebPlatform(): Promise<WebPlatform> {
             },
         },
         async request(path, init = {}) {
+            // A browser names the type of a form with files itself, with what divides its parts.
+            const isForm = init.body instanceof FormData;
             const response = await fetch(path, {
                 method: init.method ?? 'GET',
                 cache: 'no-store',
                 credentials: 'same-origin',
                 headers: {
-                    ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+                    ...(init.body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
                     ...(init.sessionToken ? { [SESSION_TOKEN_HEADER]: init.sessionToken } : {}),
                 },
-                body: init.body === undefined ? undefined : JSON.stringify(init.body),
+                body: init.body === undefined ? undefined : isForm ? (init.body as FormData) : JSON.stringify(init.body),
             });
             return { status: response.status, json: () => response.json().catch(() => ({})) };
         },

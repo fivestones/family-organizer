@@ -7,24 +7,10 @@ import { Pencil, Plus, Star, Trash2 } from 'lucide-react';
 import { addGradeType, removeGradeType, setDefaultGradeType, updateGradeType, useGradeTypes, type GradeType } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { GRADE_TYPE_KINDS, type GradeTypeKind, type LetterGradeStep } from '@/lib/task-response-types';
-import { US_LETTER_GRADE_STEPS } from '@/lib/grade-utils';
+import { GRADE_KIND_LABELS as KIND_LABELS, GRADE_KIND_PRESETS as KIND_PRESETS, US_LETTER_GRADE_STEPS } from '@/lib/grade-utils';
 
 type GradeTypeRecord = GradeType;
 type GradeTypeForm = Pick<GradeType, 'name' | 'kind' | 'lowValue' | 'highValue' | 'lowLabel' | 'highLabel' | 'steps'>;
-
-const KIND_LABELS: Record<GradeTypeKind, string> = {
-    number: 'Number',
-    letter: 'Letter',
-    stars: 'Stars',
-    freeform: 'Freeform',
-};
-
-const KIND_PRESETS: Record<GradeTypeKind, { highValue: number; lowValue: number; highLabel: string; lowLabel: string; name: string }> = {
-    number: { highValue: 100, lowValue: 0, highLabel: '100', lowLabel: '0', name: 'Percentage' },
-    letter: { highValue: 100, lowValue: 0, highLabel: 'A+', lowLabel: 'F', name: 'Letter Grade' },
-    stars: { highValue: 5, lowValue: 0, highLabel: '5 Stars', lowLabel: '0 Stars', name: '5-Star Rating' },
-    freeform: { highValue: 0, lowValue: 0, highLabel: '', lowLabel: '', name: 'Freeform Comment' },
-};
 
 function GradeTypeForm({
     initial,

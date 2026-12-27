@@ -1,17 +1,20 @@
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../../theme/tokens';
 
+/** Which of the theme's colors the sheets and their fields are in. They are used on other pages too. */
+export const AccentContext = createContext('accentFinance');
+
 /** The Finance tab's colors and styles, those of the old one. */
 export function useLook() {
   const { colors, themeName } = useAppTheme();
+  const accent = colors[useContext(AccentContext)];
   const isDark = themeName === 'dark';
-  return useMemo(() => ({ colors, styles: createStyles(colors, isDark) }), [colors, isDark]);
+  return useMemo(() => ({ accent, colors, styles: createStyles(colors, isDark, accent) }), [accent, colors, isDark]);
 }
 
-function createStyles(colors, isDark) {
-  const accent = colors.accentFinance;
+function createStyles(colors, isDark, accent) {
   // On the darkest theme what is chosen is white, as it is on the rest of it.
   const chosen = isDark ? colors.canvasText : withAlpha(accent, 0.1);
   const onChosen = isDark ? colors.canvasStrong : accent;
