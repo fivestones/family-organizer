@@ -13,6 +13,7 @@ import { getServerUrl } from '../lib/server-url';
 import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { useNetworkStatus } from '../providers/NetworkStatusProvider';
 import { CheckingOffProvider } from './CheckingOff';
+import { Guard, outliveErrors } from './Guard';
 import { Loading } from './Loading';
 import { MessageNotices } from './messages/MessageNotices';
 import { NepaliDatesNotice } from './NepaliDates';
@@ -54,6 +55,8 @@ export function PowerSyncHome({ config, onRestart, children }) {
   const [failed, setFailed] = useState(false);
   const [attempt, retry] = useState(0);
 
+  useEffect(outliveErrors, []);
+
   useEffect(() => {
     let stopped = false;
     const opening = closing.then(async () => {
@@ -76,7 +79,11 @@ export function PowerSyncHome({ config, onRestart, children }) {
 
   if (failed) return <CouldNotOpen message="Could not open the family data on this device." onRetry={() => { setFailed(false); retry(n => n + 1); }} />;
   if (!manager) return <Loading message="Opening your family organizer…" />;
-  return <Session manager={manager} config={config} onRestart={onRestart}>{children}</Session>;
+  return (
+    <Guard name="app">
+      <Session manager={manager} config={config} onRestart={onRestart}>{children}</Session>
+    </Guard>
+  );
 }
 
 /** Keeps everyone's name where the frame can find it, which is outside what knows the family. */

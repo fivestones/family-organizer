@@ -6,6 +6,7 @@ import { AvatarPhotoImage } from '../../../src/components/AvatarPhotoImage';
 import { useMessageThreads } from '../../../src/lib/data';
 import { countUnreadThreadMemberships } from '../../../src/lib/message-memberships';
 import { useCheckingOff } from '../../../src/powersync/CheckingOff';
+import { guardedScreen } from '../../../src/powersync/Guard';
 import { createInitials, memberName } from '../../../src/powersync/names';
 import { useSession } from '../../../src/powersync/session';
 import { useTurning, useWayUp } from '../../../src/powersync/turning';
@@ -66,6 +67,7 @@ export default function TabsLayout() {
     <>
       <Tabs
         initialRouteName="dashboard"
+        screenLayout={guardedScreen}
         screenOptions={({ route }) => ({
           headerShown: false,
           tabBarHideOnKeyboard: true,
