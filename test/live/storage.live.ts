@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { envFile } from '../../scripts/powersync/test-slot.mjs';
+import { existsSync } from 'node:fs';
+import { envFile, stackSettings } from '../../scripts/powersync/test-slot.mjs';
 import { DeleteObjectsCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { describe, expect, it } from 'vitest';
@@ -10,10 +10,7 @@ import { createMobilePresignedUpload, createSignedDownloadUrlForS3Object, getS3O
 // deployment does. Run with `npm run test:sync:live`, which starts the store in Docker first.
 
 if (!existsSync(envFile)) throw new Error('The test stack is not running. Use `npm run test:sync:live`.');
-for (const line of readFileSync(envFile, 'utf8').split('\n')) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-    if (match) process.env[match[1]] = match[2];
-}
+Object.assign(process.env, stackSettings());
 
 const bucket = () => process.env.S3_BUCKET_NAME!;
 const credentials = () => ({ accessKeyId: process.env.S3_ACCESS_KEY_ID!, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY! });

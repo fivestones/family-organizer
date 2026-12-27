@@ -14,6 +14,9 @@ services:
   fo-storage:
     ports: ["127.0.0.1:${SYNC_TEST_STORAGE_PORT:-58082}:7070"]
     restart: "no"
+    # A deployment has the files on the app's own address. Here they have a port of their own, which a page has to be let use.
+    environment:
+      - VGW_CORS_ALLOW_ORIGIN=*
     # Throwaway folders, kept in memory.
     volumes: !reset []
     tmpfs:

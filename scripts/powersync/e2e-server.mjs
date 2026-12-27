@@ -8,22 +8,17 @@
 // of its slot (test-slot.mjs).
 
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { prepareStandalone, standalone } from './prepare-standalone.mjs';
-import { appPort, envFile } from './test-slot.mjs';
+import { appPort, stackSettings } from './test-slot.mjs';
 
 const root = process.cwd();
 // e2e-browsers.mjs has done this once for the three copies it starts.
 if (!process.env.SYNC_E2E_PREPARED) prepareStandalone();
 
 execFileSync('node', ['scripts/powersync/test-stack.mjs', 'up'], { cwd: root, stdio: 'inherit' });
-const env = Object.fromEntries(
-    readFileSync(envFile, 'utf8')
-        .split('\n')
-        .map((line) => /^([A-Z_]+)=(.*)$/.exec(line))
-        .filter(Boolean)
-        .map((match) => [match[1], match[2]])
-);
+const env = stackSettings();
+// Files a test uploads go to this copy's own storage, or nowhere.
+if (!/^http:\/\/127\.0\.0\.1:/.test(env.S3_ENDPOINT ?? '')) throw new Error('The test stack has no file storage of its own.');
 
 const server = spawn('node', ['server.js'], {
     cwd: standalone,

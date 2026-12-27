@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { envFile } from '../../scripts/powersync/test-slot.mjs';
+import { existsSync } from 'node:fs';
+import { envFile, stackSettings } from '../../scripts/powersync/test-slot.mjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { toggleChoreNotDone } from '@family-organizer/data';
@@ -26,10 +26,7 @@ import { sql } from 'kysely';
 // PowerSync service between them. Run with `npm run test:sync:live`, which starts the service in Docker first.
 
 if (!existsSync(envFile)) throw new Error('The sync test stack is not running. Use `npm run test:sync:live`.');
-for (const line of readFileSync(envFile, 'utf8').split('\n')) {
-    const match = /^([A-Z_]+)=(.*)$/.exec(line);
-    if (match) process.env[match[1]] = match[2];
-}
+Object.assign(process.env, stackSettings());
 
 const DAY = '2026-03-09';
 let db: AppDatabase;
