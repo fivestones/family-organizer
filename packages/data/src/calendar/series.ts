@@ -5,6 +5,7 @@ import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf } from './clock';
 import { nepaliCalendar, readNepali, writeNepali, type KeptNepali, type NepaliCalendar } from './nepali';
 import { canKeepNepali, correctedDay, keptOn, monthOf, nepaliMonthsOn, nepaliRepeatOf, nepaliStartOn } from './nepali-repeat';
 import { readDates } from './occurrences';
+import { happensOften, placeInMonth as placeOf, withTimesMoved } from './repeat';
 import type { CalendarChange, CalendarItem, CalendarItemFields } from './types';
 
 // Changing and removing the dates of a repeating event: one of them, one and every later one, or all of them.
@@ -74,7 +75,10 @@ export function scopesOf(item: CalendarItem, items: readonly CalendarItem[], { c
 const startOn = (item: Pick<CalendarItem, 'isAllDay' | 'startDate'>, zone: string | null): Date => (item.isAllDay ? dayToDate(item.startDate) : clockAt(new Date(item.startDate), zone));
 const lengthOf = (item: Pick<CalendarItem, 'isAllDay' | 'startDate' | 'endDate'>): number =>
     item.isAllDay ? Math.max(1, daysBetween(item.startDate, item.endDate)) * DAY_MS : Math.max(0, new Date(item.endDate).getTime() - new Date(item.startDate).getTime());
-const isFirstDate = (item: CalendarItem, series: CalendarItem) => dayOf(startOn(item, zoneOf(series))) <= dayOf(startOn(series, zoneOf(series)));
+const isFirstDate = (item: CalendarItem, series: CalendarItem) => {
+    const [at, first] = [startOn(item, zoneOf(series)), startOn(series, zoneOf(series))];
+    return isOften(series) ? at <= first : dayOf(at) <= dayOf(first);
+};
 
 // How far a date moved, which is how far everything written about the event's dates goes with it.
 
@@ -115,7 +119,7 @@ const nepaliMoved = (kept: KeptNepali, { from, to }: NonNullable<Move['nepali']>
 function nepaliStartFor(item: CalendarItem, startsOn: Day): string | null {
     const held = readNepali(item.nepaliStart);
     if (!held) return null;
-    return nepaliCalendar().keeping(held) === startsOn ? item.nepaliStart : nepaliStartOn(startsOn, nepaliCalendar());
+    return nepaliCalendar().keeping(held) === startsOn ? item.nepaliStart : nepaliStartOn(startsOn, nepaliCalendar(), held);
 }
 const isStill = ({ ms, was, zone, nepali }: Move) => ms === 0 && was === zone && nepali === null;
 
@@ -166,14 +170,14 @@ const compact = (moment: Date): string => moment.toISOString().replace(/[-:]|\.\
 
 /** Which of its weekday in the month a day is, counted from the end when that is how it was, or when not every month has as many. */
 function placeInMonth(day: Day, fromTheEnd: boolean): number {
-    const place = Math.ceil(Number(day.slice(8)) / 7);
     const isLast = addDays(day, 7).slice(0, 7) !== day.slice(0, 7);
-    return place === 5 || (fromTheEnd && isLast) ? -1 : place;
+    return fromTheEnd && isLast ? -1 : placeOf(day);
 }
 
 /** A rule once a date of it has moved: every Tuesday becomes every Wednesday, the 3rd becomes the 5th. */
 function movedRule(rule: string, { zone, was, from, to, days, ms, isAllDay, changesKind }: Move): string {
-    const parts = partsOf(rule);
+    const later = ms - days * DAY_MS;
+    const parts = partsOf(isAllDay || changesKind ? rule : withTimesMoved(rule, later / 60_000));
     const isByMonth = ['MONTHLY', 'YEARLY'].includes(parts.get('FREQ')?.toUpperCase() ?? '');
     const weekdays = parts.get('BYDAY')?.toUpperCase().split(',').map((written) => /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(written.trim()));
     if (days !== 0 && weekdays?.every((weekday) => weekday !== null)) {
@@ -196,7 +200,6 @@ function movedRule(rule: string, { zone, was, from, to, days, ms, isAllDay, chan
     }
     // An end written to the minute goes with the time of day, or the last date could fall just past it.
     const until = parts.get('UNTIL');
-    const later = ms - days * DAY_MS;
     if (until?.includes('T') && (later !== 0 || was !== zone) && !isAllDay && !changesKind) {
         const last = readWritten(until, was);
         if (last) parts.set('UNTIL', compact(momentAt(new Date(last.clock.getTime() + later), zone)));
@@ -304,9 +307,12 @@ function carried(item: CalendarItem, uid: string): CalendarItemFields {
     };
 }
 
-/** Takes one date out of the event, by the day it falls on. */
+const isOften = (series: Pick<CalendarItem, 'isAllDay' | 'rrule'>) => !series.isAllDay && happensOften(series.rrule);
+
+/** Takes one date out of the event, by the day it falls on, or by the time as well for one that is on several times a day. */
 function takeOut(series: CalendarItem, written: string, day: Day): CalendarChange {
     const zone = zoneOf(series);
+    if (isOften(series)) return { type: 'save', id: series.id, fields: { ...stamped(series), exdates: Array.from(new Set([...series.exdates, written])) } };
     const isOut = series.exdates.some((date) => dayOf(readWritten(date, zone)?.clock ?? new Date(0)) === day);
     const runs = runsOf(series, TAKEN_OUT);
     const isInRuns = runs.length === 0 || runs.some((run) => run.first <= day && run.last >= day);
@@ -321,13 +327,20 @@ function takeOut(series: CalendarItem, written: string, day: Day): CalendarChang
     };
 }
 
-/** The dates of an event that have rows of their own, from a day on. */
-function rowsFrom(series: CalendarItem, items: readonly CalendarItem[], day: Day | null): CalendarItem[] {
+/** Whether something written about an event's dates is of one before a date of it, which `at` is the start of. */
+function comesBefore(series: CalendarItem, at: Date): (written: { clock: Date; isDay?: boolean }) => boolean {
+    const day = dayOf(at);
+    return ({ clock, isDay }) => (isOften(series) && !isDay ? clock < at : dayOf(clock) < day);
+}
+
+/** The dates of an event that have rows of their own, from one of its dates on. */
+function rowsFrom(series: CalendarItem, items: readonly CalendarItem[], from: Date | null): CalendarItem[] {
     const own = items.filter((item) => item.recurringEventId === series.id && !item.rrule);
-    if (day === null) return own;
+    if (from === null) return own;
+    const isBefore = comesBefore(series, from);
     return own.filter((item) => {
         const replaced = item.recurrenceId ? readWritten(item.recurrenceId, zoneOf(series)) : null;
-        return dayOf(replaced?.clock ?? startOn(item, zoneOf(series))) >= day;
+        return !isBefore(replaced ?? { clock: startOn(item, zoneOf(series)) });
     });
 }
 
@@ -355,11 +368,13 @@ function rowsAlong(rows: readonly CalendarItem[], event: CalendarItem, move: Mov
 /** The event up to the day before one of its dates, with what is left over for one that goes on from there. */
 function endBefore(series: CalendarItem, item: CalendarItem) {
     const zone = zoneOf(series);
-    const day = dayOf(startOn(item, zone));
+    const at = startOn(item, zone);
+    const day = dayOf(at);
     const rule = splitRule(series, item);
+    const isEarlier = comesBefore(series, at);
     const isBefore = (written: string) => {
         const date = readWritten(written, zone);
-        return !date || dayOf(date.clock) < day;
+        return !date || isEarlier(date);
     };
     const isAfter = (written: string) => !isBefore(written);
     const [takenOut, added] = [splitRuns(runsOf(series, TAKEN_OUT), day), splitRuns(runsOf(series, ADDED), day)];
@@ -433,7 +448,7 @@ export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], 
             changes: [
                 { type: 'save', id: series.id, fields: ended },
                 { type: 'save', id: itemId, fields: goingOn, memberIds: people, tagIds: labels },
-                ...rowsAlong(rowsFrom(series, items, day), { ...series, ...goingOn, id: itemId }, move, changesRepeats),
+                ...rowsAlong(rowsFrom(series, items, startOn(item, zone)), { ...series, ...goingOn, id: itemId }, move, changesRepeats),
             ],
         };
     }
@@ -475,7 +490,7 @@ export function removeEvent(item: CalendarItem, items: readonly CalendarItem[], 
     if (scope !== 'following' || isFirstDate(item, series)) return { itemId: series.id, changes: [{ type: 'remove', id: series.id }] };
 
     const { ended } = endBefore(series, item);
-    return { itemId: series.id, changes: [{ type: 'save', id: series.id, fields: ended }, ...rowsFrom(series, items, day).map((row): CalendarChange => ({ type: 'remove', id: row.id }))] };
+    return { itemId: series.id, changes: [{ type: 'save', id: series.id, fields: ended }, ...rowsFrom(series, items, startOn(item, zone)).map((row): CalendarChange => ({ type: 'remove', id: row.id }))] };
 }
 
 /**

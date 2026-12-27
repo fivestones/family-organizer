@@ -8,9 +8,9 @@ const ICONS = { date: 'calendar-outline', time: 'time-outline', repeat: 'repeat-
 
 /**
  * An event in plain words, which fill in the rest of its form. `parts` is what was read in them, each of which can be
- * tapped to be only words again.
+ * tapped to be only words again, and `example` is shown while there are no words.
  */
-export function TypedField({ words, parts, disabled, autoFocus, onChange, onLeaveOut }) {
+export function TypedField({ words, parts, example, disabled, autoFocus, onChange, onLeaveOut }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   return (
@@ -22,7 +22,7 @@ export function TypedField({ words, parts, disabled, autoFocus, onChange, onLeav
         editable={!disabled}
         autoFocus={autoFocus}
         onChangeText={(typed) => onChange(typed.replace(/\s*\n\s*/g, ' '))}
-        placeholder="Dentist Friday at 3 for Eli"
+        placeholder={example}
         placeholderTextColor={colors.inkMuted}
         style={styles.input}
         multiline

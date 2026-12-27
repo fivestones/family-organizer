@@ -189,6 +189,20 @@ test.describe('in Chicago', () => {
         await expect(on(page, '2026-11-19', 'Friday club')).toBeVisible();
         await expect.poll(lessons).toEqual([{ title: 'Friday club', starts: '2026-11-12 16:00', rrule: 'FREQ=WEEKLY;BYDAY=TH' }]);
         await expect.poll(() => query(`SELECT name FROM calendar_tags ORDER BY name`)).toEqual([{ name: 'Fun' }, { name: 'Music' }]);
+
+        // Two of the days of the week that its fields cannot say, and a date it is not on.
+        await page.getByRole('button', { name: 'Add event' }).click();
+        await expect(dialog.getByLabel('Describe the event')).toHaveAttribute('placeholder', /\w/);
+        await dialog.getByLabel('Describe the event').fill('Eli has practice every 3 days at 5pm but not on sunday');
+        await expect(dialog.getByLabel('Title')).toHaveValue('Practice');
+        await expect(dialog.getByRole('checkbox', { name: 'Eli' })).toBeChecked();
+        await expect(dialog.locator('#repeatMode').locator('option:checked')).toHaveText('Every 3 days, but not on Sunday');
+        await dialog.getByLabel('Describe the event').fill('Eli has practice every thursday at 5pm except nov 19');
+        await dialog.getByLabel('Describe the event').press('Enter');
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(on(page, '2026-11-26', 'Practice')).toBeVisible();
+        await expect(on(page, '2026-11-12', 'Practice')).toBeVisible();
+        await expect(on(page, '2026-11-19', 'Practice')).toHaveCount(0);
     });
 });
 
@@ -230,6 +244,22 @@ test.describe('Nepali dates', () => {
         await dialog.getByRole('button', { name: /update event/i }).click();
         await expect(page.getByRole('dialog')).toBeHidden();
         await expect.poll(kept).toEqual([{ title: 'Puja', start: '2026-11-18', nepali_start: null, rrule: 'FREQ=YEARLY' }]);
+    });
+
+    test('an event is on the first Saturday of every Nepali month', async ({ page }) => {
+        await page.clock.setFixedTime(new Date('2026-11-10T06:00:00Z'));
+        await openAs(page, 'Dana', '2468');
+        await page.getByRole('button', { name: 'Add event' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Describe the event').fill('Prayer walk the first saturday of the nepali month');
+        // Mangsir begins on Tuesday, November 17.
+        await expect(dialog.getByLabel('Start Date')).toHaveValue('2026-11-21');
+        await expect(dialog.getByRole('radio', { name: 'First Saturday of मंसिर' })).toBeChecked();
+        await expect(dialog.getByText('Every Nepali month on the first Saturday', { exact: true })).toBeVisible();
+        await dialog.getByRole('button', { name: /add event/i }).click();
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(on(page, '2026-11-21', 'Prayer walk')).toBeVisible();
+        await expect.poll(kept).toEqual([{ title: 'Prayer walk', start: '2026-11-21', nepali_start: '2083-08-sat-1', rrule: 'FREQ=MONTHLY' }]);
     });
 
     test('parents are told on every page what a corrected calendar moved, until one of them confirms', async ({ page, browser }) => {

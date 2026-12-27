@@ -802,6 +802,45 @@ describe('an event in plain words', () => {
         expect(screen.getByLabelText('Calendar event title')).toHaveValue('Dentist, upstairs');
     });
 
+    it('is for whoever it says has it, and not on the days it leaves out', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await say('Eli has piano every tue at 4 except mar 23');
+        expect(screen.getByLabelText('Calendar event title')).toHaveValue('Piano');
+        expect(screen.getByRole('checkbox', { name: 'Eli' })).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByText('Not on Tue, Mar 23.')).toBeInTheDocument();
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(async () => expect(await inDay('2027-03-16')).toEqual([expect.stringMatching(/^Piano/)]));
+        expect(await inDay('2027-03-23')).toEqual([]);
+        expect(await inDay('2027-03-30')).toEqual([expect.stringMatching(/^Piano/)]);
+    });
+
+    it('can be on several times a day, which go along with the first', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await say('Medicine every day at 8am and 8pm from friday');
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every day at 8 AM and 8 PM');
+        await press(screen.getByLabelText('Event start time'));
+        await press(button('9 o’clock'));
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every day at 9 AM and 9 PM');
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        await waitFor(async () => expect(await inDay('2027-03-13')).toEqual([expect.stringMatching(/^Medicine/), expect.stringMatching(/^Medicine/)]));
+    });
+
+    it('shows what can be said, with the names of the family, and something else the next time', async () => {
+        const examples = new Set<string>();
+        await open(dana);
+        for (let time = 0; time < 3; time += 1) {
+            await press(button('Add event for selected day'));
+            examples.add(screen.getByLabelText('Describe the event').getAttribute('placeholder')!);
+            await press(button('Cancel event editing'));
+        }
+        expect(examples.size).toBe(3);
+        for (const example of Array.from(examples)) expect(example).not.toMatch(/Dana|Mom|Dad/);
+    });
+
     it('is only for a new one', async () => {
         await open(dana);
         await press(button(/^Dentist/));
@@ -983,6 +1022,29 @@ describe('Nepali dates', () => {
         await press(button('फागुन ३०'));
         await save();
         expect(await event('Rent')).toEqual({ start_date: '2027-03-14', nepali_start: '2083-11-30', rrule: 'FREQ=MONTHLY' });
+    });
+
+    it('can go by the weekday, chosen or in words', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Describe the event', 'Prayer walk the first saturday of the nepali month at 3pm');
+        // Chait begins on Monday, March 15.
+        expect(button('First Saturday of चैत')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText('It is on the first Saturday of the Nepali month.')).toBeInTheDocument();
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every Nepali month on the first Saturday');
+        await press(button('Cancel event editing'));
+        await answer('Discard');
+
+        await press(day('2027-03-20'));
+        await press(button('Add event for selected day'));
+        await write('Calendar event title', 'Walk');
+        expect(screen.queryByRole('button', { name: 'First Saturday of चैत' })).toBeNull();
+        await press(screen.getByLabelText('How the event repeats'));
+        await press(button('Every month on the third Saturday'));
+        expect(button('Third Saturday of March')).toHaveAttribute('aria-selected', 'true');
+        await press(button('First Saturday of चैत'));
+        await save();
+        expect(await event('Walk')).toEqual({ start_date: '2027-03-20', nepali_start: '2083-12-sat-1', rrule: 'FREQ=MONTHLY' });
     });
 
     it('that were corrected are on the calendar at once, on what it was showing', async () => {

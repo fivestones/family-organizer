@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readTyped, repeatsInWords, type TypedContext } from '@family-organizer/data';
+import { readTyped, repeatsInWords, typedExample, TYPED_EXAMPLES, type TypedContext } from '@family-organizer/data';
 
 // An event written in plain words. It is Sunday, December 27, 2026, at half past two.
 
@@ -125,6 +125,106 @@ describe('an event written in plain words', () => {
         ['class daily 10 times', 'FREQ=DAILY;COUNT=10'],
     ])('stops: %s', (words, expected) => expect(read(words)).toMatchObject({ title: 'Class', rrule: expected }));
 
+    it.each([
+        // December 27 is Poush 12. Magh begins on January 15, a Friday.
+        ['Prayer walk the first saturday of the nepali month at 3pm', 'Prayer walk, 2027-01-16 15:00-16:00, FREQ=MONTHLY', 'nepaliWeekday'],
+        ['Prayer walk every nepali month on the first saturday', 'Prayer walk, 2027-01-16, FREQ=MONTHLY', 'nepaliWeekday'],
+        ['Prayer walk every first saturday BS', 'Prayer walk, 2027-01-16, FREQ=MONTHLY', 'nepaliWeekday'],
+        ['Fast last saturday of every bs month', 'Fast, 2027-01-09, FREQ=MONTHLY', 'nepaliLastWeekday'],
+        ['Mela the first saturday of every magh', 'Mela, 2027-01-16, FREQ=YEARLY', 'nepaliWeekday'],
+        ['Rent the last day of the Nepali month', 'Rent, 2027-01-14, FREQ=MONTHLY', 'nepaliLast'],
+        ['Rent the last day of every Nepali month', 'Rent, 2027-01-14, FREQ=MONTHLY', 'nepaliLast'],
+        ['Rent on the first day of every nepali month', 'Rent, 2027-01-15, FREQ=MONTHLY', 'nepali'],
+        ['Rent on the 5th of the nepali month', 'Rent, 2027-01-19, FREQ=MONTHLY', 'nepali'],
+        ['x every month BS', 'X, 2026-12-27, FREQ=MONTHLY', 'nepali'],
+        ['Rent every month (BS)', 'Rent, 2026-12-27, FREQ=MONTHLY', 'nepali'],
+        ['Rent every month on the 5th on the Nepali Calendar', 'Rent, 2027-01-19, FREQ=MONTHLY', 'nepali'],
+        ['Rent on the 5th on the Nepali Calendar', 'Rent, 2027-01-19', 'nepali'],
+        ['Rent the 5th on the Nepali Calendar', 'Rent, 2027-01-19', 'nepali'],
+        ['Rent 12/1 BS', 'Rent, 2027-03-15', 'nepali'],
+        ['Rent magh 5 gate', 'Rent, 2027-01-19', 'nepali'],
+        ['Bill the 5th of next nepali month', 'Bill, 2027-01-19', 'nepali'],
+        ['Birthday jan 5 every year on the Nepali calendar', 'Birthday, 2027-01-05, FREQ=YEARLY', 'nepali'],
+        ['Mela first saturday of magh', 'Mela, 2027-01-16', 'nepali'],
+        ['Nepali cooking every tuesday at 5', 'Nepali cooking, 2026-12-29 17:00-18:00, FREQ=WEEKLY;BYDAY=TU', undefined],
+        ['BS degree party friday', 'BS degree party, 2027-01-01', undefined],
+        ['Meet Nepali friends friday', 'Meet Nepali friends, 2027-01-01', undefined],
+    ])('may go by the Nepali calendar: %s', (words, expected, keeps) => {
+        expect(said(words)).toBe(expected);
+        expect(read(words).dates?.keeps).toBe(keeps);
+    });
+
+    it.each([
+        ['Rent on the first of the month', 'Rent, 2027-01-01, FREQ=MONTHLY;BYMONTHDAY=1'],
+        ['Rent on the 1st and 15th of every month', 'Rent, 2027-01-01, FREQ=MONTHLY;BYMONTHDAY=1,15'],
+        ['Book club every first and third monday 7pm', 'Book club, 2027-01-04 19:00-20:00, FREQ=MONTHLY;BYDAY=1MO,3MO'],
+        ['Report the last weekday of every month', 'Report, 2026-12-31, FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1'],
+        ['Thanksgiving the fourth thursday of november every year', 'Thanksgiving, 2027-11-25, FREQ=YEARLY;BYMONTH=11;BYDAY=4TH'],
+        ['Clean first saturday every month', 'Clean, 2027-01-02, FREQ=MONTHLY;BYDAY=1SA'],
+        ['Meeting last friday of january at 4', 'Meeting, 2027-01-29 16:00-17:00'],
+        ['Meeting the first monday of next month', 'Meeting, 2027-01-04'],
+        ['Report last day of next month', 'Report, 2027-01-31'],
+        ['Party on the first saturday at 3pm', 'Party, 2027-01-02 15:00-16:00'],
+        ['Dentist friday next week at 3', 'Dentist, 2027-01-08 15:00-16:00'],
+        ['Checkup a week from friday', 'Checkup, 2027-01-08'],
+        ['Pay quarterly', 'Pay, 2026-12-27, FREQ=MONTHLY;INTERVAL=3'],
+        ['Camp every day from jan 5 to jan 9 at 9am', 'Camp, 2027-01-05 09:00-10:00, FREQ=DAILY;UNTIL=20270109'],
+        ['Camp july 5-7 every year', 'Camp, 2027-07-05 to 2027-07-07, FREQ=YEARLY'],
+        ['Field trip all day friday', 'Field trip, 2027-01-01'],
+        ['Bake cookies for friday', 'Bake cookies, 2027-01-01'],
+    ])('may be on a day of its month, or of another: %s', (words, expected) => expect(said(words)).toBe(expected));
+
+    it.each([
+        ['x every 3 days but not on Saturday', 'X, 2026-12-27, FREQ=DAILY;INTERVAL=3;BYDAY=SU,MO,TU,WE,TH,FR'],
+        ['Clean every day except sunday', 'Clean, 2026-12-28, FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA'],
+        ['Vitamins daily, not on weekends', 'Vitamins, 2026-12-28, FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'],
+        ['Swim mon-fri but not wed 6am', 'Swim, 2026-12-28 06:00-07:00, FREQ=WEEKLY;BYDAY=MO,TU,TH,FR'],
+    ])('leaves out days of the week: %s', (words, expected) => expect(said(words)).toBe(expected));
+
+    it('leaves out the dates it says to', () => {
+        expect(read('Piano every tuesday at 4 except January 5 and January 12')).toMatchObject({ title: 'Piano', rrule: 'FREQ=WEEKLY;BYDAY=TU', except: ['2027-01-05', '2027-01-12'] });
+        expect(read('Nobody but Friday').title).toBe('Nobody but');
+    });
+
+    it.each([
+        // It is half past two. With no word on which days, it is today.
+        ['Water plants every two hours', 'Water plants, 2026-12-27 15:00-15:30, FREQ=HOURLY;INTERVAL=2;UNTIL=20261227'],
+        ['Medicine every 8 hours for 3 days starting tomorrow at 8am', 'Medicine, 2026-12-28 08:00-08:30, FREQ=HOURLY;INTERVAL=8;UNTIL=20261230'],
+        ['Medicine every 2 hours from 8am to 8pm tomorrow', 'Medicine, 2026-12-28 08:00-08:30, FREQ=DAILY;BYHOUR=8,10,12,14,16,18,20;BYMINUTE=0;UNTIL=20261228'],
+        ['Medicine every two hours until 8pm', 'Medicine, 2026-12-27 15:00-15:30, FREQ=DAILY;BYHOUR=15,17,19;BYMINUTE=0;UNTIL=20261227'],
+        ['Stretch every hour 9am-5pm every weekday for 5 minutes', 'Stretch, 2026-12-28 09:00-09:05, FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=9,10,11,12,13,14,15,16,17;BYMINUTE=0'],
+        ['Medicine twice a day', 'Medicine, 2026-12-27 20:00-20:30, FREQ=DAILY;BYHOUR=8,20;BYMINUTE=0'],
+        ['Medicine three times a day at 7am until jan 5', 'Medicine, 2026-12-27 19:00-19:30, FREQ=DAILY;BYHOUR=7,13,19;BYMINUTE=0;UNTIL=20270105'],
+        ['Pray at 6am and 6pm every day', 'Pray, 2026-12-27 18:00-18:30, FREQ=DAILY;BYHOUR=6,18;BYMINUTE=0'],
+        ['Feed the dog at 7am and 5pm friday', 'Feed the dog, 2027-01-01 07:00-07:30, FREQ=DAILY;BYHOUR=7,17;BYMINUTE=0;UNTIL=20270101'],
+        ['Rush hour friday', 'Rush hour, 2027-01-01'],
+    ])('may be on several times a day: %s', (words, expected) => expect(said(words)).toBe(expected));
+
+    it.each([
+        ['Eli has a game', 'Game', ['eli']],
+        ['Eli has a game saturday at 10', 'Game', ['eli']],
+        ['Eli and Dana have piano every Tuesday', 'Piano', ['eli', 'dana']],
+        ['Eli needs to pack friday', 'Pack', ['eli']],
+        ['Friday at 3 Eli has a haircut', 'Haircut', ['eli']],
+        ['Eli: dentist friday', 'Dentist', ['eli']],
+        ['dentist friday at 3 Eli', 'Dentist', ['eli']],
+        ['Dana and I have a date friday', 'Date', ['dana']],
+        ['I have a meeting tomorrow', 'Meeting', ['dana']],
+        // A name that only begins the title stays there.
+        ['Eli dentist friday', 'Eli dentist', ['eli']],
+        ['Eli’s recital friday', 'Eli’s recital', ['eli']],
+        ['Eli’s birthday march 3', 'Eli’s birthday', []],
+        ['Pick up Eli friday', 'Pick up Eli', []],
+        ['Elise has a game', 'Elise has a game', []],
+        ['Reed has a game', 'Reed has a game', []],
+        ['Eli has', 'Eli has', ['eli']],
+    ])('is about whoever does it: %s', (words, title, memberIds) => expect(read(words)).toMatchObject({ title, memberIds }));
+
+    it('does not say whom it is about again, once that is only words', () => {
+        expect(read('Eli has a game friday', { leaveOut: ['Eli has a'] })).toMatchObject({ title: 'Eli has a game', memberIds: [] });
+        expect(read('Eli dentist friday', { leaveOut: ['Eli'] })).toMatchObject({ title: 'Eli dentist', memberIds: [] });
+    });
+
     it('is for the people it names, and has the tags it is given', () => {
         expect(read('Piano for Eli and Fay Reed every Wed 4-5pm #after-school #music')).toMatchObject({ title: 'Piano', memberIds: ['eli', 'fay-too'], tags: ['After school', 'music'] });
         expect(read('checkup @eli friday')).toMatchObject({ title: 'Checkup', memberIds: ['eli'] });
@@ -137,7 +237,7 @@ describe('an event written in plain words', () => {
 
     it.each([
         'May birthday', 'March of the penguins', 'Sat scores review', 'Sun block', 'Now stand up', 'A second opinion', 'The 4th grade play', 'The 1st meeting', 'Read ch 3-4', '1/2 day', 'Room 10a', 'Nov 31', 'Call mom', 'iPhone repair', 'Every', 'For', '#', '@', '',
-    ])('leaves alone what is only part of a title: %s', (words) => expect(read(words)).toEqual({ title: words, dates: null, rrule: null, memberIds: [], tags: [], parts: [] }));
+    ])('leaves alone what is only part of a title: %s', (words) => expect(read(words)).toEqual({ title: words, dates: null, rrule: null, except: [], memberIds: [], tags: [], parts: [] }));
 
     it('leaves the rest of a title as it was', () => {
         expect(said('grades 4-5 concert friday')).toBe('Grades 4-5 concert, 2027-01-01');
@@ -163,7 +263,30 @@ describe('an event written in plain words', () => {
 
     it('reads what is half typed without trouble', () => {
         const whole = 'Piano for Eli every other Wed 4-5:30pm #after-school until June 26, 2027';
-        for (let length = 0; length <= whole.length; length += 1) expect(() => read(whole.slice(0, length))).not.toThrow();
+        const others = ['Eli has medicine every 2 hours from 8am to 8pm every day except January 5', 'Prayer walk the first saturday of the nepali month at 3pm', 'Rent 5th of every month on the Nepali calendar'];
+        for (const words of [whole, ...others]) for (let length = 0; length <= words.length; length += 1) expect(() => read(words.slice(0, length))).not.toThrow();
         expect(said(whole)).toBe('Piano, 2026-12-30 16:00-17:30, FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;UNTIL=20270626');
+    });
+});
+
+describe('the examples of what can be said', () => {
+    const family = [{ id: 'dana', name: 'Dana Reed', role: 'parent' }, { id: 'eli', name: 'Eli Reed', role: 'kid' }, { id: 'fay', name: 'Fay', role: 'kid' }];
+    it('are each understood, in full', () => {
+        for (let turn = 0; turn < TYPED_EXAMPLES.length; turn += 1) {
+            const words = typedExample(turn, family, { showsNepali: true });
+            const { title, dates, memberIds } = readTyped(words, { today: '2026-12-27', minute: 870, people: family });
+            expect(dates, words).not.toBeNull();
+            expect(title.split(' ').length, `${words} → ${title}`).toBeLessThan(4);
+            expect(memberIds.length > 0, words).toBe(/Eli|Fay/.test(words) && !/Pick up/.test(words));
+        }
+    });
+    it('name the children, or whoever there is', () => {
+        expect([0, 1, 3].map((turn) => typedExample(turn, family, { showsNepali: true }))).toEqual(['Dentist Friday at 3 for Eli', 'Fay has a game Saturday at 10', 'Fay and Eli have piano every Tuesday at 4']);
+        expect(typedExample(3, [], { showsNepali: true })).toBe('Mom and Dad have piano every Tuesday at 4');
+        // Neither of two with one name can be meant by it.
+        expect(typedExample(0, [...family, { name: 'Eli Stone', role: 'kid' }], { showsNepali: true })).toBe('Dentist Friday at 3 for Fay');
+    });
+    it('say nothing of the Nepali calendar to someone without it', () => {
+        for (let turn = 0; turn < 40; turn += 1) expect(typedExample(turn, family, { showsNepali: false })).not.toMatch(/Nepali|BS|Magh/);
     });
 });

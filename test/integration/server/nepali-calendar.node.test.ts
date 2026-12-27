@@ -212,6 +212,17 @@ describe('the server’s Nepali calendar', () => {
         expect(await yearsDue(database.db, magh)).toEqual([2084]);
     });
 
+    it('moves the first of a weekday only when that is another day', async () => {
+        // Asar begins on Wednesday the 16th, and then on Tuesday the 15th: its first Tuesday is a week sooner, and its first Saturday stays.
+        await addEvent('Fast', { start_date: '2027-06-22', end_date: '2027-06-23', nepali_start: '2084-03-tue-1', rrule: 'FREQ=MONTHLY' });
+        await addEvent('Walk', { start_date: '2027-06-19', end_date: '2027-06-20', nepali_start: '2084-03-sat-1', rrule: 'FREQ=MONTHLY' });
+        await correctNepaliCalendar(database.db, [{ year: 2084, first: FIRST_OF_2084, lengths: LENGTHS_2084 }], NOW);
+        expect(await rows(`SELECT title, start_date, nepali_start FROM calendar_items ORDER BY title`)).toEqual([
+            { title: 'Fast', start_date: '2027-06-15', nepali_start: '2084-03-tue-1' },
+            { title: 'Walk', start_date: '2027-06-19', nepali_start: '2084-03-sat-1' },
+        ]);
+    });
+
     it('puts right an event that a device wrote by the calendar it had', async () => {
         await correctNepaliCalendar(database.db, [{ year: 2084, first: FIRST_OF_2084, lengths: LENGTHS_2084 }, { year: 2085, first: '2028-04-13', lengths: LENGTHS_2085 }], NOW);
         await addEvent('Late', { start_date: '2027-06-16', end_date: '2027-06-17', nepali_start: '2084-03-01' });
@@ -235,6 +246,7 @@ describe('the server’s Nepali calendar', () => {
 
     it('takes a Nepali date in one form only', async () => {
         await expect(addEvent('Bad', { start_date: '2027-06-16', end_date: '2027-06-17', nepali_start: '2084-3-1' })).rejects.toThrow();
-        await expect(addEvent('Bad', { start_date: '2027-06-16', end_date: '2027-06-17', nepali_start: '2084-13-01' })).rejects.toThrow();
+        for (const wrong of ['2084-13-01', '2084-03-sat', '2084-03-sat-5', '2084-03-xyz-1', '2084-03-33']) await expect(addEvent('Bad', { start_date: '2027-06-16', end_date: '2027-06-17', nepali_start: wrong })).rejects.toThrow();
+        for (const right of ['2084-03-32', '2084-03-last', '2084-03-sat-1', '2084-03-sun-last']) await addEvent(right, { start_date: '2027-06-19', end_date: '2027-06-20', nepali_start: right });
     });
 });

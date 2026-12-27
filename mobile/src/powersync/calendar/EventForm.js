@@ -9,7 +9,7 @@ import {
   splitCalendarTagDraft,
   toCalendarTagRecord,
 } from '../../../../lib/calendar-tags';
-import { eventAdded, eventDeleted, eventSaved, keepingNepali, keepsOtherwise, makeEdit, nepaliStartAs, scopesOf, wallClock } from '../../lib/data';
+import { eventAdded, eventDeleted, eventSaved, keepingNepali, keepsOtherwise, makeEdit, nepaliStartAs, nextExample, scopesOf, typedExample, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { Face } from '../CheckingOff';
@@ -47,6 +47,8 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
   const [said, setSaid] = useState({ words: '', leftOut: [], heard: { parts: [] }, byHand: {} });
   const { parts, ...heard } = said.heard;
   const form = { ...opened, ...heard, ...said.byHand };
+  const [exampleTurn] = useState(nextExample);
+  const example = useMemo(() => typedExample(exampleTurn, family.filter((person) => person.id !== memberId), { showsNepali: calendars.includes('nepali') }), [exampleTurn, family, memberId, calendars]);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(null);
   const isLocked = saving || isPaused;
@@ -86,7 +88,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
 
   // One date that was changed alone does not repeat, and its event is changed on its other dates.
   const isOneDate = Boolean(event?.recurringEventId);
-  const chosenRule = ruleOn(form.repeat, form.when.startDate);
+  const chosenRule = ruleOn(form.repeat, form.when);
   const isOnItsDay = form.when.startDate === opened.when.startDate;
   const nepali = keepingNepali(chosenRule, form.when.startDate, isOnItsDay ? event?.nepaliStart : null);
   const nepaliStart = nepaliStartAs(form.keeps, nepali);
@@ -126,7 +128,8 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
     // Dates nobody touched are left as they are, to the second.
     const isMoved = !event || !isSame(form.when, opened.when);
     const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), nepaliStart, ...(isMoved && dates) };
-    const repeats = changesRepeats ? { rrule } : undefined;
+    const { except } = form.repeat;
+    const repeats = changesRepeats ? { rrule, ...(rrule && except && { takenOut: except.map((out) => ({ mode: 'date', first: out, last: out })) }) } : undefined;
     const written = { fields, repeats, memberIds: form.memberIds, tags };
     const save = (edit) => void make(edit, 'Unable to save event', form.when.startDate);
     if (!event) return save(() => eventAdded({ ...written, fields: { ...fields, transparency: form.when.isAllDay ? 'transparent' : 'opaque' } }));
@@ -182,7 +185,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
         {isPaused ? <Text style={styles.fieldHint}>Changes are paused on the family server.</Text> : null}
         {event && isImported(event) ? <Text style={styles.fieldHint}>Apple-synced events are fully editable here. Changes stay local until a future Apple sync.</Text> : null}
 
-        {event ? null : <TypedField words={said.words} parts={parts} disabled={saving} autoFocus={!isLow} onChange={(words) => hear({ words })} onLeaveOut={(text) => hear({ leftOut: [...said.leftOut, text] })} />}
+        {event ? null : <TypedField words={said.words} parts={parts} example={example} disabled={saving} autoFocus={!isLow} onChange={(words) => hear({ words })} onLeaveOut={(text) => hear({ leftOut: [...said.leftOut, text] })} />}
 
         <View style={styles.fieldBlock}>
           <Text style={styles.fieldLabel}>Title</Text>
@@ -202,6 +205,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
           <WhenFields
             when={form.when}
             rrule={rrule}
+            except={form.repeat.except}
             keeping={calendars.includes('nepali') || nepaliStart ? nepali : null}
             nepaliStart={nepaliStart}
             today={today}
@@ -209,7 +213,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
             disabled={saving}
             onWhen={(when, keeps) => change({ when, ...(keeps && { keeps }) })}
             onKeep={(keeps) => change({ keeps })}
-            onRepeat={isOneDate ? null : (rule) => change({ repeat: { rrule: rule, on: form.when.startDate } })}
+            onRepeat={isOneDate ? null : (rule) => change({ repeat: { ...(rule && form.repeat), rrule: rule, on: form.when.startDate, at: form.when.startTime } })}
             onReveal={(down) => scroller.current?.scrollTo({ y: Math.max(0, whenAt.current + down - spacing.sm), animated: true })}
           />
         </View>

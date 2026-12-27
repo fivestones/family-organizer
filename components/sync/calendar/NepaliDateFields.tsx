@@ -57,14 +57,16 @@ export function KeepsToChoice({ day, keeping, nepaliStart, onKeep }: { day: Day;
     return (
         <fieldset className="space-y-1.5">
             <legend className="text-sm font-medium leading-none">Keeps to</legend>
-            <div className={cn('grid gap-2 pt-1', choices.length > 2 ? 'grid-cols-2 sm:grid-cols-[1fr_1fr_1.5fr]' : 'grid-cols-2')}>
-                {choices.map(({ keeps, name }) => (
+            <div className={cn('grid grid-cols-2 gap-2 pt-1', choices.length === 3 && 'sm:grid-cols-[1fr_1fr_1.5fr]')}>
+                {choices.map(({ keeps, name }, index) => (
                     <label
                         key={keeps}
                         className={cn(
-                            'relative flex h-10 cursor-pointer items-center justify-center rounded-md border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
+                            'relative flex min-h-10 cursor-pointer items-center justify-center rounded-md border px-3 py-1.5 text-center text-sm leading-tight transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
                             keeps === kept ? 'border-primary bg-primary/10 font-medium' : 'border-input bg-background text-muted-foreground hover:bg-accent',
-                            keeps === 'nepaliLast' && 'col-span-2 sm:col-span-1'
+                            // The odd one out has the row to itself.
+                            index % 2 === 0 && index === choices.length - 1 && 'col-span-2',
+                            choices.length === 3 && 'sm:col-span-1'
                         )}
                     >
                         <input type="radio" name="keepsTo" value={keeps} checked={keeps === kept} onChange={() => onKeep(keeps)} className="sr-only" />

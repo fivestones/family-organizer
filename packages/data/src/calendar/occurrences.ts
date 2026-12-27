@@ -4,6 +4,7 @@ import type { Day } from '../chores/types';
 import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf, type Written } from './clock';
 import { nepaliCalendar, readNepali, writeNepali } from './nepali';
 import { keptOn, nepaliDates, nepaliRepeatOf } from './nepali-repeat';
+import { happensOften, onceADay } from './repeat';
 import { isRemovedElsewhere, type CalendarItem } from './types';
 
 // When a repeating event happens.
@@ -63,7 +64,8 @@ function isWithin({ isAllDay, startDate, endDate }: Timed, from: Date, to: Date)
 
 /** The event's rule, its dates counted on the event's own clock. `null` when it cannot be read. */
 export function readRule(item: Timed, start: Date, zone: string | null): RRule | null {
-    const text = (item.rrule ?? '').trim().replace(/^RRULE:/i, '');
+    const written = (item.rrule ?? '').trim().replace(/^RRULE:/i, '');
+    const text = item.isAllDay ? onceADay(written) : written;
     const until = /UNTIL=(\d{8})([^;]*)/i.exec(text);
     try {
         const options = RRule.parseString(text);
@@ -117,11 +119,13 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
     // An added date with no time is at the event's own.
     for (const { clock, isDay } of writtenIn(item.rdates, zone)) starts.add(isDay || item.isAllDay ? dayToDate(dayOf(clock)).getTime() + (start.getTime() % DAY_MS) : clock.getTime());
 
-    const without = new Set([...writtenIn(item.exdates, zone), ...writtenIn(replaced.get(item.id), zone)].map(({ clock }) => dayOf(clock)));
+    // One that is on several times a day is taken out by the time, and any other by the day.
+    const isOften = !item.isAllDay && happensOften(item.rrule);
+    const without = new Set([...writtenIn(item.exdates, zone), ...writtenIn(replaced.get(item.id), zone)].map(({ clock, isDay }) => (isOften && !isDay ? clock.getTime() : dayOf(clock))));
 
     return Array.from(starts)
         .sort((left, right) => left - right)
-        .filter((time) => !without.has(dayOf(new Date(time))))
+        .filter((time) => !without.has(dayOf(new Date(time))) && !without.has(time))
         .map((time) => {
             const clock = new Date(time);
             const nepali = held ? { nepaliStart: nepaliOn(dayOf(clock)) } : null;

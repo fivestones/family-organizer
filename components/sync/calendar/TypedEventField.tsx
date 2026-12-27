@@ -11,6 +11,8 @@ interface TypedEventFieldProps {
     words: string;
     /** What was read in the words, each of which can be clicked to be only words again. */
     parts: TypedPart[];
+    /** What can be said here, shown while nothing is. */
+    example: string;
     disabled?: boolean;
     inputRef?: React.Ref<HTMLInputElement>;
     onChange: (words: string) => void;
@@ -18,7 +20,7 @@ interface TypedEventFieldProps {
 }
 
 /** An event in plain words, which fill in the rest of its form. */
-export function TypedEventField({ words, parts, disabled, inputRef, onChange, onLeaveOut }: TypedEventFieldProps) {
+export function TypedEventField({ words, parts, example, disabled, inputRef, onChange, onLeaveOut }: TypedEventFieldProps) {
     return (
         <div className="space-y-2">
             <Input
@@ -28,7 +30,7 @@ export function TypedEventField({ words, parts, disabled, inputRef, onChange, on
                 value={words}
                 disabled={disabled}
                 onChange={(event) => onChange(event.target.value)}
-                placeholder="Dentist Friday at 3 for Eli"
+                placeholder={example}
                 autoComplete="off"
                 className="h-12 rounded-xl border-sky-300 bg-sky-50/70 px-4 text-base font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-500 focus-visible:ring-sky-400"
             />

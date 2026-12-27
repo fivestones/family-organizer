@@ -1,8 +1,8 @@
-import { addDays, commonRepeatOf, commonRule, daysBetween, keepsToOf, readTyped, seriesOf, wallClock } from '../../lib/data';
+import { addDays, commonRepeatOf, commonRule, daysBetween, keepsToOf, readTyped, seriesOf, wallClock, withTimesMoved } from '../../lib/data';
 import { startOf } from './calendar-data';
 
 // What an event's form holds. `when` is its dates and times, the last one the last day it is on. `repeat` is its rule, and
-// the day that rule was made for. `keeps` is which of its dates it keeps to, should they come to differ.
+// the day that rule was made for and the time `at` which that began, with the days it is not to be on in `except`. `keeps` is which of its dates it keeps to, should they come to differ.
 
 const twoDigits = (value) => String(value).padStart(2, '0');
 const minutesOf = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
@@ -52,8 +52,12 @@ export function datesOf({ isAllDay, startDate, endDate, startTime, endTime }) {
   return end <= start ? null : { isAllDay, startDate: start.toISOString(), endDate: end.toISOString() };
 }
 
-/** The rule for an event that is on `day` now: "every week" is on that day's weekday, whichever it was chosen on. */
-export function ruleOn({ rrule, on }, day) {
+/**
+ * The rule for an event that is on `day` at `time` now: "every week" is on that day's weekday, whichever it was chosen on,
+ * and "at 8 AM and 8 PM", made for one that began at 8, is an hour later for one that begins at 9.
+ */
+export function ruleOn({ rrule: made, on, at }, { startDate: day, startTime: time, isAllDay }) {
+  const rrule = made && at && !isAllDay ? withTimesMoved(made, minutesOf(time) - minutesOf(at)) : made;
   if (!rrule || on === day) return rrule;
   const common = commonRepeatOf(rrule, on);
   return common ? [commonRule(common, day), ...rrule.split(';').filter((part) => /^(?:UNTIL|COUNT)=/i.test(part))].join(';') : rrule;
@@ -62,14 +66,14 @@ export function ruleOn({ rrule, on }, day) {
 /** What someone's words give a form, by its fields. Those they say nothing of are left out. */
 export function heardIn(words, context) {
   if (!words.trim()) return { parts: [] };
-  const { title, dates, rrule, memberIds, tags, parts } = readTyped(words, context);
+  const { title, dates, rrule, except, memberIds, tags, parts } = readTyped(words, context);
   const { keeps, ...when } = dates ?? {};
   return {
     parts,
     title,
     ...(dates && { when }),
     ...(keeps && { keeps }),
-    ...(rrule && { repeat: { rrule, on: dates.startDate } }),
+    ...(rrule && { repeat: { rrule, on: dates.startDate, ...(!dates.isAllDay && { at: dates.startTime }), ...(except.length > 0 && { except }) } }),
     ...(memberIds.length > 0 && { memberIds }),
     ...(tags.length > 0 && { tags }),
   };

@@ -154,10 +154,71 @@ describe('words with a Nepali date in them', () => {
     });
 });
 
+describe('an event on a weekday of the Nepali month', () => {
+    // Magh 2083 begins on Friday, January 15, 2027, and Falgun on Saturday, February 13.
+    const walk = event({ startDate: '2027-01-16', endDate: '2027-01-17', nepaliStart: '2083-10-sat-1', rrule: 'FREQ=MONTHLY' });
+    const all = (fields: Record<string, unknown> = {}, to = '2027-06-30') => datesOf({ ...walk, ...fields } as any, '2027-01-01', to).map(([start]) => start);
+
+    it('is written, read and named', () => {
+        for (const written of ['2083-10-sat-1', '2083-10-sun-4', '2083-10-fri-last']) expect(writeNepali(readNepali(written)!)).toBe(written);
+        for (const wrong of ['2083-10-sat-5', '2083-10-sat', '2083-10-xyz-1', '2083-13-sat-1']) expect(readNepali(wrong), wrong).toBeNull();
+        expect(nepaliDayName(readNepali('2083-10-sat-1')!)).toBe('First Saturday of माघ');
+        expect(nepaliDayName(readNepali('2083-10-fri-last')!, { withYear: true })).toBe('Last Friday of माघ २०८३');
+    });
+
+    it('is on it in every month', () => {
+        const days = all();
+        expect(days.slice(0, 3)).toEqual(['2027-01-16', '2027-02-13', '2027-03-20']);
+        for (const day of days) expect([new Date(`${day}T00:00:00Z`).getUTCDay(), toNepaliDay(day)!.date <= 7], day).toEqual([6, true]);
+        const last = all({ startDate: '2027-02-12', endDate: '2027-02-13', nepaliStart: '2083-10-fri-last' });
+        for (const day of last) expect([new Date(`${day}T00:00:00Z`).getUTCDay(), toNepaliDay(addDays(day, 7))!.month === toNepaliDay(day)!.month], day).toEqual([5, false]);
+        expect(all({ rrule: 'FREQ=YEARLY' }, '2029-12-31')).toHaveLength(3);
+    });
+
+    it('is put in words', () => {
+        const words = (fields: Record<string, unknown> = {}) => repeatsInWords({ ...walk, ...fields } as any);
+        expect(words()).toBe('Every Nepali month on the first Saturday');
+        expect(words({ rrule: 'FREQ=MONTHLY;INTERVAL=2', nepaliStart: '2083-10-sat-last' })).toBe('Every 2 Nepali months on the last Saturday');
+        expect(words({ rrule: 'FREQ=YEARLY' })).toBe('Every year on the first Saturday of माघ');
+    });
+
+    it('is a choice for an event that repeats by the month or the year', () => {
+        const names = (rrule: string | null, day: string) => keepsToChoices(day, keepingNepali(rrule, day)!).map(({ name }) => name);
+        expect(names('FREQ=MONTHLY', '2027-01-16')).toEqual(['Jan 16', 'माघ २', 'First Saturday of माघ']);
+        expect(names(null, '2027-01-16')).toEqual(['Jan 16', 'माघ २']);
+        // It is the 29th, so its fifth Friday, which not every month has.
+        expect(names('FREQ=YEARLY', '2027-02-12')).toEqual(['Feb 12', 'माघ २९', 'Last day of माघ', 'Last Friday of माघ']);
+        // One that goes by the weekday already goes by it there too.
+        expect(names('FREQ=MONTHLY;BYDAY=3SA', '2027-01-16')).toEqual(['Third Saturday of January', 'First Saturday of माघ']);
+        expect(keepingNepali('FREQ=MONTHLY;BYDAY=3SA', '2027-01-16')!.rrule).toBe('FREQ=MONTHLY');
+        expect(keepingNepali('FREQ=MONTHLY;BYDAY=3SA', '2027-01-15')).toBeNull();
+        expect(keepingNepali('FREQ=WEEKLY;BYDAY=SA', '2027-01-16')).toBeNull();
+    });
+
+    it('stays one, whichever of the days it is moved to', () => {
+        const as = (keeps: 'nepaliWeekday' | 'nepaliLastWeekday', day: string) => nepaliStartAs(keeps, keepingNepali('FREQ=MONTHLY', day));
+        expect(as('nepaliWeekday', '2027-01-23')).toBe('2083-10-sat-2');
+        expect(as('nepaliWeekday', '2027-02-12')).toBe('2083-10-fri-last');
+        expect(as('nepaliLastWeekday', '2027-01-23')).toBe('2083-10-sat-2');
+        // Once it is on only once, it keeps to the date.
+        expect(nepaliStartAs('nepaliWeekday', keepingNepali(null, '2027-01-16'))).toBe('2083-10-02');
+        expect(keepsToHint('2083-10-sat-1')).toBe('It is on the first Saturday of the Nepali month.');
+        expect(keptInWords('2083-10-sat-1', '2027-01-16')).toEqual({ name: 'First Saturday of माघ २०८३', note: null });
+    });
+
+    it('goes to where that is once the calendar is corrected', () => {
+        const yearly = event({ startDate: '2026-06-20', endDate: '2026-06-21', nepaliStart: '2083-03-sat-1', rrule: 'FREQ=YEARLY' });
+        const before = datesOf(yearly, '2027-01-01', '2027-12-31');
+        setNepaliYears([CORRECTED]);
+        for (const [start] of [...before, ...datesOf(yearly, '2027-01-01', '2027-12-31')]) expect(new Date(`${start}T00:00:00Z`).getUTCDay()).toBe(6);
+        expect(toNepaliDay(datesOf(yearly, '2027-01-01', '2027-12-31')[0]![0])!.date).toBeLessThanOrEqual(7);
+    });
+});
+
 describe('what a form says of the date an event keeps to', () => {
     it('offers the last day of the month where it is that', () => {
         const keeping = keepingNepali(null, '2026-07-16')!;
-        expect(keeping).toEqual({ rrule: null, date: '2083-03-32', last: '2083-03-last' });
+        expect(keeping).toEqual({ rrule: null, ways: { nepali: '2083-03-32', nepaliLast: '2083-03-last' }, place: null });
         expect(keepsToChoices('2026-07-16', keeping).map(({ name }) => name)).toEqual(['Jul 16', 'असार ३२', 'Last day of असार']);
         expect(keepsToChoices('2026-07-15', keepingNepali(null, '2026-07-15')!)).toHaveLength(2);
         expect([nepaliStartAs('gregorian', keeping), nepaliStartAs('nepali', keeping), nepaliStartAs('nepaliLast', keeping)]).toEqual([null, '2083-03-32', '2083-03-last']);
@@ -165,8 +226,8 @@ describe('what a form says of the date an event keeps to', () => {
         expect(nepaliStartAs('nepaliLast', keepingNepali(null, '2026-07-15'))).toBe('2083-03-31');
     });
     it('goes by the date it has, and not the day it was put on', () => {
-        expect(keepingNepali('FREQ=YEARLY', '2027-07-17', '2084-03-32')?.date).toBe('2084-03-32');
-        expect(keepingNepali(null, '2026-07-16', '2083-03-last')).toEqual({ rrule: null, date: '2083-03-32', last: '2083-03-last' });
+        expect(keepingNepali('FREQ=YEARLY', '2027-07-17', '2084-03-32')?.ways.nepali).toBe('2084-03-32');
+        expect(keepingNepali(null, '2026-07-16', '2083-03-last')).toEqual({ rrule: null, ways: { nepali: '2083-03-32', nepaliLast: '2083-03-last' }, place: null });
     });
     it('says what that comes to', () => {
         expect(keepsToHint(null)).toBeNull();

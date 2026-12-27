@@ -31,6 +31,7 @@ import {
     keepsOtherwise,
     keepsToOf,
     nepaliStartAs,
+    nextExample,
     type KeepsTo,
     readTyped,
     repeatsInWords,
@@ -38,6 +39,7 @@ import {
     useCalendarTags,
     useFamilyMembers,
     wallClock,
+    withTimesMoved,
     type CalendarEdit,
     type CalendarItem as StoredCalendarItem,
     type CalendarItemFields,
@@ -45,6 +47,7 @@ import {
     type DateScope,
     type DayRun,
     type Repeats,
+    typedExample,
     type TypedPart,
 } from '@/lib/data';
 import {
@@ -624,7 +627,9 @@ function parseRecurrenceUiStateFromRrule(rrule: string | undefined, startDateVal
 
     const asCustom = { ...next, mode: 'custom' as const, customInterval: interval, customExpanded: true };
     if (freq === 'DAILY') {
-        return { ...asCustom, customUnit: 'day' };
+        // "Every 3 days, but not on Saturday" is more than its fields can say.
+        const isPlain = bydayValues.length === 0 && bymonthdayValues.length === 0 && bymonthValues.length === 0 && bysetposValue == null;
+        return isPlain ? { ...asCustom, customUnit: 'day' } : { ...next, mode: 'rrule', unsupportedRrule: true };
     }
 
     if (freq === 'WEEKLY') {
@@ -1182,6 +1187,9 @@ function dayRunsOf(rows: RecurrenceExceptionRow[]): DayRun[] {
 /** The rule these settings make, or `null` for never. */
 const ruleOf = (state: RecurrenceUiState, startDate: string) => serializeRecurrenceToRrule(state, startDate).replace(/^RRULE:/i, '') || null;
 
+const isClock = (time: string) => /^\d{2}:\d{2}$/.test(time);
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
 /** The repeat settings after the event's day changed: those that said only what day it was on say the new one. */
 function followStart(state: RecurrenceUiState, from: string, to: string): RecurrenceUiState {
     if (from === to || !isDay(from) || !isDay(to)) return state;
@@ -1284,6 +1292,7 @@ interface Heard {
     title?: string;
     when?: Pick<EventFormData, 'isAllDay' | 'startDate' | 'endDate' | 'startTime' | 'endTime'>;
     rrule?: string;
+    except?: string[];
     keeps?: KeepsTo;
     memberIds?: string[];
     tags?: string[];
@@ -1331,6 +1340,7 @@ const AddEventForm = ({
     /** The event as it was when the form opened on it, for telling what was changed. */
     const [loaded, setLoaded] = useState<LoadedEvent | null>(null);
     const [typed, setTyped] = useState<TypedWords>(NOTHING_TYPED);
+    const [exampleTurn] = useState(nextExample);
     const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
     const [selectedTags, setSelectedTags] = useState<CalendarTag[]>([]);
     const [tagDraft, setTagDraft] = useState('');
@@ -1341,6 +1351,10 @@ const AddEventForm = ({
     const tagsQuery = useCalendarTags();
     const familyMembers = familyMembersQuery.data;
     const calendarTags = tagsQuery.data;
+    const example = useMemo(
+        () => typedExample(exampleTurn, familyMembers.filter((member) => member.id !== principal.familyMemberId), { showsNepali }),
+        [exampleTurn, familyMembers, principal.familyMemberId, showsNepali]
+    );
     const availableCalendarTags = useMemo(
         () => sortCalendarTagRecords(dedupeCalendarTagRecords(calendarTags)),
         [calendarTags]
@@ -1394,9 +1408,12 @@ const AddEventForm = ({
     const nepaliStart = nepaliStartAs(formData.keeps, nepali);
     const recurrenceSummaryText = useMemo(() => {
         const day = formData.startDate;
-        const inNepali = nepaliStart && nepali ? repeatsInWords({ id: '', isAllDay: true, startDate: day, endDate: day, timeZone: null, rrule: nepali.rrule, nepaliStart }) : null;
-        return inNepali ?? recurrenceSummary(recurrenceUi, day || format(new Date(), 'yyyy-MM-dd'));
-    }, [formData.startDate, nepali, nepaliStart, recurrenceUi]);
+        // A rule is only asked about the event's own clock, so that may as well be UTC.
+        const at = formData.isAllDay ? day : `${day}T${formData.startTime}:00.000Z`;
+        const inWords = (rrule: string | null) => (isDay(day) ? repeatsInWords({ id: '', isAllDay: formData.isAllDay, startDate: at, endDate: at, timeZone: formData.isAllDay ? null : 'UTC', rrule, nepaliStart }) : null);
+        const own = nepaliStart && nepali ? inWords(nepali.rrule) : recurrenceUi.mode === 'rrule' ? inWords(ruleOf(recurrenceUi, day)) : null;
+        return own ?? recurrenceSummary(recurrenceUi, day || format(new Date(), 'yyyy-MM-dd'));
+    }, [formData.isAllDay, formData.startDate, formData.startTime, nepali, nepaliStart, recurrenceUi]);
     const expandedExceptionDates = useMemo(
         () => (exceptionsEnabled ? buildDateListFromRows(recurrenceExceptions) : []),
         [exceptionsEnabled, recurrenceExceptions]
@@ -1708,6 +1725,11 @@ const AddEventForm = ({
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         if (name === 'title') isTitleOwnRef.current = true;
+        if (name === 'startTime' && !selectedEvent && recurrenceUi.mode === 'rrule' && isClock(value) && isClock(formData.startTime)) {
+            // "At 8 AM and 8 PM" is an hour later for an event that begins at 9.
+            const by = minutesOf(value) - minutesOf(formData.startTime);
+            setRecurrenceUi((previous) => ({ ...previous, advancedRrule: withTimesMoved(previous.advancedRrule, by) }));
+        }
         setFormData((prevState) => {
             const newState = { ...prevState, [name]: value } as EventFormData;
 
@@ -1903,6 +1925,7 @@ const AddEventForm = ({
                 next.when = keepsTimes ? { isAllDay: false, startDate, endDate, startTime: opened.startTime, endTime: opened.endTime } : { isAllDay, startDate, endDate, startTime, endTime };
             }
             if (read.rrule) next.rrule = read.rrule;
+            if (read.except.length > 0) next.except = read.except;
             if (read.dates?.keeps) next.keeps = read.dates.keeps;
             if (read.memberIds.length > 0) next.memberIds = read.memberIds;
             if (read.tags.length > 0) next.tags = read.tags;
@@ -1919,6 +1942,10 @@ const AddEventForm = ({
             ...((isNew('when') || isNew('keeps')) && { keeps: next.keeps ?? opened.keeps }),
         }));
         setRecurrenceUi((previous) => (isNew('rrule') ? parseRecurrenceUiStateFromRrule(next.rrule, day) : followStart(previous, formData.startDate, day)));
+        if (isNew('except')) {
+            setExceptionsEnabled(next.except !== undefined);
+            setRecurrenceExceptions((next.except ?? []).map(makeDefaultExceptionRow));
+        }
         if (isNew('memberIds')) setSelectedFamilyMemberIds(next.memberIds ?? []);
         if (isNew('tags')) setSelectedTags(sortCalendarTagRecords(dedupeCalendarTagRecords(next.tags ?? [], availableCalendarTagByKey)));
         setTyped({ words, leftOut: read ? leftOut : [], parts: read?.parts ?? [], heard: next });
@@ -2068,6 +2095,7 @@ const AddEventForm = ({
                 <TypedEventField
                     words={typed.words}
                     parts={typed.parts}
+                    example={example}
                     inputRef={typedInputRef}
                     disabled={isSubmitting}
                     onChange={(words) => hear({ words })}
@@ -2258,7 +2286,7 @@ const AddEventForm = ({
                             <option value="monthly">Every month</option>
                             <option value="yearly">Every year</option>
                             <option value="custom">Custom</option>
-                            <option value="rrule">Custom RRULE string</option>
+                            <option value="rrule">{recurrenceUi.mode === 'rrule' && recurrenceUi.unsupportedRrule && !/RRULE/.test(recurrenceSummaryText) ? recurrenceSummaryText : 'Custom RRULE string'}</option>
                         </select>
                     </div>
                     {recurrenceUi.mode === 'custom' ? (
@@ -2562,7 +2590,7 @@ const AddEventForm = ({
                             />
                             {recurrenceUi.unsupportedRrule ? (
                                 <p className="text-xs text-amber-700">
-                                    This existing rule uses options outside this simplified builder. Edit with RRULE string mode to preserve it.
+                                    There are no fields here for a repeat like this one. It can be said in words above when adding an event, or changed here as a rule.
                                 </p>
                             ) : null}
                         </div>

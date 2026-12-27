@@ -113,6 +113,18 @@ describe('an event that keeps to a Nepali date', () => {
         expect(await shown()).toEqual(['2026-07-16 2083-03-last', '2026-08-15 2083-04-30', '2026-10-17 2083-06-last']);
     });
 
+    it('is on the first Saturday of every Nepali month, and on the second once it is moved to that', async () => {
+        await puja({ startDate: '2027-01-16', endDate: '2027-01-17', nepaliStart: '2083-10-sat-1', rrule: 'FREQ=MONTHLY' });
+        const days = async () => (await dates('2027-01-01', '2027-05-10')).map((date) => date.startDate).sort();
+        expect(await days()).toEqual(['2027-01-16', '2027-02-13', '2027-03-20', '2027-04-17']);
+        // One of them alone, and then that and the later ones.
+        await change(await on('2027-02-13'), 'single', allDay('2027-02-14', '2027-02-15'));
+        expect(await days()).toEqual(['2027-01-16', '2027-02-14', '2027-03-20', '2027-04-17']);
+        await change(await on('2027-03-20'), 'following', allDay('2027-03-27', '2027-03-28'));
+        expect(await days()).toEqual(['2027-01-16', '2027-02-14', '2027-03-27', '2027-04-24']);
+        expect((await on('2027-04-24')).nepaliStart).toBe('2084-01-sat-2');
+    });
+
     it('moves on the Nepali calendar, each year of it', async () => {
         await puja({ rrule: 'FREQ=YEARLY' });
         // From Asar 1 to Saun 3 in 2084.

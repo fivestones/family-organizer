@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, keepsToChoices, keepsToHint, keepsToOf, repeatsInWords, untilOf, withUntil } from '../../lib/data';
+import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, keepsToChoices, keepsToHint, keepsToOf, placeInMonth, placeName, repeatsInWords, untilOf, weekdayOf, withUntil } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { clockTime, nepaliDay, startOf } from './calendar-data';
@@ -11,7 +11,14 @@ import { TimePicker } from './TimePicker';
 // When an event is and how it repeats, each a button with what it is now. Tapped, it opens under itself what changes it,
 // one at a time.
 
-const REPEATS = { daily: 'Every day', weekly: 'Every week', biweekly: 'Every 2 weeks', monthly: 'Every month', yearly: 'Every year' };
+const REPEATS = {
+  daily: () => 'Every day',
+  weekly: () => 'Every week',
+  biweekly: () => 'Every 2 weeks',
+  monthly: () => 'Every month',
+  monthlyOn: (day) => `Every month on the ${placeName({ weekday: weekdayOf(day), place: placeInMonth(day) })}`,
+  yearly: () => 'Every year',
+};
 
 const timeName = (time) => {
   const moment = startOf('2027-01-01');
@@ -20,11 +27,11 @@ const timeName = (time) => {
 };
 
 /**
- * `rrule` is how it repeats, on the day it is on now. Without `onRepeat` there is no saying how. `keeping` is how it could
+ * `rrule` is how it repeats, on the day it is on now, and `except` the days it is then not on. Without `onRepeat` there is no saying how. `keeping` is how it could
  * keep to its Nepali date, or `null` where there is no choice, and `nepaliStart` the one it does keep to, if it does.
  * `onWhen` is given the calendar a day was chosen in. `onReveal` is given how far down these fields to scroll to.
  */
-export function WhenFields({ when, rrule, keeping, nepaliStart, today, calendars, disabled, onWhen, onRepeat, onKeep, onReveal }) {
+export function WhenFields({ when, rrule, except, keeping, nepaliStart, today, calendars, disabled, onWhen, onRepeat, onKeep, onReveal }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [open, setOpen] = useState(null);
@@ -33,7 +40,9 @@ export function WhenFields({ when, rrule, keeping, nepaliStart, today, calendars
   const isBackward = datesOf(when) === null;
   const until = rrule ? untilOf(rrule) : null;
   const common = rrule ? commonRepeatOf(rrule, startDate) : null;
-  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay: true, startDate, endDate: startDate, timeZone: null, nepaliStart }) ?? 'On its own schedule' : 'Never';
+  // Its own clock is all that a rule asks about, so that may as well be UTC.
+  const [start, end] = isAllDay ? [startDate, startDate] : [`${startDate}T${startTime}:00.000Z`, `${startDate}T${startTime}:00.000Z`];
+  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay, startDate: start, endDate: end, timeZone: isAllDay ? null : 'UTC', nepaliStart }) ?? 'On its own schedule' : 'Never';
   // The end is on a line of its own.
   const pattern = inWords.replace(/, (?:until .*|\d+ times?)$/, '');
   const count = /, (\d+ times?)$/.exec(inWords)?.[1];
@@ -145,10 +154,11 @@ export function WhenFields({ when, rrule, keeping, nepaliStart, today, calendars
       {open === 'repeat' ? (
         <View style={styles.choices}>
           {choice('never', 'Never', !rrule, () => repeat(null))}
-          {COMMON_REPEATS.map((name) => choice(name, REPEATS[name], common === name, () => repeat(withUntil(commonRule(name, startDate), until))))}
+          {COMMON_REPEATS.map((name) => choice(name, REPEATS[name](startDate), common === name, () => repeat(withUntil(commonRule(name, startDate), until))))}
           {rrule && !common ? choice('own', pattern, true, () => setOpen(null)) : null}
         </View>
       ) : null}
+      {rrule && except?.length > 0 ? <Text style={styles.hint}>{`Not on ${except.map((day) => dayName(day, 'short', { today })).join(', or on ')}.`}</Text> : null}
       {onRepeat && rrule ? (
         <View style={[styles.row, styles.next]} {...row('until')}>
           <Text style={styles.label}>Until</Text>

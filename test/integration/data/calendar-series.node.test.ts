@@ -79,6 +79,40 @@ describe('which dates a change can be for', () => {
     });
 });
 
+describe('an event that is on several times a day', () => {
+    const medicine = () => changeCalendar([{ type: 'save', id: LESSON, fields: { title: 'Medicine', isAllDay: false, ...at('2027-03-12T08:00:00-06:00', 30), timeZone: 'America/Chicago', rrule: 'FREQ=DAILY;BYHOUR=8,20;BYMINUTE=0;COUNT=8' } }]);
+    const time = async (day: string, hour: string) => {
+        const items = await events();
+        const found = items.flatMap((item) => occurrencesOf(item, replacedDates(items), new Date(`${day}T${hour}:00`), new Date(`${day}T${hour}:59`)));
+        expect(found).toHaveLength(1);
+        return found[0] as CalendarItem;
+    };
+
+    it('has one of them removed or changed, and keeps the others of that day', async () => {
+        await medicine();
+        // The clocks go forward on the 14th.
+        const all = ['2027-03-12 08:00', '2027-03-12 20:00', '2027-03-13 08:00', '2027-03-13 20:00', '2027-03-14 08:00', '2027-03-14 20:00', '2027-03-15 08:00', '2027-03-15 20:00'];
+        expect(await shown()).toEqual(all.map((moment) => `${moment} Medicine`));
+        await remove(await time('2027-03-13', '20:00'), 'single');
+        await change(await time('2027-03-14', '08:00'), 'single', at('2027-03-14T09:15:00-05:00', 30));
+        expect(await shown()).toEqual([...all.slice(0, 3), '2027-03-14 09:15', ...all.slice(5)].map((moment) => `${moment} Medicine`));
+    });
+
+    it('ends in the middle of a day, and goes on otherwise from there', async () => {
+        await medicine();
+        expect(scopesOf(await time('2027-03-12', '08:00'), await events())).toEqual(['single', 'all']);
+        expect(scopesOf(await time('2027-03-12', '20:00'), await events())).toEqual(['single', 'following', 'all']);
+        await remove(await time('2027-03-13', '20:00'), 'following');
+        expect(await shown()).toEqual(['2027-03-12 08:00 Medicine', '2027-03-12 20:00 Medicine', '2027-03-13 08:00 Medicine']);
+    });
+
+    it('is an hour later at each of them once one is', async () => {
+        await medicine();
+        await change(await time('2027-03-13', '08:00'), 'all', at('2027-03-13T09:00:00-06:00', 30));
+        expect((await shown()).slice(0, 4)).toEqual(['2027-03-12 09:00 Medicine', '2027-03-12 21:00 Medicine', '2027-03-13 09:00 Medicine', '2027-03-13 21:00 Medicine']);
+    });
+});
+
 describe('one date', () => {
     it('is changed alone, for the same people and with the same tags, and changed again', async () => {
         await lesson();
