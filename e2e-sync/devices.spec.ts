@@ -79,6 +79,7 @@ test('changes stop while they are paused, and go on when that is over', async ({
 test('when the data is replaced the page starts again on the new data by itself, and shows what could not be sent', async ({ page, context }) => {
     await open(page, '/chores');
     await signInAs(page, 'Eli', undefined, { remember: true });
+    await expectSynced(page);
     await context.setOffline(true);
     await dishes(page).click();
     await expect(dishes(page)).toHaveAttribute('aria-pressed', 'true');

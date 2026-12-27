@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { APP_URL, DANA, DEVICE_KEY, DISHES, ELI, FAY, LAUNDRY, query, resetFamily } from './support/family';
-import { signInAs, signOut } from './support/session';
+import { expectSynced, signInAs, signOut } from './support/session';
 
 // The app on PowerSync, in a real browser, against the real sync service.
 
@@ -115,6 +115,7 @@ test('a chore checked off with no network waits on the device and is sent when t
     await open(page);
     await signInAs(page, 'Eli');
     await openChores(page);
+    await expectSynced(page);
     await context.setOffline(true);
 
     await person(page, LAUNDRY, ELI).click();
@@ -152,6 +153,7 @@ test('the app starts with no network from what it kept, and a chore checked off 
     await signInAs(page, 'Eli');
     // The page says when the service worker has kept everything it needs to start again without a server.
     await expect(page.getByTestId('powersync-app')).toHaveAttribute('data-starts-offline', 'true', { timeout: 30_000 });
+    await expectSynced(page);
     await context.setOffline(true);
 
     // Opened afresh, at the app's home address, with nothing to load it from but what was kept.
@@ -440,6 +442,7 @@ test('a day with everyone away says so, and naming who covers puts the job on th
     // A turn that passes to nobody is said only where it happens.
     await expect(page.getByText(/has no one today/)).toHaveCount(0);
 
+    await expectSynced(page);
     await context.setOffline(true);
     await chore(page, DISHES).getByRole('button', { name: 'Dishes', exact: true }).click();
     await page.getByRole('button', { name: 'Time off', exact: true }).click();
@@ -480,6 +483,7 @@ test('a parent skips the day\'s chores with no network, the turn waits a day, an
     await signInAs(page, 'Dana', '2468');
     await openChores(page);
 
+    await expectSynced(page);
     await context.setOffline(true);
     await page.getByRole('button', { name: 'Not today' }).click();
     await page.getByRole('menuitem', { name: 'Skip chores…' }).click();

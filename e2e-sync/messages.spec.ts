@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { APP_URL, DANA, DEVICE_KEY, ELI, FAY, query, resetFamily } from './support/family';
-import { signInAs } from './support/session';
+import { expectSynced, signInAs } from './support/session';
 
 // Messages on PowerSync, against the real sync service and message routes, with two real browsers at once where one
 // person is to see what another does.
@@ -120,6 +120,7 @@ test('a message is changed, answered, given a reaction and deleted', async ({ pa
 
 test('what could not be sent stays in the conversation, to be sent once there is a connection', async ({ context, page }) => {
     await openAs(page, 'Eli');
+    await expectSynced(page);
     await context.setOffline(true);
     await field(page).fill('Nearly there');
     await field(page).press('Enter');

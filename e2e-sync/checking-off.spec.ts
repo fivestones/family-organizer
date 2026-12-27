@@ -74,6 +74,7 @@ test('a name is asked for once, beside the first chore, and then each chore is o
 
 test('with no network, names are picked and chores checked off, and they arrive saying who', async ({ page, context }) => {
     await openChores(page);
+    await expectSynced(page);
     await context.setOffline(true);
     await chip(strip(page), FAY).click();
     await person(page, DISHES, FAY).click();
@@ -147,6 +148,7 @@ test('a name clears after three minutes, a login after fifteen, and neither need
 
     await signInAs(page, 'Eli');
     await expect(strip(page)).toContainText('Eli is logged in');
+    await expectSynced(page);
     await context.setOffline(true);
     await at(22);
     await page.mouse.move(300, 300);
