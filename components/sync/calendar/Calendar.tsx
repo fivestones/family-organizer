@@ -3784,10 +3784,6 @@ const Calendar = ({
                                                                     const displayMonthName = effectiveShowGregorianCalendar && isFirstDayOfMonth;
                                                                     const displayNepaliMonthName = showMonthlyBsInlineBreaks && isFirstDayOfNepaliMonth;
                                                                     const dayItems = dayItemsByDate.get(dateStr) || [];
-                                                                    const dayLabelParts = [
-                                                                        effectiveShowGregorianCalendar ? format(day, 'd') : '',
-                                                                        effectiveShowBsCalendar ? toDevanagariDigits(nepaliDate.date) : '',
-                                                                    ].filter(Boolean);
 
                                                                     return (
                                                                         <DroppableDayCell
@@ -3842,7 +3838,13 @@ const Calendar = ({
                                                                                 </div>
                                                                             ) : null}
                                                                             <div className={styles.dayNumber} data-calendar-date={dateStr}>
-                                                                                {dayLabelParts.join(' / ')}
+                                                                                {effectiveShowGregorianCalendar ? format(day, 'd') : null}
+                                                                                {effectiveShowGregorianCalendar && effectiveShowBsCalendar ? ' / ' : null}
+                                                                                {effectiveShowBsCalendar ? (
+                                                                                    <span className={effectiveShowGregorianCalendar ? styles.nepaliDayNumber : undefined}>
+                                                                                        {toDevanagariDigits(nepaliDate.date)}
+                                                                                    </span>
+                                                                                ) : null}
                                                                             </div>
                                                                             {dayReservedHeight > 0 ? (
                                                                                 <div

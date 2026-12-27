@@ -30,36 +30,23 @@ vi.mock('react-native-mmkv', () => {
 });
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, notificationAsync: async () => undefined, selectionAsync: async () => undefined, ImpactFeedbackStyle: {}, NotificationFeedbackType: {} }));
 vi.mock('react-native-reanimated', async () => {
-    const { View, Text } = await import('@/test/utils/react-native');
-    const { useEffect, useRef } = await import('react');
+    const { ScrollView, View, Text } = await import('@/test/utils/react-native');
+    const { createElement, useEffect, useRef } = await import('react');
     const same = (value: unknown) => value;
+    // What a list does on the phone's drawing thread, done here as it scrolls.
+    const { forwardRef } = await import('react');
+    const flat = (hear?: (event: unknown) => void) => hear && (({ nativeEvent }: any) => hear(nativeEvent));
+    const Scroller = forwardRef(function Scroller({ onScroll: heard, ...props }: any, ref) {
+        return createElement(ScrollView, { ...props, ref, onScroll: flat(heard.onScroll), onScrollBeginDrag: flat(heard.onBeginDrag), onScrollEndDrag: flat(heard.onEndDrag), onMomentumScrollEnd: flat(heard.onMomentumEnd) });
+    });
     return {
-        default: { View, Text }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, runOnJS: same, FadeIn: { duration: same },
+        default: { ScrollView: Scroller, View, Text }, useAnimatedRef: () => useRef(null), useAnimatedScrollHandler: same, scrollTo: (list: any, x: number, y: number, animated: boolean) => list.current?.scrollTo({ x, y, animated }), useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, runOnJS: same, FadeIn: { duration: same },
         SensorType: { ACCELEROMETER: 1 },
         useAnimatedSensor: () => ({ sensor: { value: turned } }),
         useAnimatedReaction: (look: () => unknown, react: (now: unknown, before: unknown) => void) => useEffect(() => react(look(), null)),
     };
 });
 vi.mock('react-native-gesture-handler', () => import('@/test/utils/phone-gestures'));
-// Seven rows, about what a phone has room for, from the one it was opened at or told to go to.
-vi.mock('@shopify/flash-list', async () => {
-    const { forwardRef, useEffect, useImperativeHandle, useState } = await import('react');
-    return {
-        FlashList: forwardRef(function FlashList({ data, renderItem, keyExtractor, initialScrollIndex = 0, onViewableItemsChanged, onEndReached }: any, ref) {
-            const [first, setFirst] = useState(initialScrollIndex);
-            useImperativeHandle(ref, () => ({ scrollToIndex: async ({ index }: { index: number }) => setFirst(index) }));
-            const rows = data.slice(first, first + 7);
-            useEffect(() => onViewableItemsChanged({ viewableItems: rows.map((item: unknown) => ({ item })) }), [first]); // eslint-disable-line react-hooks/exhaustive-deps
-            return (
-                <div>
-                    {rows.map((item: unknown, index: number) => <React.Fragment key={keyExtractor(item)}>{renderItem({ item, index: first + index })}</React.Fragment>)}
-                    <button onClick={() => setFirst(first + 7)}>Scroll on</button>
-                    <button onClick={onEndReached}>Reach the end</button>
-                </div>
-            );
-        }),
-    };
-});
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => params.current }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
@@ -136,6 +123,22 @@ const scrollBy = (weeks: number) =>
         const list = screen.getByTestId('calendar-weeks-list');
         list.scrollTop += weeks * 72;
         fireEvent.scroll(list);
+    });
+/** How wide a day is in the day view. */
+const columnWidth = () => parseFloat(screen.getAllByTestId(/^calendar-hours-\d/)[0].style.width);
+/** The days in sight in one of the day view's rows. More are drawn, out of sight on either side of them. */
+const shownDays = (inRow = 0, count = Math.round((glass.width - 72) / columnWidth())) => {
+    const strip = screen.getByTestId(`calendar-days-${inRow}`);
+    const [before, ...drawn] = Array.from(strip.children) as HTMLElement[];
+    const first = Math.round((strip.scrollLeft - parseFloat(before.style.width)) / columnWidth());
+    return drawn.slice(first, first + count).map((found) => found.dataset.testid!.slice(-10));
+};
+/** Scrolls the days sideways by so many, by a row's hours or by the names over it. */
+const scrollDays = (days: number, inRow = 0, by: 'days' | 'names' = 'days') =>
+    act(async () => {
+        const strip = screen.getByTestId(by === 'days' ? `calendar-days-${inRow}` : `calendar-day-names-${inRow}`);
+        strip.scrollLeft += days * columnWidth();
+        fireEvent.scroll(strip);
     });
 /** The color laid over a day by a calendar's month: `[how strong, how long it took]`. */
 const layer = (calendar: string, key: string) => {
@@ -384,7 +387,6 @@ describe('on its side', () => {
         Object.assign(glass, { width: glass.height, height: glass.width });
         await act(async () => shown.rerender(<Phone manager={phoneSession(device, principal)}><NepaliDatesNotice><CalendarTab /></NepaliDatesNotice></Phone>));
     };
-    const shownDays = () => screen.getAllByTestId(/^calendar-hours-\d/).map((found) => found.dataset.testid!.slice(-10));
 
     it('shows several days beside each other, as many as were last chosen for it', async () => {
         kept.set('cal.viewMode', 'day');
@@ -400,7 +402,13 @@ describe('on its side', () => {
         expect(screen.queryByRole('button', { name: 'Jump to today' })).toBeNull();
         await press(button('Next days'));
         expect(shownDays()[0]).toBe('2027-03-14');
+        // Scrolled to, they begin on any day, and go on from there.
+        await scrollDays(3);
+        expect(shownDays()[0]).toBe('2027-03-17');
+        await press(button('Next days'));
+        expect(shownDays()[0]).toBe('2027-03-24');
         await press(button('Jump to today'));
+        expect(shownDays()[0]).toBe('2027-03-07');
         await turn(shown);
         expect(shownDays()).toEqual([TODAY]);
         expect(screen.queryByRole('button', { name: 'Show 3 days' })).toBeNull();
@@ -424,7 +432,7 @@ describe('on its side', () => {
     it('keeps clear of the end with the island, and uses the other', async () => {
         kept.set('cal.viewMode', 'day');
         const shown = await open(eli);
-        const width = () => Math.round(parseFloat(screen.getAllByTestId(/^calendar-hours-\d/)[0].style.width) * 5 + 44 + 28);
+        const width = () => Math.round(columnWidth() * 5 + 44 + 28);
         // The phone gives both ends the same, and says which way it is turned only once it has been asked.
         Object.assign(ends, { left: 59, right: 59 });
         turned.interfaceOrientation = 0;
@@ -1031,7 +1039,7 @@ describe('logging a parent in', () => {
         // Once.
         cleanup();
         render(<Phone manager={phoneSession(device, dana)}><CalendarTab /></Phone>);
-        await screen.findByRole('button', { name: /^Camping trip/ });
+        await screen.findAllByRole('button', { name: /^Camping trip/ });
         await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 800))));
         expect(screen.queryByRole('dialog')).toBeNull();
     });
@@ -1058,17 +1066,62 @@ describe('days', () => {
         await press(button('Show 3 days'));
         await press(button('2 rows'));
         await press(button('Close'));
-        expect(screen.getAllByTestId(/^calendar-hours-/).map((found) => found.dataset.testid!.slice(-2))).toEqual(['10', '11', '12', '13', '14', '15']);
+        expect([shownDays(0, 3), shownDays(1, 3)]).toEqual([[TODAY, '2027-03-11', '2027-03-12'], ['2027-03-13', '2027-03-14', '2027-03-15']]);
         await press(button('Next days'));
-        expect(screen.getAllByTestId(/^calendar-hours-/)[0]).toHaveAttribute('data-testid', 'calendar-hours-2027-03-13');
+        expect(shownDays(0, 3)[0]).toBe('2027-03-13');
+        // The second row goes on where the first leaves off, whichever is scrolled.
+        await scrollDays(1, 1);
+        expect([shownDays(0, 3)[0], shownDays(1, 3)[0]]).toEqual(['2027-03-14', '2027-03-17']);
         await press(button('Jump to today'));
-        expect(screen.getByTestId(`calendar-hours-${TODAY}`)).toBeInTheDocument();
+        expect(shownDays(0, 3)[0]).toBe(TODAY);
+    });
+
+    it('is scrolled sideways through, the names and the all-day events going along', async () => {
+        await toDays(eli);
+        const [names, hours] = [screen.getByTestId('calendar-day-names-0'), screen.getByTestId('calendar-days-0')];
+        await scrollDays(1);
+        expect(shownDays()).toEqual(['2027-03-11']);
+        expect(names.scrollLeft).toBe(hours.scrollLeft);
+        // By the names as well, and as far as anyone likes.
+        for (let times = 0; times < 5; times += 1) await scrollDays(190, 0, 'names');
+        expect(names.scrollLeft).toBe(hours.scrollLeft);
+        const day = shownDays()[0];
+        expect(day > '2029-01-01').toBe(true);
+        expect(screen.getByTestId(`calendar-hours-${day}`)).toBeInTheDocument();
+        await scrollDays(-1);
+        expect(shownDays()[0] < day).toBe(true);
+        await press(button('Jump to today'));
+        expect(shownDays()).toEqual([TODAY]);
+        expect(button(/^Dentist/)).toBeInTheDocument();
+    });
+
+    it('stays at the day it is at between two, until it has come to rest', async () => {
+        await toDays(eli);
+        await scrollDays(0.4);
+        expect(button('Next days')).toBeInTheDocument();
+        await press(button('Next days'));
+        expect(shownDays()).toEqual(['2027-03-11']);
+    });
+
+    it('has so many all-day events in a list of their own that is scrolled', async () => {
+        await toDays(eli);
+        const list = () => screen.getByTestId('calendar-all-day-scroll-0');
+        expect(list().style.height).toBe('36px');
+        const many = Array.from({ length: 9 }, (_, index) => ({ id: uuid(40 + index), title: `Holiday ${index + 1}`, status: 'confirmed', start_date: '2027-03-11', end_date: '2027-03-12', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at }));
+        await device.receive('calendar_items', many);
+        await scrollDays(1);
+        // Five and a half of the nine, and how many there are.
+        await waitFor(() => expect(list().style.height).toBe('162px'));
+        expect(screen.getByTestId('calendar-all-day-count')).toHaveTextContent('9');
+        expect(button('Holiday 9, all day')).toBeInTheDocument();
+        await scrollDays(1);
+        expect(list().style.height).toBe('0px');
     });
 
     it('opens as a link says', async () => {
         await open(eli, { asked: { view: 'day', days: '2', date: '2027-03-17' } });
-        expect(screen.getAllByTestId(/^calendar-hours-/)).toHaveLength(2);
-        expect(button(/^Piano lesson/)).toBeInTheDocument();
+        expect(shownDays(0, 2)).toEqual(['2027-03-17', '2027-03-18']);
+        expect(within(screen.getByTestId('calendar-hours-2027-03-17')).getByRole('button', { name: /^Piano lesson/ })).toBeInTheDocument();
     });
 
     /** Two days side by side on their hours, 44 to the hour, scrolled down so that 8 AM is near the top. */
@@ -1145,6 +1198,13 @@ describe('dragging over the month', () => {
 });
 
 describe('the agenda', () => {
+    const [HEADING, EVENT] = [38, 68];
+    const list = () => screen.getByTestId('calendar-agenda-list');
+    const scrollAgenda = (to: number) =>
+        act(async () => {
+            list().scrollTop = to;
+            fireEvent.scroll(list());
+        });
     const toAgenda = async (principal: Principal, options = {}) => {
         kept.set('cal.viewMode', 'agenda');
         return open(principal, options);
@@ -1153,11 +1213,12 @@ describe('the agenda', () => {
     it('lists what is on from today, and goes on for as long as there is anything', async () => {
         await toAgenda(eli);
         expect(screen.getByText('Today', { selector: 'span' })).toBeInTheDocument();
-        expect(screen.queryByText('Wednesday, March 3')).toBeNull();
+        // The week before is above it, out of sight.
+        expect(list().scrollTop).toBe(HEADING + EVENT);
         expect(screen.getAllByRole('button', { name: /^Piano lesson/ }).length).toBeGreaterThan(1);
-        await press(screen.getByText('Scroll on'));
-        await press(screen.getByText('Scroll on'));
         // Half a year ahead: with little on, it looks further by itself.
+        await scrollAgenda(2000);
+        expect(button('September 2027. Go to another date')).toBeInTheDocument();
         expect(screen.getByText('Saturday, September 4')).toBeInTheDocument();
         await press(button(/^Garden party/));
         expect(within(screen.getByTestId('calendar-event')).getByText('Garden party')).toBeInTheDocument();
@@ -1184,6 +1245,45 @@ describe('the agenda', () => {
         expect(screen.getByText('Time capsule')).toBeInTheDocument();
         await press(button('Jump to today'));
         expect(screen.getByText('Dentist')).toBeInTheDocument();
+    });
+
+    it('stays where it was when a filter leaves much less, and when everything is back', async () => {
+        kept.set('cal.viewMode', 'agenda');
+        await open(eli);
+        // Every day, for years: what there was to scroll through when the filter comes.
+        await device.receive('calendar_items', [
+            { id: uuid(18), title: 'Walk', status: 'confirmed', starts_at: at('2027-01-01T07:00:00'), ends_at: at('2027-01-01T08:00:00'), time_zone: zone, rrule: 'FREQ=DAILY', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at },
+        ]);
+        await waitFor(() => expect(screen.getAllByRole('button', { name: /^Walk/ }).length).toBeGreaterThan(5));
+        const before = list().scrollTop;
+        await press(button('Open filters'));
+        for (const typed of ['g', 'ga', 'gar', 'garden']) await write('Search events', typed);
+        expect(screen.queryByText('Dentist')).toBeNull();
+        expect(within(list()).getByText('Garden party')).toBeInTheDocument();
+        expect(button('September 2027. Go to another date')).toBeInTheDocument();
+        await write('Search events', '');
+        expect(within(list()).getByText('Dentist')).toBeInTheDocument();
+        expect(list().scrollTop).toBe(before);
+        expect(button('March 2027. Go to another date')).toBeInTheDocument();
+    });
+
+    it('finds what comes once in years, and says so when nothing matches', async () => {
+        await toAgenda(eli);
+        await device.receive('calendar_items', [
+            { id: uuid(16), title: 'Leap day', status: 'confirmed', start_date: '2028-02-29', end_date: '2028-03-01', rrule: 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at },
+        ]);
+        await press(button('Open filters'));
+        await write('Search events', 'leap');
+        await waitFor(() => expect(screen.getByText('Tuesday, February 29, 2028')).toBeInTheDocument());
+        expect(screen.getByText('Sunday, February 29, 2032')).toBeInTheDocument();
+        await write('Search events', 'nothing has this');
+        expect(screen.getByText('Nothing matches the filters.')).toBeInTheDocument();
+    });
+
+    it('says whom an event is for', async () => {
+        await toAgenda(eli);
+        expect(screen.getByRole('button', { name: /^Dentist, .*, Fay$/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Book fair, All day' })).toBeInTheDocument();
     });
 
     it('with nothing on it has a parent add the first event', async () => {

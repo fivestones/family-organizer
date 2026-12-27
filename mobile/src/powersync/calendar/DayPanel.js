@@ -8,6 +8,7 @@ import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { AddButton } from './AddButton';
 import { eventTime, nepaliDay } from './calendar-data';
 import { DraggableEvent } from './Drag';
+import { EventPeople, peopleInWords } from './EventPeople';
 import { usePull } from './pull';
 
 // What is on the day chosen in the month view: under the weeks, or beside them on a screen on its side. A handle makes it
@@ -28,7 +29,7 @@ const between = (least, value, most) => Math.max(least, Math.min(most, value));
  * `size` is what was kept for it: none until it is first pulled, and less than none while it is closed, when it is the
  * size it opens to again. `onSize` is given the next.
  */
-export function DayPanel({ isWide, size, onSize, day, today, events, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, bottom, onAdd, onLogin, onOpenEvent }) {
+export function DayPanel({ isWide, size, onSize, day, today, events, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, family, bottom, onAdd, onLogin, onOpenEvent }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { width, height } = useWindowDimensions();
@@ -123,7 +124,7 @@ export function DayPanel({ isWide, size, onSize, day, today, events, showBs, can
           day={day}
           onPress={onOpenEvent}
           enabled={canEdit}
-          accessibilityLabel={`${event.title || 'Untitled event'}, ${eventTime(event, today)}`}
+          accessibilityLabel={[event.title || 'Untitled event', eventTime(event, today), peopleInWords(event.pertainsTo, family)].filter(Boolean).join(', ')}
         >
           <View style={[styles.card, !canEdit && styles.cardReadOnly]}>
             <View style={styles.cardTop}>
@@ -135,7 +136,10 @@ export function DayPanel({ isWide, size, onSize, day, today, events, showBs, can
                 </View>
               )}
             </View>
-            <Text style={styles.cardMeta}>{eventTime(event, today)}</Text>
+            <View style={styles.cardWhen}>
+              <Text style={styles.cardMeta}>{eventTime(event, today)}</Text>
+              <EventPeople people={event.pertainsTo} family={family} />
+            </View>
             {event.tags.length ? (
               <View style={styles.tags}>
                 {event.tags.map((tag) => (
@@ -234,6 +238,7 @@ const createStyles = (colors) =>
     badgeText: { fontSize: 10, fontWeight: '700' },
     badgeTextAllDay: { color: colors.accentCalendar },
     badgeTextTimed: { color: colors.warning },
+    cardWhen: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
     cardMeta: { color: colors.inkMuted, fontSize: 11, fontWeight: '600' },
     tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
     tag: {

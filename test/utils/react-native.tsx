@@ -29,7 +29,7 @@ export const screen = { width: 393, height: 852 };
 /** What a list was told to scroll to. */
 export const scrollTo = vi.fn();
 
-const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onLayout, onStartShouldSetResponderCapture, ...props }, ref) {
+const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, onScrollBeginDrag, onScrollEndDrag, onMomentumScrollEnd, onLayout, onStartShouldSetResponderCapture, ...props }, ref) {
     const { testID } = props;
     const element = React.useRef<HTMLDivElement>(null);
     const heard = React.useRef(onScroll);
@@ -38,17 +38,29 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
         // It gets there at once, and says so.
         scrollTo(to: { x?: number; y?: number; animated?: boolean }) {
             scrollTo(to);
-            if (to.y === undefined || !element.current) return;
-            element.current.scrollTop = to.y;
-            heard.current?.({ nativeEvent: { contentOffset: { x: 0, y: to.y } } });
+            if (!element.current) return;
+            const { scrollLeft, scrollTop } = element.current;
+            const { x = scrollLeft, y = scrollTop } = to;
+            // Sideways it says so only if it was not there, as lists that go along with each other tell each other.
+            if (to.x !== undefined && x === scrollLeft && y === scrollTop) return;
+            if (to.x === undefined && to.y === undefined) return;
+            Object.assign(element.current, { scrollLeft: x, scrollTop: y });
+            heard.current?.({ nativeEvent: { contentOffset: { x, y } } });
         },
+        flashScrollIndicators: () => undefined,
         measureInWindow(tell: (x: number, y: number, width: number, height: number) => void) {
             const [top, height, left = 0, width = 393] = placed.get(testID) ?? [0, 0];
             tell(left, top, width, height);
         },
     }), [testID]);
     React.useEffect(() => void onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: screen.width, height: placed.get(testID)?.[1] ?? screen.height } } }), []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <div ref={element} {...named(props)} style={lookOf(props.style)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && ((event) => onScroll({ nativeEvent: { contentOffset: { y: event.currentTarget.scrollTop } } }))}>{children}</div>;
+    // A finger scrolled it, and let it come to rest.
+    const scrolled = (event: React.UIEvent<HTMLDivElement>) => {
+        event.stopPropagation();
+        const nativeEvent = { contentOffset: { x: event.currentTarget.scrollLeft, y: event.currentTarget.scrollTop } };
+        for (const hear of [onScrollBeginDrag, onScroll, onScrollEndDrag, onMomentumScrollEnd]) hear?.({ nativeEvent });
+    };
+    return <div ref={element} {...named(props)} style={lookOf(props.style)} onClickCapture={onStartShouldSetResponderCapture} onScroll={onScroll && scrolled}>{children}</div>;
 });
 
 /** All of its rows, from the top of the screen down: one that is `inverted` has its first at the bottom, and its header under that. */

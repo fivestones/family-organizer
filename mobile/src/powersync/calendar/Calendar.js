@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
@@ -55,7 +55,6 @@ export function Calendar() {
   // On its side, a phone has room for more days but only one row of them. A whole week of them begins on Sunday.
   const { isWide, isLow } = useWayUp();
   const [dayCount, rowCount] = isLow ? [settings.wideDayCount, 1] : [settings.visibleDayCount, settings.dayRowCount];
-  const setDayCount = isLow ? settings.setWideDayCount : null;
   const { sides, watch } = useSides();
   const panel = isWide ? { panelSize: settings.panelWidth, onPanelSize: settings.setPanelWidth } : { panelSize: settings.panelHeight, onPanelSize: settings.setPanelHeight };
 
@@ -64,7 +63,16 @@ export function Calendar() {
   const today = wallClock(new Date(now)).day;
   const [opened] = useState(takeLeft);
   const [selectedDay, selectDay] = useShownDay(today, opened?.selectedDay);
-  const firstDay = isLow && dayCount === 7 ? weekStart(selectedDay) : selectedDay;
+  // Until someone scrolls to other days.
+  const [scrolledToDay, setScrolledToDay] = useState(null);
+  const firstDay = isLow && dayCount === 7 && selectedDay !== scrolledToDay ? weekStart(selectedDay) : selectedDay;
+  const showFrom = useCallback(
+    (day) => {
+      setScrolledToDay(day);
+      selectDay(day);
+    },
+    [selectDay]
+  );
   const [jump, setJump] = useState(() => (opened?.first ? { first: opened.first } : { day: selectedDay }));
   // What a view that scrolls has in sight. The day view has the days it was given.
   const inSight = useRef(null);
@@ -82,16 +90,15 @@ export function Calendar() {
 
   const { data: { items, tags }, isLoading, error } = useCalendar();
   const [textQuery, setTextQuery] = useState(opened?.textQuery ?? '');
-  const hasFilters = excludedMemberIds.length > 0 || excludedTagIds.length > 0 || textQuery.trim() !== '';
-  const days = useMemo(() => calendarDays(items), [items]);
+  // What is typed is there at once, and the calendar follows it.
+  const searchedFor = useDeferredValue(textQuery.trim());
+  const hasFilters = excludedMemberIds.length > 0 || excludedTagIds.length > 0 || searchedFor !== '';
   // The last day anything is on that is not one of a repeating event's dates, which may have no last.
   const lastDay = useMemo(() => items.reduce((last, item) => (!item.rrule && startsAt(item) > last ? startsAt(item) : last), new Date(0)), [items]);
-  const eventsOn = useMemo(() => {
-    if (!hasFilters) return days;
-    const filters = { excludedMemberIds, excludedTagIds, textQuery };
-    const shown = new Set(items.filter((item) => isLeftIn(item, filters)).map((item) => item.id));
-    return (day) => days(day).filter((event) => shown.has(event.id));
-  }, [days, excludedMemberIds, excludedTagIds, hasFilters, items, textQuery]);
+  const eventsOn = useMemo(
+    () => calendarDays(items, hasFilters ? (item) => isLeftIn(item, { excludedMemberIds, excludedTagIds, textQuery: searchedFor }) : undefined),
+    [excludedMemberIds, excludedTagIds, hasFilters, items, searchedFor]
+  );
 
   // One sheet at a time, whose content stays while it slides away: an event, or the form for one or for a new one.
   const [sheet, setSheet] = useState({ visible: false, opened: 0 });
@@ -151,12 +158,20 @@ export function Calendar() {
   // The calendar whose month's name was tapped, to go to another date in it.
   const [asksFor, setAsksFor] = useState(null);
 
+  const changeDayCount = isLow
+    ? (count) => {
+        setScrolledToDay(null);
+        settings.setWideDayCount(count);
+      }
+    : null;
+
   /** Chooses a day, and goes to it if it is not in sight. */
   function showDay(day) {
     selectDay(day);
     if (inSight.current && (day < inSight.current.first || day > inSight.current.last)) setJump({ day });
   }
   function goTo(day) {
+    setScrolledToDay(null);
     selectDay(day);
     setJump({ day });
   }
@@ -192,7 +207,7 @@ export function Calendar() {
   const closeMoving = () => setMoving((previous) => ({ ...previous, visible: false }));
 
   const viewProps = {
-    today, eventsOn, isLoading, error, canAdd: canEdit, canEdit: canEdit && !frozen, isPaused: frozen,
+    today, family, eventsOn, isLoading, error, canAdd: canEdit, canEdit: canEdit && !frozen, isPaused: frozen,
     showGregorian: settings.showGregorian, showBs: settings.showBs, onAdd: add, onLogin: login, onOpenEvent: openEvent,
   };
   const scrollProps = { jump, onScrolled: handleScrolled };
@@ -214,7 +229,7 @@ export function Calendar() {
           onPickDate={setAsksFor}
           isLow={isLow}
           dayCount={dayCount}
-          onDayCountChange={viewMode === 'day' ? setDayCount : null}
+          onDayCountChange={viewMode === 'day' ? changeDayCount : null}
           showTodayButton={!isTodayShown}
           onTodayPress={() => goTo(today)}
           hasActiveFilters={hasFilters}
@@ -228,7 +243,7 @@ export function Calendar() {
         <View style={styles.container}>
           <DragProvider onMove={handleMove} today={today} style={styles.container}>
             {viewMode === 'day' ? (
-              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} sides={sides} onDay={selectDay} />
+              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} sides={sides} onDay={showFrom} />
             ) : viewMode === 'agenda' ? (
               <AgendaView {...viewProps} {...scrollProps} lastDay={wallClock(lastDay).day} hasFilters={hasFilters} />
             ) : (

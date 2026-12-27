@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, dayName, monthName } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
-import { radii, spacing } from '../../theme/tokens';
+import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { WEEKDAY_LABELS, monthOf, monthsInSight, nepaliDay } from './calendar-data';
 import { DayPanel } from './DayPanel';
 import { DropArea, DropTarget } from './Drag';
@@ -44,7 +44,7 @@ const DayCell = React.memo(function DayCell({ day, isFirst, isSelected, isToday,
             <Text style={[styles.dayNumber, isToday && styles.dayNumberToday]}>{Number(day.slice(8))}</Text>
           ) : null}
           {nepali ? (
-            <Text style={[styles.dayNumber, styles.dayNumberNepali, isToday && styles.dayNumberToday]}>{nepali.day}</Text>
+            <Text style={[styles.dayNumber, styles.dayNumberNepali, hasGregorian && styles.dayNumberSecond, isToday && styles.dayNumberToday]}>{nepali.day}</Text>
           ) : null}
         </View>
         {begins ? (
@@ -141,7 +141,7 @@ function fades(previous, next, at) {
  * name was tapped. `isWide` is for a screen on its side, and `isLow` for one that is a phone's. `panelSize` is how large
  * the day's events were last made.
  */
-export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled, onPickMonth, isWide, isLow, panelSize, onPanelSize }) {
+export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, family, onSelectDay, onAdd, onLogin, onOpenEvent, onScrolled, onPickMonth, isWide, isLow, panelSize, onPanelSize }) {
   const { colors } = useAppTheme();
   const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createMonthViewStyles(colors, isLow), [colors, isLow]);
@@ -216,7 +216,7 @@ export function MonthView({ today, selectedDay, jump, eventsOn, showGregorian, s
         day={selectedDay}
         events={eventsOn(selectedDay)}
         bottom={isLow ? bottom + spacing.sm : spacing.md}
-        {...{ today, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, onAdd, onLogin, onOpenEvent }}
+        {...{ today, showBs, canAdd, canEdit, isPaused, isLoading, error, personName, family, onAdd, onLogin, onOpenEvent }}
       />
     </View>
   );
@@ -326,18 +326,22 @@ const createMonthViewStyles = (colors, isLow) =>
       backgroundColor: colors.accentCalendar,
     },
     dayNumber: {
-      fontSize: 16,
-      lineHeight: 22,
+      fontSize: 14,
+      lineHeight: 20,
       fontWeight: '800',
       color: colors.ink,
     },
     // Devanagari numerals are drawn smaller than others of the same size.
     dayNumberNepali: {
-      fontSize: 17,
+      fontSize: 15,
+    },
+    // Beside the Gregorian one, a little lighter, to tell them apart at a glance.
+    dayNumberSecond: {
+      fontWeight: '600',
+      color: withAlpha(colors.ink, 0.7),
     },
     dayNumberToday: {
       color: colors.onAccent,
-      fontWeight: '800',
     },
     monthBegins: {
       color: colors.ink,

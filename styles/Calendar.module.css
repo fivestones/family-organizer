@@ -859,6 +859,12 @@
     right: 5px; /* Right-justified within the cell */
 }
 
+/* Beside the Gregorian number, a little lighter and in the Nepali months' red, to tell the two apart at a glance. */
+.nepaliDayNumber {
+    color: color-mix(in srgb, currentColor 72%, #dc2626);
+    font-weight: 300;
+}
+
 .weekSpanOverlay {
     position: absolute;
     left: -1px;

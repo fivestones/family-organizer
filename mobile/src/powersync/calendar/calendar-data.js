@@ -9,6 +9,10 @@ export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The start of a day on this device's clock. */
 export const startOf = (day) => new Date(`${day}T00:00:00`);
 export const monthOf = (day) => day.slice(0, 7);
+export const monthAfter = (month) => {
+  const [year, number] = month.split('-').map(Number);
+  return number === 12 ? `${String(year + 1).padStart(4, '0')}-01` : `${month.slice(0, 5)}${String(number + 1).padStart(2, '0')}`;
+};
 export const weekStart = (day) => addDays(day, -weekdayOf(day));
 export const daysFrom = (day, count) => Array.from({ length: count }, (_, index) => addDays(day, index));
 
@@ -79,10 +83,12 @@ const NOTHING = [];
 
 /**
  * What is on each day, a repeating event on every one of its dates: a function from a day to its events, all-day ones
- * first. `items` is every event there is. A month is worked out when one of its days is first asked for, so that
- * opening the calendar does not wait for years of a daily event.
+ * first. `items` is every event there is, and `isShown` says which of them are asked for. A month is worked out when one
+ * of its days is first asked for, so that opening the calendar does not wait for years of a daily event. `inMonth` gives
+ * a month's days that have anything on, in order: `[day, events]`. For someone who is about to ask for those after it
+ * too, it works out so many `atOnce`.
  */
-export function calendarDays(items) {
+export function calendarDays(items, isShown = () => true) {
   const replaced = replacedDates(items);
   const once = new Map();
   const repeating = [];
@@ -94,29 +100,39 @@ export function calendarDays(items) {
     }
   };
   for (const item of items) {
-    if (isRemovedElsewhere(item)) continue;
+    if (isRemovedElsewhere(item) || !isShown(item)) continue;
     // An event that goes on for years is also left until its days are asked for.
     if (item.rrule || endsAt(item) - startsAt(item) > 62 * 86_400_000) repeating.push(item);
     else place(once, { ...item, occurrenceKey: item.id }, '0000-01-01', '9999-12-31');
   }
 
   const months = new Map();
-  return (day) => {
-    const month = monthOf(day);
-    if (!months.has(month)) {
-      const first = `${month}-01`;
-      const next = `${monthOf(addDays(first, 31))}-01`;
-      const last = addDays(next, -1);
-      const found = new Map();
-      for (const item of repeating) for (const event of occurrencesOf(item, replaced, startOf(first), new Date(startOf(next).getTime() - 1))) place(found, event, first, last);
-      for (const date of daysFrom(first, Number(last.slice(8)))) {
-        const events = [...(found.get(date) || NOTHING), ...(once.get(date) || NOTHING)];
-        if (events.length > 0) found.set(date, events.sort(inOrder));
+  /** Works out a month, or that and those after it: for what is seldom on, years take hardly longer than a month. */
+  const workOut = (month, count) => {
+    const all = [month];
+    while (all.length < count) all.push(monthAfter(all.at(-1)));
+    const first = `${month}-01`;
+    const next = `${monthAfter(all.at(-1))}-01`;
+    const found = new Map();
+    for (const item of repeating) for (const event of occurrencesOf(item, replaced, startOf(first), new Date(startOf(next).getTime() - 1))) place(found, event, first, addDays(next, -1));
+    for (const each of all) {
+      if (months.has(each)) continue;
+      const inTurn = new Map();
+      for (let date = 1; date <= 31; date += 1) {
+        const day = `${each}-${String(date).padStart(2, '0')}`;
+        const events = [...(found.get(day) || NOTHING), ...(once.get(day) || NOTHING)];
+        if (events.length > 0) inTurn.set(day, events.sort(inOrder));
       }
-      months.set(month, found);
+      months.set(each, inTurn);
     }
-    return months.get(month).get(day) || NOTHING;
   };
+  const daysIn = (month, atOnce = 1) => {
+    if (!months.has(month)) workOut(month, atOnce);
+    return months.get(month);
+  };
+  const on = (day) => daysIn(monthOf(day)).get(day) || NOTHING;
+  on.inMonth = (month, atOnce) => Array.from(daysIn(month, atOnce));
+  return on;
 }
 
 export const clockTime = (moment) => new Date(moment).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

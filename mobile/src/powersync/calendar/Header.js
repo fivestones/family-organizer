@@ -126,7 +126,8 @@ export function Header({
         supportedOrientations={ANY_WAY_UP}
         onRequestClose={() => setDropdownVisible(false)}
       >
-        <Pressable style={styles.dropdownOverlay} onPress={() => setDropdownVisible(false)}>
+        {/* Not a thing to VoiceOver itself, or it would hide the views in it. */}
+        <Pressable accessible={false} style={styles.dropdownOverlay} onPress={() => setDropdownVisible(false)}>
           <View style={styles.dropdownSheet}>
             <Text style={styles.dropdownHeading}>Calendar View</Text>
             {VIEW_MODE_OPTIONS.map((mode) => {

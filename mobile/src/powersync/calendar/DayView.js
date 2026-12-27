@@ -6,8 +6,10 @@ import { useAppTheme } from '../../theme/ThemeProvider';
 import { withAlpha } from '../../theme/tokens';
 import { clockTime, daysFrom, endsAt, nepaliDay, startsAt, startOf } from './calendar-data';
 import { DraggableEvent, DropArea, DropTarget, useLanding } from './Drag';
+import { Strip, useSideways } from './Sideways';
 
-// The old Calendar tab's day view: from one day to fourteen side by side, on their hours, in one row or two.
+// The old Calendar tab's day view: from one day to fourteen side by side, on their hours, in one row or two. They are
+// scrolled through sideways, on and on.
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const HOUR_LABEL_WIDTH = 44;
@@ -16,6 +18,8 @@ const EDGE_WIDTH = 28;
 const MIN_COLUMN_WIDTH = 60;
 const ALL_DAY_LANE_HEIGHT = 26;
 const ALL_DAY_GAP = 2;
+/** With more all-day events than this they are scrolled through, the last in sight cut in half to say so. */
+const MOST_LANES = { low: 2.5, tall: 5.5 };
 /** A day is opened a little before 8 in the morning. */
 const OPENS_AT = 8;
 
@@ -94,8 +98,9 @@ export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHei
           key={index}
           first={addDays(day, index * visibleDayCount)}
           count={visibleDayCount}
-          onJump={index === 0 ? (step) => onDay(addDays(day, step * visibleDayCount)) : null}
+          onFirst={onDay}
           row={index}
+          rowCount={dayRowCount}
           {...{ today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }}
         />
       ))}
@@ -116,97 +121,92 @@ function Landing({ day, hourHeight, colors, styles }) {
   );
 }
 
-function DayRow({ row, first, count, onJump, today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }) {
-  const room = useWindowDimensions().width - sides.left - sides.right - HOUR_LABEL_WIDTH - EDGE_WIDTH;
-  // Days that do not fit are scrolled to sideways, the names over them going along.
+const lanesHeight = (lanes) => (lanes > 0 ? lanes * (ALL_DAY_LANE_HEIGHT + ALL_DAY_GAP) + 8 : 0);
+const isAllDay = (event) => event.isAllDay;
+
+function DayRow({ row, rowCount, first, count, onFirst, today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }) {
+  const screen = useWindowDimensions();
+  const room = screen.width - sides.left - sides.right - HOUR_LABEL_WIDTH - EDGE_WIDTH;
   const columnWidth = Math.max(MIN_COLUMN_WIDTH, room / count);
   const totalHeight = hourHeight * 24;
+  // The second row goes on where the first leaves off, whichever of them is scrolled.
+  const handleFirst = useCallback((day) => onFirst(addDays(day, -row * count)), [count, onFirst, row]);
+  const sideways = useSideways({ first, count, columnWidth, onFirst: handleFirst });
 
-  const columns = useMemo(
-    () =>
-      daysFrom(first, count).map((day) => {
-        const events = eventsOn(day);
-        return {
-          day,
-          allDay: events.filter((event) => event.isAllDay),
-          timed: layoutTimedEvents(events.filter((event) => !event.isAllDay).map((event) => minutesOn(event, day))),
-        };
-      }),
-    [count, eventsOn, first]
-  );
-  const laneCount = Math.max(0, ...columns.map(({ allDay }) => allDay.length));
-  const allDayHeight = laneCount > 0 ? laneCount * (ALL_DAY_LANE_HEIGHT + ALL_DAY_GAP) + 8 : 0;
+  // As much room as the days it is at rest at need.
+  const laneCount = useMemo(() => Math.max(0, ...daysFrom(first, count).map((day) => eventsOn(day).filter(isAllDay).length)), [count, eventsOn, first]);
+  const mostLanes = screen.height < 500 || rowCount > 1 ? MOST_LANES.low : MOST_LANES.tall;
+  const isCut = laneCount > Math.ceil(mostLanes);
+  const allDayHeight = lanesHeight(isCut ? mostLanes : laneCount);
+  const allDay = useRef(null);
+  useEffect(() => {
+    allDay.current?.scrollTo({ y: 0, animated: false });
+    if (isCut) allDay.current?.flashScrollIndicators();
+  }, [first, isCut]);
 
   const hours = useRef(null);
-  const names = useRef(null);
   const isOpened = useRef(false);
-  const goAlong = ({ nativeEvent }) => names.current?.scrollTo({ x: nativeEvent.contentOffset.x, animated: false });
-  const grid = useRef(null);
-  useEffect(() => {
-    grid.current?.scrollTo({ x: 0, animated: false });
-    names.current?.scrollTo({ x: 0, animated: false });
-  }, [count, first]);
 
   const arrow = (step, icon, label) => (
-    <Pressable style={styles.jumpButton} onPress={() => onJump(step)} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
+    <Pressable style={styles.jumpButton} onPress={() => onFirst(addDays(first, step * count))} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>
       <Ionicons name={icon} size={18} color={colors.accentCalendar} />
     </Pressable>
   );
+  const hasArrows = row === 0;
 
   return (
     <View style={styles.row}>
       <View style={styles.headerRow}>
         <View style={styles.gutter}>
-          {onJump ? arrow(-1, 'chevron-back', 'Previous days') : null}
+          {hasArrows ? arrow(-1, 'chevron-back', 'Previous days') : null}
           {allDayHeight > 0 ? (
             <View style={[styles.allDayLabelBox, { height: allDayHeight }]}>
               <Text style={styles.allDayLabel}>All day</Text>
+              {isCut ? <Text testID="calendar-all-day-count" style={styles.allDayCount}>{laneCount}</Text> : null}
             </View>
           ) : null}
         </View>
         <DropArea testID="calendar-all-day" style={styles.days}>
-          <ScrollView ref={names} horizontal scrollEnabled={false} showsHorizontalScrollIndicator={false}>
-            <View>
-              <View style={styles.daysContent}>
-                {columns.map(({ day }) => {
-                  const isToday = day === today;
-                  const nepali = showBs ? nepaliDay(day) : null;
-                  return (
-                    <View key={day} style={[styles.dayHeaderCell, styles.dayEdge, isToday && styles.today, { width: columnWidth }]} accessible accessibilityLabel={dayName(day, 'full', { today })}>
-                      <Text style={[styles.dayHeaderWeekday, isToday && styles.dayHeaderToday]} numberOfLines={1}>{weekdayName(day, 'short')}</Text>
-                      <Text style={[styles.dayHeaderDate, isToday && styles.dayHeaderToday]} numberOfLines={1}>
-                        {[showGregorian || !nepali ? Number(day.slice(8)) : null, nepali?.day].filter(Boolean).join('  ')}
-                      </Text>
-                    </View>
-                  );
-                })}
-              </View>
-              {allDayHeight > 0 ? (
-                <View style={[styles.daysContent, styles.allDaySection, { height: allDayHeight }]}>
-                  {columns.map(({ day, allDay }) => (
-                    <DropTarget key={day} day={day} allDayOnly testID={`calendar-all-day-${day}`} style={[styles.allDayColumn, styles.dayEdge, day === today && styles.today, { width: columnWidth }]}>
-                      {allDay.map((event) => (
-                        <DraggableEvent
-                          key={event.occurrenceKey}
-                          event={event}
-                          day={day}
-                          onPress={onOpenEvent}
-                          enabled={canEdit}
-                          accessibilityLabel={`${event.title || 'Untitled event'}, all day`}
-                        >
-                          <View style={styles.allDayChip}>
-                            <Text style={styles.allDayChipText} numberOfLines={1}>{event.title || 'Untitled event'}</Text>
-                          </View>
-                        </DraggableEvent>
-                      ))}
-                    </DropTarget>
-                  ))}
+          <Strip sideways={sideways} name="names" testID={`calendar-day-names-${row}`} style={styles.strip}>
+            {sideways.days.map((day) => {
+              const isToday = day === today;
+              const nepali = showBs ? nepaliDay(day) : null;
+              const hasGregorian = showGregorian || nepali === null;
+              return (
+                <View key={day} style={[styles.dayHeaderCell, styles.dayEdge, isToday && styles.today, { width: columnWidth }]} accessible accessibilityLabel={dayName(day, 'full', { today })}>
+                  <Text style={[styles.dayHeaderWeekday, isToday && styles.dayHeaderToday]} numberOfLines={1}>{weekdayName(day, 'short')}</Text>
+                  <Text style={[styles.dayHeaderDate, isToday && styles.dayHeaderToday]} numberOfLines={1}>
+                    {hasGregorian ? Number(day.slice(8)) : null}
+                    {nepali ? <Text style={hasGregorian && [styles.dayHeaderSecond, isToday && styles.dayHeaderToday]}>{`${hasGregorian ? '  ' : ''}${nepali.day}`}</Text> : null}
+                  </Text>
                 </View>
-              ) : null}
-            </View>
+              );
+            })}
+          </Strip>
+          <ScrollView ref={allDay} testID={`calendar-all-day-scroll-${row}`} style={[styles.strip, allDayHeight > 0 && styles.allDaySection, { height: allDayHeight }]} scrollEnabled={isCut} scrollsToTop={false}>
+            <Strip sideways={sideways} name="allDay" style={{ height: lanesHeight(laneCount) }}>
+              {sideways.days.map((day) => (
+                <DropTarget key={day} day={day} allDayOnly testID={`calendar-all-day-${day}`} style={[styles.allDayColumn, styles.dayEdge, day === today && styles.today, { width: columnWidth, height: lanesHeight(laneCount) }]}>
+                  {eventsOn(day).filter(isAllDay).map((event) => (
+                    <DraggableEvent
+                      key={event.occurrenceKey}
+                      event={event}
+                      day={day}
+                      onPress={onOpenEvent}
+                      enabled={canEdit}
+                      accessibilityLabel={`${event.title || 'Untitled event'}, all day`}
+                    >
+                      <View style={styles.allDayChip}>
+                        <Text style={styles.allDayChipText} numberOfLines={1}>{event.title || 'Untitled event'}</Text>
+                      </View>
+                    </DraggableEvent>
+                  ))}
+                </DropTarget>
+              ))}
+            </Strip>
           </ScrollView>
         </DropArea>
-        <View style={styles.edge}>{onJump ? arrow(1, 'chevron-forward', 'Next days') : null}</View>
+        <View style={styles.edge}>{hasArrows ? arrow(1, 'chevron-forward', 'Next days') : null}</View>
       </View>
 
       <DropArea testID="calendar-hours" style={styles.timeGrid}>
@@ -235,57 +235,62 @@ function DayRow({ row, first, count, onJump, today, now, hourHeight, hoursAt, ev
           ))}
 
           <View style={styles.dayColumnsOverlay}>
-            <ScrollView
-              ref={grid}
-              horizontal
-              scrollEnabled={columnWidth * count > room + 1}
-              bounces={false}
-              showsHorizontalScrollIndicator={false}
-              onScroll={goAlong}
-              scrollEventThrottle={16}
-            >
-              {columns.map(({ day, timed }) => (
-                <DropTarget key={day} day={day} hourHeight={hourHeight} testID={`calendar-hours-${day}`} style={[styles.dayEdge, day === today && styles.today, { width: columnWidth, height: totalHeight }]}>
-                  {/* An empty hour adds an event. It is under the events, which open. */}
-                  <Pressable
-                    testID={`calendar-add-on-${day}`}
-                    style={StyleSheet.absoluteFill}
-                    onPress={() => onAdd(day)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Add event on ${dayName(day, 'full', { today })}`}
-                  />
-                  {timed.map(({ event, startMinute, endMinute, columnIndex, columnCount }) => {
-                    const height = Math.max(16, ((endMinute - startMinute) / 60) * hourHeight);
-                    const width = columnWidth / columnCount;
-                    return (
-                      <DraggableEvent
-                        key={event.occurrenceKey}
-                        event={event}
-                        day={day}
-                        hourHeight={hourHeight}
-                        onPress={onOpenEvent}
-                        enabled={canEdit}
-                        accessibilityLabel={`${event.title || 'Untitled event'}, ${clockTime(event.startDate)}`}
-                        style={[styles.timedEvent, { top: (startMinute / 60) * hourHeight, left: columnIndex * width + 1, width: width - 2, height: height - 1 }]}
-                      >
-                        <View style={styles.timedEventBlock}>
-                          <Text style={styles.timedEventTitle} numberOfLines={1}>{event.title || 'Untitled event'}</Text>
-                          {height > 32 ? <Text style={styles.timedEventTime} numberOfLines={1}>{clockTime(event.startDate)}</Text> : null}
-                        </View>
-                      </DraggableEvent>
-                    );
-                  })}
-                  <Landing {...{ day, hourHeight, colors, styles }} />
-                  {day === today ? <View pointerEvents="none" style={[styles.nowIndicator, { top: (wallClock(new Date(now)).minute / 60) * hourHeight }]} /> : null}
-                </DropTarget>
+            <Strip sideways={sideways} name="hours" testID={`calendar-days-${row}`}>
+              {sideways.days.map((day) => (
+                <DayColumn
+                  key={day}
+                  nowMinute={day === today ? wallClock(new Date(now)).minute : null}
+                  events={eventsOn(day)}
+                  {...{ day, today, columnWidth, hourHeight, canEdit, onOpenEvent, onAdd, colors, styles }}
+                />
               ))}
-            </ScrollView>
+            </Strip>
           </View>
         </ScrollView>
       </DropArea>
     </View>
   );
 }
+
+/** A day's hours. */
+const DayColumn = React.memo(function DayColumn({ day, today, nowMinute, events, columnWidth, hourHeight, canEdit, onOpenEvent, onAdd, colors, styles }) {
+  const timed = useMemo(() => layoutTimedEvents(events.filter((event) => !event.isAllDay).map((event) => minutesOn(event, day))), [day, events]);
+  return (
+    <DropTarget day={day} hourHeight={hourHeight} testID={`calendar-hours-${day}`} style={[styles.dayEdge, day === today && styles.today, { width: columnWidth, height: hourHeight * 24 }]}>
+      {/* An empty hour adds an event. It is under the events, which open. */}
+      <Pressable
+        testID={`calendar-add-on-${day}`}
+        style={StyleSheet.absoluteFill}
+        onPress={() => onAdd(day)}
+        accessibilityRole="button"
+        accessibilityLabel={`Add event on ${dayName(day, 'full', { today })}`}
+      />
+      {timed.map(({ event, startMinute, endMinute, columnIndex, columnCount }) => {
+        const height = Math.max(16, ((endMinute - startMinute) / 60) * hourHeight);
+        const width = columnWidth / columnCount;
+        return (
+          <DraggableEvent
+            key={event.occurrenceKey}
+            event={event}
+            day={day}
+            hourHeight={hourHeight}
+            onPress={onOpenEvent}
+            enabled={canEdit}
+            accessibilityLabel={`${event.title || 'Untitled event'}, ${clockTime(event.startDate)}`}
+            style={[styles.timedEvent, { top: (startMinute / 60) * hourHeight, left: columnIndex * width + 1, width: width - 2, height: height - 1 }]}
+          >
+            <View style={styles.timedEventBlock}>
+              <Text style={styles.timedEventTitle} numberOfLines={1}>{event.title || 'Untitled event'}</Text>
+              {height > 32 ? <Text style={styles.timedEventTime} numberOfLines={1}>{clockTime(event.startDate)}</Text> : null}
+            </View>
+          </DraggableEvent>
+        );
+      })}
+      <Landing {...{ day, hourHeight, colors, styles }} />
+      {nowMinute === null ? null : <View pointerEvents="none" style={[styles.nowIndicator, { top: (nowMinute / 60) * hourHeight }]} />}
+    </DropTarget>
+  );
+});
 
 const createStyles = (colors) =>
   StyleSheet.create({
@@ -317,8 +322,8 @@ const createStyles = (colors) =>
     days: {
       flex: 1,
     },
-    daysContent: {
-      flexDirection: 'row',
+    strip: {
+      flexGrow: 0,
     },
     dayHeaderCell: {
       alignItems: 'center',
@@ -332,7 +337,12 @@ const createStyles = (colors) =>
     dayHeaderDate: {
       color: colors.ink,
       fontWeight: '800',
-      fontSize: 16,
+      fontSize: 15,
+    },
+    // The Nepali date beside it, a little lighter, as in the month.
+    dayHeaderSecond: {
+      fontWeight: '600',
+      color: withAlpha(colors.ink, 0.7),
     },
     dayHeaderToday: {
       color: colors.accentCalendar,
@@ -353,7 +363,13 @@ const createStyles = (colors) =>
       fontSize: 10,
       fontWeight: '700',
     },
+    allDayCount: {
+      color: colors.accentCalendar,
+      fontSize: 10,
+      fontWeight: '800',
+    },
     allDayColumn: {
+      overflow: 'hidden',
       paddingHorizontal: 1,
       paddingVertical: 4,
       gap: ALL_DAY_GAP,
