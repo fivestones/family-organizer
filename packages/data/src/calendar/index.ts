@@ -6,3 +6,5 @@ export { repeatsInWords } from './repeats';
 export { changeEvent, removeEvent, scopesOf, seriesOf, type ChangedEvent, type DateScope, type EventChange } from './series';
 export { isRemovedElsewhere } from './types';
 export { NEPALI_YEARS, fromNepaliDay, nepaliMonthLength, toNepaliDay, type NepaliDay } from './nepali';
+export { ruleOf, type Repeat } from './repeat';
+export { readTyped, type TypedContext, type TypedDates, type TypedEvent, type TypedKind, type TypedPart } from './typed';
