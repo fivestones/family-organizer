@@ -14,6 +14,7 @@ import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { useNetworkStatus } from '../providers/NetworkStatusProvider';
 import { CheckingOffProvider } from './CheckingOff';
 import { Loading } from './Loading';
+import { NepaliDatesNotice } from './NepaliDates';
 import { nativePlatform } from './platform';
 import { SessionProvider, useSession } from './session';
 import { StayPut } from './StayPut';
@@ -158,9 +159,11 @@ function SignedIn({ manager, frozen, names, children }) {
       <StatusBar style="light" />
       <SessionProvider key={key} manager={manager} snapshot={snapshot} frozen={frozen}>
         <Names into={names} />
-        <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
-          <CheckingOffProvider>{children}</CheckingOffProvider>
-        </StayPut>
+        <NepaliDatesNotice>
+          <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
+            <CheckingOffProvider>{children}</CheckingOffProvider>
+          </StayPut>
+        </NepaliDatesNotice>
       </SessionProvider>
     </View>
   );

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { correctionInWords, correctionNotice, plainRule } from '@family-organizer/data';
 import { nepaliCalendarWith } from '@family-organizer/data/calendar/nepali';
 import { correctionOf, type DatedEvent } from '@family-organizer/data/calendar/nepali-correction';
 
@@ -88,5 +89,30 @@ describe('correcting the Nepali calendar', () => {
     it('leaves the first year after them where it was', () => {
         const first = { year: 2086, month: 0, date: 1 };
         expect(nepaliCalendarWith(PUBLISHED).fromNepali(first)).toBe(nepaliCalendarWith([]).fromNepali(first));
+    });
+});
+
+describe('what a corrected calendar changed, in words', () => {
+    const held = { id: 'c', foundAt: '2026-12-27T06:00:00.000Z', confirmedBy: null, confirmedAt: null };
+    it('names the months, the events that moved and those that stayed', () => {
+        const { changes } = corrected(event({ id: 'puja', nepaliStart: '2084-03-01' }), event({ id: 'gone', nepaliStart: '2084-03-01' }), event({ id: 'dentist' }));
+        const words = correctionInWords({ ...held, ...changes }, [{ id: 'puja', title: 'Puja' }, { id: 'dentist', title: 'Dentist' }], TODAY);
+        expect(words).toMatchObject({ years: '2084 and 2085', isEstimate: true, isConfirmed: false });
+        expect(words.months[0]).toEqual({ key: '2084-2', name: 'असार २०८४', was: 'Wed, Jun 16, 2027', now: 'Tue, Jun 15, 2027' });
+        expect(words.moved).toEqual([{ itemId: 'puja', title: 'Puja', dates: [expect.objectContaining({ nepali: 'असार १, २०८४', was: 'Wed, Jun 16, 2027', now: 'Tue, Jun 15, 2027', day: '2027-06-15' })] }]);
+        expect(words.stayed).toEqual([expect.objectContaining({ title: 'Dentist', on: 'Wed, Jun 16, 2027', was: 'असार १', now: 'असार २' })]);
+        expect(correctionNotice([words])).toBe('Nepali dates for 2084 and 2085 were corrected. 1 event moved.');
+        expect(correctionNotice([words, { ...words, years: '2086', moved: [] }])).toBe('Nepali dates for 2084, 2085 and 2086 were corrected. 1 event moved.');
+        expect(correctionNotice([{ ...words, moved: [] }])).toBe('Nepali dates for 2084 and 2085 were corrected. No events moved.');
+    });
+});
+
+describe('a rule that only says again what the event’s day does', () => {
+    it('is the plain one', () => {
+        expect(plainRule('FREQ=MONTHLY;BYMONTHDAY=15;COUNT=3', '2027-06-15')).toBe('FREQ=MONTHLY;COUNT=3');
+        expect(plainRule('FREQ=YEARLY;BYMONTH=6;BYMONTHDAY=15', '2027-06-15')).toBe('FREQ=YEARLY');
+        expect(plainRule('FREQ=YEARLY;BYMONTH=6;BYDAY=2WE', '2027-06-15')).toBe('FREQ=YEARLY;BYMONTH=6;BYDAY=2WE');
+        expect(plainRule('FREQ=MONTHLY;BYMONTHDAY=1', '2027-06-15')).toBe('FREQ=MONTHLY;BYMONTHDAY=1');
+        expect(plainRule('FREQ=WEEKLY;BYDAY=TU', '2027-06-15')).toBe('FREQ=WEEKLY;BYDAY=TU');
     });
 });

@@ -14,7 +14,7 @@ const DAY_HEIGHT = 42;
 
 /**
  * `day` is the one chosen, `opensAt` one in the month to begin at when that is another, `opensOn` whether it opens on a month's `days` or a year's `months`, and `calendars` the ids
- * of those there are. `onPick` is given a day. With `onPickMonth`, a month can be chosen without one of its days.
+ * of those there are. `onPick` is given a day, and the id of the calendar it was chosen in. With `onPickMonth`, a month can be chosen without one of its days.
  */
 export function DatePicker({ day, opensAt = day, today, calendars, calendar: first = calendars[0], opensOn = 'days', onPick, onPickMonth }) {
   const { colors } = useAppTheme();
@@ -98,7 +98,7 @@ export function DatePicker({ day, opensAt = day, today, calendars, calendar: fir
                     key={date}
                     testID={`date-picker-${date}`}
                     style={[styles.day, date === today && styles.dayToday, isChosen && styles.dayChosen, isOutside && styles.dayOutside]}
-                    onPress={() => onPick(date)}
+                    onPress={() => onPick(date, shown.id)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: isChosen }}
                     accessibilityLabel={dayName(date, 'full')}

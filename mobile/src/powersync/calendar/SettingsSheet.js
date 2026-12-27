@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
+import { LastCorrection } from '../NepaliDates';
 import { PullSheet } from './PullSheet';
 import { WIDE_DAY_COUNTS } from './settings';
 
@@ -50,6 +51,7 @@ export function SettingsSheet({ visible, onClose, settings }) {
             thumbColor={settings.showBs ? colors.accentCalendar : colors.panelElevated}
           />
         </View>
+        <LastCorrection style={styles.switchRow} />
       </View>
 
       {/* Day view settings */}

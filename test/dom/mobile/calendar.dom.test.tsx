@@ -8,14 +8,16 @@ import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { Alert, placed, screen as glass } from '@/test/utils/react-native';
-import { Calendar } from '../../../mobile/src/powersync/calendar/Calendar';
+import { setNepaliYears } from '@family-organizer/data/calendar/nepali';
+import CalendarTab from '../../../mobile/app/sync/(tabs)/calendar';
+import { NepaliDatesNotice } from '../../../mobile/src/powersync/NepaliDates';
 
 // The phone's Calendar tab over a real local database. React Native, the long list and the finger that drags are stood
 // in for, so this is what the calendar says and does, and not how it looks or how a drag feels.
 
 const { kept, params } = vi.hoisted(() => ({ kept: new Map<string, unknown>(), params: { current: {} as Record<string, unknown> } }));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
-vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+vi.mock('react-native-safe-area-context', async () => ({ SafeAreaProvider: ({ children }: any) => children, SafeAreaView: (await import('@/test/utils/react-native')).View, useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 vi.mock('react-native-mmkv', () => {
     const get = (key: string) => kept.get(key);
     return { createMMKV: () => ({ getString: get, getNumber: get, getBoolean: get, set: (key: string, value: unknown) => kept.set(key, value) }) };
@@ -72,6 +74,7 @@ vi.mock('@shopify/flash-list', async () => {
         }),
     };
 });
+vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => params.current }));
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
@@ -120,7 +123,7 @@ async function open(principal: Principal, { asked = {}, empty = false, frozen = 
         await device.receive('calendar_item_members', [[LESSON, ELI], [DENTIST, FAY]].map(([item, member]) => ({ id: `${item}.${member}`, calendar_item_id: item, family_member_id: member })));
     }
     const manager = phoneSession(device, principal);
-    const shown = render(<Phone manager={manager} frozen={frozen}><Calendar /></Phone>);
+    const shown = render(<Phone manager={manager} frozen={frozen}><NepaliDatesNotice><CalendarTab /></NepaliDatesNotice></Phone>);
     await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
     // The day view does not say that it is loading.
     if (!empty && kept.get('cal.viewMode') === 'day') await screen.findAllByRole('button', { name: /^(Piano lesson|Dentist|Camping trip)/ });
@@ -311,7 +314,7 @@ describe('the month', () => {
         await press(button('Close'));
         expect(await inDay(TODAY)).toEqual([expect.stringMatching(/^Dentist/)]);
         shown.unmount();
-        render(<Phone manager={phoneSession(device, eli)}><Calendar /></Phone>);
+        render(<Phone manager={phoneSession(device, eli)}><CalendarTab /></Phone>);
         await waitFor(() => expect(panel().getByText(/1 event ·/)).toBeInTheDocument());
         await press(button('Open filters'));
         await press(screen.getByLabelText('Show Eli'));
@@ -392,7 +395,7 @@ describe('on its side', () => {
     /** Turns the phone, with the calendar's place kept as the phone keeps it. */
     const turn = async (shown: Awaited<ReturnType<typeof open>>, principal = eli) => {
         Object.assign(glass, { width: glass.height, height: glass.width });
-        await act(async () => shown.rerender(<Phone manager={phoneSession(device, principal)}><Calendar /></Phone>));
+        await act(async () => shown.rerender(<Phone manager={phoneSession(device, principal)}><NepaliDatesNotice><CalendarTab /></NepaliDatesNotice></Phone>));
     };
     const shownDays = () => screen.getAllByTestId(/^calendar-hours-\d/).map((found) => found.dataset.testid!.slice(-10));
 
@@ -744,6 +747,132 @@ describe('an event in plain words', () => {
     });
 });
 
+describe('Nepali dates', () => {
+    const CORRECTION = uuid(31);
+    /** 2084 as it was published: Asar begins on June 15 there, a day before it does in the app's own table. */
+    const PUBLISHED = [31, 31, 32, 31, 31, 30, 30, 30, 29, 30, 30, 30];
+    afterEach(() => setNepaliYears([]));
+    const event = async (title: string) => (await device.rows(`SELECT start_date, nepali_start, rrule FROM calendar_items WHERE title = '${title}'`))[0];
+    const save = async () => {
+        await press(button('Save calendar event'));
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+
+    it('are kept to by an event whose words have one, and every year from then on', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Describe the event', 'Puja every Asar 1');
+        expect(button('असार १')).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText(/this moves with it/)).toBeInTheDocument();
+        expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every year on असार १');
+        await save();
+        expect(await event('Puja')).toEqual({ start_date: '2027-06-16', nepali_start: '2084-03-01', rrule: 'FREQ=YEARLY' });
+    });
+
+    it('are kept to when a day is chosen among them, and not when it is chosen again among the others', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Calendar event title', 'Puja');
+        expect(button('Mar 10')).toHaveAttribute('aria-selected', 'true');
+        await press(screen.getByLabelText('Event start date'));
+        await press(button('Bikram Samvat'));
+        await press(screen.getByTestId('date-picker-2027-03-15'));
+        expect(button('चैत १')).toHaveAttribute('aria-selected', 'true');
+        // It opens where it was chosen.
+        await press(screen.getByLabelText('Event start date'));
+        expect(button('Bikram Samvat')).toHaveAttribute('aria-selected', 'true');
+        await press(button('Gregorian'));
+        await press(screen.getByTestId('date-picker-2027-03-16'));
+        expect(button('Mar 16')).toHaveAttribute('aria-selected', 'true');
+        await press(button('चैत २'));
+        await save();
+        expect(await event('Puja')).toEqual({ start_date: '2027-03-16', nepali_start: '2083-12-02', rrule: null });
+    });
+
+    it('are no choice for what happens every week, or where they are not shown', async () => {
+        await open(dana);
+        await press(button('Add event for selected day'));
+        await write('Describe the event', 'Class every Tuesday from Asar 1');
+        expect(screen.queryByText('Keeps to')).toBeNull();
+        await press(button('Cancel event editing'));
+        await answer('Discard');
+        await press(button('Calendar settings'));
+        await press(screen.getByLabelText('Bikram Samvat dates'));
+        await press(button('Add event for selected day'));
+        expect(screen.queryByText('Keeps to')).toBeNull();
+    });
+
+    it('are said of an event that keeps to one, which is set loose for all its dates', async () => {
+        await open(dana);
+        await device.receive('calendar_items', [{ id: uuid(16), title: 'Puja', start_date: TODAY, end_date: '2027-03-11', nepali_start: '2083-11-26', rrule: 'FREQ=YEARLY', status: 'confirmed', event_type: 'default', visibility: 'default', transparency: 'opaque', sequence: 0, rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at }]);
+        await press(await screen.findByRole('button', { name: /^Puja/ }));
+        expect(screen.getByText(/^फागुन २६, २०८३\. If Nepal/)).toBeInTheDocument();
+        expect(screen.getByText('Every year on फागुन २६')).toBeInTheDocument();
+        await press(button('Edit this event'));
+        await press(button('Mar 10'));
+        await save();
+        expect(await event('Puja')).toEqual({ start_date: TODAY, nepali_start: null, rrule: 'FREQ=YEARLY' });
+    });
+
+    const correct = async () => {
+        await device.receive('nepali_corrections', [{
+            id: CORRECTION, found_at: '2027-03-10T03:00:00.000Z', confirmed_by: null, confirmed_at: null,
+            changes: JSON.stringify({
+                months: [{ year: 2084, month: 2, was: { first: '2027-06-16', length: 31 }, now: { first: '2027-06-15', length: 32 } }],
+                moved: [{ itemId: PARTY, nepali: '2084-03-01', was: '2027-06-16', now: '2027-06-15' }],
+                stayed: [{ itemId: TRIP, day: '2027-06-20', was: '2084-03-05', now: '2084-03-06' }],
+            }),
+        }]);
+        await device.receive('nepali_years', [{ id: '2084', year: 2084, month_lengths: JSON.stringify(PUBLISHED) }]);
+    };
+
+    it('that were corrected are shown as they are now, and a parent is told until one confirms', async () => {
+        await open(dana);
+        expect(screen.queryByTestId('nepali-dates-notice')).toBeNull();
+        await correct();
+        const notice = await screen.findByTestId('nepali-dates-notice');
+        expect(notice).toHaveTextContent('Nepali dates for 2084 were corrected. 1 event moved.');
+
+        await press(within(notice).getByRole('button', { name: 'See changes' }));
+        const sheet = within(screen.getByTestId('nepali-dates'));
+        expect(sheet.getByText('Garden party')).toBeInTheDocument();
+        expect(sheet.getByText('असार १, २०८४')).toBeInTheDocument();
+        expect(sheet.getAllByText('Tue, Jun 15')).toHaveLength(2);
+        expect(sheet.getAllByText('was Wed, Jun 16')).toHaveLength(2);
+        expect(sheet.queryByText('Camping trip')).toBeNull();
+        await press(sheet.getByRole('button', { name: '1 event stays where it is' }));
+        expect(sheet.getByText('Camping trip')).toBeInTheDocument();
+        // Closed without a word, it is still there.
+        await press(sheet.getAllByRole('button', { name: 'Close' })[0]!);
+        expect(screen.getByTestId('nepali-dates-notice')).toBeInTheDocument();
+
+        await press(button('See changes'));
+        await press(button('Confirm'));
+        await waitFor(() => expect(screen.queryByTestId('nepali-dates-notice')).toBeNull());
+        expect(await device.rows('SELECT confirmed_by FROM nepali_corrections')).toEqual([{ confirmed_by: DANA }]);
+        // It can be looked back at.
+        await press(button('Calendar settings'));
+        await press(await screen.findByRole('button', { name: /^Corrected dates for 2084/ }));
+        expect(within(screen.getByTestId('nepali-dates')).getByText(/Confirmed by Dana$/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    });
+
+    it('that were corrected are on the calendar at once, on what it was showing', async () => {
+        await open(dana, { asked: { date: '2027-06-15' } });
+        expect(day('2027-06-15')).toHaveTextContent('३२');
+        await correct();
+        await waitFor(() => expect(day('2027-06-15')).toHaveTextContent('१'));
+        expect(day('2027-06-15')).not.toHaveTextContent('३२');
+    });
+
+    it('are no news for a kid', async () => {
+        await open(eli);
+        await correct();
+        await waitFor(() => expect(day(TODAY)).toBeInTheDocument());
+        expect(screen.queryByTestId('nepali-dates-notice')).toBeNull();
+    });
+});
+
 describe('logging a parent in', () => {
     const logIn = async (shown: { unmount(): void }) => {
         expect(screen.getByText('Household')).toBeInTheDocument();
@@ -781,7 +910,7 @@ describe('logging a parent in', () => {
         expect(screen.getByTestId('calendar-hours-2027-03-20')).toBeInTheDocument();
         // Once.
         cleanup();
-        render(<Phone manager={phoneSession(device, dana)}><Calendar /></Phone>);
+        render(<Phone manager={phoneSession(device, dana)}><CalendarTab /></Phone>);
         await screen.findByRole('button', { name: /^Camping trip/ });
         await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 800))));
         expect(screen.queryByRole('dialog')).toBeNull();
@@ -924,7 +1053,7 @@ describe('the agenda', () => {
             { id: uuid(17), title: 'Time capsule', status: 'confirmed', start_date: '2066-05-01', end_date: '2066-05-02', rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at },
         ]);
         shown.unmount();
-        render(<Phone manager={phoneSession(device, eli)}><Calendar /></Phone>);
+        render(<Phone manager={phoneSession(device, eli)}><CalendarTab /></Phone>);
         await screen.findByText('Dentist');
         await press(button('March 2027. Go to another date'));
         const picker = within(screen.getByTestId('date-picker'));

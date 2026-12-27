@@ -62,6 +62,17 @@ export function commonRepeatOf(rule: string, start: Day): CommonRepeat | null {
     return COMMON_REPEATS.find((name) => pattern(partsOf(commonRule(name, start)).filter((part) => part !== said[0])) === left) ?? null;
 }
 
+/**
+ * A rule without what only says again what the event's own day does: every month, for one on the 15th that is on the 15th
+ * of every month. Any other is given back as it is.
+ */
+export function plainRule(rule: string, start: Day): string {
+    const own = [`BYMONTH=${Number(start.slice(5, 7))}`, `BYMONTHDAY=${Number(start.slice(8))}`];
+    const parts = partsOf(rule);
+    if (parts.includes('FREQ=YEARLY')) return parts.filter((part) => !own.includes(part) || !parts.includes(own[1]!)).join(';');
+    return parts.includes('FREQ=MONTHLY') ? parts.filter((part) => part !== own[1]).join(';') : rule;
+}
+
 /** The last day a rule can give, or `null` when it names none. */
 export function untilOf(rule: string, zone: string | null = null): Day | null {
     const written = partsOf(rule).find((part) => part.startsWith('UNTIL='))?.slice(6);

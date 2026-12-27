@@ -16,14 +16,14 @@ import { Face } from '../CheckingOff';
 import { memberName } from '../names';
 import { useWayUp } from '../turning';
 import { isImported, localTimeZone } from './calendar-data';
-import { datesOf, formFor, heardIn, ruleOn } from './event-form';
+import { datesOf, formFor, heardIn, inNepali, ruleOn } from './event-form';
 import { ModalSheet } from './ModalSheet';
 import { ScopeChooser } from './ScopeChooser';
 import { TypedField } from './TypedField';
 import { WhenFields } from './WhenFields';
 
 /** What words can fill in again after it was changed by hand, once they say something else of it. A title someone wrote stays. */
-const HEARD_AGAIN = ['when', 'repeat', 'memberIds', 'tags'];
+const HEARD_AGAIN = ['when', 'repeat', 'keeps', 'memberIds', 'tags'];
 const isSame = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
@@ -40,7 +40,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
   const tagsByKey = useMemo(() => new Map(knownTags.map((tag) => [normalizeCalendarTagKey(tag.name), toCalendarTagRecord(tag)])), [knownTags]);
   const withTags = (tags, added) => sortCalendarTagRecords(dedupeCalendarTagRecords([...tags, ...added], tagsByKey));
 
-  const [opened] = useState(() => formFor(event, day, items, event ? sortCalendarTagRecords(event.tags.map(toCalendarTagRecord)) : []));
+  const [opened] = useState(() => formFor(event, day, items, event ? sortCalendarTagRecords(event.tags.map(toCalendarTagRecord)) : [], calendars));
   const [said, setSaid] = useState({ words: '', leftOut: [], heard: { parts: [] }, byHand: {} });
   const { parts, ...heard } = said.heard;
   const form = { ...opened, ...heard, ...said.byHand };
@@ -83,8 +83,13 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
 
   // One date that was changed alone does not repeat, and its event is changed on its other dates.
   const isOneDate = Boolean(event?.recurringEventId);
-  const rrule = ruleOn(form.repeat, form.when.startDate);
-  const changesRepeats = form.repeat.rrule !== opened.repeat.rrule;
+  const chosenRule = ruleOn(form.repeat, form.when.startDate);
+  const nepali = inNepali(chosenRule, form.when.startDate, form.when.startDate === opened.when.startDate ? event?.nepaliStart : null);
+  const keepsNepali = form.keeps === 'nepali' && nepali !== null;
+  const rrule = keepsNepali ? nepali.rrule : chosenRule;
+  // On the other calendar's date, a repeating event is on other days.
+  const changesKeeping = Boolean(event) && keepsNepali !== Boolean(event.nepaliStart);
+  const changesRepeats = form.repeat.rrule !== opened.repeat.rrule || (changesKeeping && opened.repeat.rrule !== null && !isOneDate);
 
   /** A change to one date of a repeating event asks which dates it is for, unless there is only one answer. */
   function askScope(action, go, options) {
@@ -116,7 +121,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
     const tags = withTags(form.tags, draft ? [draft] : []);
     // Dates nobody touched are left as they are, to the second.
     const isMoved = !event || !isSame(form.when, opened.when);
-    const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), ...(isMoved && dates) };
+    const fields = { title, description: form.description.trim(), timeZone: event?.timeZone || localTimeZone(), nepaliStart: keepsNepali ? nepali.start : null, ...(isMoved && dates) };
     const repeats = changesRepeats ? { rrule } : undefined;
     const written = { fields, repeats, memberIds: form.memberIds, tags };
     const save = (edit) => void make(edit, 'Unable to save event', form.when.startDate);
@@ -193,10 +198,13 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
           <WhenFields
             when={form.when}
             rrule={rrule}
+            keeps={nepali && (calendars.includes('nepali') || keepsNepali) ? form.keeps : null}
+            nepaliStart={nepali?.start ?? null}
             today={today}
             calendars={calendars}
             disabled={saving}
-            onWhen={(when) => change({ when })}
+            onWhen={(when, keeps) => change({ when, ...(keeps && { keeps }) })}
+            onKeep={(keeps) => change({ keeps })}
             onRepeat={isOneDate ? null : (rule) => change({ repeat: { rrule: rule, on: form.when.startDate } })}
             onReveal={(down) => scroller.current?.scrollTo({ y: Math.max(0, whenAt.current + down - spacing.sm), animated: true })}
           />

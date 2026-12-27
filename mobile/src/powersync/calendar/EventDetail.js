@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { dayName, repeatsInWords, wallClock } from '../../lib/data';
+import { dayName, nepaliDayName, readNepali, repeatsInWords, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { memberName } from '../names';
@@ -14,6 +14,7 @@ export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, o
   const { colors } = useAppTheme();
   const styles = useMemo(() => createDetailStyles(colors), [colors]);
   const { family } = useSession();
+  const nepali = readNepali(event.nepaliStart);
   const repeats = series ? repeatsInWords(series) || series.rrule : null;
 
   return (
@@ -95,6 +96,13 @@ export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, o
               </View>
             ))}
           </View>
+        </View>
+      ) : null}
+
+      {nepali ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionLabel}>Keeps to</Text>
+          <Text style={styles.sectionText}>{nepaliDayName(nepali, { withYear: true })}. If Nepal’s calendar turns out different, this moves with it.</Text>
         </View>
       ) : null}
 

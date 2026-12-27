@@ -20,7 +20,8 @@ export const useNepaliVersion = (): number => useSyncExternalStore(onNepaliCorre
  */
 export function useNepaliYears(): boolean {
     const { db } = currentDevice();
-    const [isRead, setIsRead] = useState(false);
+    // Read once, the calendar is known to whoever is on the device next.
+    const [isRead, setIsRead] = useState(() => nepaliVersion() > 0);
     useEffect(() => {
         let stopped = false;
         const read = async () => {

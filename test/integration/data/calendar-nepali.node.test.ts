@@ -77,6 +77,14 @@ describe('an event that keeps to a Nepali date', () => {
         await puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=YEARLY' });
         expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
         await change(await on('2027-07-16'), 'all', { title: 'Last of Asar' });
+        expect((await events()).map((item) => item.nepaliStart)).toEqual(['2083-03-32']);
+        expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
+    });
+
+    it('goes on meaning it from a year without one', async () => {
+        await puja({ ...allDay('2026-07-16', '2026-07-17'), nepaliStart: '2083-03-32', rrule: 'FREQ=YEARLY' });
+        await change(await on('2027-07-16'), 'following', { title: 'Last of Asar' });
+        expect((await events()).map((item) => item.nepaliStart).sort()).toEqual(['2083-03-32', '2084-03-32']);
         expect(await shown()).toEqual(['2026-07-16 2083-03-32', '2027-07-16 2084-03-31', '2028-07-15 2085-03-31']);
     });
 

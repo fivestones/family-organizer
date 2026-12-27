@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { useFamilyMembers } from '../lib/data';
+import { useFamilyMembers, useNepaliYears } from '../lib/data';
 import { Loading } from './Loading';
 
 // Who is on this device, for every screen of the app on PowerSync, as components/sync/session.tsx is on the web. The
@@ -19,6 +19,7 @@ const SessionContext = createContext(null);
 export function SessionProvider({ manager, snapshot, frozen, children }) {
   const { principal } = snapshot.device;
   const { data: family, isLoading, error } = useFamilyMembers();
+  const knowsNepaliYears = useNepaliYears();
   const value = useMemo(() => {
     const find = id => family.find(person => person.id === id) ?? null;
     return { manager, snapshot, principal, frozen, family, member: find(principal.familyMemberId), marker: find(snapshot.marker) };
@@ -30,6 +31,8 @@ export function SessionProvider({ manager, snapshot, frozen, children }) {
     if (isLoading) return <Loading message="Loading your profile…" actions={[{ label: 'Log out', onPress: () => manager.signOut() }]} />;
     return <Loading message={error?.message || 'This profile is unavailable.'} stopped actions={[{ label: 'Log out', onPress: () => manager.signOut() }]} />;
   }
+  // Every date is right from the first one drawn.
+  if (!knowsNepaliYears) return <Loading message="Loading the household…" />;
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

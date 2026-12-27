@@ -1,8 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { StatusBar } from 'expo-status-bar';
+import { AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { leftOver } from '../../../packages/data/src/session/journal';
 import { mayRestartFor } from '../lib/check-in';
 import { momentName } from '../lib/data';
@@ -11,6 +8,7 @@ import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { useNetworkStatus } from '../providers/NetworkStatusProvider';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
+import { NoticeBar, UnderBars } from './NoticeBar';
 
 // What the phone does about what the server says of itself, as components/devices/ does on the web: a bar over the app
 // while changes are paused, a fresh start when the family has moved, and word of any change that never got there. The
@@ -71,7 +69,6 @@ function useLeftOver(onInstant) {
 export function AppNotice({ watch, onInstant, nameOf, onRestart, children }) {
   const { validateDeviceSession } = useDeviceSession();
   const { colors } = useAppTheme();
-  const { top } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { verdict, reason } = useSyncExternalStore(watch?.subscribe ?? never, watch?.getState ?? (() => nothingYet));
   const [restarting, setRestarting] = useState(false);
@@ -110,36 +107,19 @@ export function AppNotice({ watch, onInstant, nameOf, onRestart, children }) {
   const bar = BARS[verdict];
   const one = lines.length === 1;
   return (
-    <View style={styles.app}>
-      {bar || lines.length ? (
-        <View style={[styles.bars, { paddingTop: top + spacing.xs }]}>
-          <StatusBar style="light" />
-          {bar ? (
-            <View style={styles.bar} testID="app-notice" accessibilityRole="alert">
-              <Ionicons name={bar.icon} size={20} color={colors.warning} />
-              <Text style={styles.text}>{bar.text}</Text>
-              {verdict === 'restart' ? (
-                <Pressable accessibilityRole="button" accessibilityState={{ busy: restarting }} disabled={restarting} onPress={restart} hitSlop={8} style={styles.button}>
-                  {restarting ? <ActivityIndicator size="small" color={colors.canvasText} /> : <Text style={styles.buttonText}>Reload</Text>}
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-          {lines.length ? (
-            <View style={styles.bar} testID="leftover-changes">
-              <Ionicons name="warning" size={20} color={colors.warning} />
-              <Text style={styles.text}>
-                {one ? 'A change' : `${lines.length} changes`} made on this device may not have been saved.
-              </Text>
-              <Pressable accessibilityRole="button" onPress={() => setShowing(true)} hitSlop={8} style={styles.button}>
-                <Text style={styles.buttonText}>Show</Text>
-              </Pressable>
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-      {/* Measured afresh, so that what is under a bar does not leave room for the status bar a second time. */}
-      <SafeAreaProvider>{children}</SafeAreaProvider>
+    <UnderBars
+      bars={
+        bar || lines.length ? (
+          <>
+            {bar ? <NoticeBar testID="app-notice" icon={bar.icon} text={bar.text} button={verdict === 'restart' ? { label: 'Reload', onPress: restart, isBusy: restarting } : null} /> : null}
+            {lines.length ? (
+              <NoticeBar testID="leftover-changes" icon="warning" text={`${one ? 'A change' : `${lines.length} changes`} made on this device may not have been saved.`} button={{ label: 'Show', onPress: () => setShowing(true) }} />
+            ) : null}
+          </>
+        ) : null
+      }
+    >
+      {children}
       <Modal visible={showing && lines.length > 0} transparent animationType="fade" onRequestClose={() => setShowing(false)}>
         <Pressable style={styles.overlay} onPress={() => setShowing(false)}>
           <Pressable style={styles.sheet} onPress={() => undefined}>
@@ -168,28 +148,12 @@ export function AppNotice({ watch, onInstant, nameOf, onRestart, children }) {
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </UnderBars>
   );
 }
 
 const createStyles = (colors) =>
   StyleSheet.create({
-    app: { flex: 1, backgroundColor: colors.bg },
-    bars: { backgroundColor: colors.canvasStrong, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm, gap: spacing.sm },
-    bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32 },
-    text: { flex: 1, color: colors.canvasText, fontSize: 13, lineHeight: 18, fontWeight: '600' },
-    button: {
-      minWidth: 68,
-      minHeight: 32,
-      paddingHorizontal: spacing.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: radii.pill,
-      borderWidth: 1,
-      borderColor: colors.canvasLine,
-      backgroundColor: withAlpha(colors.canvasText, 0.1),
-    },
-    buttonText: { color: colors.canvasText, fontSize: 13, fontWeight: '800' },
     overlay: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: withAlpha(colors.canvasStrong, 0.48) },
     sheet: { maxHeight: '80%', width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: colors.panel, borderRadius: 20, padding: spacing.lg, gap: spacing.sm, ...shadows.float },
     heading: { color: colors.ink, fontSize: 18, fontWeight: '800' },

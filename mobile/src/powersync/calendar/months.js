@@ -1,5 +1,4 @@
-import { NEPALI_YEARS, addDays, fromNepaliDay, monthName, nepaliMonthLength, toNepaliDay } from '../../lib/data';
-import { inDevanagari, nepaliMonthName } from './calendar-data';
+import { NEPALI_MONTH_NAMES, NEPALI_YEARS, addDays, fromNepaliDay, inDevanagari, monthName, nepaliMonthLength, nepaliMonthTitle, toNepaliDay } from '../../lib/data';
 
 // The months of either calendar, for choosing a day in one of them. A month is `{ year, month }`, counted from 0.
 
@@ -25,8 +24,8 @@ const nepali = {
   of: (day) => toNepaliDay(day),
   first: ({ year, month }) => fromNepaliDay({ year, month, date: 1 }),
   last: ({ year, month }) => fromNepaliDay({ year, month, date: nepaliMonthLength(year, month) }),
-  name: ({ year, month }) => `${nepaliMonthName(month)} ${inDevanagari(year)}`,
-  shortName: nepaliMonthName,
+  name: nepaliMonthTitle,
+  shortName: (month) => NEPALI_MONTH_NAMES[month],
   yearName: inDevanagari,
   date: (day) => inDevanagari(toNepaliDay(day)?.date ?? ''),
 };

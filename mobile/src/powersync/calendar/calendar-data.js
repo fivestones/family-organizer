@@ -1,12 +1,10 @@
 import { calendarItemMatchesTextQuery } from '../../../../lib/calendar-search';
-import { addDays, daysBetween, daySpanName, deviceTimeZone, isRemovedElsewhere, momentName, monthName, occurrencesOf, replacedDates, toNepaliDay, wallClock, weekdayOf } from '../../lib/data';
+import { addDays, daysBetween, daySpanName, deviceTimeZone, inDevanagari, isRemovedElsewhere, momentName, monthName, NEPALI_MONTH_NAMES, nepaliMonthTitle, nepaliVersion, occurrencesOf, replacedDates, toNepaliDay, wallClock, weekdayOf } from '../../lib/data';
 
 // What the calendar shows, worked out from every event this device holds. A day is a `YYYY-MM-DD` key, as everywhere on
 // PowerSync, and an event is on the days it has on this device's clock.
 
 export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const NEPALI_MONTHS = ['वैशाख', 'जेठ', 'असार', 'साउन', 'भदौ', 'असोज', 'कात्तिक', 'मंसिर', 'पुष', 'माघ', 'फागुन', 'चैत'];
-export const inDevanagari = (value) => String(value).replace(/\d/g, (digit) => '०१२३४५६७८९'[Number(digit)]);
 
 /** The start of a day on this device's clock. */
 export const startOf = (day) => new Date(`${day}T00:00:00`);
@@ -14,13 +12,16 @@ export const monthOf = (day) => day.slice(0, 7);
 export const weekStart = (day) => addDays(day, -weekdayOf(day));
 export const daysFrom = (day, count) => Array.from({ length: count }, (_, index) => addDays(day, index));
 
-export const nepaliMonthName = (month) => NEPALI_MONTHS[month];
 const nepaliDays = new Map();
+let daysAreOf = null;
 /** A day in Bikram Samvat, as it is written, or `null` for one outside the years it is known for. */
 export function nepaliDay(day) {
+  // Those read before the calendar was corrected are not to be gone by.
+  if (daysAreOf !== nepaliVersion()) nepaliDays.clear();
+  daysAreOf = nepaliVersion();
   if (!nepaliDays.has(day)) {
     const found = toNepaliDay(day);
-    nepaliDays.set(day, found && { date: found.date, day: inDevanagari(found.date), month: NEPALI_MONTHS[found.month], monthAndYear: `${NEPALI_MONTHS[found.month]} ${inDevanagari(found.year)}` });
+    nepaliDays.set(day, found && { date: found.date, day: inDevanagari(found.date), month: NEPALI_MONTH_NAMES[found.month], monthAndYear: nepaliMonthTitle(found) });
   }
   return nepaliDays.get(day);
 }

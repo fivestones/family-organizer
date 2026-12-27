@@ -419,13 +419,16 @@ export function changeEvent(item: CalendarItem, items: readonly CalendarItem[], 
     }
 
     if (scope === 'following' && !isFirstDate(item, series)) {
+        // From the last of a month too short for its date, it goes on with the date it means.
+        const [on, held] = [readNepali(nepaliStart), readNepali(series.nepaliStart)];
+        const keepsTo = on && held && nepaliStart === item.nepaliStart ? writeNepali({ ...on, date: held.date }) : nepaliStart;
         const itemId = newId();
         const { ended, rest } = endBefore(series, item);
         const goingOn: CalendarItemFields = {
             ...carried(series, `split-${itemId}`),
             ...fields,
             ...datesFrom(startOn(next, move.zone), lengthOf(next), move),
-            nepaliStart,
+            nepaliStart: keepsTo,
             ...patternAfter(series, rest, move, repeats, move.from < move.to ? move.from : move.to),
         };
         return {

@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, repeatsInWords, untilOf, withUntil } from '../../lib/data';
+import { COMMON_REPEATS, commonRepeatOf, commonRule, dayName, monthDayName, nepaliDayName, readNepali, repeatsInWords, untilOf, withUntil } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { clockTime, nepaliDay, startOf } from './calendar-data';
@@ -19,8 +19,12 @@ const timeName = (time) => {
   return clockTime(moment);
 };
 
-/** `rrule` is how it repeats, on the day it is on now. Without `onRepeat` there is no saying how. `onReveal` is given how far down these fields to scroll to. */
-export function WhenFields({ when, rrule, today, calendars, disabled, onWhen, onRepeat, onReveal }) {
+/**
+ * `rrule` is how it repeats, on the day it is on now. Without `onRepeat` there is no saying how. `keeps` is the calendar
+ * whose date it keeps to, or `null` where there is no choice, and `nepaliStart` its date in the Nepali one. `onWhen` is
+ * given that calendar with a day chosen in it. `onReveal` is given how far down these fields to scroll to.
+ */
+export function WhenFields({ when, rrule, keeps, nepaliStart, today, calendars, disabled, onWhen, onRepeat, onKeep, onReveal }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [open, setOpen] = useState(null);
@@ -29,7 +33,7 @@ export function WhenFields({ when, rrule, today, calendars, disabled, onWhen, on
   const isBackward = datesOf(when) === null;
   const until = rrule ? untilOf(rrule) : null;
   const common = rrule ? commonRepeatOf(rrule, startDate) : null;
-  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay: true, startDate, endDate: startDate, timeZone: null }) ?? 'On its own schedule' : 'Never';
+  const inWords = rrule ? repeatsInWords({ id: 'form', rrule, isAllDay: true, startDate, endDate: startDate, timeZone: null, nepaliStart: keeps === 'nepali' ? nepaliStart : null }) ?? 'On its own schedule' : 'Never';
   // The end is on a line of its own.
   const pattern = inWords.replace(/, (?:until .*|\d+ times?)$/, '');
   const count = /, (\d+ times?)$/.exec(inWords)?.[1];
@@ -64,18 +68,19 @@ export function WhenFields({ when, rrule, today, calendars, disabled, onWhen, on
       day={day}
       today={today}
       calendars={calendars}
-      onPick={(picked) => {
+      calendar={calendars.includes(keeps) ? keeps : calendars[0]}
+      onPick={(picked, calendar) => {
         setOpen(null);
-        pick(picked);
+        pick(picked, calendar);
       }}
     />
   );
   const choice = (key, label, isOn, onPress) => (
-    <Pressable key={key} style={[styles.choice, isOn && styles.choiceOn]} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: isOn }}>
+    <Pressable key={key} style={[styles.choice, isOn && styles.choiceOn]} disabled={disabled} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: isOn, disabled }}>
       <Text style={[styles.choiceText, isOn && styles.choiceTextOn]}>{label}</Text>
     </Pressable>
   );
-  const change = (changed) => onWhen(changedWhen(when, changed));
+  const change = (changed, calendar) => onWhen(changedWhen(when, changed), calendar);
   const repeat = (rule) => {
     setOpen(null);
     onRepeat(rule);
@@ -105,7 +110,7 @@ export function WhenFields({ when, rrule, today, calendars, disabled, onWhen, on
           {isAllDay ? null : value('startTime', 'start', 'Event start time', timeName(startTime))}
         </View>
       </View>
-      {open === 'startDate' ? picksDay(startDate, (day) => change({ startDate: day })) : null}
+      {open === 'startDate' ? picksDay(startDate, (day, calendar) => change({ startDate: day }, keeps && calendar)) : null}
       {open === 'startTime' ? <TimePicker time={startTime} onPick={(time) => change({ startTime: time })} /> : null}
 
       <View style={[styles.row, styles.next]} {...row('end')}>
@@ -118,6 +123,19 @@ export function WhenFields({ when, rrule, today, calendars, disabled, onWhen, on
       {isBackward ? <Text style={styles.wrongText}>It ends before it starts.</Text> : null}
       {open === 'endDate' ? picksDay(endDate, (day) => change({ endDate: day })) : null}
       {open === 'endTime' ? <TimePicker time={endTime} onPick={(time) => change({ endTime: time })} /> : null}
+
+      {keeps ? (
+        <View style={styles.next}>
+          <View style={styles.row}>
+            <Text style={styles.label}>Keeps to</Text>
+            <View style={styles.values}>
+              {choice('gregorian', monthDayName(startDate), keeps === 'gregorian', () => onKeep('gregorian'))}
+              {choice('nepali', nepaliDayName(readNepali(nepaliStart)), keeps === 'nepali', () => onKeep('nepali'))}
+            </View>
+          </View>
+          {keeps === 'nepali' ? <Text style={styles.hint}>If Nepal’s calendar turns out different, this moves with it.</Text> : null}
+        </View>
+      ) : null}
 
       {onRepeat ? (
         <View style={[styles.row, styles.next]} {...row('repeat')}>
@@ -187,6 +205,7 @@ const createStyles = (colors) =>
     valueText: { color: colors.ink, fontSize: 15, fontWeight: '700' },
     under: { color: colors.inkMuted, fontSize: 12, lineHeight: 16, fontWeight: '600' },
     wrongText: { color: colors.danger, fontSize: 14, fontWeight: '700' },
+    hint: { color: colors.inkMuted, fontSize: 13, lineHeight: 18, paddingBottom: spacing.sm },
     choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingBottom: spacing.xs },
     choice: {
       minHeight: 38,
