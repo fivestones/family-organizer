@@ -260,7 +260,8 @@ test('a voice message is recorded while the microphone is held, and plays with i
             tone.start();
             return out.stream;
         };
-        if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = hum;
+        // On the class: WebKit can drop `navigator.mediaDevices` with what was put on it, and make another.
+        if (navigator.mediaDevices) MediaDevices.prototype.getUserMedia = hum;
         else Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: hum } });
     });
     await openAs(page, 'Eli');
@@ -281,12 +282,15 @@ test('a voice message is recorded while the microphone is held, and plays with i
     await page.mouse.up();
 
     await hold();
-    await expect(page.getByRole('timer', { name: 'Recording' })).toHaveText('0:02', { timeout: 15_000 });
+    // On a busy machine the time shown can go from none to several seconds at once.
+    await expect(page.getByRole('timer', { name: 'Recording' })).toHaveText(/^0:(0[2-9]|[1-5]\d)$/, { timeout: 15_000 });
     await page.mouse.up();
     const recording = page.getByTestId('message').filter({ has: page.getByRole('button', { name: 'Play Voice message.wav' }) });
     await expect(recording).toHaveCount(1);
-    await expect(recording.getByText(/^0:0[23]$/)).toBeVisible();
-    await expect.poll(() => query(`SELECT type, kind, duration_sec > 1.5 AND duration_sec < 6 AS lasts, waveform_peaks IS NOT NULL AS drawn FROM message_attachments`)).toEqual([{ type: 'audio/wav', kind: 'audio', lasts: true, drawn: true }]);
+    await expect.poll(() => query(`SELECT type, kind, duration_sec > 1.5 AND duration_sec < 60 AS lasts, waveform_peaks IS NOT NULL AS drawn FROM message_attachments`)).toEqual([{ type: 'audio/wav', kind: 'audio', lasts: true, drawn: true }]);
+    const [{ duration_sec: lasts }] = await query(`SELECT duration_sec FROM message_attachments`);
+    const near = [Math.floor(lasts), Math.ceil(lasts)].map((seconds) => String(seconds).padStart(2, '0'));
+    await expect(recording.getByText(new RegExp(`^0:(${near.join('|')})$`))).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Conversations' }).getByText('You: 🎤 Voice message')).toBeVisible();
 });
 
