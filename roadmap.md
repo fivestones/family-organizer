@@ -249,7 +249,7 @@ Classified in July 2026 as product decisions rather than defects. The three prom
 
 ### 6.2 The idea backlog
 
-[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 63 open items in eight groups. Counts as of December 22, 2026:
+[docs/organized-aspirational-features.md](docs/organized-aspirational-features.md), 64 open items in eight groups. Counts as of December 27, 2026:
 
 | Group | Open | Notes |
 | --- | --- | --- |
@@ -259,7 +259,7 @@ Classified in July 2026 as product decisions rather than defects. The three prom
 | Task series, to-dos, and homeschool workflows | 8 | |
 | Calendar, events, views, and planning | 10 | |
 | Finance, allowance, and money tools | 9 | The payday split rule came from the large-family walkthroughs |
-| Search, communication, and family life | 10 | |
+| Search, communication, and family life | 11 | |
 | Integrations, platforms, and extensibility | 5 | Routine manager closed with [Scope 2.3](#23-routines) |
 
 The ninth group, "Bugs, correctness issues, and behavior gaps", is gone: its three entries were the defects in [Scope 3](#scope-3--the-correctness-sweep), and each was removed as it was fixed.

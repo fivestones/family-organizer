@@ -329,6 +329,11 @@ Partially shipped now: the web finance system is already real and broad, and the
 - [ ] Messaging:
   - Simple messaging between family members within the app.
 
+- [ ] Suggested changes:
+  - Someone edits something they may not change by themselves, such as the time of an event, and the edit waits.
+  - Nothing changes until a parent accepts it. The parent sees what it is now beside what it would become, and accepts or declines.
+  - It works by itself, without a message. Whoever suggested it can still send a message that points at it.
+
 - [ ] Email:
   - Email inside the app. Maybe.
 
