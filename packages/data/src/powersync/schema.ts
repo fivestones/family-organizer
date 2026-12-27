@@ -320,6 +320,8 @@ const nepali_years = new Table({ year: integer, month_lengths: text });
 
 const nepali_corrections = new Table({ found_at: text, changes: text, confirmed_by: text, confirmed_at: text });
 
+const nepali_corrections_left = new Table({ correction_id: text, family_member_id: text, left_at: text });
+
 const write_refusals = new Table({
     family_member_id: text, mutation: text, reason: text, table_name: text, row_id: text, refused_at: text, dismissed_at: text,
 });
@@ -339,7 +341,7 @@ export const AppSchema = new Schema({
     allowance_paydays, allowance_terms,
     announcements, content_categories, content_queue_items, family_rules, family_rule_versions, content_attachments, family_dashboard_layouts, family_dashboard_widgets, dashboard_configs, history_event_attachments,
     message_threads, message_thread_members, messages, message_attachments, message_reactions, message_acknowledgements,
-    calendar_tags, calendar_items, calendar_item_members, calendar_item_tags, nepali_years, nepali_corrections,
+    calendar_tags, calendar_items, calendar_item_members, calendar_item_tags, nepali_years, nepali_corrections, nepali_corrections_left,
     write_refusals, local_transactions,
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mayPullForward, pullForwardOf, type Task, type TaskSeries } from '@family-organizer/data';
+import { buildTaskBinEntries, isSeriesActiveForDate, mayPullForward, pullForwardOf, seriesQueue, tasksForDate, toUtcDay, type Task, type TaskSeries } from '@family-organizer/data';
 import { aSeries, aTask, dayBreak, doneTask } from '@/test/utils/tasks';
 import { aChore } from '../../utils/chores';
 
@@ -63,6 +63,20 @@ describe('doing the next tasks early', () => {
         expect(offer(sittings('done', 'done', 'not_started'), pulled(2))).toMatchObject({ kind: 'pulled', next: { place: 2 } });
         // What was brought forward on another day counts for nothing today.
         expect(offer(sittings('done', 'not_started'), pulled(1, '2026-03-09'))).toMatchObject({ kind: 'ready', next: { place: 1 } });
+    });
+
+    it('leaves tasks begun early and not finished on the day they were always for, and never late for it', () => {
+        // On Tuesday, Thursday's were brought forward and begun.
+        const tasks = [doneTask('task-0', 0, TODAY), dayBreak('break', 1), aTask({ id: 'task-1', sortOrder: 2, workflowState: 'in_progress' }), dayBreak('break-2', 3), aTask({ id: 'task-2', sortOrder: 4 })];
+        const series = aSeries({ id: 'reading', workAheadAllowed: true, startDate: '2026-03-09', ...pulled(1) });
+        const showing = (day: string) => (isSeriesActiveForDate(tasks, twiceAWeek!, toUtcDay(day), seriesQueue(series, day)) ? tasksForDate(tasks, twiceAWeek!, toUtcDay(day), seriesQueue(series, day)).map((task) => task.id) : []);
+        expect([TODAY, '2026-03-11', '2026-03-12'].map(showing)).toEqual([['task-1'], [], ['task-1']]);
+
+        const late = (state: Task['workflowState'], day: string) =>
+            buildTaskBinEntries([{ series: { ...series, chore: twiceAWeek! }, tasks: tasks.map((task) => (task.id === 'task-1' ? { ...task, workflowState: state, completedOn: state === 'done' ? day : null } : task)) }], {}, day).find(({ task }) => task.id === 'task-1')!.lateness;
+        for (const day of [TODAY, '2026-03-11', '2026-03-12']) expect([late('in_progress', day), late('done', day)], day).toEqual([null, null]);
+        // By Monday it is a day late, as it would be had nobody brought it forward.
+        expect(late('in_progress', '2026-03-16')).toMatchObject({ kind: 'overdue', days: 1, scheduledDate: '2026-03-12' });
     });
 
     it('is for a parent, whoever’s they are, or for the child themselves', () => {

@@ -4,21 +4,29 @@ import { Fragment, useId, useRef, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, CircleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { confirmNepaliCorrections, correctionNotice, useCorrectionsInWords, type CorrectionInWords } from '@/lib/data';
+import { confirmNepaliCorrections, correctionNotice, correctionsToShow, leaveNepaliCorrections, leavingIt, useCorrectionsInWords, type CorrectionInWords } from '@/lib/data';
 import { cn } from '@/lib/utils';
-import { useIsParent, useSession } from './session';
+import { useCurrentMember, useIsParent, useSession } from './session';
 
-// Word of a corrected Nepali calendar. Every parent has it above whichever page is open until one of them confirms.
+// Word of a corrected Nepali calendar. Every parent has it above whichever page is open until one of them confirms, or
+// until they leave that to another.
 
-function useConfirmedBy() {
+/** Whether these can be left to another parent, or have been. */
+function useLeavingIt(corrections: readonly CorrectionInWords[]) {
+    return leavingIt(corrections, useCurrentMember()?.id ?? '', useSession().family);
+}
+
+function useConfirmedBy(correction: CorrectionInWords) {
     const { family } = useSession();
-    return ({ isConfirmed, confirmedBy }: CorrectionInWords) =>
-        !isConfirmed ? 'Not confirmed yet' : confirmedBy ? `Confirmed by ${family.find(({ id }) => id === confirmedBy)?.name ?? 'someone'}` : 'Confirmed';
+    const { leftTo } = useLeavingIt([correction]);
+    const { isConfirmed, confirmedBy } = correction;
+    if (!isConfirmed) return leftTo ? `Left to ${leftTo}` : 'Not confirmed yet';
+    return confirmedBy ? `Confirmed by ${family.find(({ id }) => id === confirmedBy)?.name ?? 'someone'}` : 'Confirmed';
 }
 
 /** What nobody has confirmed yet, above the page. */
 export function NepaliDatesNotice() {
-    const unconfirmed = useCorrectionsInWords({ enabled: useIsParent() }).filter((correction) => !correction.isConfirmed);
+    const unconfirmed = correctionsToShow(useCorrectionsInWords({ enabled: useIsParent() }), useCurrentMember()?.id ?? '', useSession().family);
     const [isOpen, setIsOpen] = useState(false);
     // Once confirmed there are none, while the dialog that showed them is still on its way out.
     const shown = useRef<CorrectionInWords[]>([]);
@@ -46,16 +54,19 @@ export function NepaliDatesNotice() {
 /** A line in the calendar's settings, for a parent to look back at what was corrected last. */
 export function LastCorrection({ className }: { className?: string }) {
     const [last] = useCorrectionsInWords({ enabled: useIsParent() });
-    const confirmedBy = useConfirmedBy();
+    return last ? <LookBack last={last} className={className} /> : null;
+}
+
+function LookBack({ last, className }: { last: CorrectionInWords; className?: string }) {
+    const confirmedBy = useConfirmedBy(last);
     const [isOpen, setIsOpen] = useState(false);
-    if (!last) return null;
     return (
         <>
             <button type="button" className={cn('flex w-full items-center gap-3 text-left transition-colors hover:bg-slate-50', className)} onClick={() => setIsOpen(true)}>
                 <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="block text-sm font-medium">Corrected dates for {last.years}</span>
                     <span className="block text-xs text-muted-foreground">
-                        {last.foundOn} · {confirmedBy(last)}
+                        {last.foundOn} · {confirmedBy}
                     </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -65,20 +76,21 @@ export function LastCorrection({ className }: { className?: string }) {
     );
 }
 
-/** What changed, with the button that says it has been seen, unless someone already has. */
+/** What changed, with the buttons that say it has been seen: for every parent, or for this one alone. */
 function Changes({ corrections, open, onClose }: { corrections: readonly CorrectionInWords[]; open: boolean; onClose: () => void }) {
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const unconfirmed = corrections.filter((correction) => !correction.isConfirmed);
+    const { to, leftToYou } = useLeavingIt(unconfirmed);
 
-    async function confirm() {
+    async function answer(save: typeof confirmNepaliCorrections) {
         setIsSaving(true);
         setError(null);
         try {
-            await confirmNepaliCorrections(unconfirmed.map(({ id }) => id));
+            await save(unconfirmed.map(({ id }) => id));
             onClose();
         } catch (caught) {
-            setError(caught instanceof Error ? caught.message : 'It could not be confirmed. Please try again.');
+            setError(caught instanceof Error ? caught.message : 'It could not be saved. Please try again.');
         } finally {
             setIsSaving(false);
         }
@@ -97,14 +109,27 @@ function Changes({ corrections, open, onClose }: { corrections: readonly Correct
                     ))}
                 </div>
                 {unconfirmed.length > 0 ? (
-                    <DialogFooter className="items-center gap-3 border-t px-6 py-4 sm:justify-between sm:space-x-0">
-                        <p className={cn('text-xs', error ? 'text-destructive' : 'text-muted-foreground')} role={error ? 'alert' : undefined}>
-                            {error ?? 'Confirming takes this notice away for every parent.'}
-                        </p>
-                        <Button className="w-full sm:w-auto" disabled={isSaving} onClick={() => void confirm()}>
-                            {isSaving ? 'Confirming…' : 'Confirm'}
-                        </Button>
-                    </DialogFooter>
+                    <div className="space-y-3 border-t px-6 py-4">
+                        <div className="space-y-1 text-xs text-muted-foreground">
+                            {leftToYou ? <p className="font-medium text-foreground">{leftToYou}</p> : null}
+                            <p>Confirming takes this notice away for every parent.{to ? ` Leaving it to ${to} takes it away for you alone.` : null}</p>
+                            {error ? (
+                                <p role="alert" className="text-destructive">
+                                    {error}
+                                </p>
+                            ) : null}
+                        </div>
+                        <DialogFooter className="gap-2 sm:space-x-0">
+                            {to ? (
+                                <Button variant="outline" disabled={isSaving} onClick={() => void answer(leaveNepaliCorrections)}>
+                                    Leave it to {to}
+                                </Button>
+                            ) : null}
+                            <Button disabled={isSaving} onClick={() => void answer(confirmNepaliCorrections)}>
+                                {isSaving ? 'Saving…' : 'Confirm'}
+                            </Button>
+                        </DialogFooter>
+                    </div>
                 ) : null}
             </DialogContent>
         </Dialog>
@@ -113,7 +138,7 @@ function Changes({ corrections, open, onClose }: { corrections: readonly Correct
 
 function Correction({ correction }: { correction: CorrectionInWords }) {
     const { years, because, canChange, isConfirmed, foundOn, months, moved, stayed } = correction;
-    const confirmedBy = useConfirmedBy();
+    const confirmedBy = useConfirmedBy(correction);
     const [showsStayed, setShowsStayed] = useState(false);
     const stayedId = useId();
     return (
@@ -126,7 +151,7 @@ function Correction({ correction }: { correction: CorrectionInWords }) {
                 </p>
                 {isConfirmed ? (
                     <p className="text-muted-foreground">
-                        {foundOn} · {confirmedBy(correction)}
+                        {foundOn} · {confirmedBy}
                     </p>
                 ) : null}
             </div>

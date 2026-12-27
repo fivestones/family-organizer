@@ -816,6 +816,7 @@ const Calendar = ({
     const [yearViewportStartOffset, setYearViewportStartOffset] = useState(0);
     const [yearRangeStartOffset, setYearRangeStartOffset] = useState(-12);
     const [yearRangeEndOffset, setYearRangeEndOffset] = useState(23);
+    const rootRef = useRef<HTMLDivElement>(null);
     const [scrollContainerHeight, setScrollContainerHeight] = useState<number | null>(null);
     const [scrollContainerWidth, setScrollContainerWidth] = useState<number | null>(null);
     const [yearShiftAnimation, setYearShiftAnimation] = useState<{ key: number; direction: 'left' | 'right' } | null>(null);
@@ -2287,7 +2288,9 @@ const Calendar = ({
             }
 
             const rect = container.getBoundingClientRect();
-            const remaining = window.innerHeight - rect.top - 8;
+            // To the foot of the room the page gives it, which is less while there is a notice above.
+            const foot = rootRef.current?.getBoundingClientRect().bottom || window.innerHeight;
+            const remaining = foot - rect.top - 8;
             setScrollContainerHeight(Math.max(360, Math.floor(remaining)));
             setScrollContainerWidth(Math.max(0, Math.floor(rect.width)));
             const headerHeight = headerRef.current?.getBoundingClientRect().height ?? 0;
@@ -2295,8 +2298,8 @@ const Calendar = ({
         };
 
         syncContainerHeight();
-        if (isMiniInfinite && typeof ResizeObserver !== 'undefined') {
-            const container = scrollContainerRef.current;
+        if (typeof ResizeObserver !== 'undefined') {
+            const container = isMiniInfinite ? scrollContainerRef.current : rootRef.current;
             if (!container) return;
             const observer = new ResizeObserver(() => {
                 syncContainerHeight();
@@ -3573,7 +3576,7 @@ const Calendar = ({
     let shouldDisplayNepaliYear = true;
 
     return (
-        <div className={cn(themeClass, isMiniInfinite && styles.miniCalendarShell, className)} style={style}>
+        <div ref={rootRef} className={cn(themeClass, isMiniInfinite && styles.miniCalendarShell, className)} style={style}>
             {whichDatesDialog}
             {dragRecurrenceIndicator ? (
                 <div

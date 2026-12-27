@@ -1,5 +1,6 @@
 import { dayName, momentDayName } from '../chores/family-day';
 import type { Day } from '../chores/types';
+import type { FamilyMember } from '../family/types';
 import { inDevanagari, NEPALI_MONTH_NAMES, nepaliDayName, nepaliMonthTitle, readNepali, toNepaliDay } from './nepali';
 import type { NepaliCorrection } from './nepali-years';
 import type { CalendarItem } from './types';
@@ -35,6 +36,8 @@ export interface CorrectionInWords {
     foundOn: string;
     confirmedBy: string | null;
     isConfirmed: boolean;
+    /** The parents who have left it to the others to confirm. */
+    leftBy: string[];
 }
 
 const listed = (words: readonly (string | number)[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : String(words[0] ?? ''));
@@ -88,6 +91,7 @@ export function correctionInWords(correction: NepaliCorrection, items: readonly 
         foundOn: momentDayName(correction.foundAt, 'full', { today }),
         confirmedBy: correction.confirmedBy,
         isConfirmed: correction.confirmedAt !== null,
+        leftBy: correction.leftBy,
     };
 }
 
@@ -100,4 +104,41 @@ export function correctionNotice(corrections: readonly CorrectionInWords[]): str
     const events = count === 0 ? 'No events moved' : count === 1 ? '1 event moved' : `${count} events moved`;
     const months = elsewhere === 0 ? '' : elsewhere === count ? ' to another month' : `, ${elsewhere} of them to another month`;
     return `Nepali dates for ${listed(years)} were corrected. ${events}${months}.`;
+}
+
+type Parent = Pick<FamilyMember, 'id' | 'name' | 'role'>;
+type Unconfirmed = Pick<CorrectionInWords, 'isConfirmed' | 'leftBy'>;
+
+/** The other parents who have not left it to someone else themselves, so that it is still with one of them. */
+const stillWith = ({ leftBy }: Unconfirmed, me: string, family: readonly Parent[]) => family.filter(({ id, role }) => role === 'parent' && id !== me && !leftBy.includes(id));
+
+/**
+ * What a parent is shown the notice of: whatever nobody has confirmed, less what they have left to another parent. Once
+ * every parent has left it to the others it is with nobody, and is shown to them all again.
+ */
+export function correctionsToShow<Correction extends Unconfirmed>(corrections: readonly Correction[], me: string, family: readonly Parent[]): Correction[] {
+    return corrections.filter((correction) => !correction.isConfirmed && !(correction.leftBy.includes(me) && stillWith(correction, me, family).length > 0));
+}
+
+export interface LeavingIt {
+    /** Whom it can be left to, "Dana" or "the other parents". `null` with nobody to leave it to, or once it has been. */
+    to: string | null;
+    /** Whom it was left to by this parent, in the same words. */
+    leftTo: string | null;
+    /** "Dana has seen this and left it to you." */
+    leftToYou: string | null;
+}
+
+/** Whether a parent can leave what is unconfirmed to another, and what has been left already. */
+export function leavingIt(corrections: readonly Unconfirmed[], me: string, family: readonly Parent[]): LeavingIt {
+    const open = corrections.filter(({ isConfirmed }) => !isConfirmed);
+    const others = family.filter((member) => open.some((correction) => stillWith(correction, me, family).includes(member)));
+    const words = others.length === 0 ? null : others.length === 1 ? others[0]!.name : 'the other parents';
+    const isLeft = open.length > 0 && open.every(({ leftBy }) => leftBy.includes(me));
+    const leavers = family.filter(({ id, role }) => role === 'parent' && id !== me && open.some(({ leftBy }) => leftBy.includes(id))).map(({ name }) => name);
+    return {
+        to: isLeft ? null : words,
+        leftTo: isLeft ? words : null,
+        leftToYou: leavers.length > 0 ? `${listed(leavers)} ${leavers.length > 1 ? 'have' : 'has'} seen this and left it to ${others.length > 0 ? 'the other parents' : 'you'}.` : null,
+    };
 }

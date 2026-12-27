@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { confirmNepaliCorrections, correctionNotice, useCorrectionsInWords } from '../lib/data';
+import { confirmNepaliCorrections, correctionNotice, correctionsToShow, leaveNepaliCorrections, leavingIt, useCorrectionsInWords } from '../lib/data';
 import { NoticeBar, UnderBars } from '../components/NoticeBar';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../theme/tokens';
@@ -10,15 +10,16 @@ import { memberName } from './names';
 import { useSession } from './session';
 import { ANY_WAY_UP } from './turning';
 
-// Word of a corrected Nepali calendar. Every parent has it over whichever page is open until one of them confirms.
+// Word of a corrected Nepali calendar. Every parent has it over whichever page is open until one of them confirms, or
+// until they leave that to another.
 
 /** What was corrected, in words, the latest first. For a parent; anyone else is sent none. */
 const useCorrections = () => useCorrectionsInWords({ enabled: useSession().member?.role === 'parent' });
 
 /** The app, under word of what nobody has confirmed. */
 export function NepaliDatesNotice({ children }) {
-  const { frozen } = useSession();
-  const unconfirmed = useCorrections().filter((correction) => !correction.isConfirmed);
+  const { family, member, frozen } = useSession();
+  const unconfirmed = correctionsToShow(useCorrections(), member?.id ?? '', family);
   const [isOpen, setIsOpen] = useState(false);
   // Once confirmed there are none, while the sheet that showed them is still on its way out.
   const shown = useRef([]);
@@ -37,13 +38,14 @@ export function NepaliDatesNotice({ children }) {
 
 /** A line in the calendar's settings, for a parent to look back at what was corrected last. */
 export function LastCorrection({ style }) {
-  const { family, frozen } = useSession();
+  const { family, member, frozen } = useSession();
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [last] = useCorrections();
   const [isOpen, setIsOpen] = useState(false);
   if (!last) return null;
-  const seen = !last.isConfirmed ? 'Not confirmed yet' : last.confirmedBy ? `Confirmed by ${memberName(family, last.confirmedBy)}` : 'Confirmed';
+  const { leftTo } = leavingIt([last], member?.id ?? '', family);
+  const seen = !last.isConfirmed ? (leftTo ? `Left to ${leftTo}` : 'Not confirmed yet') : last.confirmedBy ? `Confirmed by ${memberName(family, last.confirmedBy)}` : 'Confirmed';
   return (
     <>
       <Pressable style={[style, styles.last]} onPress={() => setIsOpen(true)} accessibilityRole="button">
@@ -58,22 +60,24 @@ export function LastCorrection({ style }) {
   );
 }
 
-/** What changed, with the button that says it has been seen, unless someone already has. */
+/** What changed, with the buttons that say it has been seen: for every parent, or for this one alone. */
 function Changes({ corrections, visible, isPaused, onClose }) {
-  const { family } = useSession();
+  const { family, member } = useSession();
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [saving, setSaving] = useState(false);
   const [showsStayed, setShowsStayed] = useState(false);
   const unconfirmed = corrections.filter((correction) => !correction.isConfirmed);
 
-  async function confirm() {
+  const { to, leftToYou } = leavingIt(unconfirmed, member?.id ?? '', family);
+
+  async function answer(save) {
     setSaving(true);
     try {
-      await confirmNepaliCorrections(unconfirmed.map(({ id }) => id));
+      await save(unconfirmed.map(({ id }) => id));
       onClose();
     } catch (error) {
-      Alert.alert('Could not confirm', error?.message || 'Please try again.');
+      Alert.alert('Could not save', error?.message || 'Please try again.');
     } finally {
       setSaving(false);
     }
@@ -102,10 +106,18 @@ function Changes({ corrections, visible, isPaused, onClose }) {
         footer={
           unconfirmed.length > 0 ? (
             <View style={styles.footer}>
-              <Text style={[styles.small, styles.centered]}>{isPaused ? 'Changes are paused on the family server.' : 'Confirming takes this notice away for every parent.'}</Text>
-              <Pressable style={[styles.confirm, isLocked && styles.locked]} disabled={isLocked} onPress={confirm} accessibilityRole="button" accessibilityState={{ disabled: isLocked }}>
-                <Text style={styles.confirmText}>{saving ? 'Confirming…' : 'Confirm'}</Text>
+              {leftToYou ? <Text style={[styles.leftToYou, styles.centered]}>{leftToYou}</Text> : null}
+              <Text style={[styles.small, styles.centered]}>
+                {isPaused ? 'Changes are paused on the family server.' : `Confirming takes this notice away for every parent.${to ? ` Leaving it to ${to} takes it away for you alone.` : ''}`}
+              </Text>
+              <Pressable style={[styles.confirm, isLocked && styles.locked]} disabled={isLocked} onPress={() => answer(confirmNepaliCorrections)} accessibilityRole="button" accessibilityState={{ disabled: isLocked }}>
+                <Text style={styles.confirmText}>{saving ? 'Saving…' : 'Confirm'}</Text>
               </Pressable>
+              {to ? (
+                <Pressable style={styles.leave} disabled={isLocked} onPress={() => answer(leaveNepaliCorrections)} accessibilityRole="button" accessibilityState={{ disabled: isLocked }}>
+                  <Text style={[styles.leaveText, isLocked && styles.lockedText]}>Leave it to {to}</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null
         }
@@ -221,6 +233,10 @@ const createStyles = (colors) =>
     footer: { gap: spacing.sm },
     confirm: { alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12, backgroundColor: colors.accentCalendar },
     confirmText: { color: colors.onAccent, fontSize: 16, fontWeight: '800' },
+    leftToYou: { color: colors.ink, fontSize: 14, lineHeight: 19, fontWeight: '700' },
+    leave: { alignItems: 'center', justifyContent: 'center', minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: withAlpha(colors.accentCalendar, 0.4), backgroundColor: colors.panelElevated },
+    leaveText: { color: colors.accentCalendar, fontSize: 16, fontWeight: '700' },
+    lockedText: { color: colors.inkMuted },
     locked: { backgroundColor: withAlpha(colors.locked, 0.72) },
     last: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   });

@@ -769,6 +769,13 @@ export interface NepaliCorrectionsTable {
     confirmed_at: Instant | null;
 }
 
+/** Parents who have left a correction to the others to confirm. */
+export interface NepaliCorrectionsLeftTable {
+    correction_id: string;
+    family_member_id: string;
+    left_at: InstantWithDefault;
+}
+
 export interface CalendarItemMembersTable {
     calendar_item_id: string;
     family_member_id: string;
@@ -1040,6 +1047,7 @@ export interface Database {
     calendar_item_tags: CalendarItemTagsTable;
     nepali_years: NepaliYearsTable;
     nepali_corrections: NepaliCorrectionsTable;
+    nepali_corrections_left: NepaliCorrectionsLeftTable;
     calendar_sync_accounts: CalendarSyncAccountsTable;
     calendar_sync_calendars: CalendarSyncCalendarsTable;
     calendar_item_sync_state: CalendarItemSyncStateTable;
@@ -1231,6 +1239,7 @@ export const DATABASE_COLUMNS = {
     calendar_item_tags: { calendar_item_id: true, tag_id: true },
     nepali_years: { year: true, month_lengths: true, read_at: true },
     nepali_corrections: { id: true, found_at: true, changes: true, confirmed_by: true, confirmed_at: true },
+    nepali_corrections_left: { correction_id: true, family_member_id: true, left_at: true },
     calendar_sync_accounts: {
         id: true, provider: true, account_label: true, username: true, password_ciphertext: true, password_key_version: true,
         apple_principal_url: true, apple_calendar_home_url: true, status: true, selected_calendar_ids: true, sync_window_past_days: true,

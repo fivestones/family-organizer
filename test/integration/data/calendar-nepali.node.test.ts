@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { changeCalendar, changeEvent, confirmNepaliCorrections, occurrencesOf, replacedDates, type CalendarItem, type CalendarItemFields, type DateScope, type Principal, type Repeats } from '@family-organizer/data';
+import { changeCalendar, changeEvent, confirmNepaliCorrections, leaveNepaliCorrections, occurrencesOf, replacedDates, type CalendarItem, type CalendarItemFields, type DateScope, type Principal, type Repeats } from '@family-organizer/data';
 import { setNepaliYears } from '@family-organizer/data/calendar/nepali';
 import { readCalendar, toCalendar } from '@family-organizer/data/calendar/reads';
 import { deliver, household, type Household } from '@/test/utils/data-area';
@@ -166,8 +166,25 @@ describe('word of a corrected calendar', () => {
         expect(await correction()).toEqual([{ confirmed_by: FAY, confirmed_at: '2026-12-01T00:00:00.000Z' }]);
     });
 
-    it('is not a kid’s to confirm', async () => {
+    it('is left to the others by a parent, once, and not after it was confirmed', async () => {
+        const left = async () => (await server.sql.query(`SELECT correction_id, family_member_id FROM nepali_corrections_left`)).rows;
+        await leaveNepaliCorrections([CORRECTION]);
+        await leaveNepaliCorrections([CORRECTION]);
+        expect((await home.sync(device)).every((outcome) => outcome.ok)).toBe(true);
+        expect(await left()).toEqual([{ correction_id: CORRECTION, family_member_id: DANA }]);
+        expect(await correction()).toEqual([{ confirmed_by: null, confirmed_at: null }]);
+
+        await server.sql.query(`DELETE FROM nepali_corrections_left`);
+        await deliver(server, device);
+        await confirmNepaliCorrections([CORRECTION]);
+        await leaveNepaliCorrections([CORRECTION]);
+        await home.sync(device);
+        expect(await left()).toEqual([]);
+    });
+
+    it('is not a kid’s to confirm or to leave', async () => {
         const theirs = await home.deviceFor(kid);
+        await expect(leaveNepaliCorrections([CORRECTION])).rejects.toMatchObject({ reason: 'not_allowed', table: 'nepali_corrections_left' });
         await expect(confirmNepaliCorrections([CORRECTION])).rejects.toMatchObject({ reason: 'not_allowed', table: 'nepali_corrections' });
         await home.sync(theirs);
         expect(await correction()).toEqual([{ confirmed_by: null, confirmed_at: null }]);

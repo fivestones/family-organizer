@@ -201,12 +201,16 @@ streams:
       - SELECT calendar_item_id || '.' || family_member_id AS id, calendar_item_id, family_member_id FROM calendar_item_members
       - SELECT calendar_item_id || '.' || tag_id AS id, calendar_item_id, tag_id FROM calendar_item_tags
 
-  # What correcting the Nepali calendar changed, for the parents.
+  # What correcting the Nepali calendar changed, for the parents, and which of them left it to the others to confirm.
   nepali_corrections_parent:
     auto_subscribe: true
-    query: >-
-      SELECT id, found_at, changes, confirmed_by, confirmed_at
-      FROM nepali_corrections WHERE auth.parameter('type') = 'parent'
+    queries:
+      - >-
+        SELECT id, found_at, changes, confirmed_by, confirmed_at
+        FROM nepali_corrections WHERE auth.parameter('type') = 'parent'
+      - >-
+        SELECT correction_id || '.' || family_member_id AS id, correction_id, family_member_id, left_at
+        FROM nepali_corrections_left WHERE auth.parameter('type') = 'parent'
 
   # What the server refused, for the person who made the write.
   refusals_member:

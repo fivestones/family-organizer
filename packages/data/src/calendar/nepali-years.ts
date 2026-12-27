@@ -3,7 +3,7 @@ import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { useLiveRead } from '../powersync/live';
 import { mutate } from '../powersync/mutate';
-import { readRow, updateRow } from '../powersync/rows';
+import { insertRow, readRow, updateRow } from '../powersync/rows';
 import { all, asRecord, fromJson, sqlFor } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
 import { wallClock } from '../chores/family-day';
@@ -74,6 +74,8 @@ export interface NepaliCorrection extends NepaliChanges {
     foundAt: string;
     confirmedBy: string | null;
     confirmedAt: string | null;
+    /** The parents who have left it to the others to confirm. */
+    leftBy: string[];
 }
 
 const listOf = <Entry>(value: unknown): Entry[] => (Array.isArray(value) ? (value as Entry[]) : []);
@@ -83,9 +85,12 @@ const NONE: NepaliCorrection[] = [];
 export function useNepaliCorrections(options?: ReadOptions): QueryResult<NepaliCorrection[]> {
     return useLiveRead(
         currentDevice().db,
-        ['nepali_corrections'],
-        (reader) => all(reader, sqlFor.selectFrom('nepali_corrections').selectAll().orderBy('found_at', 'desc').orderBy('id')),
-        (rows) =>
+        ['nepali_corrections', 'nepali_corrections_left'],
+        async (reader) => ({
+            rows: await all(reader, sqlFor.selectFrom('nepali_corrections').selectAll().orderBy('found_at', 'desc').orderBy('id')),
+            left: await all(reader, sqlFor.selectFrom('nepali_corrections_left').select(['correction_id', 'family_member_id']).orderBy('left_at')),
+        }),
+        ({ rows, left }) =>
             rows.map((row) => {
                 const changes = asRecord(fromJson(row.changes)) ?? {};
                 return {
@@ -93,6 +98,7 @@ export function useNepaliCorrections(options?: ReadOptions): QueryResult<NepaliC
                     foundAt: row.found_at ?? '',
                     confirmedBy: row.confirmed_by,
                     confirmedAt: row.confirmed_at,
+                    leftBy: left.flatMap(({ correction_id, family_member_id }) => (correction_id === row.id && family_member_id ? [family_member_id] : [])),
                     months: listOf<NepaliChanges['months'][number]>(changes.months),
                     settled: listOf<number>(changes.settled),
                     moved: listOf<NepaliChanges['moved'][number]>(changes.moved),
@@ -127,5 +133,18 @@ export async function confirmNepaliCorrections(ids: readonly string[]): Promise<
             isNew = true;
         }
         if (isNew) await recordHistory(device, writer, { domain: 'calendar', actionType: 'nepali_dates_confirmed', summary: 'Confirmed the corrected Nepali dates' });
+    });
+}
+
+/** A parent leaves what was corrected to the others to confirm, which takes the notice away for this parent alone. */
+export async function leaveNepaliCorrections(ids: readonly string[]): Promise<void> {
+    const device = currentDevice();
+    return mutate(device, 'leaveNepaliCorrections', async (writer) => {
+        const me = device.actor();
+        for (const id of ids) {
+            const held = await readRow(writer, 'nepali_corrections', id);
+            if (!held || held.confirmed_at !== null || (await readRow(writer, 'nepali_corrections_left', `${id}.${me}`))) continue;
+            await insertRow(device, writer, 'nepali_corrections_left', { correction_id: id, family_member_id: me, left_at: device.now().toISOString() });
+        }
     });
 }

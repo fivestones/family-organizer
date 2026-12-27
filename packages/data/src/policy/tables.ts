@@ -515,6 +515,18 @@ export const POLICY = {
         delete: nobody,
     },
 
+    // A parent leaves it to the others, for themselves alone.
+    nepali_corrections_left: {
+        key: ['correction_id', 'family_member_id'],
+        columns: { correction_id: uuid, family_member_id: uuid, left_at: instant },
+        insert(principal, next) {
+            if (!isParent(principal)) return 'not_allowed';
+            return next.family_member_id === principal.familyMemberId ? null : 'not_yours';
+        },
+        update: nobody,
+        delete: nobody,
+    },
+
     history_events: {
         key: ['id'],
         columns: {

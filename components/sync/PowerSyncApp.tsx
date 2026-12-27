@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Toaster } from './Toaster';
 import { dayName, isRunAbandoned, principalKey, useFamilyMembers, useRunningStep, useSetting, type Principal } from '@/lib/data';
 import { sendReport } from '@/lib/check-in-client';
-import { DashboardThemeProvider } from '@/lib/freeform-dashboard/DashboardThemeContext';
+import { DashboardThemeProvider, useActiveDashboardTheme } from '@/lib/freeform-dashboard/DashboardThemeContext';
 import { createWebPlatform, missingBrowserFeatures, type StorageMode } from '@/lib/powersync/web-platform';
 import { cn } from '@/lib/utils';
 import DashboardRouteViewPill from '@/components/dashboard/DashboardRouteViewPill';
@@ -139,6 +139,21 @@ function Centered({ children }: { children: React.ReactNode }) {
     return <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">{children}</div>;
 }
 
+/**
+ * What the device has to say about itself: above whichever page is open and apart from it, so that it stays in sight
+ * wherever the page is scrolled to. It takes no room when there is nothing.
+ */
+function DeviceNotices({ children }: { children: React.ReactNode }) {
+    const { activeTheme } = useActiveDashboardTheme();
+    return (
+        <div className={cn('max-h-[45%] shrink-0 overflow-y-auto overscroll-y-contain', activeTheme && `fd-${activeTheme}`)} style={activeTheme ? { backgroundColor: 'var(--fd-canvas)' } : undefined}>
+            <div className="mx-auto w-full max-w-3xl space-y-3 px-4 empty:hidden sm:px-6 [&:not(:empty)]:py-3" data-testid="device-notices">
+                {children}
+            </div>
+        </div>
+    );
+}
+
 const personName = (principal: Principal, names: ReadonlyMap<string, string>) => (principal.familyMemberId ? names.get(principal.familyMemberId) ?? 'someone' : 'the shared sign-in');
 
 function SignedIn({ manager, snapshot, storageMode, children }: { manager: SessionManager; snapshot: SessionSnapshot; storageMode: StorageMode; children: React.ReactNode }) {
@@ -224,13 +239,8 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                         <UserMenu />
                     </div>
                 </ThemedHeader>
-                <ThemedMain>
-                    {/* What the device has to say about itself sits above whichever page is open, and takes no room when there is nothing. */}
-                    <div className="mx-auto w-full max-w-3xl space-y-3 px-4 empty:hidden sm:px-6 [&:not(:empty)]:pt-4" data-testid="device-notices">
-                        {notices}
-                    </div>
-                    {children}
-                </ThemedMain>
+                <DeviceNotices>{notices}</DeviceNotices>
+                <ThemedMain>{children}</ThemedMain>
             </div>
             <MessageNotificationBridge />
         </DashboardThemeProvider>

@@ -260,24 +260,47 @@ test.describe('Nepali dates', () => {
         await expect(on(page, '2026-11-16', 'Puja')).toBeVisible();
         await expect(page.locator('[data-calendar-cell-date="2026-11-16"]').getByText('मंसिर (Mangsir)')).toBeVisible();
 
-        // Another parent's device, on another page.
+        // It stays in sight, wherever on the page before this one the parent had scrolled to.
+        await expect(page.getByTestId('nepali-dates-notice')).toBeInViewport({ ratio: 1 });
+        const size = page.viewportSize()!;
+        await page.setViewportSize({ width: size.width, height: 420 });
+        await page.goto('/settings');
+        await expect(page.getByTestId('nepali-dates-notice')).toBeInViewport({ ratio: 1 });
+        await page.locator('main').hover();
+        await page.mouse.wheel(0, 2000);
+        await expect(page.getByTestId('nepali-dates-notice')).toBeInViewport({ ratio: 1 });
+        await page.getByRole('link', { name: 'Calendar', exact: true }).first().click();
+        await expect(page.locator('table').first()).toBeVisible();
+        await expect(page.getByTestId('nepali-dates-notice')).toBeInViewport({ ratio: 1 });
+        await page.setViewportSize(size);
+
+        // Left to another parent, it is gone for this one alone.
+        const LEE = '00000000-0000-4000-8000-000000000093';
+        await query(`INSERT INTO family_members (id, name, role, sort_order, pin_hash) SELECT $1, 'Lee', 'parent', 9, pin_hash FROM family_members WHERE id = $2`, [LEE, DANA]);
+        await page.getByRole('button', { name: 'See changes' }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Leave it to Lee' }).click();
+        await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
+        await expect.poll(() => query(`SELECT family_member_id FROM nepali_corrections_left`)).toEqual([{ family_member_id: DANA }]);
+
+        // The other parent's device, on another page.
         const other = await (await browser.newContext({ timezoneId: 'Asia/Kathmandu' })).newPage();
         await other.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
         await other.goto(APP_URL);
         await expect(other.getByTestId('sync-badge')).toContainText('Synced');
         await expect(other.getByTestId('nepali-dates-notice')).toHaveCount(0);
-        await signInAs(other, 'Dana', '2468');
+        await signInAs(other, 'Lee', '2468');
         await expect(other.getByTestId('nepali-dates-notice')).toContainText(said);
 
-        await page.getByRole('button', { name: 'See changes' }).click();
-        const dialog = page.getByRole('dialog');
+        await other.getByRole('button', { name: 'See changes' }).click();
+        const dialog = other.getByRole('dialog');
+        await expect(dialog.getByText('Dana has seen this and left it to you.')).toBeVisible();
         await expect(dialog.getByRole('listitem').filter({ hasText: 'Puja' })).toContainText('मंसिर १, २०८३Mon, Nov 16 was Tue, Nov 17');
         await expect(dialog.getByRole('listitem').filter({ hasText: 'Rent' })).toContainText('Now in another month: मंसिर १कात्तिक २०८३ has only 29 days, so this is now on मंसिर १.');
         await expect(dialog.getByTestId('nepali-other-month')).toHaveCount(1);
         await dialog.getByRole('button', { name: 'Confirm' }).click();
         await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
         await expect(other.getByTestId('nepali-dates-notice')).toHaveCount(0);
-        await expect.poll(() => query(`SELECT confirmed_by FROM nepali_corrections`)).toEqual([{ confirmed_by: DANA }]);
+        await expect.poll(() => query(`SELECT confirmed_by FROM nepali_corrections`)).toEqual([{ confirmed_by: LEE }]);
         await other.context().close();
     });
 });

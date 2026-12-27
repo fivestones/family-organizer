@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { correctionInWords, correctionNotice, plainRule } from '@family-organizer/data';
+import { correctionInWords, correctionNotice, correctionsToShow, leavingIt, plainRule } from '@family-organizer/data';
 import { nepaliCalendarWith } from '@family-organizer/data/calendar/nepali';
 import { correctionOf, type DatedEvent } from '@family-organizer/data/calendar/nepali-correction';
 
@@ -121,7 +121,7 @@ describe('correcting the Nepali calendar', () => {
 });
 
 describe('what a corrected calendar changed, in words', () => {
-    const held = { id: 'c', foundAt: '2026-12-27T06:00:00.000Z', confirmedBy: null, confirmedAt: null };
+    const held = { id: 'c', foundAt: '2026-12-27T06:00:00.000Z', confirmedBy: null, confirmedAt: null, leftBy: [] };
     it('names the months, the events that moved and those that stayed', () => {
         const { changes } = corrected(event({ id: 'puja', nepaliStart: '2084-03-01' }), event({ id: 'gone', nepaliStart: '2084-03-01' }), event({ id: 'dentist' }));
         const words = correctionInWords({ ...held, ...changes }, [{ id: 'puja', title: 'Puja' }, { id: 'dentist', title: 'Dentist' }], TODAY);
@@ -165,5 +165,34 @@ describe('a rule that only says again what the event’s day does', () => {
         expect(plainRule('FREQ=YEARLY;BYMONTH=6;BYDAY=2WE', '2027-06-15')).toBe('FREQ=YEARLY;BYMONTH=6;BYDAY=2WE');
         expect(plainRule('FREQ=MONTHLY;BYMONTHDAY=1', '2027-06-15')).toBe('FREQ=MONTHLY;BYMONTHDAY=1');
         expect(plainRule('FREQ=WEEKLY;BYDAY=TU', '2027-06-15')).toBe('FREQ=WEEKLY;BYDAY=TU');
+    });
+});
+
+describe('leaving a corrected calendar to another parent', () => {
+    const parent = (id: string) => ({ id, name: id[0]!.toUpperCase() + id.slice(1), role: 'parent' as const });
+    const [dana, lee, ash, eli] = [parent('dana'), parent('lee'), parent('ash'), { id: 'eli', name: 'Eli', role: 'child' as const }];
+    const left = (...leftBy: string[]) => [{ isConfirmed: false, leftBy }];
+    const isShown = (corrections: ReturnType<typeof left>, family: Array<typeof dana | typeof eli>) => family.filter(({ role }) => role === 'parent').map(({ id }) => correctionsToShow(corrections, id, family).length > 0);
+
+    it('takes the notice away for that parent alone', () => {
+        expect(isShown(left(), [dana, lee, eli])).toEqual([true, true]);
+        expect(isShown(left('dana'), [dana, lee, eli])).toEqual([false, true]);
+        expect(isShown([{ isConfirmed: true, leftBy: [] }], [dana, lee, eli])).toEqual([false, false]);
+    });
+
+    it('leaves it with nobody once every parent has, so all of them are shown it again', () => {
+        expect(isShown(left('dana', 'lee'), [dana, lee, eli])).toEqual([true, true]);
+        // The one it was left to is no parent any longer.
+        expect(isShown(left('dana'), [dana, eli])).toEqual([true]);
+    });
+
+    it('says whom to, and by whom', () => {
+        expect(leavingIt(left(), 'dana', [dana, lee, eli])).toEqual({ to: 'Lee', leftTo: null, leftToYou: null });
+        expect(leavingIt(left(), 'dana', [dana, lee, ash, eli])).toEqual({ to: 'the other parents', leftTo: null, leftToYou: null });
+        expect(leavingIt(left(), 'dana', [dana, eli])).toEqual({ to: null, leftTo: null, leftToYou: null });
+        expect(leavingIt(left('dana'), 'dana', [dana, lee, eli])).toEqual({ to: null, leftTo: 'Lee', leftToYou: null });
+        expect(leavingIt(left('dana'), 'lee', [dana, lee, eli])).toEqual({ to: null, leftTo: null, leftToYou: 'Dana has seen this and left it to you.' });
+        expect(leavingIt(left('dana'), 'lee', [dana, lee, ash])).toEqual({ to: 'Ash', leftTo: null, leftToYou: 'Dana has seen this and left it to the other parents.' });
+        expect(leavingIt(left('dana', 'ash'), 'lee', [dana, lee, ash])).toEqual({ to: null, leftTo: null, leftToYou: 'Dana and Ash have seen this and left it to you.' });
     });
 });
