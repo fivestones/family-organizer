@@ -14,7 +14,7 @@ What you get at the end is one address. Every page on it leads to `/sync`: a day
 ## What you need
 
 - A hostname for staging, served over HTTPS by a reverse proxy on the same machine. It has to be its own hostname: a browser keeps storage, the service worker and the activation cookie per address, and staging must not share them with the live app.
-- A folder of its own with a checkout of this repository. Staging shares nothing with the live app, which may be on this machine or another: its own folder and `.env`, its own image, its own Postgres, its own Docker network. Its calendar sync is not started; what is built on PowerSync so far does not need it. Its files are kept by VersityGW, in an ordinary folder of the staging checkout.
+- A folder of its own with a checkout of this repository. Staging shares nothing with the live app, which may be on this machine or another: its own folder and `.env`, its own image, its own Postgres, its own Docker network. It imports from Apple calendars by itself once an Apple account is connected in its Settings. Its files are kept by VersityGW, in an ordinary folder of the staging checkout.
 - The export of the live data, under `.migration/exports/` on the machine it was made on. It holds the family's data in plain text. Copy it to the staging folder by hand and do not commit it.
 
 ## Steps
@@ -35,7 +35,7 @@ Change `STAGING_APP_PORT`, `STAGING_POWERSYNC_PORT` and `STAGING_STORAGE_PORT` i
 docker compose up -d --build
 ```
 
-Four containers start: the app as `family-organizer-staging`, Postgres, the PowerSync service and the file storage. The app is on `127.0.0.1:8440`, the sync service on `127.0.0.1:8430` and the file storage on `127.0.0.1:8450`, reachable from this machine only. Files are kept under `storage/<S3_BUCKET_NAME>/`, each a plain file, with what S3 knows about each, such as its type, under `storage-metadata/`. The app creates its tables as it starts. The PowerSync service logs once that its publication is missing and carries on by itself when the tables exist.
+Five containers start: the app as `family-organizer-staging`, the worker that asks it to look at the Apple calendars, Postgres, the PowerSync service and the file storage. The app is on `127.0.0.1:8440`, the sync service on `127.0.0.1:8430` and the file storage on `127.0.0.1:8450`, reachable from this machine only. Files are kept under `storage/<S3_BUCKET_NAME>/`, each a plain file, with what S3 knows about each, such as its type, under `storage-metadata/`. The app creates its tables as it starts. The PowerSync service logs once that its publication is missing and carries on by itself when the tables exist.
 
 **3. Point the reverse proxy at it.** Three rules on the staging hostname: `/powersync/` to the sync service with the prefix removed and response buffering off, `/media/` (the bucket's name) to the file storage with the path unchanged, and everything else to the app. In Caddy, inside the site that serves the hostname:
 
@@ -91,15 +91,15 @@ These are the checks only a real device can make ([Phase 2](powersync-migration.
 - Log in as a parent over a kid, with "Remember me on this device" off, and log out again. Does it go back to the kid?
 - Compare a few days' chores with the live app.
 
-## The nightly jobs, once by hand
+## The nightly jobs
 
-Not needed to try the app, but staging is the place to see the backup work before production depends on it:
+Once by hand, to see the backup work:
 
 ```bash
 sh scripts/powersync/nightly.sh
 ```
 
-It writes a dump under `./backups` and compacts the sync service's storage. Getting dumps off the machine is its job only if `BACKUP_OFFSITE_REMOTE` names an rclone remote; set it to `external` if your own backup takes that folder. `https://<staging hostname>/api/health` then shows, under `data`, the sync service connected, how old the backup is, and anything that wants attention.
+It copies the uploaded files to `files` under `BACKUP_DIR` (`./backups` unless set), writes a dump of the database beside them and compacts the sync service's storage. Getting the backups off the machine is its job only if `BACKUP_OFFSITE_REMOTE` names an rclone remote; set it to `external` if your own backup takes that folder. `https://<staging hostname>/api/health` then shows, under `data`, the sync service connected, how old the backup is, and anything that wants attention.
 
 ## Taking it down
 
@@ -108,3 +108,26 @@ docker compose down --volumes
 ```
 
 `--volumes` removes staging's Postgres data, which is only ever a copy. The files stay in `storage/` and `storage-metadata/` until those folders are deleted.
+
+To run it every night, use the machine's scheduler: the line for cron is at the top of the script. With systemd, a user's own timer does it without root, and catches up after a night the machine was off (`loginctl enable-linger` lets it run with nobody logged in):
+
+```ini
+# ~/.config/systemd/user/family-organizer-backup.service
+[Unit]
+Description=Back up Family Organizer
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh %h/<the folder>/scripts/powersync/nightly.sh
+
+# ~/.config/systemd/user/family-organizer-backup.timer
+[Unit]
+Description=Back up Family Organizer every night
+
+[Timer]
+OnCalendar=*-*-* 02:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```

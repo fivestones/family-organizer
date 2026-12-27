@@ -40,9 +40,16 @@ services:
     ports:
       - "127.0.0.1:${STAGING_STORAGE_PORT:-8450}:7070"
 
-  # What has been built on PowerSync so far does not need calendar sync, and its files are kept by fo-storage.
+  # Brings in the events of the family's Apple calendars. It asks the app to look, and the app does the work, so it
+  # needs only CALENDAR_SYNC_CRON_SECRET, which setup-env.mjs puts in the .env.
   family-organizer-calendar-sync-worker:
-    profiles: ["not-in-staging"]
+    container_name: family-organizer-staging-calendar-sync
+    image: family-organizer:staging
+    build:
+      args:
+        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
+
+  # Files are kept by fo-storage.
   minio:
     profiles: ["not-in-staging"]
   createbuckets:

@@ -253,7 +253,19 @@ services:
 
   # --- 5. The nightly jobs ---
   # None of these runs on its own. scripts/powersync/nightly.sh starts each in turn from the host's scheduler:
-  # a backup, its copy off this machine, and the compaction PowerSync asks for.
+  # a backup of the files and of the database, its copy off this machine, and the compaction PowerSync asks for.
+  # The database names the photos and attachments and does not hold them, so they are copied beside the dumps, under
+  # `files`. A file deleted in the app stays there: this only ever adds. rclone gives a file its name once it is whole,
+  # so a copy that was cut short is made again, and `--metadata` keeps whose each file is.
+  fo-backup-files:
+    image: rclone/rclone:1.73.1
+    profiles: ["maintenance"]
+    entrypoint: ["sh", "-c", "rclone copy --metadata /storage /backups/files/storage && rclone copy --metadata /metadata /backups/files/metadata && echo Copied the uploaded files."]
+    volumes:
+      - ${STORAGE_DIR:-./storage}:/storage:ro
+      - ${STORAGE_METADATA_DIR:-./storage-metadata}:/metadata:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+
   fo-backup:
     image: postgres:17-alpine
     profiles: ["maintenance"]
@@ -275,7 +287,7 @@ services:
     networks:
       - data
 
-  # Copies the dumps to an rclone remote, which can be almost anywhere, and can encrypt them on the way with a
+  # Copies the backups to an rclone remote, which can be almost anywhere, and can encrypt them on the way with a
   # `crypt` remote. It only ever adds: a dump deleted here stays where it was copied to. Where the machine's own
   # backup already takes the folder, BACKUP_OFFSITE_REMOTE=external says so and this does nothing.
   fo-offsite:
