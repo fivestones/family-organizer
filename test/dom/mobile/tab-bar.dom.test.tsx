@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
@@ -71,12 +71,12 @@ afterEach(async () => {
 describe('the phone’s tab bar', () => {
     it('lets the phone be turned on the Calendar, and on no other tab', async () => {
         const manager = await open({ type: 'kid', familyMemberId: ELI });
-        expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'portrait_up' });
+        await waitFor(() => expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'portrait_up' }));
         cleanup();
         turned.page = 'calendar';
         render(<Phone manager={manager}><TabsLayout /></Phone>);
         await screen.findByTestId('tab-chores');
-        expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'all' });
+        await waitFor(() => expect(turned.setOptions).toHaveBeenLastCalledWith({ orientation: 'all' }));
         turned.page = 'dashboard';
     });
 
