@@ -1,14 +1,13 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import NepaliDate from 'nepali-date-converter';
 import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { addDays, format, parseISO } from 'date-fns';
 import styles from '@/styles/Calendar.module.css';
 import { DraggableCalendarEvent, type CalendarItem } from '@/components/DraggableCalendarEvent';
 import type { CalendarDraftSelection } from '@/components/AddEvent';
 import { getCalendarDayViewSnapMinutes } from '@/lib/calendar-controls';
-import { NEPALI_MONTHS_COMMON_DEVANAGARI, NEPALI_MONTHS_COMMON_ROMAN, toDevanagariDigits } from '@/lib/calendar-display';
+import { bsDateOf, NEPALI_MONTHS_COMMON_DEVANAGARI, NEPALI_MONTHS_COMMON_ROMAN, toDevanagariDigits } from '@/lib/calendar-display';
 
 const DAY_VIEW_BUFFER_DAYS = 21;
 const DAY_VIEW_HOUR_LABEL_WIDTH_PX = 74;
@@ -167,7 +166,7 @@ function formatClockTimeLabel(value: Date) {
 
 function getBsYear(value: Date) {
     try {
-        return new NepaliDate(value).getYear();
+        return bsDateOf(value).year;
     } catch {
         return null;
     }
@@ -175,12 +174,12 @@ function getBsYear(value: Date) {
 
 function formatBsDateLabel(value: Date, includeYear: boolean) {
     try {
-        const nepaliDate = new NepaliDate(value);
-        const monthLabel = `${NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliDate.getMonth()] || ''} ${
-            NEPALI_MONTHS_COMMON_ROMAN[nepaliDate.getMonth()] || ''
+        const nepaliDate = bsDateOf(value);
+        const monthLabel = `${NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliDate.month] || ''} ${
+            NEPALI_MONTHS_COMMON_ROMAN[nepaliDate.month] || ''
         }`.trim();
-        const dayLabel = toDevanagariDigits(nepaliDate.getDate());
-        const yearLabel = includeYear ? ` ${toDevanagariDigits(nepaliDate.getYear())}` : '';
+        const dayLabel = toDevanagariDigits(nepaliDate.date);
+        const yearLabel = includeYear ? ` ${toDevanagariDigits(nepaliDate.year)}` : '';
         return `${monthLabel} ${dayLabel}${yearLabel}`.trim();
     } catch {
         return '';
@@ -1154,8 +1153,8 @@ export default function DayCalendarView({
                                             let bsDay = '';
                                             if (effectiveShowBsCalendar) {
                                                 try {
-                                                    const nepaliDate = new NepaliDate(day);
-                                                    bsDay = toDevanagariDigits(nepaliDate.getDate());
+                                                    const nepaliDate = bsDateOf(day);
+                                                    bsDay = toDevanagariDigits(nepaliDate.date);
                                                 } catch {
                                                     bsDay = '';
                                                 }

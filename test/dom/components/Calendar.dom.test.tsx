@@ -22,45 +22,6 @@ vi.mock('next/font/local', () => ({
     default: () => ({ className: 'mock-local-font' }),
 }));
 
-vi.mock('nepali-date-converter', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('nepali-date-converter')>()),
-    __esModule: true,
-    default: class FakeNepaliDate {
-        private d: Date;
-        constructor(yearOrDate: Date | number, month?: number, day?: number) {
-            if (yearOrDate instanceof Date || month == null) {
-                this.d = yearOrDate instanceof Date ? new Date(yearOrDate) : new Date(yearOrDate);
-                return;
-            }
-
-            this.d = new Date(Number(yearOrDate) - 57, Number(month), Number(day ?? 1));
-        }
-        getYear() {
-            return this.d.getFullYear() + 57;
-        }
-        getMonth() {
-            return this.d.getMonth();
-        }
-        getDate() {
-            return this.d.getDate();
-        }
-        setMonth(value: number) {
-            this.d.setMonth(value);
-        }
-        setDate(value: number) {
-            this.d.setDate(value);
-        }
-        toJsDate() {
-            return new Date(this.d);
-        }
-        format(token: string) {
-            if (token === 'YYYY') return String(this.getYear());
-            if (token === 'D') return String(this.getDate());
-            return '';
-        }
-    },
-}));
-
 vi.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', () => ({
     monitorForElements: (config: any) => {
         mocks.monitorConfig = config;
@@ -558,7 +519,8 @@ describe('Calendar', () => {
 
         const firstOfMonthCell = screen.getByTestId('day-cell-2026-01-01');
         expect(within(firstOfMonthCell).getByText('January')).toBeInTheDocument();
-        expect(within(firstOfMonthCell).getByText('वैशाख (Baisakh)')).toBeInTheDocument();
+        expect(within(firstOfMonthCell).queryByText('माघ (Magh)')).toBeNull();
+        expect(within(screen.getByTestId('day-cell-2026-01-15')).getByText('माघ (Magh)')).toBeInTheDocument();
     });
 
     it('falls back to Gregorian labels when both calendar label toggles are off in month view', async () => {
@@ -567,7 +529,7 @@ describe('Calendar', () => {
             displayBS: true,
         });
 
-        const bsMonthLabel = formatCommonBsMonthLabel(2);
+        const bsMonthLabel = formatCommonBsMonthLabel(11);
         expect(screen.queryAllByText('March').length).toBeGreaterThan(0);
         expect(screen.queryAllByText(bsMonthLabel).length).toBeGreaterThan(0);
 
@@ -604,8 +566,8 @@ describe('Calendar', () => {
             displayBS: true,
         });
 
-        const inlineBsLabel = formatCommonBsMonthLabel(2);
-        const firstOfMonthCell = screen.getByTestId('day-cell-2026-03-01');
+        const inlineBsLabel = formatCommonBsMonthLabel(11);
+        const firstOfMonthCell = screen.getByTestId('day-cell-2026-03-15');
         expect(within(firstOfMonthCell).getByText(inlineBsLabel)).toBeInTheDocument();
 
         act(() => {
@@ -657,10 +619,10 @@ describe('Calendar', () => {
         });
 
         const marchCard = await screen.findByTestId('year-month-gregorian-2026-03');
-        const compactBsLabel = formatCommonBsMonthCompactLabel(2);
+        const compactBsLabel = `${formatCommonBsMonthCompactLabel(10)} - ${formatCommonBsMonthCompactLabel(11)}`;
 
         expect(within(marchCard).getByText('March')).toBeInTheDocument();
-        expect(screen.getByTestId('day-cell-2026-03-01').className).toContain('firstDayOfNepaliMonth');
+        expect(screen.getByTestId('day-cell-2026-03-15').className).toContain('firstDayOfNepaliMonth');
 
         act(() => {
             window.dispatchEvent(
@@ -673,7 +635,7 @@ describe('Calendar', () => {
         await waitFor(() => {
             expect(within(marchCard).getByText('March')).toBeInTheDocument();
             expect(within(marchCard).queryAllByText(compactBsLabel).length).toBeGreaterThan(0);
-            expect(screen.getByTestId('day-cell-2026-03-01').className).not.toContain('firstDayOfNepaliMonth');
+            expect(screen.getByTestId('day-cell-2026-03-15').className).not.toContain('firstDayOfNepaliMonth');
         });
     });
 
@@ -705,7 +667,7 @@ describe('Calendar', () => {
         expect(screen.queryByTestId('year-month-gregorian-2026-03')).toBeNull();
         expect(within(bsCard).getByText(formatCommonBsMonthCompactLabel(2))).toBeInTheDocument();
         expect(screen.getByTestId('day-cell-2026-03-01').className).not.toContain('firstDayOfMonth');
-        expect(screen.getByTestId('day-cell-2026-03-01').className).not.toContain('firstDayOfNepaliMonth');
+        expect(screen.getByTestId('day-cell-2026-03-15').className).not.toContain('firstDayOfNepaliMonth');
 
         act(() => {
             window.dispatchEvent(
@@ -724,7 +686,7 @@ describe('Calendar', () => {
         expect(screen.queryByTestId('year-month-bs-2083-03')).toBeNull();
         expect(within(gregorianCard).getByText('March')).toBeInTheDocument();
         expect(screen.getByTestId('day-cell-2026-03-01').className).not.toContain('firstDayOfMonth');
-        expect(screen.getByTestId('day-cell-2026-03-01').className).not.toContain('firstDayOfNepaliMonth');
+        expect(screen.getByTestId('day-cell-2026-03-15').className).not.toContain('firstDayOfNepaliMonth');
     });
 
     it('shifts the year view by one month when the shift command is dispatched', async () => {
@@ -1215,7 +1177,7 @@ describe('Calendar', () => {
     });
 
     it('shows combined and BS-only subtitles for multi-day timed events when BS labels are enabled', async () => {
-        const bsMonthLabel = formatCommonBsMonthCompactLabel(3);
+        const bsMonthLabel = formatCommonBsMonthCompactLabel(11);
 
         renderCalendarWithItems(
             [
@@ -1252,7 +1214,7 @@ describe('Calendar', () => {
 
         expect(getRenderedEventOnDay('evt-multi-day-bs', '2026-04-11')).toHaveAttribute(
             'data-calendar-meta-label',
-            `April 9 ${bsMonthLabel} ${toDevanagariDigits(9)} at 8 am - April 13 ${bsMonthLabel} ${toDevanagariDigits(13)} at 5 pm`
+            `April 9 ${bsMonthLabel} ${toDevanagariDigits(26)} at 8 am - April 13 ${bsMonthLabel} ${toDevanagariDigits(30)} at 5 pm`
         );
 
         act(() => {
@@ -1266,7 +1228,7 @@ describe('Calendar', () => {
         await waitFor(() => {
             expect(getRenderedEventOnDay('evt-multi-day-bs', '2026-04-11')).toHaveAttribute(
                 'data-calendar-meta-label',
-                `${bsMonthLabel} ${toDevanagariDigits(9)} at 8 am - ${bsMonthLabel} ${toDevanagariDigits(13)} at 5 pm`
+                `${bsMonthLabel} ${toDevanagariDigits(26)} at 8 am - ${bsMonthLabel} ${toDevanagariDigits(30)} at 5 pm`
             );
         });
     });

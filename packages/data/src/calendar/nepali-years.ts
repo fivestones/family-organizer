@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { currentDevice } from '../powersync/current';
 import { recordHistory } from '../powersync/history';
 import { useLiveRead } from '../powersync/live';
@@ -6,7 +6,10 @@ import { mutate } from '../powersync/mutate';
 import { readRow, updateRow } from '../powersync/rows';
 import { all, asRecord, fromJson, sqlFor } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
+import { wallClock } from '../chores/family-day';
 import type { Day } from '../chores/types';
+import { correctionInWords, type CorrectionInWords } from './nepali-notice';
+import { useCalendar } from './reads';
 import { nepaliVersion, onNepaliCorrected, setNepaliYears, type NepaliYear } from './nepali';
 
 // The Nepali calendar as the server has corrected it, and what each correction did, for the parents to see.
@@ -93,6 +96,14 @@ export function useNepaliCorrections(options?: ReadOptions): QueryResult<NepaliC
         [],
         options
     );
+}
+
+/** Live. The same, in words. None until the events are read too: without them it would say that none moved. */
+export function useCorrectionsInWords(options?: ReadOptions): CorrectionInWords[] {
+    const { data: corrections } = useNepaliCorrections(options);
+    const { data: { items }, isLoading } = useCalendar({ enabled: corrections.length > 0 });
+    const today = wallClock(new Date()).day;
+    return useMemo(() => (isLoading ? [] : corrections.map((correction) => correctionInWords(correction, items, today))), [corrections, isLoading, items, today]);
 }
 
 /** A parent has seen what was corrected, which takes the notice away for every parent. */

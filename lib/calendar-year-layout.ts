@@ -1,6 +1,5 @@
-import NepaliDate from 'nepali-date-converter';
 import { addDays, addMonths, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns';
-import { formatCommonBsMonthLabel, toDevanagariDigits } from '@/lib/calendar-display';
+import { bsDateOf, dateOfBs, formatCommonBsMonthLabel, toDevanagariDigits } from '@/lib/calendar-display';
 import { type CalendarYearMonthBasis } from '@/lib/calendar-controls';
 
 const WEEK_STARTS_ON = 0;
@@ -100,19 +99,13 @@ const buildBsMonthDescriptor = (
     offset: number,
     showYearLabel: boolean
 ): YearCalendarMonthDescriptor => {
-    const monthStart = new NepaliDate(anchorBsYear, anchorBsMonthIndex, 1);
-    monthStart.setMonth(anchorBsMonthIndex + offset);
-    monthStart.setDate(1);
-
-    const monthEnd = new NepaliDate(monthStart.getYear(), monthStart.getMonth(), 1);
-    monthEnd.setMonth(monthStart.getMonth() + 1);
-    monthEnd.setDate(1);
-
-    const startDate = startOfDay(monthStart.toJsDate());
-    const endDateExclusive = startOfDay(monthEnd.toJsDate());
+    const monthsIn = anchorBsYear * 12 + anchorBsMonthIndex + offset;
+    const firstOf = (months: number) => dateOfBs({ year: Math.floor(months / 12), month: months % 12, date: 1 });
+    const startDate = firstOf(monthsIn);
+    const endDateExclusive = firstOf(monthsIn + 1);
     const { gridStart, gridEnd, weeks, weekCount } = buildWeeks(startDate, endDateExclusive);
-    const basisYear = monthStart.getYear();
-    const basisMonthIndex = monthStart.getMonth();
+    const basisYear = Math.floor(monthsIn / 12);
+    const basisMonthIndex = monthsIn % 12;
 
     return {
         offset,
@@ -146,9 +139,7 @@ export const buildYearCalendarMonthDescriptors = ({
     const descriptors: YearCalendarMonthDescriptor[] = [];
     const normalizedDate = startOfDay(currentDate);
     const anchorGregorianMonth = startOfMonth(normalizedDate);
-    const anchorBsDate = new NepaliDate(normalizedDate);
-    const anchorBsYear = anchorBsDate.getYear();
-    const anchorBsMonthIndex = anchorBsDate.getMonth();
+    const { year: anchorBsYear, month: anchorBsMonthIndex } = bsDateOf(normalizedDate);
 
     let previousYear: number | null = null;
 
@@ -173,8 +164,8 @@ export const yearCalendarDateBelongsToMonth = (date: Date, month: YearCalendarMo
         return date.getFullYear() === month.basisYear && date.getMonth() === month.basisMonthIndex;
     }
 
-    const nepaliDate = new NepaliDate(date);
-    return nepaliDate.getYear() === month.basisYear && nepaliDate.getMonth() === month.basisMonthIndex;
+    const bsDate = bsDateOf(date);
+    return bsDate.year === month.basisYear && bsDate.month === month.basisMonthIndex;
 };
 
 export const calculateYearCalendarLayout = ({

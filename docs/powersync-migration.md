@@ -11,6 +11,22 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, Nepali dates that stay right.** From David's answer to what should happen when a year's calendar turns out other than the app expected: correct it as soon as it is known, tell every parent until one of them confirms, and show what changed. How it works is in [Nepali dates that stay right](#nepali-dates-that-stay-right).
+
+  **The months' lengths are in the database.** The app came with a table of them, and a wrong month could only be put right with a new version of the app. [The table](../db/migrations/0032_nepali_dates.sql) now syncs to every device, and the server corrects it from three published calendars. The web's new screens and the phone ask [one calendar](../packages/data/src/calendar/nepali.ts) for every Nepali date. The views that the old web calendar shares with the new one ask it too, and in the old app it gives the dates it always gave.
+
+  **An event can keep to a Nepali date**, once, every month or every year. It is chosen by picking the day in the Nepali calendar, or by writing one in the line of plain words, and can be changed on the form under "Keeps to". Such an event moves when the calendar is corrected. All others stay on their day.
+
+  **Parents are told** by a bar over every page, on [the phone](../mobile/src/powersync/NepaliDates.js) and [the web](../components/sync/NepaliDates.tsx). It opens the events that moved, from which day to which, the events that stayed and have another Nepali date now, and the months that begin on another day. It cannot be dismissed, only confirmed, and one parent's confirming takes it away for all. The calendar's settings keep the last one to look back at.
+
+  **What the calendars said on December 27.** For 2084, which begins on April 14, 2027, two of the three agree with each other and not with the app: Asar begins on June 15 and not June 16, and the months from Bhadau to Magh also begin a day sooner. Those two also differ from the app for 2085. The third agrees with the app. So the first check changes both years. All of this is what those sites expect. The committee's own calendar for 2084 is not out, and if it differs the app is corrected again.
+
+  **Checked.** The arithmetic, the reading of each site's pages and the correcting of events in unit tests and against a real Postgres; the three sites themselves once, by hand. The phone's form, notice and settings are in component tests with React Native stood in for. Choosing a Nepali date and the notice on two devices at once pass in Chromium, Firefox and WebKit against the real sync service.
+
+  **Two older faults these tests found**, both put right on the web. An event on the first of a month was drawn under the month's name, so that its title could be neither read nor clicked. And in the moment after an event was changed, the Delete key did nothing to it: the calendar already drew the change but looked for the event in what it had last read back.
+
+  **Known.** An event brought in from Apple calendar keeps to its Gregorian date, since Apple sends no other. An event keeps its length when it moves, so only its first day is tied. One on the 32nd is on the last day of a month with 31, and goes back to the 32nd in one that has it.
+
 - **2026-12-27 — Phase 7, one set of rules for events, and events in plain words.** From David's second look at the phone's Calendar, and his yes to moving the website to the phone's rules.
 
   **Repeating events are changed by one set of rules.** The website's calendar and its event form had their own, in three places, with [the four faults](../roadmap.md) that splitting and moving a repeating event had there. They are gone, and both apps now [describe a change](../packages/data/src/calendar/edits.ts) and leave [the rules](../packages/data/src/calendar/series.ts) to work out the rows. The website [asks which dates](../components/sync/calendar/useDateScope.tsx) with the phone's three choices, where it had offered two. New in the rules: how an event repeats can be changed, started and stopped, for all of its dates or from one on; and an event keeps its time of day when its time zone is changed. An end picked for a repeating event is written as that day, and no longer as its last second in UTC.
@@ -927,6 +943,18 @@ A parent's data is therefore on a shared device only while the parent is signed 
 - **Shortcuts, the content queue, exchange rates, the server actions** are direct ports.
 
 The three backfill scripts repair Instant data and are retired with it. The two report scripts are rewritten against the server connection.
+
+### Nepali dates that stay right
+
+How long a Bikram Samvat month is cannot be worked out. Nepal's calendar committee settles a year shortly before it begins, usually around February, and every table made earlier is a guess. Nobody publishes the committee's calendar as data, so the server reads three sites that people use: Hamro Patro, nepalicalendar.rat32.com and ashesh.com.np. None of them is official.
+
+- **When.** The [check](../lib/server/nepali-calendar.ts) runs in the production server, 90 seconds after it starts and then every hour, and most hours has nothing to read. This year and the next two are read weekly. The coming year is read daily from Magh, in January, until Baisakh is over. `NEPALI_CALENDAR_CHECK=off` turns it off. It does nothing while the deployment is on InstantDB or changes are paused.
+- **What is believed.** A site's year counts only if [its pages hold together](../lib/server/nepali-sources.ts): each date of a month once and in order, and each month beginning where the last one ended. A year is taken when two sites agree on all twelve months, and it begins the day after the year before it ends. The app says nothing about itself to the sites: no name, no address, no data.
+- **What happens.** In one transaction the year is written to `nepali_years`, every event that keeps to a Nepali date is moved, the change is written to `nepali_corrections` for the parents, and the history gets an entry. Every device then [draws its dates](../packages/data/src/calendar/nepali-years.ts) by the new lengths, without a new version of the app.
+- **Who is told.** `nepali_corrections` syncs to parents only. A parent may set only who confirmed it and when, and the first to do so stands.
+- **When it cannot read.** After 28 days without two sites agreeing on this year, the nightly health report says so. A site that changes its pages gives nothing, and the other two go on.
+
+An event that keeps to a Nepali date has it in `calendar_items.nepali_start`, as `2084-03-01` for Asar 1. Its Gregorian day is written beside it as for any event, so nothing else has to know. It repeats [on the Nepali calendar](../packages/data/src/calendar/nepali-repeat.ts), every so many months or years. A rule that names weekdays or days of the month, or that repeats by days or weeks, belongs to the Gregorian calendar and cannot be tied.
 
 ## Presence and typing
 

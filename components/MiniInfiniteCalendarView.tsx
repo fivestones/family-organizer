@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, getDate, getMonth, parseISO } from 'date-fns';
-import NepaliDate from 'nepali-date-converter';
 import { DroppableDayCell } from '@/components/DroppableDayCell';
 import CalendarWeekSpanOverlay, {
     getWeekSpanReservedHeightData,
@@ -10,7 +9,7 @@ import CalendarWeekSpanOverlay, {
 } from '@/components/CalendarWeekSpanOverlay';
 import { DraggableCalendarEvent, type CalendarItem } from '@/components/DraggableCalendarEvent';
 import styles from '@/styles/Calendar.module.css';
-import { NEPALI_MONTHS_COMMON_DEVANAGARI, NEPALI_MONTHS_COMMON_ROMAN, toDevanagariDigits } from '@/lib/calendar-display';
+import { bsDateOf, NEPALI_MONTHS_COMMON_DEVANAGARI, NEPALI_MONTHS_COMMON_ROMAN, toDevanagariDigits } from '@/lib/calendar-display';
 import {
     CALENDAR_YEAR_FONT_SCALE_MAX,
     CALENDAR_YEAR_FONT_SCALE_MIN,
@@ -101,9 +100,9 @@ const buildGregorianHeaderLabel = (date: Date): MiniHeaderLabel => ({
 });
 
 const buildBsHeaderLabel = (date: Date): MiniHeaderLabel => {
-    const nepaliDate = new NepaliDate(date);
-    const monthIndex = nepaliDate.getMonth();
-    const year = nepaliDate.getYear();
+    const nepaliDate = bsDateOf(date);
+    const monthIndex = nepaliDate.month;
+    const year = nepaliDate.year;
     return {
         key: `${year}-${String(monthIndex + 1).padStart(2, '0')}`,
         title: `${NEPALI_MONTHS_COMMON_DEVANAGARI[monthIndex] || ''} ${NEPALI_MONTHS_COMMON_ROMAN[monthIndex] || ''}`.trim(),
@@ -393,14 +392,14 @@ export default function MiniInfiniteCalendarView({
                             return (
                                 <tr key={weekKey}>
                                     {week.map((day, dayIndex) => {
-                                        const nepaliDate = new NepaliDate(day);
+                                        const nepaliDate = bsDateOf(day);
                                         const dateStr = format(day, 'yyyy-MM-dd');
                                         const isFirstGregorianDay = getDate(day) === 1;
                                         const isFirstGregorianWeek = getDate(day) >= 2 && getDate(day) <= 7;
                                         const isFirstGregorianYear = getDate(day) === 1 && getMonth(day) === 0;
-                                        const isFirstBsDay = nepaliDate.getDate() === 1;
-                                        const isFirstBsWeek = nepaliDate.getDate() >= 2 && nepaliDate.getDate() <= 7;
-                                        const isFirstBsYear = nepaliDate.getDate() === 1 && nepaliDate.getMonth() === 0;
+                                        const isFirstBsDay = nepaliDate.date === 1;
+                                        const isFirstBsWeek = nepaliDate.date >= 2 && nepaliDate.date <= 7;
+                                        const isFirstBsYear = nepaliDate.date === 1 && nepaliDate.month === 0;
                                         const dayReservedHeight = weekSpanReservedHeightsByCol[dayIndex] || 0;
                                         const hiddenSpanCount = hiddenWeekSpanCountsByCol[dayIndex] || 0;
                                         const dayItems = dayItemsByDate.get(dateStr) || [];
@@ -419,11 +418,11 @@ export default function MiniInfiniteCalendarView({
                                         const primaryDayLabel = showGregorianDays
                                             ? String(getDate(day))
                                             : showBsDays
-                                              ? toDevanagariDigits(nepaliDate.getDate())
+                                              ? toDevanagariDigits(nepaliDate.date)
                                               : String(getDate(day));
                                         const secondaryDayLabel =
                                             showGregorianDays && showBsDays
-                                                ? toDevanagariDigits(nepaliDate.getDate())
+                                                ? toDevanagariDigits(nepaliDate.date)
                                                 : '';
 
                                         return (

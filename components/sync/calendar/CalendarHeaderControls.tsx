@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import CalendarEventFontScaleControl from '@/components/calendar/CalendarEventFontScaleControl';
+import { LastCorrection } from '../NepaliDates';
 import { useCalendarFilterOptions } from './useCalendarFilterOptions';
 import {
     CALENDAR_AGENDA_FONT_SCALE_DEFAULT,
@@ -1105,6 +1106,7 @@ export default function CalendarHeaderControls() {
                                 />
                                 <span className="text-sm font-medium">Show BS calendar</span>
                             </label>
+                            <LastCorrection className="rounded-md border border-slate-200 bg-white px-3 py-2" />
 
                             {showGregorianCalendar && showBsCalendar ? (
                                 <label

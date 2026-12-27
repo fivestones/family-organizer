@@ -1,7 +1,8 @@
 import { addDays, dayToDate } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { dayOf } from './clock';
-import { readNepali, writeNepali, type NepaliCalendar, type NepaliDay } from './nepali';
+import { readNepali, toNepaliDay, writeNepali, type NepaliCalendar, type NepaliDay } from './nepali';
+import { plainRule } from './repeat';
 
 // The dates of an event that keeps to a Nepali date. One that repeats does so every so many Nepali months or years, on
 // the date it began on, or on the last of a month too short to have that one.
@@ -33,6 +34,17 @@ export function nepaliRepeatOf(rrule: string): NepaliRepeat | null {
 
 /** Whether an event that repeats so, or not at all, can keep to a Nepali date. */
 export const canKeepNepali = (rrule: string | null): boolean => !rrule || nepaliRepeatOf(rrule) !== null;
+
+/**
+ * How an event on `day` keeps to its Nepali date: its rule, less what only names its Gregorian one, and that date.
+ * `held` is the one it has if it is still on that day, which may be the 32nd of a month with 31. `null` for one that
+ * cannot, such as every week.
+ */
+export function keepingNepali(rrule: string | null, day: Day, held?: string | null): { rrule: string | null; start: string } | null {
+    const rule = rrule ? plainRule(rrule, day) : null;
+    const nepali = toNepaliDay(day);
+    return nepali && canKeepNepali(rule) ? { rrule: rule, start: held ?? writeNepali(nepali) } : null;
+}
 
 const monthOf = ({ year, month }: NepaliDay) => year * 12 + month;
 /** The date so many months on, the last of a month that is too short for it. */

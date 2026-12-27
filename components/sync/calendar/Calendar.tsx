@@ -19,7 +19,6 @@ import {
     startOfMonth,
     startOfWeek,
 } from 'date-fns';
-import NepaliDate from 'nepali-date-converter';
 import AddEventForm, { type CalendarDraftSelection } from './AddEvent';
 import { SCOPE_NAMES, useDateScope } from './useDateScope';
 import CalendarEventDetailDialog from '@/components/CalendarEventDetailDialog';
@@ -47,7 +46,7 @@ import { DroppableDayCell } from '@/components/DroppableDayCell'; // Import new 
 import { DraggableCalendarEvent, CalendarItem } from '@/components/DraggableCalendarEvent';
 import { useSession } from '@/components/sync/session';
 import {
-    assigneesOn, choreOn, dayKey, eventDeleted, eventMoved, makeEdit, occurrencesOf, replacedDates, scopesOf, termsOn, useCalendar, useChores, useFamilyMembers,
+    assigneesOn, choreOn, dayKey, eventDeleted, eventMoved, makeEdit, occurrencesOf, replacedDates, scopesOf, termsOn, useCalendar, useChores, useFamilyMembers, useNepaliVersion,
     type CalendarEdit, type CalendarItem as StoredCalendarItem, type Chore, type DateScope,
 } from '@/lib/data';
 import { useDashboardTheme } from '@/lib/freeform-dashboard/useDashboardTheme';
@@ -125,6 +124,7 @@ import {
     normalizeCalendarTagExpression,
 } from '@/lib/calendar-search';
 import {
+    bsDateOf,
     NEPALI_MONTHS_COMMON_DEVANAGARI,
     NEPALI_MONTHS_COMMON_ROMAN,
     toDevanagariDigits,
@@ -821,12 +821,11 @@ const Calendar = ({
     const [yearShiftAnimation, setYearShiftAnimation] = useState<{ key: number; direction: 'left' | 'right' } | null>(null);
     const [dayNumberStickyTop, setDayNumberStickyTop] = useState(0);
     const [activeMonthLabel, setActiveMonthLabel] = useState<MonthLabel>(() => {
-        // @ts-ignore - package has no strict Date typing
-        const nepaliDate = new NepaliDate(effectiveCurrentDate);
-        const nepaliMonth = nepaliDate.getMonth();
-        const nepaliYear = String(nepaliDate.getYear());
+        const nepaliDate = bsDateOf(effectiveCurrentDate);
+        const nepaliMonth = nepaliDate.month;
+        const nepaliYear = String(nepaliDate.year);
         return {
-            key: `${format(effectiveCurrentDate, 'yyyy-MM')}-${nepaliDate.getYear()}-${nepaliMonth}`,
+            key: `${format(effectiveCurrentDate, 'yyyy-MM')}-${nepaliDate.year}-${nepaliMonth}`,
             gregorianMonth: format(effectiveCurrentDate, 'MMMM'),
             gregorianYear: format(effectiveCurrentDate, 'yyyy'),
             nepaliMonth: `${NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliMonth]} (${NEPALI_MONTHS_COMMON_ROMAN[nepaliMonth]})`,
@@ -918,12 +917,11 @@ const Calendar = ({
     const effectiveChoreFilterConfigured = choreFilterControlled ? true : choreFilterConfigured;
 
     const buildMonthLabel = useCallback((date: Date): MonthLabel => {
-        // @ts-ignore - package has no strict Date typing
-        const nepaliDate = new NepaliDate(date);
-        const nepaliMonth = nepaliDate.getMonth();
-        const nepaliYear = String(nepaliDate.getYear());
+        const nepaliDate = bsDateOf(date);
+        const nepaliMonth = nepaliDate.month;
+        const nepaliYear = String(nepaliDate.year);
         return {
-            key: `${format(date, 'yyyy-MM')}-${nepaliDate.getYear()}-${nepaliMonth}`,
+            key: `${format(date, 'yyyy-MM')}-${nepaliDate.year}-${nepaliMonth}`,
             gregorianMonth: format(date, 'MMMM'),
             gregorianYear: format(date, 'yyyy'),
             nepaliMonth: `${NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliMonth]} (${NEPALI_MONTHS_COMMON_ROMAN[nepaliMonth]})`,
@@ -947,17 +945,17 @@ const Calendar = ({
 
     const buildBsRangeLabel = useCallback((start: Date, end: Date) => {
         try {
-            const startBs = new NepaliDate(start);
-            const endBs = new NepaliDate(end);
-            const startMonth = `${NEPALI_MONTHS_COMMON_DEVANAGARI[startBs.getMonth()] || ''} (${NEPALI_MONTHS_COMMON_ROMAN[startBs.getMonth()] || ''})`.trim();
-            const endMonth = `${NEPALI_MONTHS_COMMON_DEVANAGARI[endBs.getMonth()] || ''} (${NEPALI_MONTHS_COMMON_ROMAN[endBs.getMonth()] || ''})`.trim();
-            const startYear = toDevanagariDigits(startBs.getYear());
-            const endYear = toDevanagariDigits(endBs.getYear());
-            const sameMonth = startBs.getYear() === endBs.getYear() && startBs.getMonth() === endBs.getMonth();
+            const startBs = bsDateOf(start);
+            const endBs = bsDateOf(end);
+            const startMonth = `${NEPALI_MONTHS_COMMON_DEVANAGARI[startBs.month] || ''} (${NEPALI_MONTHS_COMMON_ROMAN[startBs.month] || ''})`.trim();
+            const endMonth = `${NEPALI_MONTHS_COMMON_DEVANAGARI[endBs.month] || ''} (${NEPALI_MONTHS_COMMON_ROMAN[endBs.month] || ''})`.trim();
+            const startYear = toDevanagariDigits(startBs.year);
+            const endYear = toDevanagariDigits(endBs.year);
+            const sameMonth = startBs.year === endBs.year && startBs.month === endBs.month;
             if (sameMonth) {
                 return `${startMonth} ${startYear}`.trim();
             }
-            if (startBs.getYear() === endBs.getYear()) {
+            if (startBs.year === endBs.year) {
                 return `${startMonth} - ${endMonth} ${startYear}`.trim();
             }
             return `${startMonth} ${startYear} - ${endMonth} ${endYear}`.trim();
@@ -974,8 +972,8 @@ const Calendar = ({
 
     const buildBsYearRangeLabel = useCallback((start: Date, end: Date) => {
         try {
-            const startYear = toDevanagariDigits(new NepaliDate(start).getYear());
-            const endYear = toDevanagariDigits(new NepaliDate(end).getYear());
+            const startYear = toDevanagariDigits(bsDateOf(start).year);
+            const endYear = toDevanagariDigits(bsDateOf(end).year);
             return startYear === endYear ? startYear : `${startYear} - ${endYear}`;
         } catch {
             return '';
@@ -3730,7 +3728,7 @@ const Calendar = ({
                                                         <React.Fragment key={weekKey}>
                                                             <tr>
                                                                 {week.map((day, dayIndex) => {
-                                                                    const nepaliDate = new NepaliDate(day);
+                                                                    const nepaliDate = bsDateOf(day);
                                                                     const currentMonth = format(day, 'MMMM');
                                                                     const isFirstDayOfMonth = getDate(day) === 1;
                                                                     const isFirstWeekOfMonthButNotFirstDay =
@@ -3742,21 +3740,21 @@ const Calendar = ({
                                                                         getDate(day) === 7;
                                                                     const isFirstDayOfYear = getDate(day) === 1 && getMonth(day) === 0;
                                                                     const year = format(day, 'yyyy');
-                                                                    const nepaliYear = nepaliDate.format('YYYY');
+                                                                    const nepaliYear = String(nepaliDate.year);
                                                                     shouldDisplayBothYears = false;
                                                                     const dateStr = format(day, 'yyyy-MM-dd');
                                                                     const dayReservedHeight = weekSpanReservedHeightsByCol[dayIndex] || 0;
 
-                                                                    const isFirstDayOfNepaliMonth = nepaliDate.getDate() === 1;
+                                                                    const isFirstDayOfNepaliMonth = nepaliDate.date === 1;
                                                                     const isFirstWeekOfNepaliMonthButNotFirstDay =
-                                                                        nepaliDate.getDate() === 2 ||
-                                                                        nepaliDate.getDate() === 3 ||
-                                                                        nepaliDate.getDate() === 4 ||
-                                                                        nepaliDate.getDate() === 5 ||
-                                                                        nepaliDate.getDate() === 6 ||
-                                                                        nepaliDate.getDate() === 7;
+                                                                        nepaliDate.date === 2 ||
+                                                                        nepaliDate.date === 3 ||
+                                                                        nepaliDate.date === 4 ||
+                                                                        nepaliDate.date === 5 ||
+                                                                        nepaliDate.date === 6 ||
+                                                                        nepaliDate.date === 7;
                                                                     const isFirstDayOfNepaliYear =
-                                                                        nepaliDate.getDate() === 1 && nepaliDate.getMonth() === 0;
+                                                                        nepaliDate.date === 1 && nepaliDate.month === 0;
 
                                                                     shouldDisplayYear =
                                                                         effectiveShowGregorianCalendar &&
@@ -3785,7 +3783,7 @@ const Calendar = ({
                                                                     const dayItems = dayItemsByDate.get(dateStr) || [];
                                                                     const dayLabelParts = [
                                                                         effectiveShowGregorianCalendar ? format(day, 'd') : '',
-                                                                        effectiveShowBsCalendar ? nepaliDate.format('D', 'np') : '',
+                                                                        effectiveShowBsCalendar ? toDevanagariDigits(nepaliDate.date) : '',
                                                                     ].filter(Boolean);
 
                                                                     return (
@@ -3834,9 +3832,9 @@ const Calendar = ({
                                                                             {displayMonthName ? <div className={styles.monthName}>{currentMonth}</div> : null}
                                                                             {displayNepaliMonthName ? (
                                                                                 <div className={styles.nepaliMonthName}>
-                                                                                    {NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliDate.getMonth()] +
+                                                                                    {NEPALI_MONTHS_COMMON_DEVANAGARI[nepaliDate.month] +
                                                                                         ' (' +
-                                                                                        NEPALI_MONTHS_COMMON_ROMAN[nepaliDate.getMonth()] +
+                                                                                        NEPALI_MONTHS_COMMON_ROMAN[nepaliDate.month] +
                                                                                         ')'}
                                                                                 </div>
                                                                             ) : null}
@@ -3974,6 +3972,8 @@ const Calendar = ({
                         storedItems={storedItems}
                         onClose={handleCloseModal}
                         onMake={makeShown}
+                        showsGregorian={effectiveShowGregorianCalendar}
+                        showsNepali={effectiveShowBsCalendar}
                     />
                 </DialogContent>
             </Dialog>
@@ -4001,4 +4001,7 @@ const Calendar = ({
     );
 };
 
-export default Calendar;
+/** Drawn afresh once Nepali dates have been corrected. */
+export default function CalendarOnItsDates(props: CalendarProps) {
+    return <Calendar key={useNepaliVersion()} {...props} />;
+}

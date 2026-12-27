@@ -765,6 +765,13 @@ describe('Nepali dates', () => {
         expect(button('असार १')).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByText(/this moves with it/)).toBeInTheDocument();
         expect(screen.getByLabelText('How the event repeats')).toHaveTextContent('Every year on असार १');
+        // What is chosen by hand stays, until the words give another day.
+        await press(button('Jun 16'));
+        await write('Describe the event', 'Big puja every Asar 1');
+        expect(button('Jun 16')).toHaveAttribute('aria-selected', 'true');
+        await write('Describe the event', 'Puja every Asar 2');
+        expect(button('असार २')).toHaveAttribute('aria-selected', 'true');
+        await write('Describe the event', 'Puja every Asar 1');
         await save();
         expect(await event('Puja')).toEqual({ start_date: '2027-06-16', nepali_start: '2084-03-01', rrule: 'FREQ=YEARLY' });
     });

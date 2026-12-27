@@ -6,6 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurrence';
+import { nepaliDayName, readNepali } from '@family-organizer/data/calendar/nepali';
+import { repeatsInWords } from '@family-organizer/data/calendar/repeats';
 
 interface FamilyMember {
     id: string;
@@ -161,7 +163,7 @@ function getRecurrenceDetail(event: CalendarItem) {
         }
 
         return {
-            summary: recurrenceSummary(recurrenceState, startDateToken),
+            summary: (event.nepaliStart && repeatsInWords(event as Parameters<typeof repeatsInWords>[0])) || recurrenceSummary(recurrenceState, startDateToken),
             repeatEnd,
         };
     } catch {
@@ -197,6 +199,7 @@ function describeTravelBuffers(event: CalendarItem): string[] {
 }
 
 export default function CalendarEventDetailDialog({ event, open, onOpenChange, onEdit }: CalendarEventDetailDialogProps) {
+    const nepali = readNepali(event?.nepaliStart);
     const detail = useMemo(() => {
         if (!event) return null;
 
@@ -448,6 +451,7 @@ export default function CalendarEventDetailDialog({ event, open, onOpenChange, o
                             <Section title="Schedule">
                                 <MetaRow label="Repeats" value={detail.recurrence.summary} />
                                 <MetaRow label="Repeat end" value={detail.recurrence.repeatEnd} />
+                                {nepali ? <MetaRow label="Keeps to" value={nepaliDayName(nepali, { withYear: true })} /> : null}
                                 {detail.exdateCount > 0 ? (
                                     <MetaRow label="Exception dates" value={`${detail.exdateCount} skipped`} />
                                 ) : null}

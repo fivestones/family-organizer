@@ -19,6 +19,12 @@ async function openAs(page: Page, name: string, pin?: string) {
     await expect(page.locator('table').first()).toBeVisible();
 }
 
+/** From an event's details to its form, once that has finished opening: WebKit puts one that is still growing back at its top. */
+async function openForm(page: Page) {
+    await page.getByRole('dialog').getByRole('button', { name: /^edit/i }).click();
+    await page.getByRole('dialog', { name: 'Edit calendar event' }).evaluate((form) => Promise.all(form.getAnimations().map(({ finished }) => finished)));
+}
+
 /** An event as the calendar shows it. */
 const event = (page: Page, title: string) => page.locator('[data-testid^="calendar-event-"]').getByText(title, { exact: true });
 const titles = async () => (await query<{ title: string }>(`SELECT title FROM calendar_items ORDER BY title`)).map((row) => row.title);
@@ -36,7 +42,7 @@ test('a parent adds an event, renames it and deletes it, and the history says so
 
     // A double click shows an event's details, and Edit opens the form.
     await event(page, 'Picnic').dblclick();
-    await page.getByRole('dialog').getByRole('button', { name: /^edit/i }).click();
+    await openForm(page);
     await page.getByRole('dialog').getByLabel('Title').fill('Picnic in the park');
     await page.getByRole('dialog').getByRole('button', { name: /update event/i }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
@@ -44,7 +50,7 @@ test('a parent adds an event, renames it and deletes it, and the history says so
     await expect.poll(titles).toEqual(['Picnic in the park']);
 
     await event(page, 'Picnic in the park').dblclick();
-    await page.getByRole('dialog').getByRole('button', { name: /^edit/i }).click();
+    await openForm(page);
     await page.getByRole('dialog').getByRole('button', { name: /delete event/i }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: /delete/i }).click();
     await expect(event(page, 'Picnic in the park')).toBeHidden();
@@ -97,7 +103,7 @@ test.describe('in Chicago', () => {
     const on = (page: Page, day: string, title: string) => page.locator(`[data-calendar-cell-date="${day}"]`).getByText(title, { exact: true });
     const edit = async (page: Page, day: string, title: string) => {
         await on(page, day, title).dblclick();
-        await page.getByRole('dialog').getByRole('button', { name: /^edit/i }).click();
+        await openForm(page);
     };
     const choices = (page: Page) => page.getByRole('dialog', { name: /Repeating Event$/ });
 
@@ -183,5 +189,88 @@ test.describe('in Chicago', () => {
         await expect(on(page, '2026-11-19', 'Friday club')).toBeVisible();
         await expect.poll(lessons).toEqual([{ title: 'Friday club', starts: '2026-11-12 16:00', rrule: 'FREQ=WEEKLY;BYDAY=TH' }]);
         await expect.poll(() => query(`SELECT name FROM calendar_tags ORDER BY name`)).toEqual([{ name: 'Fun' }, { name: 'Music' }]);
+    });
+});
+
+test.describe('Nepali dates', () => {
+    test.use({ timezoneId: 'Asia/Kathmandu' });
+    const on = (page: Page, day: string, title: string) => page.locator(`[data-calendar-cell-date="${day}"]`).getByText(title, { exact: true });
+    const kept = () => query(`SELECT title, to_char(start_date, 'YYYY-MM-DD') AS start, nepali_start, rrule FROM calendar_items ORDER BY title`);
+
+    test('an event keeps to the date of the calendar it was chosen in', async ({ page }) => {
+        // Kartik 24, 2083.
+        await page.clock.setFixedTime(new Date('2026-11-10T06:00:00Z'));
+        await openAs(page, 'Dana', '2468');
+        await page.getByRole('button', { name: 'Add event' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Title').fill('Puja');
+        await expect(dialog.getByLabel('Nepali month')).toHaveValue('6');
+        await expect(dialog.getByRole('radio', { name: 'Nov 10' })).toBeChecked();
+        await dialog.getByLabel('Nepali month').selectOption('7');
+        await dialog.getByLabel('Nepali day').selectOption('1');
+        await expect(dialog.getByLabel('Start Date')).toHaveValue('2026-11-17');
+        await expect(dialog.getByRole('radio', { name: 'मंसिर १' })).toBeChecked();
+        // Every week is the same in any calendar, and every year is not.
+        await dialog.locator('#repeatMode').selectOption('weekly');
+        await expect(dialog.getByRole('radio', { name: 'मंसिर १' })).toHaveCount(0);
+        await dialog.locator('#repeatMode').selectOption('yearly');
+        await expect(dialog.getByText('Every year on मंसिर १', { exact: true })).toBeVisible();
+        await dialog.getByRole('button', { name: /add event/i }).click();
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect(on(page, '2026-11-17', 'Puja')).toBeVisible();
+        await expect.poll(kept).toEqual([{ title: 'Puja', start: '2026-11-17', nepali_start: '2083-08-01', rrule: 'FREQ=YEARLY' }]);
+
+        await on(page, '2026-11-17', 'Puja').dblclick();
+        await expect(page.getByRole('dialog').getByText('मंसिर १, २०८३', { exact: true })).toBeVisible();
+        await openForm(page);
+        await expect(dialog.getByRole('radio', { name: 'मंसिर १' })).toBeChecked();
+        // A day chosen among the others is one of theirs.
+        await dialog.getByLabel('Start Date').fill('2026-11-18');
+        await expect(dialog.getByRole('radio', { name: 'Nov 18' })).toBeChecked();
+        await dialog.getByRole('button', { name: /update event/i }).click();
+        await expect(page.getByRole('dialog')).toBeHidden();
+        await expect.poll(kept).toEqual([{ title: 'Puja', start: '2026-11-18', nepali_start: null, rrule: 'FREQ=YEARLY' }]);
+    });
+
+    test('parents are told on every page what a corrected calendar moved, until one of them confirms', async ({ page, browser }) => {
+        const puja = '00000000-0000-4000-8000-000000000091';
+        await query(`INSERT INTO calendar_items (id, title, start_date, end_date, nepali_start) VALUES ($1, 'Puja', '2026-11-17', '2026-11-18', '2083-08-01')`, [puja]);
+        await page.clock.setFixedTime(new Date('2026-11-10T06:00:00Z'));
+        await openAs(page, 'Dana', '2468');
+        await expect(on(page, '2026-11-17', 'Puja')).toBeVisible();
+        await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
+
+        // As the server does it: Kartik turned out a day shorter, and Mangsir a day longer.
+        await query(`INSERT INTO nepali_years (year, month_lengths) VALUES (2083, ARRAY[31,31,32,31,31,31,29,30,30,29,30,30])`);
+        await query(`UPDATE calendar_items SET start_date = '2026-11-16', end_date = '2026-11-17' WHERE id = $1`, [puja]);
+        await query(`INSERT INTO nepali_corrections (id, changes) VALUES (gen_random_uuid(), $1)`, [
+            JSON.stringify({
+                months: [{ year: 2083, month: 7, was: { first: '2026-11-17', length: 29 }, now: { first: '2026-11-16', length: 30 } }],
+                moved: [{ itemId: puja, nepali: '2083-08-01', was: '2026-11-17', now: '2026-11-16' }],
+                stayed: [],
+            }),
+        ]);
+        const said = 'Nepali dates for 2083 were corrected. 1 event moved.';
+        await expect(page.getByTestId('nepali-dates-notice')).toContainText(said);
+        await expect(on(page, '2026-11-16', 'Puja')).toBeVisible();
+        await expect(page.locator('[data-calendar-cell-date="2026-11-16"]').getByText('मंसिर (Mangsir)')).toBeVisible();
+
+        // Another parent's device, on another page.
+        const other = await (await browser.newContext({ timezoneId: 'Asia/Kathmandu' })).newPage();
+        await other.context().addCookies([{ name: 'activation_token', value: createHash('sha256').update(DEVICE_KEY).digest('hex'), url: APP_URL }]);
+        await other.goto(APP_URL);
+        await expect(other.getByTestId('sync-badge')).toContainText('Synced');
+        await expect(other.getByTestId('nepali-dates-notice')).toHaveCount(0);
+        await signInAs(other, 'Dana', '2468');
+        await expect(other.getByTestId('nepali-dates-notice')).toContainText(said);
+
+        await page.getByRole('button', { name: 'See changes' }).click();
+        const dialog = page.getByRole('dialog');
+        await expect(dialog.getByRole('listitem').filter({ hasText: 'Puja' })).toContainText('मंसिर १, २०८३Mon, Nov 16 was Tue, Nov 17');
+        await dialog.getByRole('button', { name: 'Confirm' }).click();
+        await expect(page.getByTestId('nepali-dates-notice')).toHaveCount(0);
+        await expect(other.getByTestId('nepali-dates-notice')).toHaveCount(0);
+        await expect.poll(() => query(`SELECT confirmed_by FROM nepali_corrections`)).toEqual([{ confirmed_by: DANA }]);
+        await other.context().close();
     });
 });

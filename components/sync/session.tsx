@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useMemo } from 'react';
 import type { SessionManager, SessionSnapshot } from '@family-organizer/data/session/manager';
-import { useFamilyMember, useFamilyMembers, type FamilyMember, type Principal } from '@/lib/data';
+import { useFamilyMember, useFamilyMembers, useNepaliYears, type FamilyMember, type Principal } from '@/lib/data';
 
 // Who is signed in on this device, for every screen of the app on PowerSync. The frame provides it; a screen
 // reads it. Everything below the frame is mounted afresh when the person changes, so what a screen reads here
@@ -32,6 +32,7 @@ export function SessionProvider({ manager, snapshot, children }: { manager: Sess
     const principal = snapshot.device!.principal;
     const { data: member, isLoading, error } = useFamilyMember(principal.familyMemberId);
     const { data: family, isLoading: isLoadingFamily } = useFamilyMembers();
+    const knowsNepaliYears = useNepaliYears();
     // Looked up among people already here, so that a pick is on the screen at once.
     const marker = useMemo(() => family.find((each) => each.id === snapshot.marker) ?? null, [family, snapshot.marker]);
     const value = useMemo(() => ({ manager, principal, steppedIn: snapshot.steppedIn, snapshot, member, marker, family }), [family, manager, marker, member, principal, snapshot]);
@@ -42,6 +43,8 @@ export function SessionProvider({ manager, snapshot, children }: { manager: Sess
     }
     // Someone picked before the page was loaded: what it asks, it asks them, so it waits to know who they are.
     if (snapshot.marker && !marker && isLoadingFamily) return <div className="grid min-h-64 place-items-center p-6" role="status">Loading…</div>;
+    // Every date is right from the first one drawn.
+    if (!knowsNepaliYears) return <div className="grid min-h-64 place-items-center p-6" role="status">Loading…</div>;
     return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

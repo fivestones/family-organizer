@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { confirmNepaliCorrections, correctionInWords, correctionNotice, useCalendar, useNepaliCorrections, wallClock } from '../lib/data';
+import { confirmNepaliCorrections, correctionNotice, useCorrectionsInWords } from '../lib/data';
 import { NoticeBar, UnderBars } from '../components/NoticeBar';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../theme/tokens';
@@ -13,15 +13,7 @@ import { ANY_WAY_UP } from './turning';
 // Word of a corrected Nepali calendar. Every parent has it over whichever page is open until one of them confirms.
 
 /** What was corrected, in words, the latest first. For a parent; anyone else is sent none. */
-function useCorrections() {
-  const { member } = useSession();
-  const isParent = member?.role === 'parent';
-  const { data: corrections } = useNepaliCorrections({ enabled: isParent });
-  const { data: { items }, isLoading } = useCalendar({ enabled: corrections.length > 0 });
-  const today = wallClock(new Date()).day;
-  // Without the events it would say that none moved.
-  return useMemo(() => (isLoading ? [] : corrections.map((correction) => correctionInWords(correction, items, today))), [corrections, isLoading, items, today]);
-}
+const useCorrections = () => useCorrectionsInWords({ enabled: useSession().member?.role === 'parent' });
 
 /** The app, under word of what nobody has confirmed. */
 export function NepaliDatesNotice({ children }) {

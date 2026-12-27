@@ -1,0 +1,196 @@
+'use client';
+
+import { useId, useRef, useState } from 'react';
+import { CalendarClock, ChevronDown, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { confirmNepaliCorrections, correctionNotice, useCorrectionsInWords, type CorrectionInWords } from '@/lib/data';
+import { cn } from '@/lib/utils';
+import { useIsParent, useSession } from './session';
+
+// Word of a corrected Nepali calendar. Every parent has it above whichever page is open until one of them confirms.
+
+function useConfirmedBy() {
+    const { family } = useSession();
+    return ({ isConfirmed, confirmedBy }: CorrectionInWords) =>
+        !isConfirmed ? 'Not confirmed yet' : confirmedBy ? `Confirmed by ${family.find(({ id }) => id === confirmedBy)?.name ?? 'someone'}` : 'Confirmed';
+}
+
+/** What nobody has confirmed yet, above the page. */
+export function NepaliDatesNotice() {
+    const unconfirmed = useCorrectionsInWords({ enabled: useIsParent() }).filter((correction) => !correction.isConfirmed);
+    const [isOpen, setIsOpen] = useState(false);
+    // Once confirmed there are none, while the dialog that showed them is still on its way out.
+    const shown = useRef<CorrectionInWords[]>([]);
+    if (unconfirmed.length > 0) shown.current = unconfirmed;
+    return (
+        <>
+            {unconfirmed.length > 0 ? (
+                <section
+                    aria-label="Nepali dates corrected"
+                    data-testid="nepali-dates-notice"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+                >
+                    <CalendarClock className="h-5 w-5 shrink-0 text-amber-700" aria-hidden />
+                    <p className="min-w-48 flex-1">{correctionNotice(unconfirmed)}</p>
+                    <Button variant="outline" size="sm" className="h-8 shrink-0 border-amber-300 bg-transparent px-3 text-amber-950 hover:bg-amber-100" onClick={() => setIsOpen(true)}>
+                        See changes
+                    </Button>
+                </section>
+            ) : null}
+            <Changes corrections={shown.current} open={isOpen && unconfirmed.length > 0} onClose={() => setIsOpen(false)} />
+        </>
+    );
+}
+
+/** A line in the calendar's settings, for a parent to look back at what was corrected last. */
+export function LastCorrection({ className }: { className?: string }) {
+    const [last] = useCorrectionsInWords({ enabled: useIsParent() });
+    const confirmedBy = useConfirmedBy();
+    const [isOpen, setIsOpen] = useState(false);
+    if (!last) return null;
+    return (
+        <>
+            <button type="button" className={cn('flex w-full items-center gap-3 text-left transition-colors hover:bg-slate-50', className)} onClick={() => setIsOpen(true)}>
+                <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="block text-sm font-medium">Corrected dates for {last.years}</span>
+                    <span className="block text-xs text-muted-foreground">
+                        {last.foundOn} · {confirmedBy(last)}
+                    </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            </button>
+            <Changes corrections={[last]} open={isOpen} onClose={() => setIsOpen(false)} />
+        </>
+    );
+}
+
+/** What changed, with the button that says it has been seen, unless someone already has. */
+function Changes({ corrections, open, onClose }: { corrections: readonly CorrectionInWords[]; open: boolean; onClose: () => void }) {
+    const [isSaving, setIsSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const unconfirmed = corrections.filter((correction) => !correction.isConfirmed);
+
+    async function confirm() {
+        setIsSaving(true);
+        setError(null);
+        try {
+            await confirmNepaliCorrections(unconfirmed.map(({ id }) => id));
+            onClose();
+        } catch (caught) {
+            setError(caught instanceof Error ? caught.message : 'It could not be confirmed. Please try again.');
+        } finally {
+            setIsSaving(false);
+        }
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+            <DialogContent className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-xl" data-testid="nepali-dates">
+                <DialogHeader className="px-6 pb-4 pt-6">
+                    <DialogTitle>Nepali dates corrected</DialogTitle>
+                    <DialogDescription>Two published Nepali calendars agree on other dates than the app had, so the app now goes by theirs.</DialogDescription>
+                </DialogHeader>
+                <div className="min-h-0 flex-1 space-y-8 overflow-y-auto border-t px-6 py-5">
+                    {corrections.map((correction) => (
+                        <Correction key={correction.id} correction={correction} />
+                    ))}
+                </div>
+                {unconfirmed.length > 0 ? (
+                    <DialogFooter className="items-center gap-3 border-t px-6 py-4 sm:justify-between sm:space-x-0">
+                        <p className={cn('text-xs', error ? 'text-destructive' : 'text-muted-foreground')} role={error ? 'alert' : undefined}>
+                            {error ?? 'Confirming takes this notice away for every parent.'}
+                        </p>
+                        <Button className="w-full sm:w-auto" disabled={isSaving} onClick={() => void confirm()}>
+                            {isSaving ? 'Confirming…' : 'Confirm'}
+                        </Button>
+                    </DialogFooter>
+                ) : null}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function Correction({ correction }: { correction: CorrectionInWords }) {
+    const { years, isEstimate, isConfirmed, foundOn, months, moved, stayed } = correction;
+    const confirmedBy = useConfirmedBy();
+    const [showsStayed, setShowsStayed] = useState(false);
+    const stayedId = useId();
+    return (
+        <article className="space-y-5 text-sm">
+            <div className="space-y-1">
+                <h3 className="font-semibold">Dates for {years}</h3>
+                {isEstimate ? (
+                    <p className="text-muted-foreground">
+                        A year that has not begun is still an estimate until Nepal settles its calendar, usually around February. If it changes again, you will be told.
+                    </p>
+                ) : null}
+                {isConfirmed ? (
+                    <p className="text-muted-foreground">
+                        {foundOn} · {confirmedBy(correction)}
+                    </p>
+                ) : null}
+            </div>
+
+            <section className="space-y-2">
+                <h4 className="font-semibold">{moved.length > 0 ? 'Events that moved' : 'No events moved'}</h4>
+                {moved.length > 0 ? (
+                    <ul className="divide-y rounded-lg border">
+                        {moved.map(({ itemId, title, dates }) => (
+                            <li key={itemId} className="space-y-1.5 px-3 py-2.5">
+                                <p className="font-medium">{title}</p>
+                                {dates.map(({ key, nepali, was, now }) => (
+                                    <Changed key={key} name={nepali} was={was} now={now} />
+                                ))}
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="text-muted-foreground">Only events that keep to a Nepali date move.</p>
+                )}
+            </section>
+
+            {stayed.length > 0 ? (
+                <section className="space-y-2">
+                    <button type="button" className="flex w-full items-center justify-between gap-3 text-left font-semibold" aria-expanded={showsStayed} aria-controls={stayedId} onClick={() => setShowsStayed(!showsStayed)}>
+                        {stayed.length === 1 ? '1 event stays where it is' : `${stayed.length} events stay where they are`}
+                        <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', showsStayed && 'rotate-180')} aria-hidden />
+                    </button>
+                    <p className="text-muted-foreground">They keep to their Gregorian date, which has another Nepali one now.</p>
+                    <ul id={stayedId} hidden={!showsStayed} className="divide-y rounded-lg border">
+                        {stayed.map(({ key, title, on, was, now }) => (
+                            <li key={key} className="space-y-1.5 px-3 py-2.5">
+                                <p className="font-medium">{title}</p>
+                                <Changed name={on} was={was} now={now} />
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
+
+            {months.length > 0 ? (
+                <section className="space-y-2">
+                    <h4 className="font-semibold">Months that begin on another day</h4>
+                    <ul className="divide-y rounded-lg border">
+                        {months.map(({ key, name, was, now }) => (
+                            <li key={key} className="px-3 py-2.5">
+                                <Changed name={name} was={was} now={now} />
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
+        </article>
+    );
+}
+
+function Changed({ name, was, now }: { name: string; was: string; now: string }) {
+    return (
+        <div className="flex items-baseline justify-between gap-4">
+            <span className="text-muted-foreground">{name}</span>
+            <span className="text-right">
+                <span className="font-medium">{now}</span> <span className="text-xs text-muted-foreground">was {was}</span>
+            </span>
+        </div>
+    );
+}

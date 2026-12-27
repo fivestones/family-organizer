@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import NepaliDate from 'nepali-date-converter';
 import Calendar from '@/components/sync/calendar/Calendar';
+import { nepaliCalendar } from '@/lib/data';
 
 export interface MiniInfiniteCalendarBsDateValue {
     year: number;
@@ -43,7 +43,9 @@ export default function MiniInfiniteCalendar({
 }: MiniInfiniteCalendarProps) {
     const currentDate = useMemo(() => {
         if (initialTopBsDate) {
-            return new NepaliDate(initialTopBsDate.year, initialTopBsDate.monthIndex, initialTopBsDate.day).toJsDate();
+            const { year, monthIndex: month, day: date } = initialTopBsDate;
+            const day = nepaliCalendar().nearest({ year, month, date });
+            return day ? new Date(`${day}T00:00:00`) : new Date();
         }
 
         return initialTopDate ?? new Date();

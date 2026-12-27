@@ -1,4 +1,4 @@
-import { addDays, canKeepNepali, commonRepeatOf, commonRule, daysBetween, plainRule, readTyped, seriesOf, toNepaliDay, wallClock, writeNepali } from '../../lib/data';
+import { addDays, commonRepeatOf, commonRule, daysBetween, readTyped, seriesOf, wallClock } from '../../lib/data';
 import { startOf } from './calendar-data';
 
 // What an event's form holds. `when` is its dates and times, the last one the last day it is on. `repeat` is its rule, and
@@ -57,18 +57,6 @@ export function ruleOn({ rrule, on }, day) {
   if (!rrule || on === day) return rrule;
   const common = commonRepeatOf(rrule, on);
   return common ? [commonRule(common, day), ...rrule.split(';').filter((part) => /^(?:UNTIL|COUNT)=/i.test(part))].join(';') : rrule;
-}
-
-/**
- * How an event on `day` keeps to its Nepali date: its rule, less what only names its Gregorian one, and that date.
- * `held` is the one it has if it is still on that day, which may be the 32nd of a month with 31. `null` for one that
- * cannot, such as every week.
- */
-export function inNepali(rrule, day, held) {
-  const rule = rrule && plainRule(rrule, day);
-  const nepali = toNepaliDay(day);
-  if (!nepali || !canKeepNepali(rule)) return null;
-  return { rrule: rule, start: held ?? writeNepali(nepali) };
 }
 
 /** What someone's words give a form, by its fields. Those they say nothing of are left out. */

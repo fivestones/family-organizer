@@ -27,7 +27,9 @@ import {
     eventDeleted,
     eventSaved,
     isDay,
+    keepingNepali,
     readTyped,
+    repeatsInWords,
     scopesOf,
     useCalendarTags,
     useFamilyMembers,
@@ -48,6 +50,7 @@ import {
     sortCalendarTagRecords,
     splitCalendarTagDraft,
 } from '@/lib/calendar-tags';
+import { KeepsToChoice, NepaliStartDate, type KeepsTo } from './NepaliDateFields';
 import { TypedEventField } from './TypedEventField';
 import { useDateScope } from './useDateScope';
 
@@ -124,6 +127,9 @@ interface AddEventFormProps {
     defaultStartTime?: string;
     /** Does what the form comes to, and shows it at once. */
     onMake: (edit: CalendarEdit) => Promise<void>;
+    /** Which calendars the page is showing. */
+    showsGregorian?: boolean;
+    showsNepali?: boolean;
 }
 
 // RENAMED: Changed from FormData to EventFormData to avoid conflict with built-in Browser FormData
@@ -136,6 +142,8 @@ interface EventFormData {
     startTime: string;
     endTime: string;
     isAllDay: boolean;
+    /** The calendar whose date it keeps to, should the two come to differ. */
+    keeps: KeepsTo;
     status: string;
     location: string;
     timeZone: string;
@@ -170,7 +178,8 @@ function buildCreateDraftSourceKey(selectedDate: Date | null, initialDraft: Cale
 function buildCreateEventFormData(
     selectedDate: Date | null,
     initialDraft: CalendarDraftSelection | null,
-    defaultStartTime: string
+    defaultStartTime: string,
+    keeps: KeepsTo
 ): EventFormData {
     const draftStart = initialDraft?.start ?? selectedDate ?? new Date();
     const isDraftAllDay = initialDraft ? Boolean(initialDraft.isAllDay) : true;
@@ -189,6 +198,7 @@ function buildCreateEventFormData(
         startTime: format(startDateTime, 'HH:mm'),
         endTime: format(endDateTime, 'HH:mm'),
         isAllDay: isDraftAllDay,
+        keeps,
         status: DEFAULT_EVENT_STATUS,
         location: '',
         timeZone: getLocalTimeZone(),
@@ -1165,6 +1175,9 @@ function dayRunsOf(rows: RecurrenceExceptionRow[]): DayRun[] {
     });
 }
 
+/** The rule these settings make, or `null` for never. */
+const ruleOf = (state: RecurrenceUiState, startDate: string) => serializeRecurrenceToRrule(state, startDate).replace(/^RRULE:/i, '') || null;
+
 /** The repeat settings after the event's day changed: those that said only what day it was on say the new one. */
 function followStart(state: RecurrenceUiState, from: string, to: string): RecurrenceUiState {
     if (from === to || !isDay(from) || !isDay(to)) return state;
@@ -1267,6 +1280,7 @@ interface Heard {
     title?: string;
     when?: Pick<EventFormData, 'isAllDay' | 'startDate' | 'endDate' | 'startTime' | 'endTime'>;
     rrule?: string;
+    keeps?: KeepsTo;
     memberIds?: string[];
     tags?: string[];
 }
@@ -1286,10 +1300,13 @@ const AddEventForm = ({
     onClose,
     defaultStartTime = '10:00',
     onMake,
+    showsGregorian = true,
+    showsNepali = true,
 }: AddEventFormProps) => {
+    const keepsNew: KeepsTo = showsGregorian ? 'gregorian' : 'nepali';
     // Who is signed in is the session's to say, from the first render.
     const { principal } = useSession();
-    const [formData, setFormData] = useState<EventFormData>(() => buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime));
+    const [formData, setFormData] = useState<EventFormData>(() => buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime, keepsNew));
     const typedInputRef = useRef<HTMLInputElement>(null);
     /** A title someone wrote stays, whatever the words above it say. */
     const isTitleOwnRef = useRef(false);
@@ -1299,7 +1316,7 @@ const AddEventForm = ({
     const recurrenceRdateIdRef = useRef(1);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [recurrenceUi, setRecurrenceUi] = useState<RecurrenceUiState>(() =>
-        getDefaultRecurrenceUiState(buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime).startDate)
+        getDefaultRecurrenceUiState(buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime, keepsNew).startDate)
     );
     const [exceptionsEnabled, setExceptionsEnabled] = useState(false);
     const [recurrenceExceptions, setRecurrenceExceptions] = useState<RecurrenceExceptionRow[]>([]);
@@ -1365,10 +1382,17 @@ const AddEventForm = ({
     const canEditImportedTags = !isSubmitting;
     const detailsReadOnly = false;
 
-    const recurrenceSummaryText = useMemo(
-        () => recurrenceSummary(recurrenceUi, formData.startDate || format(new Date(), 'yyyy-MM-dd')),
-        [formData.startDate, recurrenceUi]
+    // How it keeps to its Nepali date, if it can. One that has not left its day keeps the date it had there.
+    const nepali = useMemo(
+        () => (isDay(formData.startDate) ? keepingNepali(ruleOf(recurrenceUi, formData.startDate), formData.startDate, loaded?.formData.startDate === formData.startDate ? selectedEvent?.nepaliStart : null) : null),
+        [formData.startDate, loaded, recurrenceUi, selectedEvent]
     );
+    const keepsNepali = formData.keeps === 'nepali' && nepali !== null;
+    const recurrenceSummaryText = useMemo(() => {
+        const day = formData.startDate;
+        const inNepali = keepsNepali && nepali ? repeatsInWords({ id: '', isAllDay: true, startDate: day, endDate: day, timeZone: null, rrule: nepali.rrule, nepaliStart: nepali.start }) : null;
+        return inNepali ?? recurrenceSummary(recurrenceUi, day || format(new Date(), 'yyyy-MM-dd'));
+    }, [formData.startDate, keepsNepali, nepali, recurrenceUi]);
     const expandedExceptionDates = useMemo(
         () => (exceptionsEnabled ? buildDateListFromRows(recurrenceExceptions) : []),
         [exceptionsEnabled, recurrenceExceptions]
@@ -1606,6 +1630,7 @@ const AddEventForm = ({
                 startTime,
                 endTime,
                 isAllDay: selectedEvent.isAllDay,
+                keeps: selectedEvent.nepaliStart ? 'nepali' : 'gregorian',
                 status: String(selectedEvent.status || DEFAULT_EVENT_STATUS),
                 location: String(selectedEvent.location || ''),
                 timeZone: eventTimeZone,
@@ -1646,7 +1671,7 @@ const AddEventForm = ({
                 return;
             }
             lastLoadedSourceRef.current = createSourceKey;
-            const nextFormState = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime);
+            const nextFormState = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime, keepsNew);
             setFormData(nextFormState);
             setRecurrenceUi(getDefaultRecurrenceUiState(nextFormState.startDate));
             setLoaded(null);
@@ -1662,19 +1687,25 @@ const AddEventForm = ({
             setSelectedTags([]);
             setTagDraft('');
         }
-    }, [defaultStartTime, initialDraft, selectedDate, selectedEvent, selectedMasterEvent]);
+    }, [defaultStartTime, initialDraft, keepsNew, selectedDate, selectedEvent, selectedMasterEvent]);
+
+    /** Has it start on another day, and keep to the date of the calendar that day was chosen in. */
+    const changeStartDate = (startDate: string, keeps: KeepsTo) => {
+        setRecurrenceUi((previous) => followStart(previous, formData.startDate, startDate));
+        setFormData((previous) => ({
+            ...previous,
+            startDate,
+            keeps,
+            // A later start takes the end along, so that the event is as long as it was.
+            ...(isDay(startDate) && isDay(previous.startDate) && isDay(previous.endDate) && { endDate: addDaysTo(previous.endDate, daysBetween(previous.startDate, startDate)) }),
+        }));
+    };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
         const { name, value } = e.target;
         if (name === 'title') isTitleOwnRef.current = true;
-        if (name === 'startDate') setRecurrenceUi((previous) => followStart(previous, formData.startDate, value));
         setFormData((prevState) => {
             const newState = { ...prevState, [name]: value } as EventFormData;
-
-            // A later start takes the end along, so that the event is as long as it was.
-            if (name === 'startDate' && isDay(value) && isDay(prevState.startDate) && isDay(prevState.endDate)) {
-                newState.endDate = addDaysTo(prevState.endDate, daysBetween(prevState.startDate, value));
-            }
 
             if (name === 'startTime' && !prevState.isAllDay) {
                 const startDateTime = parse(value, 'HH:mm', new Date());
@@ -1845,7 +1876,7 @@ const AddEventForm = ({
             if (words !== typed.words) setTyped({ ...NOTHING_TYPED, words });
             return;
         }
-        const opened = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime);
+        const opened = buildCreateEventFormData(selectedDate, initialDraft, defaultStartTime, keepsNew);
         const now = wallClock(new Date());
         const read = words.trim()
             ? readTyped(words, {
@@ -1868,6 +1899,7 @@ const AddEventForm = ({
                 next.when = keepsTimes ? { isAllDay: false, startDate, endDate, startTime: opened.startTime, endTime: opened.endTime } : { isAllDay, startDate, endDate, startTime, endTime };
             }
             if (read.rrule) next.rrule = read.rrule;
+            if (read.dates?.isNepali) next.keeps = 'nepali';
             if (read.memberIds.length > 0) next.memberIds = read.memberIds;
             if (read.tags.length > 0) next.tags = read.tags;
         }
@@ -1879,6 +1911,8 @@ const AddEventForm = ({
             ...previous,
             ...(!isTitleOwnRef.current && { title: next.title ?? '' }),
             ...(isNew('when') && { isAllDay, startDate, endDate, startTime, endTime }),
+            // Another day is kept to in the calendar it was written in.
+            ...((isNew('when') || isNew('keeps')) && { keeps: next.keeps ?? opened.keeps }),
         }));
         setRecurrenceUi((previous) => (isNew('rrule') ? parseRecurrenceUiStateFromRrule(next.rrule, day) : followStart(previous, formData.startDate, day)));
         if (isNew('memberIds')) setSelectedFamilyMemberIds(next.memberIds ?? []);
@@ -1935,8 +1969,11 @@ const AddEventForm = ({
     /** How the event is to repeat, when that was changed. */
     const readRepeats = (): Repeats | undefined => {
         if (isOneDate) return undefined;
-        const ruleFor = (state: RecurrenceUiState) => serializeRecurrenceToRrule(state, formData.startDate).replace(/^RRULE:/i, '');
         const repeats = recurrenceUi.mode !== 'never';
+        const ruleFor = (state: RecurrenceUiState) => {
+            const rule = ruleOf(state, formData.startDate);
+            return (keepsNepali && keepingNepali(rule, formData.startDate)?.rrule) || rule || '';
+        };
         const now = {
             rrule: ruleFor(recurrenceUi),
             takenOut: repeats && exceptionsEnabled ? dayRunsOf(recurrenceExceptions) : [],
@@ -1946,7 +1983,9 @@ const AddEventForm = ({
             ? { rrule: ruleFor(followStart(loaded.recurrenceUi, loaded.formData.startDate, formData.startDate)), takenOut: loaded.takenOut, added: loaded.added }
             : { rrule: '', takenOut: [], added: [] };
         const isSame = (part: keyof typeof now) => JSON.stringify(now[part]) === JSON.stringify(before[part]);
-        if (isSame('rrule') && isSame('takenOut') && isSame('added')) return undefined;
+        // On the other calendar's date, a repeating event is on other days.
+        const changesKeeping = Boolean(loaded) && repeats && keepsNepali !== Boolean(selectedEvent?.nepaliStart);
+        if (isSame('rrule') && isSame('takenOut') && isSame('added') && !changesKeeping) return undefined;
         // Lists nobody touched move along with the event.
         return { rrule: now.rrule || null, ...(!isSame('takenOut') && { takenOut: now.takenOut }), ...(!isSame('added') && { added: now.added }) };
     };
@@ -1989,6 +2028,7 @@ const AddEventForm = ({
             status: (formData.status.trim().toLowerCase() || DEFAULT_EVENT_STATUS) as CalendarItemStatus,
             location: formData.location.trim(),
             timeZone: formData.timeZone.trim() || getLocalTimeZone(),
+            nepaliStart: keepsNepali ? nepali!.start : null,
             travelDurationBeforeMinutes: parseOptionalInt(formData.travelDurationBeforeMinutes) ?? null,
             travelDurationAfterMinutes: parseOptionalInt(formData.travelDurationAfterMinutes) ?? null,
             // Dates nobody touched are left as they are, to the second.
@@ -2161,8 +2201,12 @@ const AddEventForm = ({
             </div>
             <div>
                 <Label htmlFor="startDate">Start Date</Label>
-                <Input type="date" id="startDate" name="startDate" value={formData.startDate} onChange={handleChange} required />
+                <Input type="date" id="startDate" name="startDate" value={formData.startDate} onChange={(event) => changeStartDate(event.target.value, 'gregorian')} required />
             </div>
+            {showsNepali || keepsNepali ? <NepaliStartDate day={formData.startDate} onPick={(day) => changeStartDate(day, 'nepali')} /> : null}
+            {nepali && (showsNepali || keepsNepali) ? (
+                <KeepsToChoice day={formData.startDate} nepaliStart={nepali.start} keeps={formData.keeps} onKeep={(keeps) => setFormData((previous) => ({ ...previous, keeps }))} />
+            ) : null}
             {!formData.isAllDay && (
                 <div>
                     <Label htmlFor="startTime">Start Time</Label>

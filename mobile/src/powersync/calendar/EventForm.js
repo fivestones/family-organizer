@@ -9,21 +9,24 @@ import {
   splitCalendarTagDraft,
   toCalendarTagRecord,
 } from '../../../../lib/calendar-tags';
-import { eventAdded, eventDeleted, eventSaved, makeEdit, scopesOf, wallClock } from '../../lib/data';
+import { eventAdded, eventDeleted, eventSaved, keepingNepali, makeEdit, scopesOf, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { Face } from '../CheckingOff';
 import { memberName } from '../names';
 import { useWayUp } from '../turning';
 import { isImported, localTimeZone } from './calendar-data';
-import { datesOf, formFor, heardIn, inNepali, ruleOn } from './event-form';
+import { datesOf, formFor, heardIn, ruleOn } from './event-form';
 import { ModalSheet } from './ModalSheet';
 import { ScopeChooser } from './ScopeChooser';
 import { TypedField } from './TypedField';
 import { WhenFields } from './WhenFields';
 
-/** What words can fill in again after it was changed by hand, once they say something else of it. A title someone wrote stays. */
-const HEARD_AGAIN = ['when', 'repeat', 'keeps', 'memberIds', 'tags'];
+/**
+ * What words can fill in again after it was changed by hand, and the parts of what they say that do so once they are
+ * other than they were. Another day is kept to in the calendar it was written in. A title someone wrote stays.
+ */
+const HEARD_AGAIN = { when: ['when'], repeat: ['repeat'], keeps: ['when', 'keeps'], memberIds: ['memberIds'], tags: ['tags'] };
 const isSame = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
 /**
@@ -57,7 +60,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
       words,
       leftOut: words.trim() ? leftOut : [],
       heard: now,
-      byHand: Object.fromEntries(Object.entries(previous.byHand).filter(([name]) => !HEARD_AGAIN.includes(name) || isSame(now[name], previous.heard[name]))),
+      byHand: Object.fromEntries(Object.entries(previous.byHand).filter(([name]) => !HEARD_AGAIN[name]?.some((part) => !isSame(now[part], previous.heard[part])))),
     }));
   }
 
@@ -84,7 +87,7 @@ export function EventForm({ event, day, today, calendars, items, knownTags, fami
   // One date that was changed alone does not repeat, and its event is changed on its other dates.
   const isOneDate = Boolean(event?.recurringEventId);
   const chosenRule = ruleOn(form.repeat, form.when.startDate);
-  const nepali = inNepali(chosenRule, form.when.startDate, form.when.startDate === opened.when.startDate ? event?.nepaliStart : null);
+  const nepali = keepingNepali(chosenRule, form.when.startDate, form.when.startDate === opened.when.startDate ? event?.nepaliStart : null);
   const keepsNepali = form.keeps === 'nepali' && nepali !== null;
   const rrule = keepsNepali ? nepali.rrule : chosenRule;
   // On the other calendar's date, a repeating event is on other days.

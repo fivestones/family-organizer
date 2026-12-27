@@ -2,7 +2,6 @@
 
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { addDays, format, getDate, getMonth } from 'date-fns';
-import NepaliDate from 'nepali-date-converter';
 import { DroppableDayCell } from '@/components/DroppableDayCell';
 import CalendarWeekSpanOverlay, {
     getWeekSpanReservedHeightData,
@@ -11,6 +10,7 @@ import CalendarWeekSpanOverlay, {
 import { DraggableCalendarEvent, type CalendarItem } from '@/components/DraggableCalendarEvent';
 import styles from '@/styles/Calendar.module.css';
 import {
+    bsDateOf,
     formatCommonBsMonthCompactLabel,
     formatCommonBsMonthLabel,
     getBsSpanMeta,
@@ -130,13 +130,13 @@ const getDayMeta = (
     showBsCalendar: boolean,
     showInlineNonBasisMonthBreaks: boolean
 ) => {
-    const nepaliDate = new NepaliDate(day);
+    const nepaliDate = bsDateOf(day);
     const gregorianDate = getDate(day);
     const gregorianMonthIndex = getMonth(day);
     const gregorianYear = day.getFullYear();
-    const bsDate = nepaliDate.getDate();
-    const bsMonthIndex = nepaliDate.getMonth();
-    const bsYear = nepaliDate.getYear();
+    const bsDate = nepaliDate.date;
+    const bsMonthIndex = nepaliDate.month;
+    const bsYear = nepaliDate.year;
     const showBothCalendars = showGregorianCalendar && showBsCalendar;
     const showNonBasisTransitions = showBothCalendars && showInlineNonBasisMonthBreaks;
     const showBsTransitions = showNonBasisTransitions && monthBasis === 'gregorian';
@@ -193,7 +193,7 @@ const getYearMonthHeaderMeta = ({
     showBsCalendar: boolean;
     showInlineNonBasisMonthBreaks: boolean;
 }) => {
-    const bsStartDate = new NepaliDate(month.startDate);
+    const bsStartDate = bsDateOf(month.startDate);
     const endInclusive = addDays(month.endDateExclusive, -1);
     const gregorianSingle = {
         monthLabel: format(month.startDate, 'MMMM'),
@@ -201,8 +201,8 @@ const getYearMonthHeaderMeta = ({
     };
     const gregorianSpan = getGregorianSpanMeta(month.startDate, endInclusive);
     const bsSingle = {
-        monthLabel: formatCommonBsMonthCompactLabel(bsStartDate.getMonth()),
-        yearLabel: toDevanagariDigits(bsStartDate.getYear()),
+        monthLabel: formatCommonBsMonthCompactLabel(bsStartDate.month),
+        yearLabel: toDevanagariDigits(bsStartDate.year),
     };
     const bsSpan = getBsSpanMeta(month.startDate, endInclusive);
     const showBothCalendars = showGregorianCalendar && showBsCalendar;

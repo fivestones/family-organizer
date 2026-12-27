@@ -31,6 +31,7 @@ import { FirstParentSetup } from './auth/FirstParentSetup';
 import { useIdle } from './auth/useIdle';
 import { UserMenu } from './auth/UserMenu';
 import { DeclinedProvider } from './declined';
+import { NepaliDatesNotice } from './NepaliDates';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
@@ -195,6 +196,7 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
                     </div>
                 </Notice>
             ) : null}
+            <NepaliDatesNotice />
             <LeftoverChanges onInstant={false} nameOf={(id) => names.get(id)} />
             <RefusalList />
         </>

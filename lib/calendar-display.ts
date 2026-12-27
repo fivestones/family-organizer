@@ -1,5 +1,5 @@
 import { format } from 'date-fns';
-import NepaliDate from 'nepali-date-converter';
+import { fromNepaliDay, toNepaliDay, type NepaliDay } from '@family-organizer/data/calendar/nepali';
 
 export const NEPALI_MONTHS_COMMON_ROMAN = [
     'Baisakh',
@@ -48,14 +48,28 @@ export const formatCommonBsMonthCompactLabel = (monthIndex: number) => {
     return `${devanagari} ${roman}`.trim();
 };
 
+/** A date in Bikram Samvat. Throws for one outside the years there is a calendar for. */
+export const bsDateOf = (value: Date): NepaliDay => {
+    const found = toNepaliDay(format(value, 'yyyy-MM-dd'));
+    if (!found) throw new RangeError('There is no Bikram Samvat calendar for this date');
+    return found;
+};
+
+/** The midnight a Bikram Samvat date begins at. Throws like `bsDateOf`. */
+export const dateOfBs = (value: NepaliDay): Date => {
+    const day = fromNepaliDay(value);
+    if (!day) throw new RangeError('There is no such Bikram Samvat date');
+    return new Date(`${day}T00:00:00`);
+};
+
 export const getBsSpanMeta = (startInclusive: Date, endInclusive: Date) => {
-    const start = new NepaliDate(startInclusive);
-    const end = new NepaliDate(endInclusive);
-    const startMonthLabel = formatCommonBsMonthCompactLabel(start.getMonth());
-    const endMonthLabel = formatCommonBsMonthCompactLabel(end.getMonth());
-    const startYearLabel = toDevanagariDigits(start.getYear());
-    const endYearLabel = toDevanagariDigits(end.getYear());
-    const sameMonth = start.getYear() === end.getYear() && start.getMonth() === end.getMonth();
+    const start = bsDateOf(startInclusive);
+    const end = bsDateOf(endInclusive);
+    const startMonthLabel = formatCommonBsMonthCompactLabel(start.month);
+    const endMonthLabel = formatCommonBsMonthCompactLabel(end.month);
+    const startYearLabel = toDevanagariDigits(start.year);
+    const endYearLabel = toDevanagariDigits(end.year);
+    const sameMonth = start.year === end.year && start.month === end.month;
 
     return {
         monthLabel: sameMonth ? startMonthLabel : `${startMonthLabel} - ${endMonthLabel}`,
@@ -77,13 +91,13 @@ export const getGregorianSpanMeta = (startInclusive: Date, endInclusive: Date) =
 };
 
 export const getBsMonthMeta = (value: Date) => {
-    const nepaliDate = new NepaliDate(value);
+    const { year, month, date } = bsDateOf(value);
     return {
-        year: nepaliDate.getYear(),
-        monthIndex: nepaliDate.getMonth(),
-        day: nepaliDate.getDate(),
-        dayDevanagari: toDevanagariDigits(nepaliDate.getDate()),
-        monthLabel: formatCommonBsMonthLabel(nepaliDate.getMonth()),
-        yearDevanagari: toDevanagariDigits(nepaliDate.getYear()),
+        year,
+        monthIndex: month,
+        day: date,
+        dayDevanagari: toDevanagariDigits(date),
+        monthLabel: formatCommonBsMonthLabel(month),
+        yearDevanagari: toDevanagariDigits(year),
     };
 };
