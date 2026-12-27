@@ -11,6 +11,22 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, one set of rules for events, and events in plain words.** From David's second look at the phone's Calendar, and his yes to moving the website to the phone's rules.
+
+  **Repeating events are changed by one set of rules.** The website's calendar and its event form had their own, in three places, with [the four faults](../roadmap.md) that splitting and moving a repeating event had there. They are gone, and both apps now [describe a change](../packages/data/src/calendar/edits.ts) and leave [the rules](../packages/data/src/calendar/series.ts) to work out the rows. The website [asks which dates](../components/sync/calendar/useDateScope.tsx) with the phone's three choices, where it had offered two. New in the rules: how an event repeats can be changed, started and stopped, for all of its dates or from one on; and an event keeps its time of day when its time zone is changed. An end picked for a repeating event is written as that day, and no longer as its last second in UTC.
+
+  **Events in plain words.** [The reader](../packages/data/src/calendar/typed.ts) finds the days, times, repeats, people and tags in a line such as "swim practice for Eli every other Friday 4-5:30", in either calendar's months, and leaves the rest as the title. It runs on the device, with no service and no language model. A new event's form has the field at the top on the phone and the web, and fills in what is below as someone types. What it read is shown in small labels, and pressing one makes it plain words again. What is changed by hand stays until the words say something else of that part.
+
+  **The phone's event form is rebuilt** on [a sheet](../mobile/src/powersync/calendar/ModalSheet.js) that goes down to the bottom of the screen, with the keyboard over it, so there is no gap between them. Its handle pulls it down to leave. [Days and times are picked](../mobile/src/powersync/calendar/WhenFields.js) and not typed in a format. It can now say how an event repeats and until when. A later start takes the end along, on the web too. Leaving a form with something in it asks first.
+
+  **On its side, and to any date.** The month is beside its day's events, and the day view has the number of days that the settings name for each way up. The names at the top open a picker in their own calendar. The months' colors fade into each other and are less than half as strong. The agenda goes on for as long as there is anything to come; its three years were copied from the old screen.
+
+  **Pull Forward** was only to be seen once a day's tasks were done, and nothing said so. A parent is now told on the series, on the phone and the web.
+
+  **Checked.** The rules against a real Postgres, the reader on its own cases, and the phone's Calendar in component tests with React Native stood in for. The website's changing, dragging, deleting and typing of events pass in Chromium, Firefox and WebKit against the real sync service. Nobody has seen any of it on a phone.
+
+  **Known.** The reader takes "January 5, 6 and 7" as the first of those days, and "every morning and evening" as once a day. An event can still not be tied to a Bikram Samvat date, and the lengths of the Bikram Samvat months after 2083 are the converter's estimates. Two other tables, which agree with each other, start seven months of 2084 a day earlier. What to do about both is David's to decide.
+
 - **2026-12-26 — Phase 8, the readiness build.** What [the cutover protocol](#the-cutover-protocol) asks of every copy of the app is built, on InstantDB and on PowerSync, on the web and on the phone. None of it is live. The live server needs Postgres first, for this alone.
 
   **Each device has a token of its own.** Until now every browser held the same cookie, so no device could be told from another or turned away by itself. A device is now given its own when it is activated, and one from before is given one the first time it checks in, with nothing for anybody to do. Only a token's hash is stored. What every device used to share goes on working for 90 days after migration 0030, or until a parent ends it in Settings. A deployment without Postgres works as before.
