@@ -12,15 +12,17 @@ import {
     TASK_UPDATE_ALL_STATES,
 } from '@/lib/task-update-ui';
 import {
+    answersSoFar,
+    answersToSend,
     feedbackReplies,
+    hasAnswer,
     isTaskWorkflowState,
-    latestDraft,
-    latestUpdate,
     momentName,
     taskProgressPlaceholder as getTaskProgressPlaceholder,
     taskResponseSubmissions,
     taskStatusLabel as getTaskStatusLabel,
     validateUpdateSubmission,
+    type Answers,
     type GradeType,
     type Task,
     type TaskGradeInput,
@@ -30,6 +32,7 @@ import {
 } from '@/lib/data';
 import { TaskFeedbackReplies, TaskResponseFieldValuesList } from './TaskUpdateThread';
 import { useTaskLookup } from './lookup';
+import { useUnsentAnswers } from './unsent-answers';
 import { useActingMember } from '@/components/sync/session';
 import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Send, Star, X } from 'lucide-react';
 
@@ -58,10 +61,8 @@ interface Props {
     isParentReviewer?: boolean;
     /** Name of the task owner (child), for review labels such as "Add a new response for …". */
     ownerName?: string | null;
-    /** Called when the user submits an update. */
-    onSubmit?: (submission: TaskUpdatePanelSubmission) => Promise<void> | void;
-    /** Called when auto-save fires for draft field values. */
-    onAutoSave?: (fieldValues: TaskResponseValueInput[]) => void;
+    /** Called when the user submits an update. Answers `false` when it was not saved, and what was written stays. */
+    onSubmit?: (submission: TaskUpdatePanelSubmission) => Promise<boolean | void> | boolean | void;
     /** Called when a file needs uploading. Returns the URL. */
     onFileUpload?: (fieldId: string, file: File) => Promise<{ url: string; fileName: string; fileType: string }>;
     disabled?: boolean;
@@ -146,6 +147,8 @@ function clearDraft(draftKey: string) {
     }
 }
 
+const NO_ANSWERS: Answers = {};
+
 function getDefaultState(currentState: TaskWorkflowState): TaskWorkflowState {
     return currentState === 'not_started' ? 'in_progress' : currentState;
 }
@@ -173,7 +176,6 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     isParentReviewer,
     ownerName,
     onSubmit,
-    onAutoSave,
     onFileUpload,
     disabled,
     children,
@@ -219,37 +221,20 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     }, [selectedSubmissionIndex, submissions.length]);
 
     // ---- Load draft or compute defaults ----
-    const draftKey = draftKeyOf(task.id, useActingMember()?.id ?? null);
+    const writerId = useActingMember()?.id ?? null;
+    const draftKey = draftKeyOf(task.id, writerId);
     const initialDraft = useRef(variant === 'full' ? loadDraft(draftKey) : null);
 
-    // ---- Field values state ----
-    const [fieldValues, setFieldValues] = useState<Record<string, TaskResponseValueInput>>({});
+    // ---- Field values ----
+    // What was answered last, with what this person has changed since over it.
+    const { changed, change: changeAnswer, letGo } = useUnsentAnswers(task.id, writerId);
+    const answered = useMemo(() => answersSoFar(task), [task]);
+    // Saved a moment ago, and on their way back from the database with the task.
+    const [saved, setSaved] = useState(NO_ANSWERS);
+    useEffect(() => setSaved(NO_ANSWERS), [answered]);
+    const soFar = useMemo<Answers>(() => ({ ...answered, ...saved }), [answered, saved]);
+    const fieldValues = useMemo<Answers>(() => ({ ...soFar, ...changed }), [soFar, changed]);
     const [uploadingFields, setUploadingFields] = useState<Set<string>>(new Set());
-
-    // Initialize field values from the latest draft, or fall back to the
-    // latest non-draft update's response values so previously-submitted
-    // responses pre-populate the fields and can be edited/replaced.
-    useEffect(() => {
-        const draft = latestDraft(task);
-        const source = draft ?? (variant === 'inline' ? latestUpdate(task) : null);
-        if (source?.responseValues) {
-            const initial: Record<string, TaskResponseValueInput> = {};
-            for (const fv of source.responseValues) {
-                const fieldId = fv.fieldId;
-                if (fieldId) {
-                    initial[fieldId] = {
-                        fieldId,
-                        existingValueId: fv.id,
-                        richTextContent: fv.richTextContent ?? null,
-                        fileUrl: fv.fileUrl ?? null,
-                        fileName: fv.fileName ?? null,
-                        fileType: fv.fileType ?? null,
-                    };
-                }
-            }
-            setFieldValues(initial);
-        }
-    }, [task, variant]);
 
     // ---- Status picker state ----
     const [selectedState, setSelectedState] = useState<TaskWorkflowState>(() => {
@@ -314,32 +299,16 @@ export const TaskUpdatePanel: React.FC<Props> = ({
         return () => clearTimeout(draftTimerRef.current);
     }, [variant, draftKey, selectedState, note, showNote, showGrade, gradeValue, selectedGradeTypeId, currentState]);
 
-    // ---- Auto-save debounce (DB-side response field values) ----
-    const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout>>();
+    const latestValues = useRef(fieldValues);
+    latestValues.current = fieldValues;
     const handleFieldValueChange = useCallback(
         (fieldId: string, partial: Partial<TaskResponseValueInput>) => {
-            setFieldValues((prev) => {
-                const current = prev[fieldId] || { fieldId };
-                const updated = { ...current, ...partial, fieldId };
-                const next = { ...prev, [fieldId]: updated };
-
-                // Trigger auto-save
-                if (onAutoSave) {
-                    clearTimeout(autoSaveTimerRef.current);
-                    autoSaveTimerRef.current = setTimeout(() => {
-                        onAutoSave(Object.values(next));
-                    }, 1500);
-                }
-
-                return next;
-            });
+            // Another file, or none, has another size and thumbnail.
+            const aboutFile = 'fileUrl' in partial ? { fileSizeBytes: null, thumbnailUrl: null } : {};
+            changeAnswer(fieldId, { ...latestValues.current[fieldId], ...aboutFile, ...partial });
         },
-        [onAutoSave]
+        [changeAnswer]
     );
-
-    useEffect(() => {
-        return () => clearTimeout(autoSaveTimerRef.current);
-    }, []);
 
     // ---- File upload handler ----
     const handleFileSelect = useCallback(
@@ -365,17 +334,7 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     );
 
     // ---- Validation ----
-    const filledFieldIds = useMemo(() => {
-        const ids = new Set<string>();
-        for (const [fieldId, value] of Object.entries(fieldValues)) {
-            const richText = value.richTextContent?.trim() || '';
-            // Empty TipTap editors emit "<p></p>" — treat as empty
-            const hasRichText = richText.length > 0 && richText !== '<p></p>';
-            const hasFile = !!(value.fileUrl && value.fileUrl.trim().length > 0);
-            if (hasRichText || hasFile) ids.add(fieldId);
-        }
-        return ids;
-    }, [fieldValues]);
+    const filledFieldIds = useMemo(() => new Set(Object.keys(fieldValues).filter((fieldId) => hasAnswer(fieldValues[fieldId]))), [fieldValues]);
 
     const validation = useMemo(() => {
         return validateUpdateSubmission({
@@ -400,11 +359,28 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     const gradeIsValid = !Number.isNaN(parsedGradeValue);
 
     // ---- Submit ----
+    /** Saves an update with the answers that go with it. What was written stays when it could not be saved. */
+    const submit = useCallback(
+        async (submission: Omit<TaskUpdatePanelSubmission, 'responseFieldValues'>): Promise<boolean> => {
+            // Feedback is about answers and has none of its own.
+            const responseFieldValues = submission.replyToUpdateId
+                ? []
+                : answersToSend({ fields: sortedFields, soFar, changed, nextState: submission.nextState, isParent: isParentReviewer === true });
+            if ((await onSubmit?.({ ...submission, responseFieldValues })) === false) return false;
+            if (!submission.replyToUpdateId) {
+                const sent = responseFieldValues.map((value) => [value.fieldId, { ...value, existingValueId: null }]);
+                setSaved({ ...changed, ...Object.fromEntries(sent) });
+                letGo(changed);
+            }
+            return true;
+        },
+        [onSubmit, sortedFields, soFar, changed, letGo, isParentReviewer]
+    );
+
     const handleSubmit = useCallback(async () => {
         if (!onSubmit) return;
 
         const effectiveState = validation?.routedState || selectedState;
-        const responseFieldValues = Object.values(fieldValues);
 
         const grade: TaskGradeInput | null =
             showGrade && selectedGradeType && gradeIsValid
@@ -424,13 +400,13 @@ export const TaskUpdatePanel: React.FC<Props> = ({
 
         setIsSubmitting(true);
         try {
-            await onSubmit({
+            const isSaved = await submit({
                 nextState: effectiveState,
                 note: note.trim() || undefined,
-                responseFieldValues,
                 grade,
                 replyToUpdateId,
             });
+            if (!isSaved) return;
             // Reset panel and clear draft
             setNote('');
             setShowNote(false);
@@ -445,8 +421,8 @@ export const TaskUpdatePanel: React.FC<Props> = ({
     }, [
         selectedState,
         onSubmit,
+        submit,
         validation,
-        fieldValues,
         showGrade,
         selectedGradeType,
         gradeIsValid,
@@ -496,24 +472,12 @@ export const TaskUpdatePanel: React.FC<Props> = ({
 
             setIsSubmitting(true);
             try {
-                const rfvs = Object.values(fieldValues);
-                await onSubmit({
-                    nextState,
-                    responseFieldValues: rfvs,
-                });
-                // For terminal transitions (needs_review, done) the task leaves
-                // the active section, so clear field values. For in-place
-                // transitions (in_progress, blocked, skipped) keep the submitted
-                // values visible until InstantDB syncs back the persisted data,
-                // preventing a flash of empty fields.
-                if (nextState === 'needs_review' || nextState === 'done') {
-                    setFieldValues({});
-                }
+                await submit({ nextState });
             } finally {
                 setIsSubmitting(false);
             }
         },
-        [onSubmit, canEdit, onRequireAuth, sortedFields, filledFieldIds, fieldValues, isParentReviewer]
+        [onSubmit, submit, canEdit, onRequireAuth, sortedFields, filledFieldIds, isParentReviewer]
     );
 
     // ======= INLINE VARIANT (compact, for task card) =======

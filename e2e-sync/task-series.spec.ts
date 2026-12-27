@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { APP_URL, DEVICE_KEY, DISHES, ELI, query, resetFamily } from './support/family';
+import { APP_URL, DANA, DEVICE_KEY, DISHES, ELI, query, resetFamily } from './support/family';
 import { signInAs } from './support/session';
 
 // The task-series pages on PowerSync, in a real browser, against the real sync service: the manager, the review
@@ -63,6 +63,34 @@ test('a parent approves a hand-in from the review bins', async ({ page }) => {
     await page.getByTestId(`quick-review-${HANDED_IN}`).getByRole('button', { name: 'Approve' }).click();
     await expect.poll(async () => (await query(`SELECT workflow_state FROM tasks WHERE id = $1`, [HANDED_IN]))[0]?.workflow_state).toBe('done');
     await expect(page.getByText('Nothing is waiting for you')).toBeVisible();
+});
+
+test('a kid goes on from what they handed in when a parent asks for changes, and does not lose it by leaving', async ({ page }) => {
+    const FIELD = '00000000-0000-4000-8000-000000000075';
+    await query(`INSERT INTO task_response_fields (id, task_id, type, label, required) VALUES ($1, $2, 'rich_text', 'What happened?', true)`, [FIELD, HANDED_IN]);
+    await query(`INSERT INTO task_response_field_values (id, update_id, field_id, rich_text_content) SELECT gen_random_uuid(), id, $1, '<p>A boat</p>' FROM task_updates`, [FIELD]);
+    await query(
+        `INSERT INTO task_updates (id, task_id, actor_id, affected_person_id, reply_to_id, from_state, to_state, note, scheduled_for, created_at)
+            SELECT gen_random_uuid(), task_id, $1, $2, id, 'needs_review', 'in_progress', 'And then?', '2026-01-01', created_at + interval '1 second' FROM task_updates`,
+        [DANA, ELI]
+    );
+    await query(`UPDATE tasks SET workflow_state = 'in_progress' WHERE id = $1`, [HANDED_IN]);
+    const handedIn = async () => (await query(`SELECT v.rich_text_content FROM task_response_field_values v JOIN task_updates u ON u.id = v.update_id WHERE u.to_state = 'needs_review' ORDER BY u.created_at`)).map((row) => row.rich_text_content);
+
+    await open(page);
+    await signInAs(page, 'Eli');
+    await page.goto(`/tasks?member=${ELI}`);
+    const answer = page.locator('.response-editor-content').first();
+    await expect(answer).toHaveText('A boat');
+    await answer.click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' and a storm');
+    await page.reload();
+    await expect(answer).toHaveText('A boat and a storm');
+
+    await page.getByRole('button', { name: 'Submit', exact: true }).click();
+    await expect.poll(handedIn).toEqual(['<p>A boat</p>', '<p>A boat and a storm</p>']);
+    expect(await query(`SELECT 1 FROM write_refusals`)).toEqual([]);
 });
 
 test('a kid sees their own series on My Task Series', async ({ page }) => {

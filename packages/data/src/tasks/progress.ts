@@ -257,24 +257,14 @@ export function latestFeedbackThread(task: Pick<Task, 'updates'>): { submission:
 }
 
 /**
- * The tasks showing that still need a required response handed in before the chore can be checked off: those with a
- * required field and no update, other than a draft, that fills every one.
+ * The tasks showing that still need a required response before the chore can be checked off: those with a required field
+ * that no update, other than a draft, has answered. The answers may have been saved one at a time.
  */
 export function tasksMissingRequiredResponses(visible: readonly Task[], tasks: readonly Task[]): Task[] {
     const scheduledIds = new Set(visible.map((task) => task.id));
     return visible.filter((task) => {
         if (hasScheduledChildren(task.id, scheduledIds, tasks) || isTaskDone(task)) return false;
-        const required = task.responseFields.filter((field) => field.required);
-        if (required.length === 0) return false;
-        const handedIn = task.updates.some(
-            (update) =>
-                !update.isDraft &&
-                required.every((field) => {
-                    const value = update.responseValues.find((entry) => entry.fieldId === field.id);
-                    if (!value) return false;
-                    return field.type === 'rich_text' ? Boolean(value.richTextContent?.trim()) : Boolean(value.fileUrl);
-                })
-        );
-        return !handedIn;
+        const answers = nonDraftUpdates(task).flatMap((update) => update.responseValues);
+        return task.responseFields.some((field) => field.required && !answers.some((value) => value.fieldId === field.id && (field.type === 'rich_text' ? hasText(value.richTextContent) : Boolean(value.fileUrl))));
     });
 }

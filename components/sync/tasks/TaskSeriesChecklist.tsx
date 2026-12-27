@@ -57,7 +57,8 @@ interface Props {
     tasks: Task[];
     allTasks: Task[];
     onToggle: (taskId: string, currentStatus: boolean) => void;
-    onTaskUpdate?: (taskId: string, input: TaskChecklistUpdateInput) => Promise<void> | void;
+    /** Answers `false` when the update was not saved. */
+    onTaskUpdate?: (taskId: string, input: TaskChecklistUpdateInput) => Promise<boolean | void> | boolean | void;
     canWriteTaskProgress?: boolean;
     /** Asks who is doing a task when nobody is known to be. Answers whether someone is now. */
     onRequireTaskAuth?: (task: Task) => Promise<boolean>;
@@ -752,13 +753,12 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                 onFileUpload={handleResponseFileUpload}
                                 onSubmit={
                                     canMutate
-                                        ? async (submission) => {
-                                              await onTaskUpdate?.(task.id, {
+                                        ? (submission) =>
+                                              onTaskUpdate?.(task.id, {
                                                   nextState: submission.nextState,
                                                   note: submission.note,
                                                   responseFieldValues: submission.responseFieldValues,
-                                              });
-                                          }
+                                              })
                                         : undefined
                                 }
                             />
@@ -912,13 +912,12 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                         onRequireAuth={onRequireTaskAuth && (() => onRequireTaskAuth(task))}
                                         onSubmit={
                                             !isReadOnly
-                                                ? async (submission) => {
-                                                      await onTaskUpdate?.(task.id, {
+                                                ? (submission) =>
+                                                      onTaskUpdate?.(task.id, {
                                                           nextState: submission.nextState,
                                                           note: submission.note,
                                                           responseFieldValues: submission.responseFieldValues,
-                                                      });
-                                                  }
+                                                      })
                                                 : undefined
                                         }
                                     />
@@ -1310,7 +1309,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                                         onSubmit={async (submission) => {
                                                             setIsSubmittingComposer(true);
                                                             try {
-                                                                await onTaskUpdate?.(composerTask.id, {
+                                                                const saved = await onTaskUpdate?.(composerTask.id, {
                                                                     nextState: submission.nextState,
                                                                     note: submission.note,
                                                                     responseFieldValues: submission.responseFieldValues,
@@ -1320,6 +1319,7 @@ export const TaskSeriesChecklist: React.FC<Props> = ({
                                                                     restoreTiming: composerRestoreTiming,
                                                                     replyToUpdateId: submission.replyToUpdateId,
                                                                 });
+                                                                if (saved === false) return false;
                                                                 closeComposer();
                                                             } finally {
                                                                 setIsSubmittingComposer(false);

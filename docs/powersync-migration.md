@@ -12,6 +12,12 @@
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
 
+- **2026-12-27 — Phase 7, an answer to a task is not lost, on the web.** Three faults, found while reading how tasks work and then shown by running them. Once a parent had asked for changes, the answer boxes opened empty. An answer half written was gone when the page was left, and also when anything about the task arrived while it was being written. And pressing Update and then Submit moved the first save's answers into the second, which emptied the first.
+
+  [What a form shows and what it saves](../packages/data/src/tasks/answers.ts) is now one set of rules for the web and the phone, where the last two were already right. The boxes open on each field's latest answer. Handing in sends every answer, and any other step only what was changed, each as a new answer beside the old ones. Answers not saved yet [stay in the browser for a week](../components/sync/tasks/unsent-answers.ts), for whoever wrote them, and they stay when a save fails.
+
+  **Two things follow from it on both.** Answers saved one at a time now count together towards checking off the chore. And a parent who answers for a child and hands it in sends the child's other answers along. Answers that were moved before this cannot be put back.
+
 - **2026-12-27 — Staging holds the family's data, is backed up every night, and can import from Apple again.** David said that all the data is in staging and that its functionality and content are to end up at the live address. So the move copies from staging, and a fresh import from InstantDB would lose what the family has done since.
 
   **Compared, record by record.** A new read-only copy of InstantDB against staging, through the import's own mapping. Nobody had entered anything in the old app since the copy of October 12; only its import from Apple calendars had gone on. Missing on staging were 13 events and changes to 18 from that import, one event deleted there on purpose or in a test, and what had belonged to one child, who was removed and added again on staging in October. The 158 rows held back in October are still held back. Every uploaded file is there.

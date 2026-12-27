@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+    answersSoFar,
+    answersToSend,
     childProgressPercent,
     derivedParentState,
     feedbackReplies,
@@ -137,5 +139,70 @@ describe('a series’ progress on a day', () => {
         expect(tasksMissingRequiredResponses([owed], [owed]).map((task) => task.id)).toEqual(['essay']);
         expect(tasksMissingRequiredResponses([draftOnly], [draftOnly])).toHaveLength(1);
         expect(tasksMissingRequiredResponses([handedIn], [handedIn])).toEqual([]);
+    });
+});
+
+describe('the answers to what a task asks for', () => {
+    const [essay, photo] = ['essay', 'photo'];
+    const words = (fieldId: string, richTextContent: string | null, id = `${fieldId}-value`) => ({ id, updateId: '', fieldId, richTextContent, fileUrl: null, fileName: null, fileType: null, fileSizeBytes: null, thumbnailUrl: null });
+    const at = (hour: number) => `2026-03-10T${String(hour).padStart(2, '0')}:00:00.000Z`;
+    const textOf = (task: Parameters<typeof answersSoFar>[0]) => Object.fromEntries(Object.entries(answersSoFar(task)).map(([fieldId, answer]) => [fieldId, answer.richTextContent]));
+
+    it('are each field’s latest, whichever update it was saved with, whatever a parent has said since', () => {
+        const updates = [
+            anUpdate({ id: 'first', toState: 'in_progress', createdAt: at(8), responseValues: [words(essay, '<p>One</p>'), words(photo, '<p>A</p>')] }),
+            anUpdate({ toState: 'in_progress', createdAt: at(9), responseValues: [words(essay, '<p>Two</p>')] }),
+            anUpdate({ replyToId: 'first', toState: 'in_progress', createdAt: at(10), note: 'Go on' }),
+        ];
+        expect(textOf({ updates })).toEqual({ [essay]: '<p>Two</p>', [photo]: '<p>A</p>' });
+        // Saved answers are never taken over by the next save.
+        expect(Object.values(answersSoFar({ updates })).some((answer) => answer.existingValueId)).toBe(false);
+    });
+
+    it('go back no further than the last time it was handed in, when one may have been left out', () => {
+        const updates = [
+            anUpdate({ toState: 'needs_review', createdAt: at(8), responseValues: [words(essay, '<p>One</p>'), words(photo, '<p>A</p>')] }),
+            anUpdate({ toState: 'needs_review', createdAt: at(9), responseValues: [words(essay, '<p>Two</p>')] }),
+            // A parent bringing it back hands nothing in.
+            anUpdate({ toState: 'done', createdAt: at(10) }),
+            anUpdate({ toState: 'in_progress', createdAt: at(11), responseValues: [words(essay, null)] }),
+        ];
+        expect(textOf({ updates })).toEqual({ [essay]: null });
+        expect(textOf({ updates: updates.slice(0, 3) })).toEqual({ [essay]: '<p>Two</p>' });
+    });
+
+    it('take over those of a draft, which the next save ends', () => {
+        const updates = [
+            anUpdate({ toState: 'needs_review', createdAt: at(8), responseValues: [words(essay, '<p>One</p>')] }),
+            anUpdate({ isDraft: true, createdAt: at(9), responseValues: [words(essay, '<p>Draft</p>', 'draft-value'), words(photo, '<p></p>')] }),
+        ];
+        expect(answersSoFar({ updates })).toEqual({ [essay]: expect.objectContaining({ richTextContent: '<p>Draft</p>', existingValueId: 'draft-value' }) });
+    });
+
+    it('are all sent when it is handed in, and otherwise only those that were changed', () => {
+        const fields = [{ id: essay }, { id: photo }];
+        const soFar = { [essay]: { fieldId: essay, richTextContent: '<p>One</p>' }, [photo]: { fieldId: photo, richTextContent: '<p>A</p>' } };
+        const changed = { [essay]: { fieldId: essay, richTextContent: '<p>Two</p>', existingValueId: 'long gone' }, removed: { fieldId: 'removed', richTextContent: '<p>x</p>' } };
+        const sent = (options: Partial<Parameters<typeof answersToSend>[0]>) => answersToSend({ fields, soFar, changed, nextState: 'in_progress', isParent: false, ...options }).map(({ fieldId, richTextContent, existingValueId }) => [fieldId, richTextContent, existingValueId]);
+        expect(sent({})).toEqual([[essay, '<p>Two</p>', null]]);
+        expect(sent({ nextState: 'needs_review' })).toEqual([[essay, '<p>Two</p>', null], [photo, '<p>A</p>', null]]);
+        expect(sent({ nextState: 'done', changed: {} })).toEqual([[essay, '<p>One</p>', null], [photo, '<p>A</p>', null]]);
+        // One that was emptied is saved as empty, and is not handed in.
+        const emptied = { [photo]: { fieldId: photo, richTextContent: '<p></p>' } };
+        expect(sent({ changed: emptied })).toEqual([[photo, '<p></p>', null]]);
+        expect(sent({ changed: emptied, nextState: 'done' })).toEqual([[essay, '<p>One</p>', null]]);
+        // A parent approving hands nothing in, unless they answer for the child.
+        expect(sent({ nextState: 'done', isParent: true, changed: {} })).toEqual([]);
+        expect(sent({ nextState: 'done', isParent: true })).toHaveLength(2);
+    });
+
+    it('count towards checking off the chore when they were saved one at a time', () => {
+        const field = (id: string) => ({ id, taskId: 'report', type: 'rich_text' as const, label: id, description: null, weight: 0, required: true, sortOrder: 0 });
+        const report = (...updates: TaskUpdate[]) => [aTask({ id: 'report', sortOrder: 0, workflowState: 'in_progress', responseFields: [field(essay), field(photo)], updates })];
+        const saved = (fieldId: string, content = '<p>Yes</p>') => anUpdate({ toState: 'in_progress', responseValues: [words(fieldId, content)] });
+        const missing = (tasks: ReturnType<typeof report>) => tasksMissingRequiredResponses(tasks, tasks).map(({ id }) => id);
+        expect(missing(report(saved(essay)))).toEqual(['report']);
+        expect(missing(report(saved(essay), saved(photo, '<p></p>')))).toEqual(['report']);
+        expect(missing(report(saved(essay), saved(photo)))).toEqual([]);
     });
 });

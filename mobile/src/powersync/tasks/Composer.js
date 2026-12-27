@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getTaskUpdateStateLabel, getTaskUpdateVisibleStates, TASK_UPDATE_ALL_STATES } from '../../../../lib/task-update-ui';
 import {
+  answersSoFar,
+  answersToSend,
   hasResponseContent,
   latestDraft,
   latestResponseUpdate,
@@ -43,17 +45,11 @@ const RESTORE_TIMINGS = [
   { key: 'next_scheduled', label: 'Next scheduled day' },
 ];
 
-/** The fields as they were last handed in, or as they are being written on the website. */
+/** The answers so far, and which update has the latest of them. */
 function lastResponses(task) {
   const draft = latestDraft(task);
   const source = draft && hasResponseContent(draft) ? draft : latestResponseUpdate(task);
-  const values = {};
-  for (const value of source?.responseValues || []) {
-    const { fieldId, richTextContent, fileUrl, fileName, fileType, fileSizeBytes, thumbnailUrl } = value;
-    // A draft's answer becomes this update's. One that was handed in stays with the update it was handed in with.
-    values[fieldId] = { fieldId, existingValueId: source.isDraft ? value.id : null, richTextContent, fileUrl, fileName, fileType, fileSizeBytes, thumbnailUrl };
-  }
-  return { sourceId: source?.id || '', values };
+  return { sourceId: source?.id || '', values: answersSoFar(task) };
 }
 
 /** `move` and `isBusy` are from `useTaskSteps`. `onSaved` hears that an update was saved. */
@@ -111,19 +107,12 @@ export function Composer({ task, ownerId, move, isBusy, onSaved, onOpenFile }) {
   const changeResponse = (fieldId, changes) =>
     change((current) => ({ responses: { ...current.responses, [fieldId]: { fieldId, ...values[fieldId], ...current.responses[fieldId], ...changes } } }));
 
-  /** Handing in sends every answer. Anything else sends only those that were changed, and feedback sends none. */
-  function answers() {
-    if (isFeedback) return [];
-    const isHandingIn = !isParent && (nextState === 'needs_review' || nextState === 'done');
-    return fields.filter((field) => (isHandingIn ? hasResponse(responses[field.id]) : draft.responses[field.id])).map((field) => responses[field.id]);
-  }
-
   async function save() {
     const saved = await move(task, nextState, async () => ({
       note: draft.note.trim() || null,
       restoreTiming,
       attachments: files.length > 0 ? await uploadPendingAttachments(files, newId) : [],
-      responseValues: answers(),
+      responseValues: isFeedback ? [] : answersToSend({ fields, soFar: values, changed: draft.responses, nextState, isParent }),
       grade: isGrading && gradeText !== '' ? { numericValue: Number(gradeText), displayValue: gradeText, gradeTypeId: gradeType.id, isProvisional: false } : null,
       replyToId: isFeedback ? submission.id : null,
     }));

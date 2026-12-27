@@ -575,6 +575,7 @@ function ChoreList({
         }
     };
 
+    /** Answers whether the update was saved. */
     const handleTaskUpdate = async (
         taskId: string,
         input: {
@@ -591,7 +592,7 @@ function ChoreList({
         series?: SeriesRef
     ) => {
         const who = await whoChecksOff({ title: allTasks.find((task) => task.id === taskId)?.title ?? 'This task', kind: 'task', ownerId: series?.ownerId });
-        if (!who) return;
+        if (!who) return false;
 
         try {
             const uploadedAttachments = input.files?.length ? await uploadProgressFiles(input.files) : [];
@@ -611,12 +612,14 @@ function ChoreList({
                 grade: input.grade,
                 replyToId: input.replyToUpdateId,
             });
+            return true;
         } catch (error) {
             toast({
                 title: 'Task update failed',
                 description: (error instanceof Error && error.message) || 'Please try again.',
                 variant: 'destructive',
             });
+            return false;
         }
     };
 
