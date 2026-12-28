@@ -51,6 +51,7 @@ After 7.7D, return to the remaining Scope 7.7 migration work. Carry the new beha
 | [docs/dependency-maintenance.md](docs/dependency-maintenance.md) | Security updates and deployment dependency cleanup ([Scope 0](#scope-0--dependency-maintenance)) |
 | [docs/powersync-migration.md](docs/powersync-migration.md) | The move off InstantDB to PowerSync and Postgres: decisions, target design, phases ([Scope 7](#scope-7--the-move-to-powersync)) |
 | [docs/discuss-anything.md](docs/discuss-anything.md) | Messages that point at things, the filter, tasks as one stream, and bringing someone in ([Scope 8](#scope-8--discuss-anything)) |
+| [docs/countdowns-together.md](docs/countdowns-together.md) | Countdowns that don't scold, runs for the whole family, the TV, music and races ([Scope 9](#scope-9--countdowns-together)) |
 | [docs/upgrade-from-instantdb.md](docs/upgrade-from-instantdb.md) | For anyone running their own copy: how their data moves, and how to try it on their own data today |
 
 **How to use it**
@@ -77,6 +78,7 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 6. **Unscheduled.** Everything else talked through but neither built nor ordered. Items move from here into numbered scopes after David decides where they belong.
 7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built, and the 7.7C chore and allowance fixes are done. Done on December 28, 2026, but for the checks that wait for David.
 8. **Discuss anything.** Any message can point at anything in the app, and a task's notes, hand-ins and feedback become one stream with it. Specified and approved by David on December 28, 2026. The family has moved, so it can start.
+9. **Countdowns together.** The countdown stops scolding, and a run can be for the whole family, on every device and the TV. Agreed with David on December 28, 2026.
 
 **Scope 7 is worked ahead of the unfinished product work in Scopes 4–6**, by David's decision of 11 October 2026 — it has a deadline and they do not. It is numbered last only so that no existing link breaks. Scope 0's remaining items can run alongside it, with one exception noted there.
 
@@ -467,7 +469,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
   - [x] An event typed in plain words, on the phone and the web, without a language model: [the reader](packages/data/src/calendar/typed.ts) runs on the device.
   - [x] Messages, with who is there, who is writing, and notices of new ones ([log](docs/powersync-migration.md#implementation-log)). David tried it on the iPhone on 27 December and asked for it to look like Signal, on the web too. He has used that, and asked for what it lacked, all built on 28 December and not seen on a device yet: more reactions, a group's name and new people in it, voice messages, urgent messages through quiet hours, and messages that send themselves once there is a connection.
   - [x] Finance, with its deposits, withdrawals, transfers and envelopes ([log](docs/powersync-migration.md#implementation-log)). David tried it on 27 December. Built since, and not seen on a device yet: the balance after each transaction, an envelope filter, and a kid's withdrawal that waits for a parent.
-  - [ ] Tell a phone of a new message while the app is closed. The server would send it through Apple, which needs a push key from the Apple developer account; the table of phones to send to is there, and nothing sends. Neither app does this today.
+  - [ ] Tell a phone of a new message while the app is closed. It comes with [9.2](#scope-9--countdowns-together), which sends in the same way. The server would send it through Apple, which needs a push key from the Apple developer account; the table of phones to send to is there, and nothing sends. Neither app does this today.
   - [x] More with its pages: Settings, Family Members, Routine Markers, Files, Dev Tools, Allowance Distribution, and the task series manager, review and editor ([log](docs/powersync-migration.md#implementation-log)). Not seen on a device yet. Only on the web: payday's own settings, the household's schedule and time zone, how the countdown runs, the dashboards, and the list of devices.
   - [x] Keep a phone activated when the answer to its token refresh is lost. The server cancels the old device token once the new one is used, not before it answers ([log](docs/powersync-migration.md#implementation-log)).
   - [x] Show the later dates of a repeating event on Today and on the web's dashboards. The calendar page uses the same arithmetic, which fixed three faults in it.
@@ -545,6 +547,26 @@ David had it wait for the move to the new app, which was made on December 28, 20
   - **(you)** Start a discussion from a chore and from an event, on the computer and the iPhone, and go back to each from the message.
 - [ ] **[8.7 · Later: part of a thing](docs/discuss-anything.md#7-later-part-of-a-thing)** A page of a PDF, a place in a picture, a point in a recording. Design it with David first.
 - [ ] **[8.8 · Later: a message into a task or an event](docs/discuss-anything.md#8-later-a-message-into-a-task-or-an-event)** With a link back to the message. Design it with David first.
+
+---
+
+## Scope 9 — Countdowns together
+
+[docs/countdowns-together.md](docs/countdowns-together.md) is the specification, agreed with David on December 28, 2026. It builds on [Scope 2](#scope-2--the-countdown-redesign). The clock starts when someone presses Start, and nothing on the page counts how late they are. Any run can be for one person, a few or everyone, on all their devices and the TV. The usual way is everyone on the same job, then on to the next one together.
+
+The stages are in order, with what hurts today first, and each can go live alone. Each has its "Pass when" list in the specification.
+
+- [ ] **[9.1 · Fix what hurts](docs/countdowns-together.md#1-fix-what-hurts)** A fresh clock at Start, Run that starts its routine, picking a step or putting it off, a calm end, quiet "Late" badges, and real times saved from then on.
+- [ ] **[9.2 · Push toward on time](docs/countdowns-together.md#2-push-toward-on-time)** "Start by" times, one reminder before the start on a phone whose app is closed, on-time stars, and a weekly goal with slack.
+  - **(you)** Find the Apple key's ID and check that it allows Sandbox. Turn on Push Notifications for the app in the Apple developer account, and put the key on the server.
+- [ ] **[9.3 · Run things together](docs/countdowns-together.md#3-run-things-together)** The four ways to share the work, quick jobs, Siri, chores that fit the time there is, and lending a hand. It replaces the run stored for each person and day.
+- [ ] **[9.4 · The TV](docs/countdowns-together.md#4-the-tv)** A bare test on the real TV first. Then the ring over the middle half of the screen, names beside it, the remote, and the helper at home that opens it.
+  - **(you)** A few minutes with the TV for the test, and pairing the helper.
+- [ ] **[9.5 · Music](docs/countdowns-together.md#5-music)** Playlists from Jellyfin, a starting song, and a last song that ends at zero.
+  - **(you)** Make a playlist or two in Jellyfin.
+- [ ] **[9.6 · Races](docs/countdowns-together.md#6-races)** Numbers entered once at the end, the ring making way for the names, more rounds of any length, bests and a leaderboard.
+- [ ] **[9.7 · It learns](docs/countdowns-together.md#7-it-learns)** Better lengths, reminders and set times, suggested from how long things really take. A parent says yes to each.
+- [ ] **[9.8 · Further out](docs/countdowns-together.md#8-further-out)** The lock screen, guessing first, what stars are worth, music in every room, photos and a voice. Design each with David first.
 
 ---
 

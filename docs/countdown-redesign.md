@@ -2,6 +2,8 @@
 
 > **The behavior specified here still holds. The files it names are the InstantDB version's, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it).** In the app, the planner is `packages/data/src/chores/countdown.ts`, the runner is `runner.ts` and `runs.ts` beside it, and the screens are in `components/sync/countdown/` and `mobile/src/powersync/`.
 
+> **What comes next is in [countdowns-together.md](countdowns-together.md)**, agreed with David on December 28, 2026: a fresh clock at Start, runs for several people, the TV, music and races. Until a stage of it is built, this document describes the countdown as it is.
+
 **Date:** 2026-08-02
 **Status:** Built. All five phases are implemented; what remains is checking it against real use — see the implementation log and the roadmap's checks.
 **Supersedes:** the countdown behaviour described in `audit-2026-07-chores.md` §5.2.
