@@ -28,7 +28,9 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **What the removal turned up.** The app could no longer be started for development without a database, so `npm run dev:stack` starts it on a throwaway one. The browser tests still set the column that had gone, so every one of them failed at first; they no longer do.
 
-  **Not seen by eye:** the phone's pages at their new addresses, on a phone.
+  **Both sites run the version without InstantDB** since the same evening: st.dat.im was away for 18 seconds and fam.dat.im for 22. Each time the new version first ran against a copy of that site's database, and no table's row count changed but the list of migrations. Before that the unit and integration tests, the live sync tests (38) and the browser suite passed: 111 in Chromium, 108 and 3 skipped in WebKit, and 110 in Firefox, whose one failure was the browser taking 50 seconds to open a tab; that test passed three times by itself.
+
+  **The iPhone's app** is built from the same code and installed on David's iPhone. In a simulator, on a throwaway server, it was activated, synced, and opened Today, Chores, the Calendar, More and the countdown. The other pages have not been looked at since they moved, and nothing has on the phone itself.
 
 - **2026-12-28 — Phase 7, the rest of the phone's More tab: Allowance Distribution and the task series pages.** Every page of the phone is now built on PowerSync, and the page that said one had not been moved is gone.
   - **The phone can pay allowances.** The old page only showed what a payment would be. The web's page and the phone's now draw from one hook, [`usePaydayDesk`](../lib/payday/usePaydayDesk.ts): the periods, the sums, the questions asked first, paying and correcting, and trying again under the same request so that nobody is paid twice.

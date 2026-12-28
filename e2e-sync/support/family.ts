@@ -34,7 +34,7 @@ export async function query<Row extends pg.QueryResultRow = Record<string, any>>
     }
 }
 
-/** Puts the family back as it starts, and the deployment on PowerSync. */
+/** Puts the family back as it starts. */
 export async function resetFamily(options: { empty?: boolean } = {}): Promise<void> {
     const client = new pg.Client({ connectionString: databaseUrl });
     await client.connect();
