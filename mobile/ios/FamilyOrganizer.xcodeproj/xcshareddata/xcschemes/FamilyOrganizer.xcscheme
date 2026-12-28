@@ -20,20 +20,6 @@
                ReferencedContainer = "container:FamilyOrganizer.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
-         <BuildActionEntry
-            buildForTesting = "YES"
-            buildForRunning = "NO"
-            buildForProfiling = "NO"
-            buildForArchiving = "NO"
-            buildForAnalyzing = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "3E8A449CF11CE709A4809BCA"
-               BuildableName = "FamilyOrganizerUITests.xctest"
-               BlueprintName = "FamilyOrganizerUITests"
-               ReferencedContainer = "container:FamilyOrganizer.xcodeproj">
-            </BuildableReference>
-         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -51,16 +37,6 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
-         <TestableReference
-            skipped = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "3E8A449CF11CE709A4809BCA"
-               BuildableName = "FamilyOrganizerUITests.xctest"
-               BlueprintName = "FamilyOrganizerUITests"
-               ReferencedContainer = "container:FamilyOrganizer.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

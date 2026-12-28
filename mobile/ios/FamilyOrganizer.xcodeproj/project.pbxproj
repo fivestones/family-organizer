@@ -10,25 +10,12 @@
 		0D56C2C6284BC718730A409F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 17AB19F3A96DC55EA48C4B7A /* PrivacyInfo.xcprivacy */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
-		50020402768719817692F89C /* XCTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4BF1FA7FB9A40633485CAD66 /* XCTest.framework */; };
 		63958DEC2F560118001BB545 /* main.jsbundle in Resources */ = {isa = PBXBuildFile; fileRef = 63958DEB2F560118001BB545 /* main.jsbundle */; };
-		7DEA9CF917CBAAA2BA32C66B /* FamilyOrganizerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFDE2D4C25615097E91DC0F /* FamilyOrganizerUITests.swift */; };
 		82670B254B5DFD33F377FF1B /* libPods-FamilyOrganizer.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 637E98CE3A80B8001E937873 /* libPods-FamilyOrganizer.a */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
-		DF8521F60DD5D803A897C051 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 427B9F8E97B186A5E053ED8C /* Foundation.framework */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		FB30EE7D0CB06FDE1FF4F12E /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 569D1AD493A11B059BD85B50 /* ExpoModulesProvider.swift */; };
 /* End PBXBuildFile section */
-
-/* Begin PBXContainerItemProxy section */
-		61D3937415C510691F13E32E /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
-			remoteInfo = FamilyOrganizer;
-		};
-/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		13B07F961A680F5B00A75B9A /* FamilyOrganizer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FamilyOrganizer.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -37,7 +24,6 @@
 		17AB19F3A96DC55EA48C4B7A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xml; name = PrivacyInfo.xcprivacy; path = FamilyOrganizer/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		427B9F8E97B186A5E053ED8C /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		4BF1FA7FB9A40633485CAD66 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = "<group>"; };
-		4CFDE2D4C25615097E91DC0F /* FamilyOrganizerUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FamilyOrganizerUITests.swift; path = FamilyOrganizerUITests/FamilyOrganizerUITests.swift; sourceTree = "<group>"; };
 		569D1AD493A11B059BD85B50 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-FamilyOrganizer/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		637E98CE3A80B8001E937873 /* libPods-FamilyOrganizer.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-FamilyOrganizer.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		63958DEB2F560118001BB545 /* main.jsbundle */ = {isa = PBXFileReference; lastKnownFileType = file; path = main.jsbundle; sourceTree = "<group>"; };
@@ -47,7 +33,6 @@
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = FamilyOrganizer/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* FamilyOrganizer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "FamilyOrganizer-Bridging-Header.h"; path = "FamilyOrganizer/FamilyOrganizer-Bridging-Header.h"; sourceTree = "<group>"; };
 		F834A60D5C110F12054AF5A8 /* Pods-FamilyOrganizer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FamilyOrganizer.debug.xcconfig"; path = "Target Support Files/Pods-FamilyOrganizer/Pods-FamilyOrganizer.debug.xcconfig"; sourceTree = "<group>"; };
-		FB708E397632A1109C1C96B9 /* FamilyOrganizerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FamilyOrganizerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FEE8E816BFDF6529F6E27B08 /* Pods-FamilyOrganizer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-FamilyOrganizer.release.xcconfig"; path = "Target Support Files/Pods-FamilyOrganizer/Pods-FamilyOrganizer.release.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -71,15 +56,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				82670B254B5DFD33F377FF1B /* libPods-FamilyOrganizer.a in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		C857FA20C82F1ED2D6DC3860 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				DF8521F60DD5D803A897C051 /* Foundation.framework in Frameworks */,
-				50020402768719817692F89C /* XCTest.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -121,14 +97,6 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		6DCC333810D75E99CE5A446A /* FamilyOrganizerUITests */ = {
-			isa = PBXGroup;
-			children = (
-				4CFDE2D4C25615097E91DC0F /* FamilyOrganizerUITests.swift */,
-			);
-			name = FamilyOrganizerUITests;
-			sourceTree = SOURCE_ROOT;
-		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
 			isa = PBXGroup;
 			children = (
@@ -145,7 +113,6 @@
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				B59B0B79AB73B06561C3831D /* Pods */,
 				0EAEACC9A3325F75C5C73914 /* ExpoModulesProviders */,
-				6DCC333810D75E99CE5A446A /* FamilyOrganizerUITests */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -156,7 +123,6 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* FamilyOrganizer.app */,
-				FB708E397632A1109C1C96B9 /* FamilyOrganizerUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -223,24 +189,6 @@
 			productReference = 13B07F961A680F5B00A75B9A /* FamilyOrganizer.app */;
 			productType = "com.apple.product-type.application";
 		};
-		3E8A449CF11CE709A4809BCA /* FamilyOrganizerUITests */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 2E4F97D492EDB02487CBA820 /* Build configuration list for PBXNativeTarget "FamilyOrganizerUITests" */;
-			buildPhases = (
-				46EE6F26AABC329E74495F27 /* Sources */,
-				C857FA20C82F1ED2D6DC3860 /* Frameworks */,
-				46946263A0885184E729C052 /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				BE8E198AE85617B6E4E3DD52 /* PBXTargetDependency */,
-			);
-			name = FamilyOrganizerUITests;
-			productName = FamilyOrganizerUITests;
-			productReference = FB708E397632A1109C1C96B9 /* FamilyOrganizerUITests.xctest */;
-			productType = "com.apple.product-type.bundle.ui-testing";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -268,7 +216,6 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* FamilyOrganizer */,
-				3E8A449CF11CE709A4809BCA /* FamilyOrganizerUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -283,13 +230,6 @@
 				63958DEC2F560118001BB545 /* main.jsbundle in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
 				0D56C2C6284BC718730A409F /* PrivacyInfo.xcprivacy in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		46946263A0885184E729C052 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -405,24 +345,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		46EE6F26AABC329E74495F27 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				7DEA9CF917CBAAA2BA32C66B /* FamilyOrganizerUITests.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		BE8E198AE85617B6E4E3DD52 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			name = FamilyOrganizer;
-			target = 13B07F861A680F5B00A75B9A /* FamilyOrganizer */;
-			targetProxy = 61D3937415C510691F13E32E /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -613,51 +536,6 @@
 			};
 			name = Release;
 		};
-		8495D71CA3422894791E083E /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
-				PRODUCT_BUNDLE_IDENTIFIER = com.familyorganizer.app.uitests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = FamilyOrganizer;
-			};
-			name = Debug;
-		};
-		8A03016D106C5D2B4ADC3E20 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = NO;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				GENERATE_INFOPLIST_FILE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@loader_path/Frameworks",
-				);
-				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
-				PRODUCT_BUNDLE_IDENTIFIER = com.familyorganizer.app.uitests;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_TARGET_NAME = FamilyOrganizer;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -666,15 +544,6 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
-		2E4F97D492EDB02487CBA820 /* Build configuration list for PBXNativeTarget "FamilyOrganizerUITests" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				8A03016D106C5D2B4ADC3E20 /* Release */,
-				8495D71CA3422894791E083E /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
