@@ -8,7 +8,7 @@ import { setWayBack } from '@/components/sync/things/store';
 import { ThingPanel } from '@/components/sync/things/ThingPanel';
 import { ThingSheet } from '@/components/sync/things/ThingSheet';
 import { LATE } from '@/components/sync/Waiting';
-import { arrangeThreads, ensureStandingThreads, openThread, threadInWords, useMessageThreads, useUnreadCounts, type FamilyMember, type MessageThread, type Pointer, type ThreadMember } from '@/lib/data';
+import { arrangeThreads, ensureStandingThreads, openThread, threadInWords, useMessageThreads, useUnreadCounts, type FamilyMember, type MessageFilter, type MessageThread, type Pointer, type ThreadMember } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { Conversation } from './Conversation';
 import { NewMessage } from './NewMessage';
@@ -96,6 +96,9 @@ function Messages({ me }: { me: FamilyMember }) {
     // The message to show in it, for whoever came to see one, or came back to it.
     const [goal, setGoal] = useState(linked.messageId ? { messageId: linked.messageId } : null);
     const [beside, setBeside] = useState<Beside | null>(linked.thing && hasRoomBeside ? { pointer: { address: linked.thing, name: '…', within: [] }, messageId: linked.messageId ?? null } : null);
+    // What a conversation is narrowed to. It is that one's, and whoever comes back to it finds it so.
+    const [filtering, setFiltering] = useState(linked.threadId && linked.filter ? { threadId: linked.threadId, filter: linked.filter } : null);
+    const filter = filtering && filtering.threadId === openId ? filtering.filter : null;
     // Just put away, which the threads themselves say a moment later.
     const [goneId, setGoneId] = useState<string | null>(null);
     const [isOverseeing, setOverseeing] = useState(false);
@@ -117,6 +120,7 @@ function Messages({ me }: { me: FamilyMember }) {
         written.current = address;
         if (linked.threadId) setOpenId(linked.threadId);
         if (linked.messageId) setGoal({ messageId: linked.messageId });
+        setFiltering(linked.threadId && linked.filter ? { threadId: linked.threadId, filter: linked.filter } : null);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- the address says all of it
     }, [address]);
     const write = useCallback((href: string) => {
@@ -129,7 +133,8 @@ function Messages({ me }: { me: FamilyMember }) {
         // The message that was linked to stays in the address until another conversation is opened.
         if (openId === isOnItsWay.current) return;
         isOnItsWay.current = openId;
-        write(hrefOfMessages({ threadId: openId }));
+        write(hrefOfMessages({ threadId: openId, filter }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- a filter that is changed writes its own
     }, [openId, write]);
     // Beside the list there is always one open: the one at its top, when nobody chose. Where it takes the whole page, a
     // conversation is opened only by whoever wants to read it. One that was linked to may still be on its way here.
@@ -167,8 +172,16 @@ function Messages({ me }: { me: FamilyMember }) {
     };
 
     const openThing = useCallback((pointer: Pointer, messageId: string | null) => setBeside({ pointer, messageId }), []);
+    const filterBy = useCallback(
+        (next: MessageFilter | null) => {
+            if (!openId) return;
+            setFiltering(next && { threadId: openId, filter: next });
+            write(hrefOfMessages({ threadId: openId, filter: next }));
+        },
+        [openId, write]
+    );
     const goTo = (threadId: string, messageId: string) => {
-        if (open && threadId !== open.id) setWayBack({ memberId: me.id, href: hrefOfMessages({ threadId: open.id }), name: threadInWords(open, people.names, me.id).name, on: '/messages' });
+        if (open && threadId !== open.id) setWayBack({ memberId: me.id, href: hrefOfMessages({ threadId: open.id, filter }), name: threadInWords(open, people.names, me.id).name, on: '/messages' });
         setGoneId(null);
         setOpenId(threadId);
         setGoal({ messageId });
@@ -177,7 +190,7 @@ function Messages({ me }: { me: FamilyMember }) {
     // To the page of what is open beside the conversation. This place in it is kept in the address, for the way back.
     const leaveFor = (href: string) => {
         if (!open || !beside) return;
-        const here = hrefOfMessages({ threadId: open.id, messageId: beside.messageId ?? middleMessage(), thing: beside.pointer.address });
+        const here = hrefOfMessages({ threadId: open.id, messageId: beside.messageId ?? middleMessage(), thing: beside.pointer.address, filter });
         write(here);
         setWayBack({ memberId: me.id, href: here, name: threadInWords(open, people.names, me.id).name, on: new URL(href, window.location.href).pathname });
         router.push(href);
@@ -203,6 +216,7 @@ function Messages({ me }: { me: FamilyMember }) {
                             setWayBack(null);
                             setGoal(null);
                             setBeside(null);
+                            setFiltering(null);
                             setGoneId(null);
                             setOpenId(id);
                         }}
@@ -223,9 +237,12 @@ function Messages({ me }: { me: FamilyMember }) {
                         now={now}
                         attempt={attempt}
                         goal={goal}
+                        filter={filter}
+                        onFilter={filterBy}
                         onOpenThing={openThing}
                         onBack={() => {
                             setGoal(null);
+                            setFiltering(null);
                             setOpenId(null);
                         }}
                         onGone={() => {

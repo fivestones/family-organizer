@@ -26,7 +26,7 @@ export interface Way {
 export const PAGE_NAMES: Record<ThingPage, string> = { tasks: 'All task series', chores: 'All chores', calendar: 'The calendar', money: 'All money' };
 
 /** What the line that ends in a page is called. */
-const LINE_NAMES: Record<ThingPage, string> = { tasks: 'Task series', chores: 'Chores', calendar: 'Calendar', money: 'Money' };
+export const LINE_NAMES: Record<ThingPage, string> = { tasks: 'Task series', chores: 'Chores', calendar: 'Calendar', money: 'Money' };
 
 /** What a thing is called, or `null` for one that is not there. */
 export function nameOf(address: Address, rows: ThingRows): string | null {

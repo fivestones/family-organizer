@@ -246,6 +246,14 @@ const createStyles = (c) =>
     choiceOn: { backgroundColor: c.tint },
     choiceName: { color: c.ink, fontSize: 16, lineHeight: 21, fontWeight: '500' },
 
+    // ---- Narrowed down to what was said about something ----
+    filterBar: { flexDirection: 'row', alignItems: 'center', gap: 2, minHeight: 44, backgroundColor: c.tint, paddingLeft: 14, paddingRight: 6 },
+    filterWords: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+    filterArrow: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+    filterLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+    filterChip: { maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, borderRadius: 19, borderWidth: 1, borderColor: c.off, paddingHorizontal: 13 },
+    filterName: { flexShrink: 1, color: c.ink, fontSize: 15, fontWeight: '500' },
+
     // ---- Something in the app, and what is said about it ----
     discussed: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 22, borderRadius: 11, backgroundColor: c.tint, paddingHorizontal: 8 },
     discussedText: { color: c.blue, fontSize: 12, fontWeight: '700' },

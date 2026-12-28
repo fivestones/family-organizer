@@ -107,7 +107,7 @@ export function BubbleFace({ message, isFirst, isLast, thread, people, isGroup, 
       ) : null}
       {about && !isGone ? (
         <View style={{ paddingHorizontal: 7, paddingTop: 7, paddingBottom: 1 }}>
-          <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onPress={actions && (() => actions.openThing(message))} onHold={onHold} />
+          <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onPress={actions && (() => actions.openThing(message))} onHold={actions && !isElsewhere ? () => actions.filter(message) : onHold} />
         </View>
       ) : null}
       {message.replyTo && !isGone ? (

@@ -12,7 +12,7 @@ import { hasScheduledChildren } from '../tasks/progress';
 import { useTaskSeriesWithTasks } from '../tasks/reads';
 import { isPulledForward, seriesQueue, tasksForDate } from '../tasks/scheduler';
 import type { SeriesWithTasks } from '../tasks/types';
-import { addressOf, allOf, PAGES, type Address, type Pointer } from './address';
+import { addressOf, allOf, type Address, type Pointer } from './address';
 import { describeThing, type Thing } from './describe';
 import { readThings, THING_TABLES, toThingRows, type RawThings } from './rows';
 import { PAGE_POINTERS } from './pointer';

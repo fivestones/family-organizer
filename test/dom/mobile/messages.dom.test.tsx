@@ -921,7 +921,7 @@ describe('what a message is about', () => {
         await press(screen.getByTestId(`bubble-${OTHER}`));
         expect(router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/messages', params: { threadId: KIDS, messageId: OTHER, backTo: chapter.address, backName: 'Chapter two' } });
         // To where it is in the app.
-        await press(button('Open in Reading'));
+        await press(await screen.findByRole('button', { name: 'Open in Reading' }));
         expect(router.replace).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: expect.objectContaining({ seriesId: READING, at: chapter.address }) });
     });
 
@@ -975,5 +975,96 @@ describe('what a message is about', () => {
         await press(button('Back to Chapter two'));
         expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: chapter.address, name: 'Chapter two', within: '', discuss: '1' } });
         expect(screen.queryByRole('button', { name: 'Back to Chapter two' })).toBeNull();
+    });
+});
+
+describe('a conversation narrowed to what was said about something', () => {
+    const [READING, CHAPTER, PAGE_ONE] = [51, 52, 53].map(uuid);
+    const [LOW, FIRST, ITSELF, LAST] = [61, 62, 63, 64].map(uuid);
+    const about = (address: string, name: string, ...within: string[]) => ({ about: address, about_name: name, about_within: JSON.stringify(within) });
+    const talk = async () => {
+        await device.receive('task_series', [{ id: READING, name: 'Reading', family_member_id: ELI, created_at: at('01:00') }]);
+        await device.receive('tasks', [[CHAPTER, 'Chapter one', null], [PAGE_ONE, 'Page one', CHAPTER]].map(([id, title, parent_task_id], sort_order) => ({ id, task_series_id: READING, parent_task_id, title, sort_order, is_day_break: 0, workflow_state: 'not_started', last_active_state: 'not_started', created_at: at('01:00') })));
+        await device.receive('messages', [
+            message(LOW, DIRECT, DANA, 'We are out of milk', '06:00'),
+            message(FIRST, DIRECT, ELI, 'Is page one short?', '06:10', about(`task:${PAGE_ONE}`, 'Page one', `task:${CHAPTER}`, `series:${READING}`, 'all:tasks')),
+            message(ITSELF, DIRECT, DANA, 'How is chapter one?', '06:20', about(`task:${CHAPTER}`, 'Chapter one', `series:${READING}`, 'all:tasks')),
+            message(LAST, DIRECT, ELI, 'Shoes by the door', '06:30'),
+        ]);
+    };
+    const inOrder = () => screen.getAllByTestId(/^message-0/).map((row) => row.getAttribute('data-testid')!.slice('message-'.length));
+    const line = (name: string) => within(screen.getByTestId(`filter-${name}`)).getAllByRole('button').map((each) => each.getAttribute('aria-label'));
+    const bar = () => within(screen.getByTestId('filter-bar'));
+
+    it('opens on the thing whose label was held, with each step up and how many messages it has', async () => {
+        await open(eli, {}, talk);
+        await openThread(DIRECT);
+        await hold(await bubble(FIRST).findByRole('button', { name: 'About Page one. Open it' }));
+        await waitFor(() => expect(line('Just this')).toEqual(['Page one, 1 message']));
+        expect(line('Task series')).toEqual(['Chapter one, 2 messages', 'Reading, 2 messages', 'All task series, 2 messages']);
+        expect(line('Everything')).toEqual(['Anything in the app, 2 messages', 'All messages, 4 messages']);
+        await waitFor(() => expect(inOrder()).toEqual([FIRST]));
+        await press(button('Chapter one, 2 messages'));
+        await waitFor(() => expect(inOrder()).toEqual([FIRST, ITSELF]));
+        // Without what is in it.
+        await press(screen.getByRole('checkbox', { name: 'Include everything in it' }));
+        await waitFor(() => expect(inOrder()).toEqual([ITSELF]));
+        expect(line('Task series')).toEqual(['Chapter one, 1 message', 'Reading, 0 messages', 'All task series, 0 messages']);
+        await press(button('Done'));
+        expect(button('Showing Chapter one · 1 message. Change it')).toBeInTheDocument();
+        await press(button('Stop filtering'));
+        await waitFor(() => expect(inOrder()).toEqual([LOW, FIRST, ITSELF, LAST]));
+        expect(screen.queryByTestId('filter-bar')).toBeNull();
+    });
+
+    it('starts from what was talked about lately or a kind, and steps through the matches in the conversation', async () => {
+        await open(eli, {}, talk);
+        await openThread(DIRECT);
+        await press(button('Filter this conversation'));
+        await waitFor(() => expect(line('Lately')).toEqual(['Chapter one, 2 messages', 'Page one, 1 message']));
+        expect(line('Kinds')).toEqual(['Task series, 2 messages', 'Chores, 0 messages', 'Calendar, 0 messages', 'Money, 0 messages']);
+        await press(button('Task series, 2 messages'));
+        await press(button('In the conversation'));
+        await press(button('Done'));
+        // Everything is there, and it is at the latest of them.
+        await waitFor(() => expect(inOrder()).toEqual([LOW, FIRST, ITSELF, LAST]));
+        expect(bar().getByText('2 of 2')).toBeInTheDocument();
+        expect(button('The match after', bar())).toHaveAttribute('aria-disabled', 'true');
+        await press(button('The match before', bar()));
+        expect(bar().getByText('1 of 2')).toBeInTheDocument();
+        // From the bottom up: the day, and then the oldest but one.
+        await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ index: 2 })));
+    });
+
+    it('narrows to one person, and shows what is sent even where it does not belong', async () => {
+        await open(eli, {}, talk);
+        await openThread(DIRECT);
+        await press(button('Filter this conversation'));
+        await waitFor(() => expect(line('From')).toEqual(['Anyone', 'Dana', 'You']));
+        await press(button('Dana', within(screen.getByTestId('filter-From'))));
+        await press(button('Done'));
+        await waitFor(() => expect(inOrder()).toEqual([LOW, ITSELF]));
+        expect(button('Showing All messages from Dana · 2 messages. Change it')).toBeInTheDocument();
+        await write('Message', 'I will buy some');
+        await press(button('Send message'));
+        await waitFor(() => expect(screen.queryByTestId('filter-bar')).toBeNull());
+        expect(screen.getByText('I will buy some')).toBeInTheDocument();
+    });
+
+    it('is gone again when nothing was chosen, and does not count what it hides as read', async () => {
+        await open(eli, {}, talk);
+        await openThread(DIRECT);
+        const readSoFar = requests('/read').length;
+        await press(button('Filter this conversation'));
+        await press(button('Done'));
+        expect(screen.queryByTestId('filter-bar')).toBeNull();
+        await press(button('Filter this conversation'));
+        await press(await screen.findByRole('button', { name: 'Task series, 2 messages' }));
+        await press(button('Done'));
+        await device.receive('messages', [message(RULES, DIRECT, DANA, 'Dinner', '11:50')]);
+        await waitFor(() => expect(inOrder()).toEqual([FIRST, ITSELF]));
+        expect(requests('/read')).toHaveLength(readSoFar);
+        await press(button('Stop filtering'));
+        await waitFor(() => expect(requests('/read').at(-1)).toEqual({ threadId: DIRECT, lastReadMessageId: RULES }));
     });
 });

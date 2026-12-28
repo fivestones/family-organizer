@@ -17,7 +17,7 @@ export {
     type SendMessageInput,
     type ThreadPreferences,
 } from './actions';
-export { readThreadMessages, readThreads, readUnread, toMessages, toThreads, useMessage, useMessageThreads, useThreadMessages, useUnreadCounts, MESSAGE_TABLES } from './reads';
+export { readThreadMessages, readThreads, readUnread, toMessages, toThreads, useMessage, useMessages, useMessageThreads, useThreadMessages, useUnreadCounts, MESSAGE_TABLES } from './reads';
 export {
     answeredInWords,
     arrangeThreads,

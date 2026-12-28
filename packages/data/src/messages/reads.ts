@@ -248,6 +248,11 @@ export function useThreadMessages(threadId: string | null, limit: number, option
     );
 }
 
+/** Live. These messages of a conversation, in the order given. */
+export function useMessages(ids: readonly string[]): QueryResult<Message[]> {
+    return useLiveRead(currentDevice().db, MESSAGE_TABLES, (reader) => (ids.length > 0 ? readMessages(reader, ids) : Promise.resolve(NOTHING_SAID)), toMessages, NO_MESSAGES, [ids.join()]);
+}
+
 /** Live. One message, however far back it is, or `null`. */
 export function useMessage(messageId: string | null): QueryResult<Message | null> {
     return useLiveRead(currentDevice().db, MESSAGE_TABLES, (reader) => (messageId ? readMessages(reader, [messageId]) : Promise.resolve(NOTHING_SAID)), (raw) => toMessages(raw)[0] ?? null, null, [messageId]);

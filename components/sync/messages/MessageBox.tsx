@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { ThingPicker } from '@/components/sync/things/ThingPicker';
 import {
     aboutDraft,
@@ -58,7 +58,8 @@ export function MessageBox({ thread, shown, people, isParent, now, answering, ed
     const { data: kept } = useMessage(draft.replyToId ?? null);
     const replyTo = !draft.replyToId ? null : answering?.message.id === draft.replyToId ? answering.message : kept?.id === draft.replyToId ? kept : null;
 
-    useEffect(() => {
+    // Before anything else can happen, so that an Enter pressed right after Reply is sent as an answer.
+    useLayoutEffect(() => {
         if (answering) setDraft((current) => answerWith(current, answering.message.id));
     }, [answering, setDraft]);
 

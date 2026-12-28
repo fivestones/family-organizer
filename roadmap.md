@@ -532,7 +532,9 @@ David had it wait for the move to the new app, which was made on December 28, 20
 - [~] **[8.1 · Pointers, for tasks and today's buttons](docs/discuss-anything.md#1-pointers-for-tasks-and-todays-buttons)** The label in the chat, the thing beside the chat, going to it and back, and replies that keep the pointer. The old "Discuss this" conversations move.
   - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-1-pointers)). Not on either site yet. David's check is left.
   - **(you)** Ask about a task from your own conversation, answer from the other device, and go to the task and back.
-- [ ] **[8.2 · The filter](docs/discuss-anything.md#2-the-filter)** One line for each way up, "Include everything in it", and stepping through the matches.
+- [~] **[8.2 · The filter](docs/discuss-anything.md#2-the-filter)** One line for each way up, "Include everything in it", and stepping through the matches.
+  - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-2-the-filter)). Not on either site yet. It came with a fix to the sync service's rules, without which anyone with about 1,000 messages would have stopped getting changes.
+  - **(you)** Filter a conversation on the oldest iPad, and see whether there is a wait.
 - [ ] **[8.3 · A task as one stream](docs/discuss-anything.md#3-a-task-as-one-stream)** Siblings are no longer sent hand-ins, grades or feedback. Feedback becomes messages, old notes move with their dates, and Settings gets "Without logging in".
   - **(you)** Before it goes live, look over a few old tasks on a copy of the family's data. Afterward, look at a brother's or sister's task while logged in as a kid.
 - [ ] **[8.4 · People come and go](docs/discuss-anything.md#4-people-come-and-go)** A row of faces over the message box: bring anyone in with everything said about it, go on without someone, or leave. Whoever comes back can be filled in on what they missed.

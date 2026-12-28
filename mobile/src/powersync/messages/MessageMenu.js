@@ -52,6 +52,7 @@ export function MessageMenu({ held, bubble, people, canWrite, canEdit, canDelete
     message.body && !isGone && { label: 'Copy text', icon: 'copy-outline', onPress: then(({ body }) => Clipboard.setString(body)) },
     canEdit && !frozen && { label: 'Edit', icon: 'pencil-outline', onPress: then(actions.edit) },
     canPoint && !frozen && { label: 'This is about…', icon: 'link-outline', onPress: then(actions.point) },
+    message.about && !isGone && { label: 'Messages about the same', icon: 'filter-outline', onPress: then(actions.filter) },
     { label: 'Info', icon: 'information-circle-outline', onPress: then(actions.details) },
     canDelete && !frozen && { label: 'Delete', icon: 'trash-outline', color: c.danger, onPress: then(actions.remove) },
   ].filter(Boolean);

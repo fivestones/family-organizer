@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
   aboutDraft,
   answerWith,
@@ -37,7 +37,8 @@ export function MessageBox({ thread, shown, people, isParent, frozen, now, answe
   const { data: kept } = useMessage(draft.replyToId ?? null);
   const replyTo = !draft.replyToId ? null : answering?.message.id === draft.replyToId ? answering.message : kept?.id === draft.replyToId ? kept : null;
 
-  useEffect(() => {
+  // Before anything else can happen, so that what is sent right after Reply is sent as an answer.
+  useLayoutEffect(() => {
     if (answering) setDraft((current) => answerWith(current, answering.message.id));
   }, [answering]); // eslint-disable-line react-hooks/exhaustive-deps
 

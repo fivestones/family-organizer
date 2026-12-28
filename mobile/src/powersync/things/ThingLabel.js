@@ -20,7 +20,8 @@ export function ThingFace({ thing, size = 36 }) {
 
 /**
  * What a message is about: its name, and under it where it belongs and how it stands. It opens it, where there is
- * anything to open. `look` is `own` or `other` on a bubble, and `field` over the message being written.
+ * anything to open. Held, it does `onHold`. `look` is `own` or `other` on a bubble, and `field` over the message being
+ * written.
  */
 export function ThingLabel({ thing, look, onPress, onHold, onTakeOff }) {
   const { c, styles } = useLook();
@@ -41,7 +42,7 @@ export function ThingLabel({ thing, look, onPress, onHold, onTakeOff }) {
       >
         <Ionicons name={iconOf(thing)} size={17} color={look === 'field' ? c.blue : quiet} />
         <View style={styles.aboutWords}>
-          <Text {...heldBy(onHold)} style={[styles.aboutName, { color: ink }, thing.isDeleted && { textDecorationLine: 'line-through' }]} numberOfLines={1}>{thing.name}</Text>
+          <Text {...heldBy(onHold, 'Messages about the same')} style={[styles.aboutName, { color: ink }, thing.isDeleted && { textDecorationLine: 'line-through' }]} numberOfLines={1}>{thing.name}</Text>
           {thing.under ? <Text style={[styles.aboutUnder, { color: quiet }]} numberOfLines={1}>{thing.under}</Text> : null}
         </View>
       </Pressable>

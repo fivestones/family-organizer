@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openThread, pointMessage, removeMessage, sendMessage, type Address, type Pointer, type Principal } from '@family-organizer/data';
+import { applyFilter, filterOn, openThread, pointMessage, removeMessage, sendMessage, type Address, type Pointer, type Principal } from '@family-organizer/data';
 import { readDiscussed, readDiscussedCounts, readMessagesBetween, readThingMessages, toDiscussed, type ThingMessagesOptions } from '@family-organizer/data/things/about';
+import { readDistance, readOutline, toOutline } from '@family-organizer/data/things/filter';
 import { readFound } from '@family-organizer/data/things/find';
 import { toMessages } from '@family-organizer/data/messages/reads';
 import type { TestDevice } from '@/test/utils/device';
@@ -175,4 +176,31 @@ it('finds series, tasks and files by their names, whatever else is in them', asy
     expect(await found('cells')).toEqual([`task_file:${PHOTO}`]);
     expect(await found('100%')).toEqual([`task:${SPELLING}`]);
     expect(await found('0%_')).toEqual([]);
+});
+
+it('filters a conversation by what its messages are about, without what was deleted or only says what was done', async () => {
+    const elis = await home.deviceFor(eli, { online: true });
+    const thread = await openThread({ threadType: 'between', participantIds: [DANA] });
+    const other = await openThread({ threadType: 'between', participantIds: [FAY] });
+    const first = await say(thread, 'Hello');
+    const asked = await say(thread, 'Do I draw what I see?', LAB_REPORT);
+    await say(other, 'Have you done it?', LAB_REPORT);
+    const mistaken = await say(thread, 'Never mind', LAB_REPORT);
+    await removeMessage(mistaken);
+    const cells = await say(thread, 'Like this?', CELLS);
+    await syncAs(elis, ELI, false);
+    const read = async (about: Address | null) => toOutline(await readOutline(elis.device.db, thread, about));
+
+    const outline = await read(null);
+    expect(outline.said.map(({ id }) => id)).toEqual([first, asked, cells]);
+    expect(applyFilter(outline, filterOn(LAB_REPORT.address)).ids).toEqual([asked, cells]);
+    expect(applyFilter(outline, { ...filterOn(LAB_REPORT.address), withInside: false }).ids).toEqual([asked]);
+
+    // Something nobody has spoken of here can be asked about, and has its name.
+    const spelling = applyFilter(await read(`task:${SPELLING}`), filterOn(`task:${SPELLING}`));
+    expect([spelling.name, spelling.ids]).toEqual(['Spelling: 100% right', []]);
+
+    // What was deleted still takes up its place in the conversation.
+    expect(await readDistance(elis.device.db, thread, asked)).toBe(3);
+    expect(await readDistance(elis.device.db, thread, id(999))).toBeNull();
 });

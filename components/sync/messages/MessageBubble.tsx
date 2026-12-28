@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useState, type MouseEvent, type ReactNode } from 'react';
-import { AlertCircle, ArrowUpRight, Check, CheckCheck, ClipboardCheck, Clock, CloudOff, Copy, Info, Link2, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Check, CheckCheck, ClipboardCheck, Clock, CloudOff, Copy, Info, Link2, ListFilter, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
 import { getAttachmentKind } from '@family-organizer/shared-core';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -78,6 +78,8 @@ export interface BubbleActions {
     point: (message: ShownMessage) => void;
     /** Opens what it is about. */
     openThing: (message: ShownMessage) => void;
+    /** Narrows the conversation down to what it is about. */
+    filter: (message: ShownMessage) => void;
     details: (message: ShownMessage) => void;
     react: (message: ShownMessage, emoji: string) => void;
     acknowledge: (message: ShownMessage) => void;
@@ -200,7 +202,7 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                     ) : null}
                     {about && !isDeleted ? (
                         <div className="flex px-2 pb-0.5 pt-2">
-                            <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onOpen={() => actions.openThing(message)} />
+                            <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onOpen={() => actions.openThing(message)} onHold={onShow ? undefined : () => actions.filter(message)} />
                         </div>
                     ) : null}
                     {message.replyTo && !isDeleted ? (
@@ -394,6 +396,12 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                                 <DropdownMenuItem onSelect={() => actions.point(message)}>
                                     <Link2 className="mr-2.5 h-4 w-4" />
                                     This is about…
+                                </DropdownMenuItem>
+                            ) : null}
+                            {message.about && !isDeleted ? (
+                                <DropdownMenuItem onSelect={() => actions.filter(message)}>
+                                    <ListFilter className="mr-2.5 h-4 w-4" />
+                                    Messages about the same
                                 </DropdownMenuItem>
                             ) : null}
                             <DropdownMenuItem onSelect={() => actions.details(message)}>

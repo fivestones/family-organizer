@@ -71,6 +71,7 @@ export function useThingTalk({ thing, people, isParent, outbox, now, onShow, onO
             react: nothing,
             acknowledge: nothing,
             goTo: nothing,
+            filter: nothing,
             openThing: ({ about }) => about && onOpenThing(about),
             tryAgain: ({ id }) => outbox.tryAgain(id),
             discard: ({ id }) => outbox.discard(id),

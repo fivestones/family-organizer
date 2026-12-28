@@ -1,15 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, ChevronDown, Eye, EyeOff, Loader2, MoreHorizontal, Pin, PinOff, Search, Shield, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowLeft, Bell, BellOff, ChevronDown, Eye, EyeOff, ListFilter, Loader2, MoreHorizontal, Pin, PinOff, Search, Shield, Users, X } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
     acknowledgeMessage,
+    applyFilter,
     conversationRows,
+    distanceTo,
     editMessage,
+    filterOn,
+    isNarrowed,
     labeledMessages,
     markThreadRead,
+    passes,
     peopleIn,
     pointMessage,
     removeMessage,
@@ -19,12 +24,15 @@ import {
     toggleReaction,
     typingInWords,
     updateThreadPreferences,
+    useMessageFilter,
+    useMessages,
     useThreadMessages,
     useThings,
     useThreadPresence,
     wallClock,
     watchThread,
     type ConversationRow,
+    type MessageFilter,
     type MessageThread,
     type Pointer,
     type ShownMessage,
@@ -32,6 +40,7 @@ import {
 import { ThingPicker } from '@/components/sync/things/ThingPicker';
 import { WayBackButton } from '@/components/sync/things/WayBack';
 import { cn } from '@/lib/utils';
+import { FilterBar, FilterPanel } from './Filter';
 import { MessageBox, type Answering } from './MessageBox';
 import { MessageBubble, type BubbleActions } from './MessageBubble';
 import { MessageDetails } from './MessageDetails';
@@ -40,10 +49,14 @@ import { ThreadFace, type People } from './people';
 import { ThreadPeople } from './ThreadPeople';
 
 const PAGE = 100;
+/** How much is read around a message that is far back. */
+const AROUND = 30;
 /** How far back a search in the thread looks. */
 const SEARCHED = 1000;
 /** How long a message that was gone to stands out. */
 const POINTED_OUT_MS = 1500;
+
+const NO_IDS: string[] = [];
 
 /** Whether whoever is reading has this window in front of them: what comes in while they do not is still unread. */
 function useIsLookedAt(): boolean {
@@ -74,6 +87,9 @@ interface ConversationProps {
     attempt: (what: string, change: () => Promise<unknown>) => Promise<boolean>;
     /** A message to show, for whoever came here to see it. A new object each time. */
     goal: { messageId: string } | null;
+    /** What it is narrowed to, which its owner keeps for the way back. */
+    filter: MessageFilter | null;
+    onFilter: (filter: MessageFilter | null) => void;
     /** Opens what a message is about beside the conversation. */
     onOpenThing: (pointer: Pointer, messageId: string | null) => void;
     /** Back to the list, where there is only room for one of the two. */
@@ -82,9 +98,13 @@ interface ConversationProps {
     onGone: () => void;
 }
 
-export function Conversation({ thread, unread, people, isParent, outbox, now, attempt, goal, onOpenThing, onBack, onGone }: ConversationProps) {
+export function Conversation({ thread, unread, people, isParent, outbox, now, attempt, goal, filter, onFilter, onOpenThing, onBack, onGone }: ConversationProps) {
     const { me } = people;
     const [limit, setLimit] = useState(PAGE);
+    const [matchLimit, setMatchLimit] = useState(PAGE);
+    const [isFilterOpen, setFilterOpen] = useState(false);
+    /** The match being looked at in the conversation. */
+    const [matchId, setMatchId] = useState<string | null>(null);
     const [search, setSearch] = useState<string | null>(null);
     const [answering, setAnswering] = useState<Answering | null>(null);
     const [editing, setEditing] = useState<ShownMessage | null>(null);
@@ -102,7 +122,18 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
     const { data, isLoading, error } = useThreadMessages(thread.id, limit);
     // The read may still hold the thread that was open before this one.
     const held = useMemo(() => data.filter(({ threadId }) => threadId === thread.id), [data, thread.id]);
-    const shown = useMemo<ShownMessage[]>(() => [...held, ...outbox.waitingIn(thread.id, held)], [held, outbox, thread.id]);
+    const waiting = useMemo(() => outbox.waitingIn(thread.id, held), [held, outbox, thread.id]);
+    const filtered = useMessageFilter(thread.id, filter);
+    // The matches are read by themselves, however far apart they are.
+    const isAlone = filter !== null && filter.isAlone && isNarrowed(filter);
+    const matchIds = useMemo(() => (isAlone ? filtered.ids.slice(-matchLimit) : NO_IDS), [filtered.ids, isAlone, matchLimit]);
+    const { data: matches } = useMessages(matchIds);
+    const hasMore = isAlone ? filtered.ids.length > matchLimit : data.length >= limit;
+    const shown = useMemo<ShownMessage[]>(() => {
+        if (!filter || !isAlone) return [...held, ...waiting];
+        const areMatches = new Set(matchIds);
+        return [...matches.filter(({ id }) => areMatches.has(id)), ...waiting.filter((message) => passes(filtered.outline, filter, message))];
+    }, [filter, filtered.outline, held, isAlone, matchIds, matches, waiting]);
     const wanted = search?.trim().toLowerCase() ?? '';
     const found = useMemo(() => (wanted ? shown.filter(({ body, authorId }) => `${body} ${people.names.get(authorId ?? '') ?? ''}`.toLowerCase().includes(wanted)) : shown), [people.names, shown, wanted]);
     const labeled = useMemo(() => labeledMessages(found), [found]);
@@ -130,11 +161,12 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
 
     const newest = held[held.length - 1]?.id;
     useEffect(() => {
-        if (!newest || !membership || unread === 0 || !isLookedAt) return;
+        // What the filter leaves out has not been seen.
+        if (!newest || !membership || unread === 0 || !isLookedAt || isAlone) return;
         seeTogether(me, thread.id, held, membership.lastReadAt);
         void markThreadRead(thread.id, newest).catch((reason) => console.error('Unable to mark the thread as read', reason));
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Once for what is new, and not again as the answer comes back.
-    }, [isLookedAt, newest, thread.id, unread > 0]);
+    }, [isAlone, isLookedAt, newest, thread.id, unread > 0]);
 
     const toNewest = useCallback((behavior: ScrollBehavior = 'smooth') => list.current?.scrollTo({ top: 0, behavior }), []);
     useEffect(() => {
@@ -143,22 +175,54 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
         setGoingTo(goal.messageId);
     }, [goal]);
     useEffect(() => {
-        if (!goingTo) return;
+        if (!goingTo) return undefined;
         const place = document.getElementById(`message-${goingTo}`);
         if (place) {
             place.scrollIntoView({ block: 'center', behavior: 'smooth' });
             setPointedOut(goingTo);
             setGoingTo(null);
-        } else if (data.length >= limit) {
-            // It is further back than what has been read so far.
-            setLimit(data.length + SEARCHED);
+            return undefined;
         }
-    }, [data.length, days, goingTo, limit]);
+        if (filter && isAlone) {
+            const back = filtered.ids.length - filtered.ids.indexOf(goingTo);
+            if (filtered.isLoading) return undefined;
+            // It is not one of those, so it is shown where it was said.
+            if (back > filtered.ids.length) onFilter({ ...filter, isAlone: false });
+            else setMatchLimit((current) => Math.max(current, back + AROUND));
+            return undefined;
+        }
+        // It may be further back than what has been read so far.
+        let isWanted = true;
+        void distanceTo(thread.id, goingTo).then((distance) => isWanted && distance !== null && setLimit((current) => Math.max(current, distance + AROUND)));
+        return () => {
+            isWanted = false;
+        };
+    }, [days, filter, filtered.ids, filtered.isLoading, goingTo, isAlone, onFilter, thread.id]);
     useEffect(() => {
         if (!pointedOut) return undefined;
         const timer = setTimeout(() => setPointedOut(null), POINTED_OUT_MS);
         return () => clearTimeout(timer);
     }, [pointedOut]);
+
+    const changeFilter = (next: MessageFilter | null) => {
+        onFilter(next);
+        setMatchLimit(PAGE);
+        if (!next) setFilterOpen(false);
+        if (!next || !isNarrowed(next) || next.isAlone) return;
+        // In the conversation, the one that was being looked at if it still matches, and otherwise the latest.
+        const { ids } = applyFilter(filtered.outline, next);
+        const at = matchId && ids.includes(matchId) ? matchId : ids[ids.length - 1] ?? null;
+        setMatchId(at);
+        setGoingTo(at);
+    };
+    const isStepping = filter !== null && isNarrowed(filter) && !filter.isAlone;
+    const place = isStepping && matchId ? filtered.ids.indexOf(matchId) + 1 : 0;
+    const step = (by: -1 | 1) => {
+        const next = filtered.ids[place === 0 ? filtered.ids.length - 1 : place - 1 + by];
+        if (!next) return;
+        setMatchId(next);
+        setGoingTo(next);
+    };
 
     const actions = useMemo<BubbleActions>(
         () => ({
@@ -170,6 +234,14 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
             remove: setRemoving,
             point: setPointing,
             openThing: ({ id, about }) => about && onOpenThing(about, id),
+            filter: ({ id, about }) => {
+                if (!about) return;
+                setSearch(null);
+                setMatchId(id);
+                setMatchLimit(PAGE);
+                onFilter(filterOn(about.address));
+                setFilterOpen(true);
+            },
             details: ({ id }) => setDetailsOf(id),
             react: ({ id }, emoji) => void attempt('Unable to react', () => toggleReaction(id, emoji)),
             acknowledge: ({ id }) => void attempt('Unable to acknowledge the message', () => acknowledgeMessage(id, 'acknowledged')),
@@ -180,7 +252,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
             tryAgain: ({ id }) => outbox.tryAgain(id),
             discard: ({ id }) => outbox.discard(id),
         }),
-        [attempt, onOpenThing, outbox]
+        [attempt, onFilter, onOpenThing, outbox]
     );
 
     const change = (what: string, preferences: Parameters<typeof updateThreadPreferences>[1]) => attempt(what, () => updateThreadPreferences(thread.id, preferences));
@@ -213,6 +285,18 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                         </p>
                     </div>
                 </div>
+                <button
+                    type="button"
+                    aria-label="Filter this conversation"
+                    aria-pressed={filter !== null}
+                    onClick={() => {
+                        if (!filter) onFilter(filterOn(null));
+                        setFilterOpen(!filter || !isFilterOpen);
+                    }}
+                    className={cn(button, filter && 'bg-[#E3ECFD] text-[#2C6BED] hover:bg-[#D3E0FB]')}
+                >
+                    <ListFilter className="h-[18px] w-[18px]" />
+                </button>
                 <button type="button" aria-label="Search in this conversation" aria-pressed={search !== null} onClick={() => (search === null ? openSearch() : setSearch(null))} className={button}>
                     <Search className="h-[18px] w-[18px]" />
                 </button>
@@ -252,6 +336,13 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                 </DropdownMenu>
             </header>
 
+            {filter ? (
+                <>
+                    <FilterBar filter={filter} read={filtered} people={people} onChange={changeFilter} place={place} onStep={step} isOpen={isFilterOpen} onToggle={() => setFilterOpen(!isFilterOpen)} />
+                    {isFilterOpen ? <FilterPanel filter={filter} read={filtered} people={people} onChange={changeFilter} onClose={() => (isNarrowed(filter) ? setFilterOpen(false) : changeFilter(null))} /> : null}
+                </>
+            ) : null}
+
             {search !== null ? (
                 <div className="flex shrink-0 items-center gap-2 border-b border-[#E9E9E9] px-4 py-2">
                     <Search className="h-4 w-4 text-[#5E5E5E]" aria-hidden />
@@ -279,15 +370,19 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                     data-testid="messages"
                     onScroll={({ currentTarget: { scrollTop, scrollHeight, clientHeight } }) => {
                         setAway(scrollTop < -300);
-                        if (scrollHeight - clientHeight + scrollTop < 600 && data.length >= limit) setLimit(data.length + PAGE);
+                        if (scrollHeight - clientHeight + scrollTop >= 600 || !hasMore) return;
+                        if (isAlone) setMatchLimit(matchIds.length + PAGE);
+                        else setLimit(data.length + PAGE);
                     }}
                     className="flex h-full flex-col-reverse overflow-y-auto overscroll-contain"
                 >
                     <div className="pb-3 pt-4">
                         {error ? <p className="mx-4 rounded-xl bg-[#FCEBE7] px-4 py-3 text-sm text-[#C13215]">These messages could not be read on this device. {error.message}</p> : null}
-                        {data.length >= limit || (isLoading && held.length === 0) ? (
+                        {hasMore || (isLoading && held.length === 0) || (isAlone && filtered.isLoading) ? (
                             <Loader2 className="mx-auto h-5 w-5 animate-spin text-[#9A9A9A]" aria-label="Loading messages" />
-                        ) : wanted ? null : (
+                        ) : wanted ? null : isAlone ? (
+                            days.length === 0 ? <p className="px-6 py-10 text-center text-sm text-[#5E5E5E]">Nobody has said anything about this here.</p> : null
+                        ) : (
                             <div className="flex flex-col items-center gap-1 px-6 py-8 text-center">
                                 <ThreadFace thread={thread} words={words} people={people} size="large" />
                                 <div className="mt-2 text-xl font-semibold text-[#1B1B1B]">{words.name}</div>
@@ -327,7 +422,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                                             canDelete={isThere && (isInTime || isParent)}
                                             canPoint={isThere && membership !== null && (message.authorId === me || isParent)}
                                             about={message.about && labeled.has(message.id) ? thingOf(message.about) : null}
-                                            isPointedOut={pointedOut === message.id}
+                                            isPointedOut={pointedOut === message.id || (place > 0 && matchId === message.id)}
                                             actions={actions}
                                         />
                                     );
@@ -373,6 +468,8 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                     onSend={(message) => {
                         outbox.send(message);
                         setSearch(null);
+                        // Whoever sends something sees it, whatever the conversation was narrowed to.
+                        if (filter && isAlone && !passes(filtered.outline, filter, { authorId: me, about: message.about ?? null })) changeFilter(null);
                         toNewest('auto');
                     }}
                     onTyping={presence.setComposing}

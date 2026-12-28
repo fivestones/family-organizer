@@ -1,7 +1,7 @@
 # Discuss anything
 
 **Date:** Monday, December 28, 2026
-**Status:** Approved by David. Phase 1 is built, and not yet on either site. What was built, and what is left to look at, is in [the log](#implementation-log). [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap.
+**Status:** Approved by David. Phases 1 and 2 are built, and not yet on either site. What was built, and what is left to look at, is in [the log](#implementation-log). [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap.
 **Replaces:** the separate thread behind each "Discuss this" button, and the notes and feedback inside tasks.
 
 Any message can point at anything in the app: a task, one day's chore, a calendar event, a house rule, a month. You can see what has been said about a thing from the thing itself, and filter a conversation down to it. What is said about a task, and what is handed in for it, become one stream.
@@ -649,3 +649,36 @@ Built on the web and the phone, for tasks, their files, series, and the four pag
 - `CLIENT_BUILD` is 2. A phone with the older app can do everything but its old "Discussion" button, which the server no longer answers.
 
 **Tested:** each "Pass when" line of this phase. In Chromium, Firefox and WebKit against the real sync service: a question and its answer with nothing chosen, seen by those two and nobody else; the faces; there and back, for a parent on a computer and a child at a phone's width; and taking the pointer off, offering it and changing it. The rest are tests of the data layer, the server and the migration. The phone's screens are tested over a real local database with React Native stood in for, so how they look, the slide and the scrolling have not been seen on a phone.
+
+### December 28, 2026 — phase 2, the filter
+
+Built on the web and the phone. Nothing is on fam.dat.im or st.dat.im yet.
+
+**Where it is.** `packages/data/src/things/filter.ts` decides what each step is called, what it holds and how many messages that is. The web (`components/sync/messages/Filter.tsx`) and the phone (`mobile/src/powersync/messages/Filter.js`) draw the same lines from it. What each message in a conversation is about is read once, so choosing a step reads nothing but the messages it shows.
+
+**A limit in the sync service, found with 5,000 messages.** The service looks up at most 1,000 things to decide what one person is sent, and past that it sends them nothing at all, of anything. A message's files, reactions and "seen" marks were found by their message, so anyone whose conversations came to about 1,000 messages would have stopped getting any changes. It was there before this phase. The family had 42 messages in the October export. Migration `0038` gives those three tables the conversation their message is in, which the database fills in, and the service goes by that. A contract test refuses a lookup by anything but the conversation.
+
+**Filled in while building:**
+
+- It opens from a button at the top of a conversation, from "Messages about the same" in a message's menu, and by holding a label or clicking it with the right button.
+- Opened from the button, it starts with what was talked about lately, and with task series, chores, the calendar and money.
+- "From" narrows it to one person's messages, with or without a thing chosen.
+- "Only these" shows the matches alone. "In the conversation" shows everything, starts at the latest match, and has arrows with "2 of 5".
+- Sending something the filter would hide turns the filter off, so whoever sends a message always sees it.
+- What the filter hides is not counted as read.
+- On the web the filter is in the page's address, so it is the same after going to a task and coming back. On the phone the conversation stays open underneath.
+
+**A reply that lost what it answered.** Someone who pressed Reply and then Enter at once could send an ordinary message, as the box took note of the reply a moment after the press. The browser tests caught it, 3 times of 4 in Chromium. It now does so within the press, on the web and the phone.
+
+**Measured,** in a conversation of 5,000 messages, on David's Mac:
+
+| | Chromium | Firefox | WebKit | Chromium, its processor slowed six times |
+|---|---|---|---|---|
+| Opening the filter, with its counts | 0.2 s | 0.5 s | 0.2 s | 0.5 s |
+| Showing only the matches | 0.2 s | 0.5 s | 0.2 s | 0.3 s |
+| Going to a match 900 messages back | 1.2 s | 1.5 s | 1.0 s | 4.0 s |
+| Going to a match 4,960 messages back | 3.6 s | 4.6 s | 4.5 s | 10.9 s |
+
+Slowing Chromium is only a stand-in for an old iPad. It slows the page and not the database beside it, and no real iPad has been measured. Going far back takes as long as it does because everything in between is loaded and drawn. If that ever matters, the conversation needs to load only what is around the match.
+
+**Tested:** each "Pass when" line but the one that needs the iPad. Counts against what is shown, for every step, with the switch on and off, in the data layer and in all three browsers; matches 10, 900, 2,500 and 4,960 messages back; and there and back with the filter kept. 5,000 messages with a reaction on each, among 101 conversations, reach a device through the real sync service. Migration `0038` was rehearsed there with messages already in the database: a device that was connected and a new one both had everything. The phone's screens are tested over a real local database with React Native stood in for, and have not been seen on a phone.

@@ -115,7 +115,7 @@ test('a message is changed, answered, given a reaction and deleted', async ({ pa
     await field(page).press('Enter');
     const answer = said(page, 'And after that');
     await expect(answer.getByRole('button', { name: 'Go to what You said' })).toContainText('Dinner at six');
-    expect(await query(`SELECT count(*)::int AS answers FROM messages WHERE reply_to_id IS NOT NULL`)).toEqual([{ answers: 1 }]);
+    await expect.poll(() => query(`SELECT count(*)::int AS answers FROM messages WHERE reply_to_id IS NOT NULL`)).toEqual([{ answers: 1 }]);
 
     await inMenuOf(answer, 'Delete');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
