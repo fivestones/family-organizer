@@ -1,4 +1,4 @@
-# The app on PowerSync against a real Postgres, sync service and file storage in Docker: devices without a browser,
+# The app against a real Postgres, sync service and file storage in Docker: devices without a browser,
 # then the browser tests in all three. Too long for every push, so it runs each night that something changed, and by hand.
 name: Sync checks
 
@@ -12,8 +12,6 @@ permissions:
 
 env:
     NEXT_TELEMETRY_DISABLED: 1
-    # The build will not start without an app id. This one belongs to nothing.
-    NEXT_PUBLIC_INSTANT_APP_ID: 00000000-0000-4000-8000-000000000000
 
 jobs:
     changed:

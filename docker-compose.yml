@@ -19,7 +19,6 @@ services:
       # Changing these requires running `docker compose up -d --build`.
       args:
         NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-}
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
     # No ports needed when using a reverse proxy (e.g. SWAG) on the same Docker network —
     # it can reach this container directly as http://family-organizer:3000.
     # To expose the app directly on the host instead, uncomment:
@@ -32,7 +31,6 @@ services:
         required: false
     environment:
       # --- Server-Side Config (Internal Docker Network) ---
-      - DATA_BACKEND=powersync
       # The server reaches the file storage inside this project's network. Devices reach the same bucket at
       # NEXT_PUBLIC_S3_ENDPOINT, the app's own address, by way of the reverse proxy.
       - S3_ENDPOINT=http://fo-storage:7070
@@ -77,7 +75,6 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-}
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
     command: ["node", "scripts/apple-calendar-sync-worker.js"]
     env_file:
       - path: .env
@@ -163,7 +160,7 @@ services:
         aliases:
           - ${POWERSYNC_HOST_ALIAS:-family-organizer-powersync}
 
-  # File storage for the app on PowerSync: photos, and what is attached to tasks. VersityGW serves an ordinary folder
+  # File storage: photos, and what is attached to tasks. VersityGW serves an ordinary folder
   # over the S3 protocol. Each bucket is a directory of STORAGE_DIR and each file a plain file in it, so the files can
   # be looked through, copied and backed up with ordinary tools. What S3 keeps about a file beside it, such as its
   # type, is kept as small files of their own in STORAGE_METADATA_DIR; back the two up together.

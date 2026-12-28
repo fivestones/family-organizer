@@ -16,8 +16,6 @@ concurrency:
 
 env:
     NEXT_TELEMETRY_DISABLED: 1
-    # The build will not start without an app id. This one belongs to nothing.
-    NEXT_PUBLIC_INSTANT_APP_ID: 00000000-0000-4000-8000-000000000000
 
 jobs:
     types:

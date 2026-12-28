@@ -27,9 +27,6 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ARG NEXT_PUBLIC_S3_ENDPOINT
-ARG NEXT_PUBLIC_INSTANT_API_URI
-ARG NEXT_PUBLIC_INSTANT_WEBSOCKET_URI
-ARG NEXT_PUBLIC_INSTANT_APP_ID
 
 # Build the application
 RUN npm run build
@@ -52,7 +49,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/scripts ./scripts
-# The SQL migrations, which the server applies when it starts and Postgres is configured.
+# The SQL migrations, which the server applies when it starts.
 COPY --from=builder --chown=nextjs:nodejs /app/db ./db
 
 USER nextjs
