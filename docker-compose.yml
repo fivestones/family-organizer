@@ -1,9 +1,17 @@
+# What a container prints is kept to a few files, so that no log fills the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # --- 1. Family Organizer App ---
   family-organizer:
     container_name: family-organizer
     image: family-organizer:latest
     restart: unless-stopped
+    logging: *logging
     build:
       context: .
       dockerfile: Dockerfile
@@ -11,9 +19,7 @@ services:
       # Changing these requires running `docker compose up -d --build`.
       args:
         NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-}
-        NEXT_PUBLIC_INSTANT_API_URI: ${NEXT_PUBLIC_INSTANT_API_URI:-}
-        NEXT_PUBLIC_INSTANT_WEBSOCKET_URI: ${NEXT_PUBLIC_INSTANT_WEBSOCKET_URI:-}
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-}
+        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
     # No ports needed when using a reverse proxy (e.g. SWAG) on the same Docker network —
     # it can reach this container directly as http://family-organizer:3000.
     # To expose the app directly on the host instead, uncomment:
@@ -26,10 +32,11 @@ services:
         required: false
     environment:
       # --- Server-Side Config (Internal Docker Network) ---
-      # The server uses the internal container name "minio".
-      # This keeps traffic inside the docker network and avoids SSL overhead internally.
-      - S3_ENDPOINT=http://minio:9000
-      - S3_BUCKET_NAME=family-organizer
+      - DATA_BACKEND=powersync
+      # The server reaches the file storage inside this project's network. Devices reach the same bucket at
+      # NEXT_PUBLIC_S3_ENDPOINT, the app's own address, by way of the reverse proxy.
+      - S3_ENDPOINT=http://fo-storage:7070
+      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-media}
       - S3_ACCESS_KEY_ID=${S3_ACCESS_KEY_ID}
       - S3_SECRET_ACCESS_KEY=${S3_SECRET_ACCESS_KEY}
       - DEVICE_ACCESS_KEY=${DEVICE_ACCESS_KEY}
@@ -37,7 +44,10 @@ services:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
     depends_on:
-      - minio
+      fo-postgres:
+        condition: service_healthy
+      fo-storage:
+        condition: service_healthy
     healthcheck:
       test:
         [
@@ -51,8 +61,9 @@ services:
       timeout: 10s
       retries: 3
     networks:
+      # The reverse proxy's
       - default
-      # Where Postgres is, once the `powersync` profile is in use. Without the profile this network is empty.
+      # Where Postgres is
       - data
 
   # --- 1a. Apple Calendar Sync Worker ---
@@ -60,14 +71,13 @@ services:
     container_name: family-organizer-calendar-sync-worker
     image: family-organizer:latest
     restart: unless-stopped
+    logging: *logging
     build:
       context: .
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_S3_ENDPOINT: ${NEXT_PUBLIC_S3_ENDPOINT:-}
-        NEXT_PUBLIC_INSTANT_API_URI: ${NEXT_PUBLIC_INSTANT_API_URI:-}
-        NEXT_PUBLIC_INSTANT_WEBSOCKET_URI: ${NEXT_PUBLIC_INSTANT_WEBSOCKET_URI:-}
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-}
+        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
     command: ["node", "scripts/apple-calendar-sync-worker.js"]
     env_file:
       - path: .env
@@ -83,76 +93,20 @@ services:
     networks:
       - default
 
-  # --- 2. MinIO (S3 Compatible Storage) ---
-  minio:
-    image: minio/minio
-    container_name: minio
-    restart: unless-stopped
-    command: server /data --console-address ":9001"
-    ports:
-      - '${MINIO_PORT}:9000'        # API Port
-      - '${MINIO_CONSOLE_PORT}:9001' # Console Port
-    environment:
-      - MINIO_ROOT_USER=${S3_ACCESS_KEY_ID}
-      - MINIO_ROOT_PASSWORD=${S3_SECRET_ACCESS_KEY}
-      # CRITICAL: Tells MinIO its public identity so Presigned URLs use the domain, not the container IP
-      - MINIO_SERVER_URL=${NEXT_PUBLIC_S3_ENDPOINT}
-      # Uncomment if you reverse-proxy the MinIO console (e.g. via SWAG/nginx):
-      # - MINIO_BROWSER_REDIRECT_URL=${MINIO_BROWSER_REDIRECT_URL}
-    volumes:
-      - minio_data:/data
-    networks:
-      - default
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 20s
-      retries: 3
-
-  # --- 3. Create Buckets (One-off initialization) ---
-  createbuckets:
-    image: minio/mc
-    depends_on:
-      minio:
-        condition: service_healthy
-    env_file:
-      - path: .env
-        required: false
-      - path: .env.local
-        required: false
-    entrypoint: |
-      /bin/sh -c "
-      # Connect to MinIO
-      until /usr/bin/mc alias set myminio http://minio:9000 \${S3_ACCESS_KEY_ID} \${S3_SECRET_ACCESS_KEY}; do
-        echo '...waiting for minio...';
-        sleep 1;
-      done;
-
-      # Create the bucket, and keep it private: every file is opened through a link the app signs.
-      # This also closes a bucket that an earlier version of this file made public.
-      /usr/bin/mc mb -p myminio/family-organizer;
-      /usr/bin/mc anonymous set none myminio/family-organizer;
-
-      echo 'Bucket setup complete.'
-      exit 0;
-      "
-    networks:
-      - default
-
-  # --- 4. Postgres and PowerSync ---
-  # The app is moving off InstantDB onto these (docs/powersync-migration.md). They start only with
-  # `docker compose --profile powersync up -d`; without the profile nothing here changes and the app runs on
-  # InstantDB as before. `node scripts/powersync/setup-env.mjs` prints the variables they need.
+  # --- 2. Postgres and PowerSync ---
+  # The family's data, and the service that keeps each device's copy of it up to date (docs/powersync-migration.md).
+  # `node scripts/powersync/setup-env.mjs` prints the variables they need, and docs/powersync-staging.md walks through it.
   # Neither has a fixed container name, and Postgres is on a network private to this project, so a second copy of
   # the project, for staging, can run beside the first. Give that copy its own POWERSYNC_HOST_ALIAS.
   fo-postgres:
     image: postgres:17-alpine
-    profiles: ["powersync"]
     restart: unless-stopped
+    logging: *logging
     # wal_level=logical lets PowerSync read changes as they happen. The cap stops a PowerSync that has been down
     # for a long time from making Postgres keep its log until the disk is full: past the cap Postgres drops
-    # PowerSync's place in the log, and PowerSync copies the tables afresh when it returns.
-    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=2GB"]
+    # PowerSync's place in the log, and PowerSync copies the tables afresh when it returns. Both sizes suit a small
+    # server: a family's whole database is a few tens of megabytes.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=512MB", "-c", "max_wal_size=256MB"]
     environment:
       - POSTGRES_USER=family_organizer
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-}
@@ -173,8 +127,8 @@ services:
 
   fo-powersync:
     image: journeyapps/powersync-service:1.26.1
-    profiles: ["powersync"]
     restart: unless-stopped
+    logging: *logging
     command: ["start", "-r", "unified"]
     depends_on:
       fo-postgres:
@@ -223,8 +177,8 @@ services:
   #   }
   fo-storage:
     image: versity/versitygw:v1.9.0
-    profiles: ["powersync"]
     restart: unless-stopped
+    logging: *logging
     # Whose the files are on the host. Set it to the owner of STORAGE_DIR to read and change them as that person.
     user: "${STORAGE_USER:-0:0}"
     # The bucket is a directory: making it is all creating it takes.
@@ -251,7 +205,7 @@ services:
         aliases:
           - ${STORAGE_HOST_ALIAS:-family-organizer-storage}
 
-  # --- 5. The nightly jobs ---
+  # --- 3. The nightly jobs ---
   # None of these runs on its own. scripts/powersync/nightly.sh starts each in turn from the host's scheduler:
   # a backup of the files and of the database, its copy off this machine, and the compaction PowerSync asks for.
   # The database names the photos and attachments and does not hold them, so they are copied beside the dumps, under
@@ -333,7 +287,6 @@ services:
       - data
 
 volumes:
-  minio_data:
   postgres_data:
 
 # Join an existing external network (e.g. for reverse proxying via SWAG/nginx).

@@ -19,7 +19,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 env_file="${1:-}"
 
 run() {
-    docker compose --project-directory "$root" ${env_file:+--env-file "$env_file"} --profile powersync --profile maintenance run --rm "$@"
+    docker compose --project-directory "$root" ${env_file:+--env-file "$env_file"} --profile maintenance run --rm "$@"
 }
 
 # The files go first. A night counts as backed up once the database is dumped, so it does not if the files failed.

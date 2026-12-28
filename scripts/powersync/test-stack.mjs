@@ -8,7 +8,6 @@
 // SYNC_TEST_SLOT to run a second copy beside the first (test-slot.mjs).
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import pg from 'pg';
@@ -16,7 +15,7 @@ import { applyMigrations, fromPgClient } from '../../db/migrate.mjs';
 import { envFile, postgresPort, powersyncPort, project, storagePort } from './test-slot.mjs';
 
 const root = process.cwd();
-const compose = (...args) => ['compose', '-p', project, '--env-file', envFile, '-f', 'docker-compose.yml', '-f', 'docker-compose.sync-test.yml', '--profile', 'powersync', ...args];
+const compose = (...args) => ['compose', '-p', project, '--env-file', envFile, '-f', 'docker-compose.yml', '-f', 'docker-compose.sync-test.yml', ...args];
 const ports = { SYNC_TEST_PROJECT: project, SYNC_TEST_POSTGRES_PORT: postgresPort, SYNC_TEST_POWERSYNC_PORT: powersyncPort, SYNC_TEST_STORAGE_PORT: storagePort };
 const docker = (args) => spawnSync('docker', args, { cwd: root, env: { ...process.env, ...ports }, stdio: ['ignore', 'inherit', 'inherit'] }).status === 0;
 
@@ -27,16 +26,13 @@ async function up() {
     writeFileSync(
         envFile,
         [
-            secrets.replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=postgres://family_organizer:${password}@127.0.0.1:${postgresPort}/family_organizer`),
-            `POWERSYNC_URL=http://127.0.0.1:${powersyncPort}`,
-            '# The file storage. The server reaches it at one address and signs links for devices at another, as on a deployment.',
+            // The file storage: the server reaches it at one address and signs links for devices at another, as on a deployment.
+            secrets
+                .replace(/^DATABASE_URL=.*$/m, `DATABASE_URL=postgres://family_organizer:${password}@127.0.0.1:${postgresPort}/family_organizer`)
+                .replace(/^NEXT_PUBLIC_S3_ENDPOINT=.*$/m, `NEXT_PUBLIC_S3_ENDPOINT=http://localhost:${storagePort}`)
+                .replace(/^STORAGE_.*\n/gm, ''),
             `S3_ENDPOINT=http://127.0.0.1:${storagePort}`,
-            `NEXT_PUBLIC_S3_ENDPOINT=http://localhost:${storagePort}`,
-            'S3_BUCKET_NAME=media',
-            `S3_ACCESS_KEY_ID=${randomBytes(12).toString('hex')}`,
-            `S3_SECRET_ACCESS_KEY=${randomBytes(24).toString('hex')}`,
-            '# The main compose file reads these for services this test does not start.',
-            'DEVICE_ACCESS_KEY=unused', 'MINIO_PORT=0', 'MINIO_CONSOLE_PORT=0',
+            `POWERSYNC_URL=http://127.0.0.1:${powersyncPort}`,
             '',
         ].join('\n')
     );

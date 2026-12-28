@@ -2,7 +2,6 @@
 # through it. The folder's .env names this file, so every command there is plain `docker compose …`:
 #
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.staging.yml
-#   COMPOSE_PROFILES=powersync
 #
 # It shares nothing with the live app: its own folder and .env, its own image, its own Postgres, its own network.
 # It is reached on three ports of this machine and nowhere else, for a reverse proxy on the host to send a hostname to.
@@ -11,23 +10,6 @@ services:
     container_name: family-organizer-staging
     # Its own image, so building staging never replaces the one the live app runs.
     image: family-organizer:staging
-    build:
-      args:
-        # The live app's pages are compiled into every image, and will not compile without an InstantDB app to
-        # name. Staging never serves them: every page there leads to /sync. So any id will do.
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
-    environment:
-      # Every page of a deployment on PowerSync leads to /sync, the part of the app that runs on it so far.
-      - DATA_BACKEND=powersync
-      # Files are kept by VersityGW, reached inside this project's network. Devices reach the same bucket at
-      # NEXT_PUBLIC_S3_ENDPOINT, the staging address, by way of the reverse proxy.
-      - S3_ENDPOINT=http://fo-storage:7070
-      - S3_BUCKET_NAME=${S3_BUCKET_NAME:-media}
-    depends_on: !override
-      fo-postgres:
-        condition: service_healthy
-      fo-storage:
-        condition: service_healthy
     ports:
       - "127.0.0.1:${STAGING_APP_PORT:-8440}:3000"
 
@@ -40,20 +22,9 @@ services:
     ports:
       - "127.0.0.1:${STAGING_STORAGE_PORT:-8450}:7070"
 
-  # Brings in the events of the family's Apple calendars. It asks the app to look, and the app does the work, so it
-  # needs only CALENDAR_SYNC_CRON_SECRET, which setup-env.mjs puts in the .env.
   family-organizer-calendar-sync-worker:
     container_name: family-organizer-staging-calendar-sync
     image: family-organizer:staging
-    build:
-      args:
-        NEXT_PUBLIC_INSTANT_APP_ID: ${NEXT_PUBLIC_INSTANT_APP_ID:-00000000-0000-4000-8000-000000000000}
-
-  # Files are kept by fo-storage.
-  minio:
-    profiles: ["not-in-staging"]
-  createbuckets:
-    profiles: ["not-in-staging"]
 
 # The main file joins a reverse proxy's Docker network. Staging is reached through its three ports, and has a network
 # of its own.
