@@ -5,7 +5,7 @@ export interface DashboardConfig {
 }
 
 /**
- * Merge a stored config (from InstantDB) with the set of all known widget IDs.
+ * Merge a stored config (from the database) with the set of all known widget IDs.
  * - Removes stale widget IDs that no longer exist in the registry
  * - Appends newly-registered widgets at the end
  * - Falls back to defaults when no stored config exists

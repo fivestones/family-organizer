@@ -96,7 +96,7 @@ describe('the Chores tab on the phone', () => {
         // Dishes, the laundry nobody has claimed, and the step folded away.
         expect(screen.getByText('0/4')).toBeInTheDocument();
         await press(screen.getByRole('button', { name: 'View tasks for Dishes' }));
-        expect(router.navigate).toHaveBeenCalledWith({ pathname: '/sync/tasks', params: { scrollToSeriesId: SERIES, memberId: ELI } });
+        expect(router.navigate).toHaveBeenCalledWith({ pathname: '/tasks', params: { scrollToSeriesId: SERIES, memberId: ELI } });
     });
 
     it('says nothing on a chore of doing its next tasks early until that can be done, and then does it there', async () => {

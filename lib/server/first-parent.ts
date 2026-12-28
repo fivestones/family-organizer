@@ -9,14 +9,13 @@ import { hashPinServer } from './pin';
 export async function firstParentStatus(db: AppDatabase) {
     const row = await db
         .selectFrom('installation')
-        .select(['backend', 'writes_frozen', 'setup_closed_at'])
+        .select(['writes_frozen', 'setup_closed_at'])
         .select(({ exists, selectFrom }) => [
             exists(selectFrom('family_members').select('id')).as('hasMembers'),
             exists(selectFrom('family_members').select('id').where('role', '=', 'parent')).as('hasParent'),
         ])
         .executeTakeFirstOrThrow();
 
-    if (row.backend !== 'powersync') return 'unavailable';
     if (row.hasParent) return 'initialized';
     if (row.setup_closed_at || row.hasMembers) return 'recovery';
     return row.writes_frozen ? 'frozen' : 'open';

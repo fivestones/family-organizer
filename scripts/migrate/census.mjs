@@ -18,7 +18,7 @@ const exportDir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(ex
 
 async function loadSchema() {
     const outfile = path.join(tmpdir(), `instant-schema-${process.pid}.cjs`);
-    await build({ entryPoints: [path.join(root, 'instant.schema.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'silent' });
+    await build({ entryPoints: [path.join(root, 'scripts/migrate/instant.schema.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'silent' });
     const loaded = createRequire(import.meta.url)(outfile);
     rmSync(outfile, { force: true });
     return loaded.default ?? loaded;

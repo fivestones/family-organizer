@@ -307,7 +307,7 @@ export function Chores() {
               testID="chores-countdown-button"
               accessibilityRole="button"
               accessibilityLabel="Open the countdown"
-              onPress={() => router.push('/sync/countdown')}
+              onPress={() => router.push('/countdown')}
               style={styles.headerUtilityButton}
             >
               <Ionicons name="timer-outline" size={18} color={colors.accentChores} />
@@ -371,7 +371,7 @@ export function Chores() {
                             testID={`chores-routine-${routine.id}`}
                             accessibilityRole="button"
                             accessibilityLabel={`${routine.name}, ${routine.completed} of ${routine.total} done. Open the countdown.`}
-                            onPress={() => router.push('/sync/countdown')}
+                            onPress={() => router.push('/countdown')}
                             style={styles.routineRow}
                           >
                             <View style={[styles.routineIcon, finished && styles.routineIconDone]}>
@@ -525,7 +525,7 @@ export function Chores() {
                                   accessibilityLabel={`View tasks for ${chore.title}`}
                                   onPress={() =>
                                     router.navigate({
-                                      pathname: '/sync/tasks',
+                                      pathname: '/tasks',
                                       params: {
                                         scrollToSeriesId: seriesIds[0],
                                         memberId: viewedMemberId,

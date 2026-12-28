@@ -893,7 +893,6 @@ export interface InstallationTable {
     only_row: Generated<boolean>;
     id: Generated<string>;
     data_generation: Generated<number>;
-    backend: Generated<'instant' | 'powersync'>;
     writes_frozen: Generated<boolean>;
     min_client_build: Generated<number>;
     setup_closed_at: Instant | null;
@@ -946,7 +945,6 @@ export interface DevicesTable {
     removed_at: Instant | null;
     reported_at: Instant | null;
     client_build: number | null;
-    backend: 'instant' | 'powersync' | null;
     family_member_id: string | null;
     unsent_count: Generated<number>;
     oldest_unsent_at: Instant | null;
@@ -1275,7 +1273,7 @@ export const DATABASE_COLUMNS = {
         created_at: true, last_used_at: true, revoked_at: true,
     },
     push_devices: { id: true, family_member_id: true, token: true, platform: true, is_enabled: true, last_seen_at: true },
-    installation: { only_row: true, id: true, data_generation: true, backend: true, writes_frozen: true, min_client_build: true,
+    installation: { only_row: true, id: true, data_generation: true, writes_frozen: true, min_client_build: true,
         setup_closed_at: true, setup_code_hash: true, setup_code_expires_at: true, shared_access_until: true, writes_open_for: true,
     },
     auth_sessions: {
@@ -1286,7 +1284,7 @@ export const DATABASE_COLUMNS = {
     activation_tries: { only_row: true, count: true, last_try_at: true, blocked_until: true },
     devices: {
         id: true, kind: true, name: true, described_as: true, activated_at: true, last_seen_at: true, removed_at: true, reported_at: true,
-        client_build: true, backend: true, family_member_id: true, unsent_count: true, oldest_unsent_at: true,
+        client_build: true, family_member_id: true, unsent_count: true, oldest_unsent_at: true,
     },
     device_tokens: { token_hash: true, device_id: true, created_at: true, expires_at: true, replaces: true },
     finance_requests: { request_id: true, asked_by: true, fingerprint: true, result: true, received_at: true },

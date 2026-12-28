@@ -74,7 +74,7 @@ export function parseCountdownSettings(value?: string | null | unknown): Countdo
 // ---------------------------------------------------------------------------
 
 /**
- * Flattened chore representation the caller builds from InstantDB objects.
+ * Flattened chore representation the caller builds.
  * Keeps the engine decoupled from the DB schema.
  */
 export interface CountdownChoreInput {

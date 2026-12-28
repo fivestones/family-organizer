@@ -28,9 +28,8 @@ export function SyncBadge({ db }: { db: AbstractPowerSyncDatabase }) {
         };
     }, []);
 
-    // The old badge read Instant's connection status; these are the same states.
     const status = !connected ? 'closed' : hasSynced && pendingChanges === 0 ? 'authenticated' : 'connecting';
-    const presentation = useMemo(() => getSyncBadgePresentation({ online, instantStatus: status }), [online, status]);
+    const presentation = useMemo(() => getSyncBadgePresentation({ online, status }), [online, status]);
     const Icon = presentation.icon === 'cloud-off' ? CloudOff : presentation.icon === 'refresh' ? RefreshCw : Cloud;
     const waiting = pendingChanges === 1 ? '1 change waiting' : `${pendingChanges} changes waiting`;
 

@@ -7,7 +7,7 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { openScreenDevice } from '@/test/utils/screen-device';
-import TabsLayout from '../../../mobile/app/sync/(tabs)/_layout';
+import TabsLayout from '../../../mobile/app/(family)/(tabs)/_layout';
 
 // The phone's tab bar on PowerSync: its tabs, their badges, and the last one, which is whoever is logged in.
 
@@ -100,7 +100,7 @@ describe('the phone’s tab bar', () => {
         expect(manager.signOut).toHaveBeenCalledOnce();
         await press(screen.getByTestId('tab-profile-menu'));
         await press(screen.getByTestId('profile-menu-settings-button'));
-        expect(router.navigate).toHaveBeenCalledWith('/sync/more/settings');
+        expect(router.navigate).toHaveBeenCalledWith('/more/settings');
     });
 
     it('is where to log in when nobody is, and says when the phone is offline', async () => {

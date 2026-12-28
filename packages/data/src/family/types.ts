@@ -17,27 +17,10 @@ export interface FamilyMember {
     photoUrls: MemberPhotoUrls | null;
     /** The member's place in the family's own ordering. A roster is always returned in this order. */
     sortOrder: number;
-    /**
-     * Whether a PIN is set; `null` when this device cannot tell. The PIN's hash itself never leaves the server.
-     * Over Instant only a parent's device and the member's own can tell. Over PowerSync every device can.
-     */
-    hasPin: boolean | null;
+    /** Whether a PIN is set. The PIN's hash itself never leaves the server. */
+    hasPin: boolean;
 
-    // Legacy roster only. PowerSync reads dated allowance terms separately.
-    allowanceAmount?: number | null;
-    allowanceCurrency?: string | null;
-    /** An RFC 5545 recurrence rule for when the allowance is paid. */
-    allowanceRrule?: string | null;
-    /** The day the allowance schedule starts from, `YYYY-MM-DD`. */
-    allowanceStartDate?: string | null;
-    /** Days between the end of a period and its payout. Zero when none was set. */
-    allowancePayoutDelayDays?: number;
-    allowanceConfig?: Record<string, unknown> | null;
-
-    /**
-     * The envelope money goes into when nobody says, or `null` when none is chosen. Over Instant, where it is a
-     * flag on each envelope, it is not known from the member and is always `null`.
-     */
+    /** The envelope money goes into when nobody says, or `null` when none is chosen. */
     defaultEnvelopeId: string | null;
 
     /** Whether they are among the people who log in and check off chores. Off for a baby. Ask `membersOnLogin`. */

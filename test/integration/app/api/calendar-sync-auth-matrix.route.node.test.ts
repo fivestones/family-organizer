@@ -57,10 +57,7 @@ describe('calendar-sync route authorization matrix', () => {
             );
 
             expect(response.status).toBe(401);
-            expect(await response.json()).toMatchObject({
-                error: 'Device activation required',
-                reason: 'missing',
-            });
+            expect(await response.json()).toMatchObject({ code: 'unauthorized_device' });
         });
     }
 });

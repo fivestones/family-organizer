@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import FamilyMembersList from '@/components/sync/family/FamilyMembersList';
-import { Toaster } from '@/components/ui/toaster';
+import { Toaster } from '@/components/sync/Toaster';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { openSession } from '@/test/utils/signed-in';

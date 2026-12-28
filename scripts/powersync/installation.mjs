@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-// Says what this installation tells its devices, and changes it: which backend they are on, whether changes are paused,
-// and the oldest build that may run (docs/powersync-migration.md, "The cutover protocol").
+// Says what this installation tells its devices, and changes it: whether changes are paused, and
+// the oldest build that may run (docs/powersync-migration.md, "The cutover protocol").
 //
 //   DATABASE_URL=postgres://… node scripts/powersync/installation.mjs                      show it, and the devices
-//   … installation.mjs backend powersync      put devices on PowerSync, or `backend instant` back on InstantDB
-//   … installation.mjs freeze                 pause every change, on either backend
+//   … installation.mjs freeze                 pause every change
 //   … installation.mjs open-for <member id>   let one person make changes while everyone else waits
 //   … installation.mjs thaw                   let everyone make changes again
 //   … installation.mjs require-build 2        turn away builds older than this
@@ -17,13 +16,9 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const USAGE = 'Usage: installation.mjs [backend instant|powersync | freeze | open-for <member id> | thaw | require-build <number> | new-generation]';
+const USAGE = 'Usage: installation.mjs [freeze | open-for <member id> | thaw | require-build <number> | new-generation]';
 
 const COMMANDS = {
-    async backend(client, value) {
-        if (value !== 'instant' && value !== 'powersync') throw new Error(USAGE);
-        await client.query('UPDATE installation SET backend = $1', [value]);
-    },
     async freeze(client) {
         await client.query('UPDATE installation SET writes_frozen = true, writes_open_for = NULL');
     },
@@ -50,7 +45,7 @@ const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 /** What the installation says, and what stands between it and every device being ready. */
 export async function describeInstallation(client) {
-    const { rows: [says] } = await client.query('SELECT backend, data_generation, writes_frozen, writes_open_for, min_client_build, shared_access_until > now() AS shared, shared_access_until FROM installation');
+    const { rows: [says] } = await client.query('SELECT data_generation, writes_frozen, writes_open_for, min_client_build, shared_access_until > now() AS shared, shared_access_until FROM installation');
     const { rows: [seen] } = await client.query(`
         SELECT count(*)::int AS devices,
                count(*) FILTER (WHERE reported_at IS NULL)::int AS silent,
@@ -59,7 +54,6 @@ export async function describeInstallation(client) {
                coalesce(sum(unsent_count), 0)::int AS unsent
         FROM devices WHERE removed_at IS NULL AND last_seen_at > now() - interval '1 month'`);
     return [
-        `backend: ${says.backend}`,
         `changes: ${!says.writes_frozen ? 'open' : says.writes_open_for ? `paused for everyone but ${says.writes_open_for}` : 'paused'}`,
         `data generation: ${says.data_generation}`,
         `oldest build let in: ${says.min_client_build}`,

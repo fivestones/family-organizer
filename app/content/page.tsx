@@ -2,10 +2,10 @@
 
 import React, { useState } from 'react';
 import { BookOpen, Megaphone, Scale } from 'lucide-react';
-import { ParentGate } from '@/components/auth/ParentGate';
-import { ContentCategoryManager } from '@/components/content/ContentCategoryManager';
-import { AnnouncementManager } from '@/components/content/AnnouncementManager';
-import { FamilyRulesManager } from '@/components/content/FamilyRulesManager';
+import { ParentOnly } from '@/components/sync/ParentOnly';
+import { ContentCategoryManager } from '@/components/sync/content/ContentCategoryManager';
+import { AnnouncementManager } from '@/components/sync/content/AnnouncementManager';
+import { FamilyRulesManager } from '@/components/sync/content/FamilyRulesManager';
 import { cn } from '@/lib/utils';
 
 type Tab = 'content' | 'announcements' | 'rules';
@@ -32,7 +32,7 @@ export default function ContentPage() {
     const [activeTab, setActiveTab] = useState<Tab>('content');
 
     return (
-        <ParentGate>
+        <ParentOnly>
             <div className="container mx-auto max-w-5xl p-8">
                 <h1 className="text-3xl font-bold mb-6">
                     Content &amp; Culture
@@ -63,6 +63,6 @@ export default function ContentPage() {
                 {activeTab === 'announcements' && <AnnouncementManager />}
                 {activeTab === 'rules' && <FamilyRulesManager />}
             </div>
-        </ParentGate>
+        </ParentOnly>
     );
 }

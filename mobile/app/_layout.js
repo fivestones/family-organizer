@@ -1,110 +1,74 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { AppProviders } from '../src/providers/AppProviders';
 import { recordDiagnostic } from '../src/lib/diagnostics';
 import { ThemeProvider, useAppTheme } from '../src/theme/ThemeProvider';
 import { preloadServerConfig, preloadServerUrl, refreshServerConfig } from '../src/lib/server-url';
-import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
-import { PowerSyncHome } from '../src/powersync/PowerSyncHome';
-import { OLD_ROUTES } from '../src/powersync/old-routes';
+import { DeviceSessionProvider, useDeviceSession } from '../src/providers/DeviceSessionProvider';
+import { NetworkStatusProvider } from '../src/providers/NetworkStatusProvider';
+import { CouldNotOpen, PowerSyncHome } from '../src/powersync/PowerSyncHome';
 import { UPRIGHT } from '../src/powersync/turning';
-import { initInstantDb, resetInstantDb } from '../src/lib/instant-db';
-import { InstantAppNotice } from '../src/providers/InstantAppNotice';
 
-const BootstrapContext = createContext(null);
+const ServerContext = createContext(null);
 
-export function useBootstrap() {
-  return useContext(BootstrapContext);
+/** What the family's server says of itself, or `null` before it has been heard from, and `askAgain`, which starts the app over on what it says now. */
+export function useServer() {
+  return useContext(ServerContext);
 }
 
-function ServerUrlGate({ children }) {
+// What the server last said is kept, so the app opens without waiting for it, and is replaced when it says otherwise.
+function ServerGate({ children }) {
   const [ready, setReady] = useState(false);
-  const [bootstrapError, setBootstrapError] = useState(null);
-  // Incrementing the key forces AppProviders to fully remount after re-bootstrap
+  const [config, setConfig] = useState(null);
+  // Everything inside starts over when this changes.
   const [mountKey, setMountKey] = useState(0);
 
-  const [config, setConfig] = useState(null);
-  const runBootstrap = useCallback(async ({ resetDb = false } = {}) => {
-    setBootstrapError(null);
-    await preloadServerUrl();
-    const cached = await preloadServerConfig();
-    const apply = async (next) => {
-      if (resetDb || next?.backend === 'powersync') resetInstantDb();
-      if (next?.instantAppId) {
-        await initInstantDb({
-          appId: next.instantAppId,
-          apiURI: next.instantApiURI,
-          websocketURI: next.instantWebsocketURI,
-        }, { force: resetDb });
-      } else if (next?.backend !== 'powersync') {
-        setConfig(null);
-        throw new Error('Could not load the mobile server configuration.');
-      }
-      setConfig(next);
-    };
-
-    if (cached && !resetDb) {
-      await apply(cached);
-      void refreshServerConfig().then(async fresh => {
-        if (!fresh || JSON.stringify(fresh) === JSON.stringify(cached)) return;
-        await apply(fresh);
-        setMountKey(key => key + 1);
-      }).catch(error => recordDiagnostic('bootstrap_config_refresh', 'error', { message: error.message }));
-    } else {
-      await apply(await refreshServerConfig());
+  useEffect(() => {
+    let stopped = false;
+    async function open() {
+      await preloadServerUrl();
+      const kept = await preloadServerConfig();
+      const says = kept ?? (await refreshServerConfig());
+      if (stopped) return;
+      setConfig(says);
+      setReady(true);
+      if (!kept) return;
+      const fresh = await refreshServerConfig();
+      if (stopped || !fresh || JSON.stringify(fresh) === JSON.stringify(kept)) return;
+      setConfig(fresh);
+      setMountKey((key) => key + 1);
     }
+    open().catch((error) => {
+      recordDiagnostic('server_config', 'error', { message: error?.message });
+      if (!stopped) setReady(true);
+    });
+    return () => {
+      stopped = true;
+    };
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    void runBootstrap()
-      .catch((error) => {
-        if (!cancelled) {
-          console.warn('[ServerUrlGate] Bootstrap failed; continuing with stub providers.', error);
-          setBootstrapError(error);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setReady(true);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [runBootstrap]);
-
-  const rebootstrap = useCallback(async (options = {}) => {
+  const askAgain = useCallback(async () => {
     setReady(false);
     try {
-      await runBootstrap(options);
-      setMountKey((k) => k + 1);
-    } catch (error) {
-      console.warn('[ServerUrlGate] Rebootstrap failed.', error);
-      setBootstrapError(error);
-      throw error;
+      setConfig(await refreshServerConfig());
+      setMountKey((key) => key + 1);
     } finally {
       setReady(true);
     }
-  }, [runBootstrap]);
+  }, []);
 
-  if (!ready) {
-    return <BootstrapSplash />;
-  }
-
+  const value = useMemo(() => ({ config, askAgain }), [askAgain, config]);
+  if (!ready) return <Splash />;
   return (
-    <BootstrapContext.Provider value={{ rebootstrap, bootstrapError, config }}>
+    <ServerContext.Provider value={value}>
       <React.Fragment key={mountKey}>{children}</React.Fragment>
-    </BootstrapContext.Provider>
+    </ServerContext.Provider>
   );
 }
 
-function BootstrapSplash() {
+function Splash() {
   const { colors } = useAppTheme();
 
   return (
@@ -123,9 +87,7 @@ function BootstrapSplash() {
 
 function RootNavigator() {
   const { colors } = useAppTheme();
-  const { config, rebootstrap } = useBootstrap();
-  // The family has moved, or its data was replaced: the app starts over on what the server now says.
-  const startAgain = useCallback(() => rebootstrap({ resetDb: true }), [rebootstrap]);
+  const { config, askAgain } = useServer();
   const { activationRequired, isBootstrapping } = useDeviceSession();
 
   const screenOptions = {
@@ -135,47 +97,49 @@ function RootNavigator() {
     orientation: UPRIGHT,
   };
 
-  // Each app has its own pages and none of the other's, so an address kept from before the family moved leads nowhere
-  // but to the first page of the one it is on. A device is activated on the old page either way.
-  if (config?.backend === 'powersync') {
-    if (isBootstrapping) return <BootstrapSplash />;
-    if (!activationRequired) {
-      return (
-        <PowerSyncHome config={config} onRestart={startAgain}>
-          <Stack screenOptions={screenOptions}>
-            <Stack.Screen name="sync" />
-            <Stack.Protected guard={false}>
-              {OLD_ROUTES.map((name) => <Stack.Screen key={name} name={name} />)}
-            </Stack.Protected>
-          </Stack>
-        </PowerSyncHome>
-      );
-    }
-  }
+  if (isBootstrapping) return <Splash />;
 
-  const pages = (
-    <>
-      <StatusBar style="dark" backgroundColor={colors.bg} />
+  // A device has the activation page or the family's pages, never both, so an address kept from the one leads to the
+  // first page of the other.
+  if (activationRequired) {
+    return (
+      <>
+        <StatusBar style="dark" backgroundColor={colors.bg} />
+        <Stack screenOptions={screenOptions}>
+          <Stack.Screen name="activate" />
+          <Stack.Screen name="index" />
+          <Stack.Protected guard={false}>
+            <Stack.Screen name="(family)" />
+          </Stack.Protected>
+        </Stack>
+      </>
+    );
+  }
+  if (!config) return <CouldNotOpen message="Connect to the family server to open Family Organizer." onRetry={askAgain} />;
+  return (
+    <PowerSyncHome config={config} onRestart={askAgain}>
       <Stack screenOptions={screenOptions}>
+        <Stack.Screen name="(family)" />
         <Stack.Protected guard={false}>
-          <Stack.Screen name="sync" />
+          <Stack.Screen name="index" />
+          <Stack.Screen name="activate" />
         </Stack.Protected>
       </Stack>
-    </>
+    </PowerSyncHome>
   );
-  // Before the app has a server there is nobody to check in with.
-  return config?.instantAppId ? <InstantAppNotice onRestart={startAgain}>{pages}</InstantAppNotice> : pages;
 }
 
 export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
-        <ServerUrlGate>
-          <AppProviders>
-            <RootNavigator />
-          </AppProviders>
-        </ServerUrlGate>
+        <ServerGate>
+          <DeviceSessionProvider>
+            <NetworkStatusProvider>
+              <RootNavigator />
+            </NetworkStatusProvider>
+          </DeviceSessionProvider>
+        </ServerGate>
       </ThemeProvider>
     </GestureHandlerRootView>
   );

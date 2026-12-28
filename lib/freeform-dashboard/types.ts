@@ -88,7 +88,7 @@ export interface FreeformWidgetRegistration {
     component: React.ComponentType<FreeformWidgetProps>;
 }
 
-// ── Layout persistence (mirrors InstantDB record shapes) ──────────────
+// ── Layout persistence (what the database holds) ──────────────
 export interface DashboardLayoutRecord {
     id: string;
     breakpointKey: string;

@@ -1,8 +1,8 @@
 import 'server-only';
 
 import { createHash, timingSafeEqual } from 'crypto';
-import { clearPinTries, nextPinTry, takePinTry, tooManyTries } from '@/lib/pin-tries';
-import { getDb, isPostgresConfigured } from './db';
+import { nextPinTry, tooManyTries } from '@/lib/pin-tries';
+import { getDb } from './db';
 
 // The key that lets a device in, whichever way it is given: typed on the activation page, in a link, or by the phone.
 // The key is the household's and not a person's, so wrong ones are counted together, and a try is counted before the
@@ -10,14 +10,11 @@ import { getDb, isPostgresConfigured } from './db';
 
 /** Tries before the first wait. More than for a PIN, since a key is long and typed on glass. */
 export const FREE_KEY_TRIES = 10;
-/** The count's name where there is no table to keep it in. */
-const IN_MEMORY = 'activation-key';
 
 export type ActivationResult = { ok: true } | { ok: false; reason: 'incorrect_key' } | { ok: false; reason: 'too_many_tries'; message: string; retryAfterSeconds: number };
 
 /** Counts a try, one at a time however many are asked at once. Answers how long to wait first. */
 async function takeTry(now: Date): Promise<number> {
-    if (!isPostgresConfigured()) return takePinTry(IN_MEMORY, now, FREE_KEY_TRIES);
     return getDb().transaction().execute(async (trx) => {
         await trx.insertInto('activation_tries').values({ count: 0, last_try_at: now }).onConflict((conflict) => conflict.doNothing()).execute();
         const row = await trx.selectFrom('activation_tries').selectAll().forUpdate().executeTakeFirstOrThrow();
@@ -30,8 +27,7 @@ async function takeTry(now: Date): Promise<number> {
 }
 
 async function clearTries(): Promise<void> {
-    if (isPostgresConfigured()) await getDb().updateTable('activation_tries').set({ count: 0, blocked_until: null }).execute();
-    else clearPinTries(IN_MEMORY);
+    await getDb().updateTable('activation_tries').set({ count: 0, blocked_until: null }).execute();
 }
 
 /** Compared by their digests, which are all of one length, so that how long it takes says nothing about the key. */

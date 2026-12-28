@@ -41,7 +41,7 @@ export default defineConfig({
             provider: 'v8',
             reporter: ['text', 'html', 'lcov'],
             reportsDirectory: './coverage',
-            include: ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'lib/**/*.{ts,tsx}', 'proxy.ts', 'instant.perms.ts'],
+            include: ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'lib/**/*.{ts,tsx}', 'proxy.ts'],
             exclude: ['**/*.d.ts', '**/*.test.*', 'components/ui/**'],
         },
     },

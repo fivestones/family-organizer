@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 const BUTTONS = new Set(['button', 'Button']);
 const NAMES = new Set(['aria-label', 'aria-labelledby', 'title']);
 
-const files = execSync("git ls-files --cached --others --exclude-standard 'components/sync/**/*.tsx' 'app/sync/**/*.tsx' components/ui/DateCarousel.tsx components/responses components/calendar", { encoding: 'utf8' })
+const files = execSync("git ls-files --cached --others --exclude-standard 'components/sync/**/*.tsx' 'app/**/*.tsx' components/ui/DateCarousel.tsx components/responses components/calendar", { encoding: 'utf8' })
     .split('\n')
     .filter((file) => file.endsWith('.tsx'));
 

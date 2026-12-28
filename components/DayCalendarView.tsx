@@ -5,7 +5,7 @@ import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element
 import { addDays, format, parseISO } from 'date-fns';
 import styles from '@/styles/Calendar.module.css';
 import { DraggableCalendarEvent, type CalendarItem } from '@/components/DraggableCalendarEvent';
-import type { CalendarDraftSelection } from '@/components/AddEvent';
+import type { CalendarDraftSelection } from '@/components/sync/calendar/AddEvent';
 import { getCalendarDayViewSnapMinutes } from '@/lib/calendar-controls';
 import { bsDateOf, NEPALI_MONTHS_COMMON_DEVANAGARI, NEPALI_MONTHS_COMMON_ROMAN, toDevanagariDigits } from '@/lib/calendar-display';
 

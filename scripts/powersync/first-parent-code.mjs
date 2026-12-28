@@ -15,7 +15,7 @@ try {
     const result = await client.query(
         `UPDATE installation
             SET setup_code_hash = $1, setup_code_expires_at = now() + interval '30 minutes'
-          WHERE backend = 'powersync' AND NOT writes_frozen AND setup_closed_at IS NULL
+          WHERE NOT writes_frozen AND setup_closed_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM family_members)`,
         [createHash('sha256').update(code).digest('hex')]
     );

@@ -2,7 +2,6 @@
 
 import { getAttachmentKind, type AppAttachment } from '@family-organizer/shared-core';
 import { finalizeUploadedAttachmentAction, getPresignedUploadUrl, type ManagedUploadScope } from '@/app/actions';
-import { requireCachedMemberToken } from '@/lib/instant-principal-storage';
 
 export interface UploadedFileAttachment extends AppAttachment {
     id: string;
@@ -28,10 +27,10 @@ function revokeObjectUrl(url: string | null) {
     }
 }
 
-/** Reads the token the server's file actions are handed: the old app's member token, or the new app's session. */
+/** Reads the session token the server's file actions are handed. */
 export type UploadToken = () => string;
 
-async function uploadBlobToS3(blob: Blob, fileName: string, contentType: string, scope: ManagedUploadScope, token: UploadToken = requireCachedMemberToken) {
+async function uploadBlobToS3(blob: Blob, fileName: string, contentType: string, scope: ManagedUploadScope, token: UploadToken) {
     const { url, fields, key } = await getPresignedUploadUrl(
         contentType || 'application/octet-stream',
         fileName,
@@ -257,7 +256,7 @@ export async function uploadFilesToS3(
     files: File[],
     createId: () => string,
     scope: ManagedUploadScope = 'general',
-    token: UploadToken = requireCachedMemberToken
+    token: UploadToken
 ): Promise<UploadedFileAttachment[]> {
     const uploadedAttachments: UploadedFileAttachment[] = [];
 
@@ -315,7 +314,7 @@ export async function uploadFilesToS3(
 export async function uploadSingleFileToS3(
     file: File,
     scope: ManagedUploadScope = 'general',
-    token: UploadToken = requireCachedMemberToken
+    token: UploadToken
 ): Promise<{ url: string; fileName: string; fileType: string }> {
     const contentType = file.type || 'application/octet-stream';
     const objectKey = await uploadBlobToS3(file, file.name, contentType, scope, token);

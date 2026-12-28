@@ -6,19 +6,16 @@ import { INSTALLATION_HEADER, type ServerSays } from '@family-organizer/data/ses
 import { areWritesPaused, setWritesPaused } from '@family-organizer/data/session/freeze';
 import { InstallationWatch } from '@family-organizer/data/session/watch';
 import { AppNotice } from '@/components/devices/AppNotice';
-import { LeftoverChanges } from '@/components/devices/LeftoverChanges';
-import { deviceJournal } from '@/lib/device-journal';
 
 const { restartApp } = vi.hoisted(() => ({ restartApp: vi.fn(async () => undefined) }));
 vi.mock('@/lib/check-in-client', async (original) => ({ ...(await original<typeof import('@/lib/check-in-client')>()), restartApp }));
 
 // The app listens to every answer from its server, from the first page on. This is the network under that.
-const header = { value: 'instant/1/0/open' };
+const header = { value: '1/0/open' };
 const network = vi.fn(async () => ({ headers: new Headers({ [INSTALLATION_HEADER]: header.value }) }) as Response);
 window.fetch = network as typeof fetch;
 
-type Says = Partial<Extract<ServerSays, { installationId: string }>>;
-const says = (more: Says = {}) => ({ backend: 'instant', installationId: 'x', dataGeneration: 1, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync', ...more });
+const says = (more: Partial<ServerSays> = {}) => ({ installationId: 'x', dataGeneration: 1, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync', ...more });
 
 let answer: { status: number; body: unknown } | null;
 const send = vi.fn(async (_report: unknown) => {
@@ -26,7 +23,7 @@ const send = vi.fn(async (_report: unknown) => {
     const { status, body } = answer;
     return { status, json: async () => body };
 });
-const newWatch = () => new InstallationWatch({ running: { build: 3, backend: 'instant', dataGeneration: null }, report: async () => ({ familyMemberId: 'eli', unsentCount: 2, oldestUnsentAt: null }), send });
+const newWatch = () => new InstallationWatch({ running: { build: 3, dataGeneration: 1 }, report: async () => ({ familyMemberId: 'eli', unsentCount: 2, oldestUnsentAt: null }), send });
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 const aMinute = () => act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
 
@@ -47,7 +44,7 @@ describe('what the app does about what the server says', () => {
         render(<AppNotice watch={newWatch()} />);
         await settle();
         expect(document.body).toHaveTextContent(/^$/);
-        expect(send).toHaveBeenLastCalledWith({ build: 3, backend: 'instant', familyMemberId: 'eli', unsentCount: 2, oldestUnsentAt: null });
+        expect(send).toHaveBeenLastCalledWith({ build: 3, familyMemberId: 'eli', unsentCount: 2, oldestUnsentAt: null });
         await aMinute();
         expect(send).toHaveBeenCalledTimes(2);
     });
@@ -69,8 +66,8 @@ describe('what the app does about what the server says', () => {
         expect(restartApp).not.toHaveBeenCalled();
     });
 
-    it('starts afresh once when the family has moved, and changes nothing where it was', async () => {
-        answer = { status: 200, body: says({ backend: 'powersync', dataGeneration: 2 }) };
+    it('starts afresh once when the family’s data has been replaced, and changes nothing where it was', async () => {
+        answer = { status: 200, body: says({ dataGeneration: 2 }) };
         const { unmount } = render(<AppNotice watch={newWatch()} />);
         await settle();
         expect(restartApp).toHaveBeenCalledTimes(1);
@@ -135,32 +132,10 @@ describe('what the app does about what the server says', () => {
         await window.fetch('/api/one');
         await window.fetch('/api/two');
         expect(send).toHaveBeenCalledTimes(1);
-        header.value = 'instant/1/0/frozen';
+        header.value = '1/0/frozen';
         await window.fetch('/api/three');
         await settle();
         expect(send).toHaveBeenCalledTimes(2);
         expect(network).toHaveBeenCalledTimes(3);
-    });
-});
-
-describe('changes that never reached the family', () => {
-    it('are shown so they can be made again, and forgotten only once they have been seen', () => {
-        const line = (id: string, state: 'kept' | 'refused') => deviceJournal.write({ id, at: '2026-12-25T15:12:00.000Z', by: 'eli', what: `Completed “${id}”`, state });
-        line('Dishes', 'refused');
-        line('Laundry', 'kept');
-        const nameOf = () => 'Eli';
-        // On InstantDB the other is still on its way.
-        const { unmount } = render(<LeftoverChanges onInstant nameOf={nameOf} />);
-        expect(screen.getByTestId('leftover-changes')).toHaveTextContent('A change made on this device may not have been saved.');
-        unmount();
-
-        render(<LeftoverChanges onInstant={false} nameOf={nameOf} />);
-        expect(screen.getByTestId('leftover-changes')).toHaveTextContent('2 changes made on this device');
-        expect(screen.queryByRole('button', { name: 'Got it' })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Show' }));
-        expect(screen.getByText('Completed “Dishes”').parentElement).toHaveTextContent(/Eli · Friday, December 25/);
-        fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
-        expect(screen.queryByTestId('leftover-changes')).toBeNull();
-        expect(deviceJournal.lines()).toEqual([]);
     });
 });

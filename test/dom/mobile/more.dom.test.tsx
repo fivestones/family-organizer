@@ -113,7 +113,7 @@ describe('the menu', () => {
         expect(screen.getByText('Nothing')).toBeTruthy();
         expect(screen.queryByText('Parent')).toBeNull();
         await press(button('Open Files'));
-        expect(stood.push).toHaveBeenCalledWith('/sync/more/files');
+        expect(stood.push).toHaveBeenCalledWith('/more/files');
         await press(screen.getByTestId('more-lock-app-button'));
         expect(manager.signOut).toHaveBeenCalled();
     });
@@ -123,7 +123,7 @@ describe('the menu', () => {
         expect(screen.getAllByText('Parent')).toHaveLength(6);
         expect(screen.getByTestId('more-lock-app-button').textContent).toBe('Log In');
         await press(screen.getByTestId('more-lock-app-button'));
-        expect(within(await screen.findByRole('dialog')).getByText('Eli')).toBeTruthy();
+        expect(await within(await screen.findByRole('dialog')).findByText('Eli')).toBeTruthy();
     });
 
     it('resets the device only once that is confirmed', async () => {

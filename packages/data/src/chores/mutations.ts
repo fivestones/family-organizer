@@ -1,4 +1,5 @@
-import { getDataBackend } from '../backend';
+import { changeCompletion } from '../powersync/chores';
+import { currentDevice } from '../powersync/current';
 import type { ChoreCompletionInput, ChoreCompletionResult } from './types';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -17,11 +18,11 @@ function checked(input: ChoreCompletionInput): ChoreCompletionInput {
  * it can. Where the chore is up for grabs and someone else has already done it, nothing is written and the
  * result says who.
  */
-export function completeChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult> {
-    return getDataBackend().chores.completeChore(checked(input));
+export async function completeChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult> {
+    return changeCompletion(currentDevice(), checked(input), true);
 }
 
 /** Unchecks a chore someone had marked done. */
-export function reopenChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult> {
-    return getDataBackend().chores.reopenChore(checked(input));
+export async function reopenChore(input: ChoreCompletionInput): Promise<ChoreCompletionResult> {
+    return changeCompletion(currentDevice(), checked(input), false);
 }

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useSearchParams } from 'next/navigation';
-import HistoryPage from '@/components/history/HistoryPage';
+import HistoryPage from '@/components/sync/history/HistoryPage';
 
 export default function FamilyHistoryPage() {
     const searchParams = useSearchParams();

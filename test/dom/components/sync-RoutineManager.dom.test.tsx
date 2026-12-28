@@ -62,7 +62,7 @@ vi.mock('@/components/ui/alert-dialog', () => ({
 import RoutineManager from '@/components/sync/routines/RoutineManager';
 import { aChore, aRoutine } from '../../utils/chores';
 
-// The same cases as the old routine manager's, with the data layer standing in for Instant: what the screen hands
+// The same cases as the old routine manager's, with the data layer standing in: what the screen hands
 // it to save. What a save writes is tested against Postgres in test/integration/data/routines.node.test.ts.
 
 const MEMBERS = [

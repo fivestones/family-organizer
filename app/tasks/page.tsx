@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { useSearchParams } from 'next/navigation';
-import FamilyChoreTracker from '@/components/ChoresTracker';
-import { OpenLinkedThreadButton } from '@/components/messages/OpenLinkedThreadButton';
+import FamilyChoreTracker from '@/components/sync/chores/ChoresTracker';
+import { OpenLinkedThreadButton } from '@/components/sync/messages/OpenLinkedThreadButton';
 
 export default function TasksPage() {
     const searchParams = useSearchParams();

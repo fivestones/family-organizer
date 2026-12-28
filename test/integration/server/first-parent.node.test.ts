@@ -15,20 +15,17 @@ let database: TestDatabase;
 beforeEach(async () => {
     database = await createTestDatabase();
     await database.sql.query(
-        "UPDATE installation SET backend = 'powersync', setup_code_hash = $1, setup_code_expires_at = now() + interval '30 minutes'",
+        "UPDATE installation SET setup_code_hash = $1, setup_code_expires_at = now() + interval '30 minutes'",
         [createHash('sha256').update(code).digest('hex')]
     );
 });
 afterEach(() => database.close());
 
-describe('first parent on PowerSync', () => {
+describe('the first parent', () => {
     it('requires device activation and reports only server status', async () => {
         expect((await GET(deviceRequest(path, { activated: false }))).status).toBe(401);
         expect((await POST(deviceRequest(path, { activated: false, body: input }))).status).toBe(401);
         expect(await status()).toEqual({ status: 'open' });
-        await database.sql.exec("UPDATE installation SET backend = 'instant'");
-        expect(await status()).toEqual({ status: 'unavailable' });
-        expect((await submit()).status).toBe(409);
     });
 
     it('rejects malformed requests, incorrect codes, expired codes and frozen writes without provisioning anyone', async () => {

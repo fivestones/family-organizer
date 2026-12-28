@@ -8,9 +8,8 @@ import { Button } from '@/components/ui/button';
 import { mayRestartFor, onServerSaysOtherwise, restartApp } from '@/lib/check-in-client';
 import { cn } from '@/lib/utils';
 
-// What the app does about what the server says of itself: a bar while changes are paused, a fresh start when the app has
-// moved or there is a version it must have, and a page in the way when this device is no longer let in. The frame of the
-// app on either backend shows it.
+// What the app does about what the server says of itself: a bar while changes are paused, a fresh start when the data
+// has been replaced or there is a version it must have, and a page in the way when this device is no longer let in.
 
 const CHECK_EVERY_MS = 60_000;
 /** Somebody in the middle of typing is not interrupted, unless they left it at that this long ago. */

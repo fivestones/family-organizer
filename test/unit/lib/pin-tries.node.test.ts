@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { __resetPinTriesForTests, clearPinTries, nextPinTry, takePinTry, tooManyPinTries, type PinTries } from '@/lib/pin-tries';
+import { describe, expect, it } from 'vitest';
+import { nextPinTry, tooManyPinTries, type PinTries } from '@/lib/pin-tries';
 
 const START = new Date('2026-03-01T12:00:00.000Z').getTime();
 const MINUTE = 60_000;
@@ -21,28 +21,28 @@ function waitsAfter(tries: number): number[] {
 }
 
 describe('trying a PIN', () => {
-    beforeEach(__resetPinTriesForTests);
-
     it('is free three times, then waits longer each time, up to a quarter of an hour', () => {
         expect(waitsAfter(11)).toEqual([0, 0, 1, 2, 3, 4, 5, 10, 15, 15, 15]);
     });
 
     it('is not looked at during a wait, and trying then makes it no longer', () => {
-        for (let n = 0; n < 3; n += 1) expect(takePinTry('dana', new Date(START))).toBe(0);
-        expect(takePinTry('dana', new Date(START + 20_000))).toBe(40_000);
-        expect(takePinTry('dana', new Date(START + 59_999))).toBe(1);
-        expect(takePinTry('dana', new Date(START + MINUTE))).toBe(0);
-        expect(takePinTry('dana', new Date(START + MINUTE))).toBe(2 * MINUTE);
-    });
-
-    it('is counted for each person apart, and from the start again after a right PIN or a day', () => {
-        for (let n = 0; n < 3; n += 1) takePinTry('dana', new Date(START));
-        expect(takePinTry('eli', new Date(START))).toBe(0);
-        clearPinTries('dana');
-        for (let n = 0; n < 3; n += 1) expect(takePinTry('dana', new Date(START))).toBe(0);
-        const nextDay = START + 24 * 60 * MINUTE;
-        for (let n = 0; n < 3; n += 1) expect(takePinTry('dana', new Date(nextDay))).toBe(0);
-        expect(takePinTry('dana', new Date(nextDay))).toBe(MINUTE);
+        let tries: PinTries | null = null;
+        /** How long a try at this moment has to wait, or 0 when the PIN is looked at. */
+        const tryAt = (now: number) => {
+            const next = nextPinTry(tries, new Date(now));
+            if (!next.allowed) return next.waitMs;
+            tries = next.tries;
+            return 0;
+        };
+        for (let n = 0; n < 3; n += 1) expect(tryAt(START)).toBe(0);
+        expect(tryAt(START + 20_000)).toBe(40_000);
+        expect(tryAt(START + 59_999)).toBe(1);
+        expect(tryAt(START + MINUTE)).toBe(0);
+        expect(tryAt(START + MINUTE)).toBe(2 * MINUTE);
+        // A day later the count starts again.
+        const nextDay = START + 25 * 60 * MINUTE;
+        for (let n = 0; n < 3; n += 1) expect(tryAt(nextDay)).toBe(0);
+        expect(tryAt(nextDay)).toBe(MINUTE);
     });
 
     it('says how long is left, in whole minutes', () => {

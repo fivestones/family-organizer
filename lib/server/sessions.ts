@@ -3,7 +3,7 @@ import 'server-only';
 import { createHash, randomBytes } from 'crypto';
 import type { Principal } from '@family-organizer/data/session/principal';
 import { SESSION_TOKEN_HEADER } from '@family-organizer/data/session/platform';
-import { getDb, isPostgresConfigured, type AppDatabase } from './db';
+import { getDb, type AppDatabase } from './db';
 import { writesAreFrozen } from './installation';
 
 // The app's own sessions (docs/powersync-migration.md, "Identity and sessions").
@@ -23,7 +23,7 @@ export interface Session {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A session lasts this long after it was last used. Instant's tokens never expired; this is long, not forever. */
+/** A session lasts this long after it was last used. Long, not forever. */
 export const SESSION_LIFETIME_MS = 180 * DAY_MS;
 /** How long a signed-out session may go on sending what its device had not sent. */
 export const DRAIN_WINDOW_MS = DAY_MS;
@@ -118,7 +118,7 @@ export async function endSessionsOfMember(db: AppDatabase, familyMemberId: strin
 /** Whether a request is from the one person who may write while writes are frozen, if there is one. */
 export async function mayWriteWhileFrozen(headers: Headers): Promise<boolean> {
     const token = headers.get(SESSION_TOKEN_HEADER);
-    if (!token || !isPostgresConfigured()) return false;
+    if (!token) return false;
     try {
         const session = await findSession(getDb(), token);
         return session !== null && !(await writesAreFrozen(getDb(), session.principal.familyMemberId));

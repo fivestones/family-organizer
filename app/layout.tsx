@@ -2,7 +2,7 @@ import localFont from 'next/font/local';
 import type { Metadata, Viewport } from 'next'; // Added Viewport type
 import './globals.css';
 import { TimeMachineBootstrap } from '@/components/debug/TimeMachineBootstrap';
-import { AppShell } from '@/components/AppShell';
+import { PowerSyncFrame } from '@/components/sync/PowerSyncFrame';
 // Import local Inter font
 const inter = localFont({
     src: '../public/fonts/Inter_18pt-Regular.ttf',
@@ -72,8 +72,8 @@ export default function RootLayout({
                 <TimeMachineBootstrap />
             </head>
             <body className={`${inter.className} flex h-dvh flex-col overflow-hidden bg-background text-foreground overscroll-none`}>
-                {/* The frame, with its providers and header, depends on which backend the page runs on. */}
-                <AppShell>{children}</AppShell>
+                {/* It signs the device in and gives the page the signed-in person's local database. */}
+                <PowerSyncFrame>{children}</PowerSyncFrame>
             </body>
         </html>
     );

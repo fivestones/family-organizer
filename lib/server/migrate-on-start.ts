@@ -3,7 +3,6 @@ import 'server-only';
 import path from 'node:path';
 import pg from 'pg';
 import { applyMigrations, fromPgClient } from '@/db/migrate.mjs';
-import { backendDisagreement } from './installation';
 
 /**
  * What a database that is not ready yet answers: still starting, or not yet listening, or not yet known by name
@@ -52,9 +51,6 @@ export async function migrateOnStart(): Promise<void> {
         // Named from the working directory: once bundled, the runner's own location is no longer the repository's.
         const ran = await applyMigrations(fromPgClient(client), { dir: path.join(process.cwd(), 'db', 'migrations') });
         if (ran.length) console.log(`[db] applied ${ran.join(', ')}`);
-        const { rows } = await client.query('SELECT backend FROM installation');
-        const disagreement = backendDisagreement(process.env.DATA_BACKEND, rows[0].backend);
-        if (disagreement) console.warn(`[config] ${disagreement}`);
     } finally {
         await client.end();
     }

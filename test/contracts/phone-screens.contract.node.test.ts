@@ -3,10 +3,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as data from '@family-organizer/data';
 import { getRoutes } from 'expo-router/build/getRoutesCore';
-import { OLD_ROUTES } from '../../mobile/src/powersync/old-routes';
 
-// The phone holds two apps until the family moves: the pages under `mobile/app/sync` on PowerSync, and every other page
-// on InstantDB. A device has one app's pages or the other's.
+// The phone's pages. A device has the family's, under `mobile/app/(family)`, or the activation page, and never both.
 
 const MOBILE = path.resolve(__dirname, '../../mobile');
 const filesUnder = (directory: string) =>
@@ -22,15 +20,15 @@ function rootRoutes(): string[] {
     return root!.children.map((route) => route.route);
 }
 
-describe('the phone screens on PowerSync', () => {
-    it('leave out every page of the app on InstantDB, and only those', () => {
-        expect(rootRoutes().filter((route) => route !== 'sync').sort()).toEqual([...OLD_ROUTES].sort());
-        expect(rootRoutes()).toContain('sync');
+describe('the phone’s pages', () => {
+    // `mobile/app/_layout.js` keeps these three apart by name. Another page beside them would be on every device.
+    it('are the family’s, the activation page, and the way to it', () => {
+        expect(rootRoutes().sort()).toEqual(['(family)', 'activate', 'index']);
     });
 
     // They are JavaScript, so nothing else would notice a name the data layer does not have until the screen is opened.
     it('take only names from the data layer that it has', () => {
-        const files = [...filesUnder('src/powersync'), ...filesUnder('app/sync')];
+        const files = [...filesUnder('src/powersync'), ...filesUnder('app/(family)')];
         const taken = files.flatMap((file) => {
             const source = readFileSync(path.join(MOBILE, file), 'utf8');
             return Array.from(source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'(?:\.\.\/)+(?:src\/)?lib\/data'/g)).flatMap(([, names]) =>

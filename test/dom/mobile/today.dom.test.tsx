@@ -158,10 +158,10 @@ describe('the Today tab on the phone', () => {
         expect(tasks.queryByText('Page three')).toBeNull();
         expect(tasks.queryByText('Writing')).toBeNull();
         await press(tasks.getByText('Page two'));
-        expect(chosen()).toEqual({ pathname: '/sync/tasks', params: { scrollToSeriesId: READING, scrollToTaskId: PAGE_TWO, memberId: ELI } });
+        expect(chosen()).toEqual({ pathname: '/tasks', params: { scrollToSeriesId: READING, scrollToTaskId: PAGE_TWO, memberId: ELI } });
         // The finished series still leads to its feedback.
         await press(screen.getByRole('button', { name: '1 response with new feedback' }));
-        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/series', params: { seriesId: FINISHED, date: TODAY, memberId: ELI } });
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: { seriesId: FINISHED, date: TODAY, memberId: ELI } });
     });
 
     it('lists what is coming up for them and for everyone', async () => {
@@ -182,7 +182,7 @@ describe('the Today tab on the phone', () => {
         expect(messages.getByText('Dana')).toBeInTheDocument();
         expect(messages.queryByText('Read already')).toBeNull();
         await press(messages.getByText('Dentist at four'));
-        expect(chosen()).toEqual({ pathname: '/sync/messages', params: { threadId: DIRECT } });
+        expect(chosen()).toEqual({ pathname: '/messages', params: { threadId: DIRECT } });
     });
 
     it('checks a chore off and undoes it', async () => {
@@ -240,7 +240,7 @@ describe('the Today tab on the phone', () => {
         expect(screen.queryByTestId('declined-pointer')).toBeNull();
         await act(() => claimed(83, LAUNDRY, YESTERDAY));
         await press(await screen.findByTestId('declined-pointer'));
-        expect(chosen()).toBe('/sync/chores');
+        expect(chosen()).toBe('/chores');
         await press(screen.getByTestId(`dismiss-${uuid(82)}`));
         await waitFor(() => expect(card('chores').queryByText('Your checkoff was declined')).toBeNull());
     });

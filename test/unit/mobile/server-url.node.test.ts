@@ -38,58 +38,18 @@ describe('mobile server-url cache helpers', () => {
         vi.stubGlobal('__DEV__', true);
     });
 
-    it('returns cached config when refresh fails', async () => {
-        asyncStorageState.set(
-            'familyOrganizer.serverConfig',
-            JSON.stringify({ instantAppId: 'cached-app', instantApiURI: 'https://cached.example/api' }),
-        );
-        asyncStorageState.set('familyOrganizer.serverUrl', 'https://cached.example');
-        vi.stubGlobal('fetch', vi.fn(async () => {
-            throw new Error('offline');
-        }));
-
-        const module = await import('../../../mobile/src/lib/server-url.js');
-        expect(await module.preloadServerConfig()).toEqual({
-            instantAppId: 'cached-app',
-            instantApiURI: 'https://cached.example/api',
-        });
-        expect(await module.refreshServerConfig()).toEqual({
-            instantAppId: 'cached-app',
-            instantApiURI: 'https://cached.example/api',
-        });
+    it('keeps no answer that is not the server’s, and forgets what the old app kept', async () => {
+        asyncStorageState.set('familyOrganizer.serverUrl', 'https://family.test');
+        asyncStorageState.set('familyOrganizer.serverConfig', JSON.stringify({ instantAppId: 'from-the-old-app' }));
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ hello: 'from a hotel’s sign-in page' }) })));
+        const server = await import('../../../mobile/src/lib/server-url.js');
+        await server.preloadServerUrl();
+        expect(await server.preloadServerConfig()).toBeNull();
+        expect(await server.refreshServerConfig()).toBeNull();
     });
 
-    it('updates cached config after a successful network refresh', async () => {
-        asyncStorageState.set('familyOrganizer.serverUrl', 'https://fresh.example');
-        vi.stubGlobal(
-            'fetch',
-            vi.fn(async (url: string) => ({
-                ok: true,
-                async json() {
-                    if (url.endsWith('/api/client-config')) return { backend: 'instant' };
-                    return {
-                        instantAppId: 'fresh-app',
-                        instantApiURI: 'https://fresh.example/api',
-                    };
-                },
-            })),
-        );
-
-        const module = await import('../../../mobile/src/lib/server-url.js');
-        expect(await module.refreshServerConfig()).toEqual({
-            instantAppId: 'fresh-app',
-            instantApiURI: 'https://fresh.example/api',
-        });
-        expect(asyncStorageState.get('familyOrganizer.serverConfig')).toBe(
-            JSON.stringify({
-                instantAppId: 'fresh-app',
-                instantApiURI: 'https://fresh.example/api',
-            }),
-        );
-    });
-
-    it('starts offline on the selected PowerSync installation without asking for Instant credentials', async () => {
-        const config = { backend: 'powersync', installationId: 'household', dataGeneration: 1, powersyncUrl: '/powersync' };
+    it('starts offline on what the server last said', async () => {
+        const config = { installationId: 'household', dataGeneration: 1, powersyncUrl: '/powersync' };
         const request = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => config }).mockRejectedValue(new Error('offline'));
         vi.stubGlobal('fetch', request);
         const server = await import('../../../mobile/src/lib/server-url.js');
@@ -101,9 +61,10 @@ describe('mobile server-url cache helpers', () => {
         vi.resetModules();
         const restored = await import('../../../mobile/src/lib/server-url.js');
         await restored.preloadServerUrl();
-        expect(await restored.fetchServerConfig()).toEqual(config);
+        expect(await restored.preloadServerConfig()).toEqual(config);
+        expect(await restored.refreshServerConfig()).toEqual(config);
         await restored.setServerUrl('another.test');
-        expect(await restored.fetchServerConfig()).toBeNull();
+        expect(await restored.refreshServerConfig()).toBeNull();
     });
 
     it('ignores a delayed response from the previous family server', async () => {
@@ -116,7 +77,7 @@ describe('mobile server-url cache helpers', () => {
         const refresh = server.refreshServerConfig();
         await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
         await server.setServerUrl('second.test');
-        reply(Response.json({ backend: 'powersync', installationId: 'old', dataGeneration: 1, powersyncUrl: '/powersync' }));
+        reply(Response.json({ installationId: 'old', dataGeneration: 1, powersyncUrl: '/powersync' }));
         expect(await refresh).toBeNull();
         expect(await server.preloadServerConfig()).toBeNull();
     });

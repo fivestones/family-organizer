@@ -9,7 +9,7 @@ import type { CalendarItemsTable, Database } from '@/db/types';
 import { getDb, jsonb, type AppDatabase } from './db';
 import { householdDay } from './family-day';
 import { recordHistory } from './history';
-import { servesFromPostgres, writesAreFrozen } from './installation';
+import { writesAreFrozen } from './installation';
 import { agreedYear, fetchPage, NEPALI_SOURCES, NOT_OUT, type GetPage, type NepaliSource, type PublishedYear } from './nepali-sources';
 
 // Keeping Nepali dates right (docs/powersync-migration.md, "Nepali dates that stay right").
@@ -184,7 +184,7 @@ export function keepNepaliCalendarRight(): void {
         if (isChecking) return;
         isChecking = true;
         try {
-            if (await servesFromPostgres()) await checkNepaliCalendar(getDb());
+            await checkNepaliCalendar(getDb());
         } catch (error) {
             console.error('[nepali-calendar] the check failed:', error);
         } finally {

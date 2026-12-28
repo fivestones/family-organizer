@@ -15,7 +15,7 @@ export interface WatchState {
 export interface WatchOptions {
     running: RunningOn;
     /** Everything the report says besides what this device is running. */
-    report(): Promise<Omit<DeviceReport, 'build' | 'backend'>>;
+    report(): Promise<Omit<DeviceReport, 'build'>>;
     send(report: DeviceReport): Promise<ServerResponse>;
 }
 
@@ -47,14 +47,14 @@ export class InstallationWatch {
         let next: WatchState;
         let frozen = false;
         try {
-            const response = await send({ ...(await report()), build: running.build, backend: running.backend });
+            const response = await send({ ...(await report()), build: running.build });
             if (response.status === 401) {
                 const { code } = await response.json();
                 next = { verdict: code === 'device_removed' ? 'removed' : 'shut-out', reason: String(code) };
             } else if (response.status === 200) {
                 const says = (await response.json()) as ServerSays;
-                frozen = says.installationId !== undefined && says.writesFrozen;
-                next = { verdict: judge(running, says), reason: says.installationId === undefined ? says.backend : `${says.backend}/${says.dataGeneration}/${says.minClientBuild}` };
+                frozen = says.writesFrozen;
+                next = { verdict: judge(running, says), reason: `${says.dataGeneration}/${says.minClientBuild}` };
             } else {
                 // A server that is starting, or is older than this and has no such route. What it last said still holds.
                 return;
@@ -62,7 +62,7 @@ export class InstallationWatch {
         } catch {
             return;
         }
-        // Nothing more goes to a place the family has left, either. A build that is too old still waits like the rest.
+        // Nothing more goes where the data has been replaced, either. A build that is too old still waits like the rest.
         setWritesPaused(frozen || next.verdict === 'restart');
         if (next.verdict === this.state.verdict && next.reason === this.state.reason) return;
         this.state = next;

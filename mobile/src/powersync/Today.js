@@ -98,10 +98,10 @@ export function Today() {
   const declinedHere = [...open, ...done].filter((row) => declinedOn(row.chore.id).length > 0).length;
   const declinedElsewhere = isLoading ? NOTHING : refusals.filter(({ checkoff }) => checkoff?.day !== day || ![...open, ...done].some((row) => row.chore.id === checkoff.choreId));
 
-  const goToChores = () => router.navigate('/sync/chores');
-  const goToMessages = (threadId) => router.navigate({ pathname: '/sync/messages', params: threadId ? { threadId } : {} });
-  const goToCalendar = () => router.navigate('/sync/calendar');
-  const goToTasks = (params = {}) => router.navigate({ pathname: '/sync/tasks', params: { ...params, memberId } });
+  const goToChores = () => router.navigate('/chores');
+  const goToMessages = (threadId) => router.navigate({ pathname: '/messages', params: threadId ? { threadId } : {} });
+  const goToCalendar = () => router.navigate('/calendar');
+  const goToTasks = (params = {}) => router.navigate({ pathname: '/tasks', params: { ...params, memberId } });
 
   const summaryLine = isLoading
     ? 'Loading…'
@@ -132,7 +132,7 @@ export function Today() {
       testID="dashboard-open-finance"
       accessibilityRole="button"
       accessibilityLabel={`Open finance for ${viewedName}`}
-      onPress={() => router.navigate({ pathname: '/sync/finance', params: { memberId } })}
+      onPress={() => router.navigate({ pathname: '/finance', params: { memberId } })}
       style={[styles.financeChip, isNarrow && styles.financeChipNarrow]}
     >
       <Text style={styles.financeChipText} numberOfLines={1}>{held}</Text>

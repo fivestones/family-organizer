@@ -1,12 +1,10 @@
-// app/task-series/[seriesId]/page.tsx
 'use client';
 
 import React from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { db } from '@/lib/db';
-import TaskSeriesEditor from '@/components/task-series/TaskSeriesEditor';
-import { ParentGate } from '@/components/auth/ParentGate';
-import { OpenLinkedThreadButton } from '@/components/messages/OpenLinkedThreadButton';
+import TaskSeriesEditor from '@/components/sync/tasks/TaskSeriesEditor';
+import { ParentOnly } from '@/components/sync/ParentOnly';
+import { OpenLinkedThreadButton } from '@/components/sync/messages/OpenLinkedThreadButton';
 
 export default function TaskSeriesDetailPage() {
     const params = useParams();
@@ -18,13 +16,13 @@ export default function TaskSeriesDetailPage() {
     }
 
     return (
-        <ParentGate>
+        <ParentOnly>
             <div className="space-y-4 p-4">
                 <div className="flex justify-end">
                     <OpenLinkedThreadButton linkedDomain="tasks" linkedEntityId={`task-series:${seriesId}`} title="Task Series Discussion" />
                 </div>
-                <TaskSeriesEditor db={db} initialSeriesId={seriesId} onClose={() => router.push('/task-series')} />
+                <TaskSeriesEditor initialSeriesId={seriesId} onClose={() => router.push('/task-series')} />
             </div>
-        </ParentGate>
+        </ParentOnly>
     );
 }

@@ -195,11 +195,11 @@ describe('the Tasks tab on the phone', () => {
     it('leads to the checklist, the history and a task, on the day it is showing', async () => {
         await open(Tasks, eli);
         await press(screen.getByTestId(`tasks-tab-open-checklist-${READING}`));
-        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/series', params: { seriesId: READING, date: TODAY, memberId: ELI } });
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: { seriesId: READING, date: TODAY, memberId: ELI } });
         await press(screen.getByTestId(`tasks-tab-open-history-${READING}`));
-        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/history', params: { seriesId: READING, taskId: '', title: 'Reading' } });
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/task-series/history', params: { seriesId: READING, taskId: '', title: 'Reading' } });
         await press(screen.getByTestId(`tasks-task-${PAGE_TWO}`));
-        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/sync/task-series/task', params: { taskId: PAGE_TWO, seriesId: READING, date: TODAY, review: '' } });
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/task-series/task', params: { taskId: PAGE_TWO, seriesId: READING, date: TODAY, review: '' } });
     });
 
     it('tells a parent, before the day’s tasks are done, that the next ones can be done after them', async () => {
@@ -337,7 +337,7 @@ describe('the page for one series', () => {
         expect(Alert.alert).toHaveBeenLastCalledWith('A response is needed first', expect.any(String), expect.anything());
         expect(await stateOf(PAGE_TWO)).toBe('not_started');
         await answer('Open Task');
-        expect(router.push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/sync/task-series/task', params: expect.objectContaining({ taskId: PAGE_TWO }) }));
+        expect(router.push).toHaveBeenLastCalledWith(expect.objectContaining({ pathname: '/task-series/task', params: expect.objectContaining({ taskId: PAGE_TWO }) }));
     });
 
     it('lets a parent approve, and takes them to what is not here yet', async () => {
@@ -347,7 +347,7 @@ describe('the page for one series', () => {
         expect(await stateOf(REPORT)).toBe('done');
         expect((await updates()).at(-1)).toMatchObject({ actor_id: DANA, affected_person_id: ELI });
         await press(button('Edit'));
-        expect(router.push).toHaveBeenLastCalledWith(`/sync/more/task-series/${READING}`);
+        expect(router.push).toHaveBeenLastCalledWith(`/more/task-series/${READING}`);
     });
 
     it('leaves a past day to a parent', async () => {

@@ -23,8 +23,6 @@ import { useToast } from "@/components/ui/use-toast";
 import { Loader2 } from "lucide-react";
 import { defineUnit } from '@/lib/data';
 
-// Assuming UnitDefinition type is available or redefine here based on schema
-// import { UnitDefinition } from '@/lib/currency-utils';
 
 interface DefineUnitFormProps {
   isOpen: boolean;

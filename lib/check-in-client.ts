@@ -4,7 +4,7 @@ import { CHECK_IN_PATH, INSTALLATION_HEADER, type DeviceReport } from '@family-o
 import type { ServerResponse } from '@family-organizer/data/session/platform';
 import { randomId } from '@/lib/random-id';
 
-// How a browser checks in with the server, and hears that it is time to. The same in the app on either backend.
+// How a browser checks in with the server, and hears that it is time to.
 
 const BROWSER_ID_KEY = 'family-organizer.browser-id';
 

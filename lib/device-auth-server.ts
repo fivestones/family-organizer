@@ -3,14 +3,14 @@ import 'server-only';
 import { createHmac, createHash, randomUUID, timingSafeEqual } from 'crypto';
 import type { NextRequest } from 'next/server';
 import { DEVICE_AUTH_COOKIE_NAME, DEVICE_TOKEN_COOKIE_NAME } from '@/lib/device-auth';
-import { getDb, isPostgresConfigured } from '@/lib/server/db';
+import { getDb } from '@/lib/server/db';
 import { admitDevice, exchangeDeviceToken, findDeviceByToken, isRemovedDevice, PHONE_TOKEN_PREFIX, removeDevice, sharedAccessStillWorks, type KnownDevice } from '@/lib/server/devices';
 
 // Whether a request comes from one of the household's devices.
 //
-// With Postgres, each device shows a token of its own that the server looks up (lib/server/devices.ts). Without it, and
-// for a while with it, a browser shows a cookie worked out from the activation key, the same for all, and a phone a
-// token this server signed.
+// Each device shows a token of its own that the server looks up (lib/server/devices.ts). One let in before there were
+// such tokens may for a while still show what it was given then: a browser a cookie worked out from the activation key,
+// the same for all, and a phone a token this server signed.
 
 /** Synchronous SHA-256 hex digest using Node.js crypto (server/Node runtime only). */
 function sha256hexSync(text: string): string {
@@ -236,30 +236,6 @@ export function issueMobileDeviceSessionToken(input: {
     };
 }
 
-/**
- * Exchanges a device's token for a new one. The old one goes on working until the new one is used: if this answer never
- * reaches the device, the old token is all it has, and ending it here would leave the device to be activated again.
- */
-export function refreshMobileDeviceSessionToken(token: string | null | undefined) {
-    const verification = verifyMobileDeviceSessionToken(token);
-    if (!verification.ok) {
-        return verification as Extract<VerifyDeviceSessionResult, { ok: false }>;
-    }
-
-    const next = issueMobileDeviceSessionToken({
-        previousSessionId: verification.claims.sid,
-        platform: verification.claims.platform,
-        deviceName: verification.claims.deviceName,
-        appVersion: verification.claims.appVersion,
-    });
-
-    return {
-        ok: true as const,
-        ...next,
-        previousSessionId: verification.claims.sid,
-    };
-}
-
 export function revokeMobileDeviceSessionToken(token: string | null | undefined) {
     const verification = verifyMobileDeviceSessionTokenInternal(token, { allowExpired: true, allowRevoked: true });
     if (!verification.ok) {
@@ -338,13 +314,11 @@ const known = (device: KnownDevice): DeviceAuthContext => ({
 });
 
 // Devices this server has let in since it started, by the hash of their token. Asked only when the database cannot be:
-// while the app is on InstantDB it needs nothing else from Postgres, so losing Postgres must not turn everyone away.
+// a device works from its own copy, so losing the database for a moment must not turn everyone away.
 const seenHolder = globalThis as typeof globalThis & { __familyOrganizerDevicesSeen?: Map<string, KnownDevice> };
 const seen = () => (seenHolder.__familyOrganizerDevicesSeen ??= new Map());
 
 export async function recognizeDevice(shown: ShownByDevice): Promise<DeviceAuthContext> {
-    if (!isPostgresConfigured()) return recognizeShared(shown).context;
-
     const own = shown.ownCookie || (shown.bearer?.startsWith(PHONE_TOKEN_PREFIX) ? shown.bearer : null);
     try {
         const db = getDb();
@@ -384,7 +358,6 @@ export interface PhoneAccess {
 
 /** Lets a phone in, after its activation key was right. */
 export async function letPhoneIn(input: { deviceName?: string; appVersion?: string }): Promise<PhoneAccess> {
-    if (!isPostgresConfigured()) return issueMobileDeviceSessionToken({ platform: 'ios', ...input });
     const expiresAt = new Date(Date.now() + getMobileDeviceSessionTtlSeconds() * 1000);
     const admitted = await admitDevice(getDb(), { kind: 'phone', describedAs: input.deviceName, expiresAt });
     return { token: admitted!.token, sessionId: admitted!.deviceId, expiresAt: expiresAt.toISOString() };
@@ -392,10 +365,6 @@ export async function letPhoneIn(input: { deviceName?: string; appVersion?: stri
 
 /** Exchanges a phone's token for a new one. A signed token from before is exchanged for one of the phone's own. */
 export async function refreshPhoneAccess(bearer: string | null): Promise<({ ok: true } & PhoneAccess) | { ok: false; reason: string }> {
-    if (!isPostgresConfigured()) {
-        const result = refreshMobileDeviceSessionToken(bearer);
-        return 'token' in result ? { ok: true, token: result.token, sessionId: result.sessionId, expiresAt: result.expiresAt } : { ok: false, reason: 'error' in result ? result.error : 'unknown' };
-    }
     const db = getDb();
     const expiresAt = new Date(Date.now() + getMobileDeviceSessionTtlSeconds() * 1000);
     if (bearer?.startsWith(PHONE_TOKEN_PREFIX)) {
@@ -413,7 +382,7 @@ export async function refreshPhoneAccess(bearer: string | null): Promise<({ ok: 
 
 /** Ends a phone's access at its own request. */
 export async function endPhoneAccess(bearer: string | null): Promise<boolean> {
-    if (!isPostgresConfigured() || !bearer?.startsWith(PHONE_TOKEN_PREFIX)) return revokeMobileDeviceSessionToken(bearer).ok;
+    if (!bearer?.startsWith(PHONE_TOKEN_PREFIX)) return revokeMobileDeviceSessionToken(bearer).ok;
     const found = await findDeviceByToken(getDb(), bearer);
     return found.state === 'known' ? removeDevice(getDb(), found.device.id) : false;
 }

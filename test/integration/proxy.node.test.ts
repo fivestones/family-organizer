@@ -13,7 +13,7 @@ describe('the gate', () => {
     });
 
     it('returns 401 JSON for unauthorized API requests', async () => {
-        const response = await proxy(new NextRequest('http://localhost:3000/api/instant-auth-token'));
+        const response = await proxy(new NextRequest('http://localhost:3000/api/exchange-rates'));
         expect(response.status).toBe(401);
         expect(await response.text()).toContain('Unauthorized Device');
     });
@@ -76,40 +76,8 @@ describe('the gate', () => {
         expect(await deleteImageApiResponse.text()).toContain('Unauthorized Device');
     });
 
-    it('shows the app built on PowerSync at every page\'s own address, on a deployment whose clients are on it', async () => {
-        const at = (path: string) => proxy(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: VALID_COOKIE } }));
-        const shown = async (path: string) => (await at(path)).headers.get('x-middleware-rewrite');
-
-        // On InstantDB, as every deployment was: each page is its own.
-        expect(await shown('/calendar')).toBeNull();
-        expect((await proxy(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBeNull();
-
-        process.env.DATA_BACKEND = 'powersync';
-        try {
-            expect(await shown('/')).toBe('http://localhost:3000/sync');
-            expect(await shown('/calendar')).toBe('http://localhost:3000/sync/calendar');
-            expect(await shown('/task-series/abc')).toBe('http://localhost:3000/sync/task-series/abc');
-            // Already there, or not a page at all: left alone.
-            expect(await shown('/sync/settings')).toBeNull();
-            expect(await shown('/api/client-config')).toBeNull();
-            expect(await shown('/@powersync/worker.js')).toBeNull();
-            // An unactivated device still gets nothing, but the activation page, which is the new app's too.
-            expect((await proxy(new NextRequest('http://localhost:3000/calendar'))).status).toBe(404);
-            expect((await proxy(new NextRequest('http://localhost:3000/activate'))).headers.get('x-middleware-rewrite')).toBe('http://localhost:3000/sync/activate');
-        } finally {
-            delete process.env.DATA_BACKEND;
-        }
-    });
-
-    it('has no browser keep a page of the app on PowerSync that was left, which would go on holding the local database', async () => {
+    it('has no browser keep a page that was left, which would go on holding the local database', async () => {
         const kept = async (path: string) => (await proxy(new NextRequest(`http://localhost:3000${path}`, { headers: { cookie: VALID_COOKIE } }))).headers.get('cache-control');
-
-        expect([await kept('/sync/messages'), await kept('/messages')]).toEqual(['no-store', null]);
-        process.env.DATA_BACKEND = 'powersync';
-        try {
-            expect([await kept('/'), await kept('/messages'), await kept('/@powersync/worker.js')]).toEqual(['no-store', 'no-store', null]);
-        } finally {
-            delete process.env.DATA_BACKEND;
-        }
+        expect([await kept('/'), await kept('/messages'), await kept('/@powersync/worker.js')]).toEqual(['no-store', 'no-store', null]);
     });
 });

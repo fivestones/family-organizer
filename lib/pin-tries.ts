@@ -35,23 +35,3 @@ export function tooManyTries(what: string, waitMs: number): { message: string; r
     const minutes = Math.ceil(waitMs / MINUTE_MS);
     return { message: `Too many wrong ${what}. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`, retryAfterSeconds: Math.ceil(waitMs / 1000) };
 }
-
-// ---- For the routes on InstantDB, which have no table to keep the count in ----
-
-const kept = new Map<string, PinTries>();
-
-/** Counts a try at someone's PIN, and answers how long to wait first: nothing, when it may be looked at now. */
-export function takePinTry(familyMemberId: string, now = new Date(), freeTries = FREE_TRIES): number {
-    const next = nextPinTry(kept.get(familyMemberId) ?? null, now, freeTries);
-    if (!next.allowed) return next.waitMs;
-    kept.set(familyMemberId, next.tries);
-    return 0;
-}
-
-export function clearPinTries(familyMemberId: string): void {
-    kept.delete(familyMemberId);
-}
-
-export function __resetPinTriesForTests(): void {
-    kept.clear();
-}

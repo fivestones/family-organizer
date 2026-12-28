@@ -70,7 +70,6 @@ export default function DebugTimeWidget() {
 
     if (!isOpen) {
         return (
-            // MODIFIED: Changed 'right-4' to 'right-24' to avoid InstantDB icon
             <div className="fixed bottom-4 right-24 z-50">
                 <Button
                     variant={isActive ? 'destructive' : 'secondary'}

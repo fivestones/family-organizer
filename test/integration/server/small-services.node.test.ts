@@ -31,7 +31,6 @@ afterEach(async () => {
 });
 
 const rows = async <T = Record<string, any>>(text: string, params: unknown[] = []) => (await database.sql.query<T>(text, params as any[])).rows;
-const onPowerSync = () => database.sql.exec(`UPDATE installation SET backend = 'powersync'`);
 
 describe('exchange rates', () => {
     const provider = (rates: Record<string, unknown>, at: Date) => vi.fn(async () => new Response(JSON.stringify({ timestamp: Math.floor(at.getTime() / 1000), rates })));
@@ -120,8 +119,7 @@ describe('the content queue', () => {
         expect((await currentQueueItem(database.db, 'verse')).currentItem).toBeNull();
     });
 
-    it('is served by its routes from Postgres on a deployment that is on PowerSync', async () => {
-        await onPowerSync();
+    it('is served by its routes', async () => {
 
         const showing = await currentRoute(deviceRequest('/api/content/queue/current?category=verse'));
         expect((await showing.json()).currentItem.title).toBe('First');
@@ -173,7 +171,6 @@ describe('iOS Shortcuts', () => {
     });
 
     it('are served by their routes from Postgres: a parent\'s PIN on their phone issues a token, and the token adds a chore', async () => {
-        await onPowerSync();
         const { token: deviceToken } = issueMobileDeviceSessionToken({ platform: 'ios', deviceName: 'Dana\'s phone' });
         const fromPhone = (url: string, body: unknown, headers: Record<string, string> = {}) =>
             new NextRequest(`http://localhost:3000${url}`, { method: 'POST', headers: { authorization: `Bearer ${deviceToken}`, ...headers }, body: JSON.stringify(body) });

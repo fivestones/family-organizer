@@ -1,14 +1,8 @@
-import type { FamilyBackend } from '../family/backend';
 import type { FamilyMember, MemberPhotoUrls } from '../family/types';
-import type { QueryResult, ReadOptions } from '../query-result';
-import type { Device } from './device';
-import { useLiveRead } from './live';
 import type { ClientDatabase } from './schema';
-import { all, asRecord, flag, fromJson, optionalFlag, sqlFor, toMinutes } from './sql';
+import { asRecord, flag, fromJson, optionalFlag, toMinutes } from './sql';
 
 type MemberRow = ClientDatabase['family_members'];
-
-const EMPTY_ROSTER: FamilyMember[] = [];
 
 export function toFamilyMember(row: MemberRow): FamilyMember {
     return {
@@ -32,21 +26,5 @@ export function toFamilyMember(row: MemberRow): FamilyMember {
         messageQuietHoursEnd: toMinutes(row.message_quiet_hours_end),
         messageDigestMode: row.message_digest_mode,
         messageDigestWindowMinutes: row.message_digest_window_minutes,
-    };
-}
-
-export function createPowerSyncFamilyBackend(device: Device): FamilyBackend {
-    return {
-        useFamilyMembers(options?: ReadOptions): QueryResult<FamilyMember[]> {
-            return useLiveRead(
-                device.db,
-                ['family_members'],
-                (reader) => all<MemberRow>(reader, sqlFor.selectFrom('family_members').selectAll().orderBy('sort_order').orderBy('id')),
-                (rows) => rows.map(toFamilyMember),
-                EMPTY_ROSTER,
-                [],
-                options
-            );
-        },
     };
 }

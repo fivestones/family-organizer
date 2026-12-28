@@ -9,11 +9,9 @@ import { recognizeBrowser } from '@/lib/device-auth-server';
 import { uploadableType } from '@/lib/file-types';
 import { listAllObjects } from '@/lib/s3-list-objects';
 import { finalizeUploadedAttachment, type AttachmentFinalizeInput } from '@/lib/attachment-finalizer';
-import { getInstantAdminDb, hashPinServer } from '@/lib/instant-admin';
-import { requireFamilyMemberToken } from '@/lib/request-family-member';
 import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { isParent } from '@family-organizer/data/session/principal';
-import { getDb, isPostgresConfigured } from '@/lib/server/db';
+import { getDb } from '@/lib/server/db';
 import { writesAreFrozen } from '@/lib/server/installation';
 import { findSession } from '@/lib/server/sessions';
 import {
@@ -43,37 +41,21 @@ async function requireDeviceAuth() {
     if (!(await recognizeBrowser(await cookies())).authorized) throw new Error('Unauthorized device');
 }
 
-/**
- * Who is asking. A client on PowerSync hands over its session token and is known from Postgres; one still on
- * InstantDB hands over an Instant token and is known from there. The answer says which, because that is also
- * where the data an action reads is.
- */
-async function requireActionFamilyMember(
-    authToken: string | null | undefined,
-    options?: { requireParent?: boolean }
-): Promise<{ onPostgres: boolean; memberId: string | null }> {
+/** Who is asking, from the session token the page hands over. */
+async function requireActionSession(sessionToken: string | null | undefined, options?: { requireParent?: boolean }): Promise<{ memberId: string }> {
     await requireDeviceAuth();
-    if (isPostgresConfigured()) {
-        const session = await findSession(getDb(), authToken);
-        if (session) {
-            if (session.state !== 'active') throw new Error('This session can only finish sending what it has.');
-            if (!session.principal.familyMemberId) throw new Error('This auth session is not linked to a family member');
-            if (options?.requireParent && !isParent(session.principal)) throw new Error('Parent access required');
-            return { onPostgres: true, memberId: session.principal.familyMemberId };
-        }
-    }
-    const context = await requireFamilyMemberToken(authToken, options);
-    if ('error' in context) {
-        throw new Error(context.error);
-    }
-    return { onPostgres: false, memberId: null };
+    const session = await findSession(getDb(), sessionToken);
+    if (!session) throw new Error('This session has ended. Sign in again.');
+    if (session.state !== 'active') throw new Error('This session can only finish sending what it has.');
+    if (!session.principal.familyMemberId) throw new Error('This auth session is not linked to a family member');
+    if (options?.requireParent && !isParent(session.principal)) throw new Error('Parent access required');
+    return { memberId: session.principal.familyMemberId };
 }
 
 /** The same for an action that changes something, which none may while writes are frozen. The gate sees only a page. */
-async function requireActionChange(authToken: string | null | undefined, options?: { requireParent?: boolean }): Promise<{ onPostgres: boolean }> {
-    const asked = await requireActionFamilyMember(authToken, options);
-    if (isPostgresConfigured() && (await writesAreFrozen(getDb(), asked.memberId))) throw new Error(WRITES_FROZEN_MESSAGE);
-    return asked;
+async function requireActionChange(sessionToken: string | null | undefined, options?: { requireParent?: boolean }): Promise<void> {
+    const { memberId } = await requireActionSession(sessionToken, options);
+    if (await writesAreFrozen(getDb(), memberId)) throw new Error(WRITES_FROZEN_MESSAGE);
 }
 
 function getS3Clients() {
@@ -169,36 +151,15 @@ async function listTaskUploadObjects(s3Internal: S3Client, bucketName: string): 
 }
 
 /** Every place a file's address is kept, so that a file something still points at is never swept away. */
-async function queryTaskUploadReferences(onPostgres: boolean): Promise<unknown[]> {
-    if (onPostgres) {
-        const db = getDb();
-        const [onHistory, onTasks, onUpdates, onAnswers] = [
-            await db.selectFrom('history_event_attachments').select(['url', 'thumbnail_url']).execute(),
-            await db.selectFrom('task_attachments').select(['url', 'thumbnail_url']).execute(),
-            await db.selectFrom('task_update_attachments').select(['url', 'thumbnail_url']).execute(),
-            await db.selectFrom('task_response_field_values').select(['file_url as url', 'thumbnail_url']).execute(),
-        ];
-        return [...onHistory, ...onTasks, ...onUpdates, ...onAnswers].flatMap((row) => [row.url, row.thumbnail_url]);
-    }
-    const adminDb = getInstantAdminDb();
-    const result = await adminDb.query({
-        historyEventAttachments: {},
-        taskAttachments: {},
-        taskUpdateAttachments: {},
-        taskResponseFieldValues: {},
-    });
-
-    const historyAttachments = (result.historyEventAttachments || []) as Array<{ url?: unknown; thumbnailUrl?: unknown }>;
-    const taskAttachments = (result.taskAttachments || []) as Array<{ url?: unknown; thumbnailUrl?: unknown }>;
-    const taskUpdateAttachments = (result.taskUpdateAttachments || []) as Array<{ url?: unknown; thumbnailUrl?: unknown }>;
-    const responseValues = (result.taskResponseFieldValues || []) as Array<{ fileUrl?: unknown; thumbnailUrl?: unknown }>;
-
-    return [
-        ...historyAttachments.flatMap((attachment) => [attachment.url, attachment.thumbnailUrl]),
-        ...taskAttachments.flatMap((attachment) => [attachment.url, attachment.thumbnailUrl]),
-        ...taskUpdateAttachments.flatMap((attachment) => [attachment.url, attachment.thumbnailUrl]),
-        ...responseValues.flatMap((value) => [value.fileUrl, value.thumbnailUrl]),
+async function queryTaskUploadReferences(): Promise<unknown[]> {
+    const db = getDb();
+    const [onHistory, onTasks, onUpdates, onAnswers] = [
+        await db.selectFrom('history_event_attachments').select(['url', 'thumbnail_url']).execute(),
+        await db.selectFrom('task_attachments').select(['url', 'thumbnail_url']).execute(),
+        await db.selectFrom('task_update_attachments').select(['url', 'thumbnail_url']).execute(),
+        await db.selectFrom('task_response_field_values').select(['file_url as url', 'thumbnail_url']).execute(),
     ];
+    return [...onHistory, ...onTasks, ...onUpdates, ...onAnswers].flatMap((row) => [row.url, row.thumbnail_url]);
 }
 
 async function deleteS3ObjectsWithClient(s3Internal: S3Client, bucketName: string, keys: string[]) {
@@ -220,8 +181,8 @@ async function deleteS3ObjectsWithClient(s3Internal: S3Client, bucketName: strin
 }
 
 // 1. Get List of Files
-export async function getFiles(instantAuthToken: string): Promise<S3File[]> {
-    await requireActionFamilyMember(instantAuthToken, { requireParent: true });
+export async function getFiles(sessionToken: string): Promise<S3File[]> {
+    await requireActionSession(sessionToken, { requireParent: true });
 
     let files;
     try {
@@ -241,10 +202,10 @@ export async function getFiles(instantAuthToken: string): Promise<S3File[]> {
 export async function getPresignedUploadUrl(
     contentType: string,
     fileName: string,
-    instantAuthToken: string,
+    sessionToken: string,
     scope: ManagedUploadScope = 'general'
 ) {
-    await requireActionChange(instantAuthToken);
+    await requireActionChange(sessionToken);
 
     const normalizedContentType = uploadableType(contentType);
     if (!normalizedContentType) {
@@ -285,16 +246,16 @@ export async function getPresignedUploadUrl(
     }
 }
 
-export async function finalizeUploadedAttachmentAction(input: AttachmentFinalizeInput, instantAuthToken: string) {
-    await requireActionChange(instantAuthToken);
+export async function finalizeUploadedAttachmentAction(input: AttachmentFinalizeInput, sessionToken: string) {
+    await requireActionChange(sessionToken);
     return finalizeUploadedAttachment(input);
 }
 
 export async function getAvatarVariantUploadUrls(
     input: { scope: AvatarUploadScope; memberId?: string | null },
-    instantAuthToken: string
+    sessionToken: string
 ) {
-    await requireActionChange(instantAuthToken, { requireParent: true });
+    await requireActionChange(sessionToken, { requireParent: true });
 
     const scope = input.scope;
     if (scope !== 'profile-photo' && scope !== 'family-photo') {
@@ -343,8 +304,8 @@ export async function getAvatarVariantUploadUrls(
     return { uploads, photoUrls };
 }
 
-export async function deleteS3Objects(keys: string[], instantAuthToken: string) {
-    await requireActionChange(instantAuthToken, { requireParent: true });
+export async function deleteS3Objects(keys: string[], sessionToken: string) {
+    await requireActionChange(sessionToken, { requireParent: true });
 
     const uniqueKeys = Array.from(
         new Set(
@@ -370,20 +331,20 @@ export async function deleteS3Objects(keys: string[], instantAuthToken: string) 
 
 export async function sweepOrphanedTaskUploads(
     input: { execute?: boolean },
-    instantAuthToken: string
+    sessionToken: string
 ): Promise<TaskUploadSweepResult> {
     const execute = input?.execute === true;
-    const { onPostgres } = await (execute ? requireActionChange : requireActionFamilyMember)(instantAuthToken, { requireParent: true });
+    await (execute ? requireActionChange : requireActionSession)(sessionToken, { requireParent: true });
     const { s3Internal, bucketName } = getS3Clients();
     const objects = await listTaskUploadObjects(s3Internal, bucketName);
-    let references = await queryTaskUploadReferences(onPostgres);
+    let references = await queryTaskUploadReferences();
     let plan = planTaskUploadOrphanSweep({ objects, referencedValues: references });
 
-    // An execute request always performs a fresh scan. Re-read Instant once more
+    // An execute request always performs a fresh scan. Read the references once more
     // immediately before deletion so a reference added during the S3 listing is
     // protected too; the 24-hour object grace period protects uploads in flight.
     if (execute && plan.orphanedObjects.length > 0) {
-        references = await queryTaskUploadReferences(onPostgres);
+        references = await queryTaskUploadReferences();
         plan = planTaskUploadOrphanSweep({ objects, referencedValues: references });
     }
 
@@ -414,14 +375,7 @@ export async function sweepOrphanedTaskUploads(
     };
 }
 
-export async function refreshFiles(instantAuthToken: string) {
-    await requireActionFamilyMember(instantAuthToken, { requireParent: true });
+export async function refreshFiles(sessionToken: string) {
+    await requireActionSession(sessionToken, { requireParent: true });
     revalidatePath('/files');
-}
-
-// 3. Auth Helper (Server Side)
-// Replaces client-side crypto.subtle to allow login over HTTP (non-secure context)
-export async function hashPin(pin: string, instantAuthToken: string): Promise<string> {
-    await requireActionFamilyMember(instantAuthToken, { requireParent: true });
-    return hashPinServer(pin);
 }

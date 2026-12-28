@@ -37,7 +37,7 @@ export interface CalendarItem {
     pertainsTo?: EventFamilyMember[];
     tags?: Array<{ id?: string; name: string; normalizedName?: string }>;
     calendarItemKind?: 'event' | 'chore';
-    // Allow flexible properties for InstantDB data
+    // Whatever else the calendar was given with it.
     [key: string]: any;
 }
 

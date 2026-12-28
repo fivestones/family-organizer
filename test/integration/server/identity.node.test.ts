@@ -125,7 +125,7 @@ describe('a phone, which has no cookie', () => {
         for (const url of ['/api/auth/sessions', '/api/sync/token', '/api/sync/upload', '/api/client-config', '/api/finance/mutations', '/api/messages/messages', '/api/calendar-sync/apple/status']) {
             expect((await proxy(new NextRequest(`http://localhost:3000${url}`))).headers.get('x-middleware-next'), url).toBe('1');
         }
-        for (const url of ['/api/family-members', '/api/exchange-rates', '/api/content/queue/current', '/api/client-configuration']) {
+        for (const url of ['/api/avatar-variants', '/api/exchange-rates', '/api/content/queue/current', '/api/client-configuration']) {
             expect((await proxy(new NextRequest(`http://localhost:3000${url}`))).status, url).toBe(401);
         }
     });
@@ -148,14 +148,15 @@ describe('a phone, which has no cookie', () => {
     });
 
     it('can only be let through to a route that checks the device', () => {
-        const checks = /requireSession|requireDeviceAndDatabase|serveMessaging|requireMessageActor|requireRequestFamilyMember|getDeviceAuthContextFromNextRequest|requireCalendarSyncRouteAuth|requireParentForDevices/;
+        const checks = /requireSession|requireDeviceAndDatabase|serveMessaging|requireMessageActor|getDeviceAuthContextFromNextRequest|requireParentForDevices/;
         const routesUnder = (directory: string): string[] =>
             readdirSync(directory).flatMap((entry) => {
                 const full = path.join(directory, entry);
                 return statSync(full).isDirectory() ? routesUnder(full) : entry === 'route.ts' ? [full] : [];
             });
         const unchecked = SELF_AUTHENTICATING_API_PREFIXES.flatMap((prefix) => routesUnder(path.join(process.cwd(), 'app', prefix)))
-            .filter((file) => !checks.test(readFileSync(file, 'utf8')))
+            // The calendar import's routes are written together, in the one file each of them names.
+            .filter((file) => !checks.test(readFileSync(file, 'utf8').includes("from '@/lib/server/calendar-sync-route'") ? readFileSync('lib/server/calendar-sync-route.ts', 'utf8') : readFileSync(file, 'utf8')))
             .map((file) => path.relative(process.cwd(), file));
 
         expect(unchecked).toEqual([]);

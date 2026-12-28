@@ -26,14 +26,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return context.resolveRequest(context, target, platform);
   }
 
-  // The shared Instant schema currently imports from `@instantdb/react`.
-  // For the mobile bundle, route that import to the React Native SDK so we can
-  // reuse the schema without pulling in the web React package/runtime.
-  if (moduleName === '@instantdb/react') {
-    const target = path.resolve(__dirname, 'node_modules', '@instantdb', 'react-native');
-    return context.resolveRequest(context, target, platform);
-  }
-
   return context.resolveRequest(context, moduleName, platform);
 };
 

@@ -6,22 +6,15 @@ import type { Database } from '@/db/types';
 import { POSTGRES_TYPE_PARSERS } from './pg-types';
 
 // The server's one connection to Postgres (docs/powersync-migration.md, "The server on Postgres").
-//
-// A deployment with no DATABASE_URL has no Postgres and runs on InstantDB, as every deployment did before the move
-// to PowerSync began. Code that needs the database asks `isPostgresConfigured()` first, or lets `getDb()` throw.
 
 export type AppDatabase = Kysely<Database>;
 
 const cache = globalThis as typeof globalThis & { __familyOrganizerDb?: AppDatabase };
 
-export function isPostgresConfigured(): boolean {
-    return Boolean(cache.__familyOrganizerDb) || Boolean(process.env.DATABASE_URL);
-}
-
 export function getDb(): AppDatabase {
     if (cache.__familyOrganizerDb) return cache.__familyOrganizerDb;
     const connectionString = process.env.DATABASE_URL;
-    if (!connectionString) throw new Error('DATABASE_URL is not set, so this deployment has no Postgres database.');
+    if (!connectionString) throw new Error('DATABASE_URL is not set.');
     const pool = new pg.Pool({
         connectionString,
         max: 10,

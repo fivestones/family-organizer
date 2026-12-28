@@ -1,4 +1,3 @@
-export type { FamilyBackend } from './backend';
 export { useFamilyMember, useFamilyMembers } from './hooks';
 export { isLastParentOnLogin, isOnlyParent, membersOnLogin } from './on-login';
 export type { FamilyMember, FamilyRole, MemberPhotoUrls } from './types';

@@ -109,7 +109,7 @@ describe('a new message', () => {
         press({ memberId: DANA, threadId: FAMILY });
         expect(router.navigate).not.toHaveBeenCalled();
         press({ memberId: ELI, threadId: DIRECT });
-        expect(router.navigate).toHaveBeenCalledWith({ pathname: '/sync/messages', params: { threadId: DIRECT } });
+        expect(router.navigate).toHaveBeenCalledWith({ pathname: '/messages', params: { threadId: DIRECT } });
     });
 });
 

@@ -44,7 +44,7 @@ function loadLocalEnv() {
 /** The schema file is TypeScript; bundle it once so a plain Node script can read it. */
 async function loadSchema() {
     const outfile = path.join(tmpdir(), `instant-schema-${process.pid}.cjs`);
-    await build({ entryPoints: [path.join(root, 'instant.schema.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'silent' });
+    await build({ entryPoints: [path.join(root, 'scripts/migrate/instant.schema.ts')], bundle: true, platform: 'node', format: 'cjs', outfile, logLevel: 'silent' });
     const loaded = createRequire(import.meta.url)(outfile);
     rmSync(outfile, { force: true });
     return loaded.default ?? loaded;

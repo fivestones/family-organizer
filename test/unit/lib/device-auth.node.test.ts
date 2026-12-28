@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEVICE_AUTH_COOKIE_NAME, sha256hex, getParentDomain, getDeviceAuthCookieOptions } from '@/lib/device-auth';
+import { DEVICE_AUTH_COOKIE_NAME, getDeviceTokenCookieOptions, getParentDomain } from '@/lib/device-auth';
 
 describe('device auth helpers', () => {
     afterEach(() => {
@@ -8,13 +8,6 @@ describe('device auth helpers', () => {
 
     it('exports stable cookie name', () => {
         expect(DEVICE_AUTH_COOKIE_NAME).toBe('activation_token');
-    });
-
-    it('sha256hex returns the correct hash', async () => {
-        // SHA-256('test-device-key') = dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6
-        const hash = await sha256hex('test-device-key');
-        expect(hash).toBe('dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6');
-        expect(hash).toHaveLength(64);
     });
 
     describe('getParentDomain', () => {
@@ -48,26 +41,10 @@ describe('device auth helpers', () => {
         });
     });
 
-    describe('getDeviceAuthCookieOptions', () => {
-        it('includes domain when on a subdomain', () => {
-            const opts = getDeviceAuthCookieOptions('fam.domain.com');
-            expect(opts.domain).toBe('.domain.com');
-            expect(opts.sameSite).toBe('lax');
-            expect(opts.httpOnly).toBe(true);
-        });
-
-        it('omits domain when on a root domain or localhost', () => {
-            const opts = getDeviceAuthCookieOptions('family-organizer.com');
-            expect(opts).not.toHaveProperty('domain');
-
-            const optsLocal = getDeviceAuthCookieOptions('localhost:3000');
-            expect(optsLocal).not.toHaveProperty('domain');
-        });
-
-        it('prefers an explicit cookie domain for sibling-subdomain SSO', () => {
-            process.env.DEVICE_AUTH_COOKIE_DOMAIN = 'family.example.co.uk';
-            const opts = getDeviceAuthCookieOptions('192.168.1.20:3000');
-            expect(opts.domain).toBe('.family.example.co.uk');
-        });
+    it('gives a browser its token for this address alone, unless a domain is set', () => {
+        expect(getDeviceTokenCookieOptions()).toMatchObject({ httpOnly: true, sameSite: 'lax' });
+        expect(getDeviceTokenCookieOptions()).not.toHaveProperty('domain');
+        process.env.DEVICE_AUTH_COOKIE_DOMAIN = 'family.example.co.uk';
+        expect(getDeviceTokenCookieOptions().domain).toBe('.family.example.co.uk');
     });
 });

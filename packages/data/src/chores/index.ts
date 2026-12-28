@@ -1,4 +1,3 @@
-export type { ChoresBackend } from './backend';
 export { completeJointChore, reviewDay } from './joint';
 export { useChoreDay } from './hooks';
 export { completeChore, reopenChore } from './mutations';

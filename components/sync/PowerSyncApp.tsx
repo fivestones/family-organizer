@@ -11,7 +11,6 @@ import { InstallationWatch } from '@family-organizer/data/session/watch';
 import { MainNav } from '@/components/MainNav';
 import { useFamilyDay } from './useFamilyDay';
 import { AppNotice } from '@/components/devices/AppNotice';
-import { LeftoverChanges } from '@/components/devices/LeftoverChanges';
 import DebugTimeWidget from '@/components/debug/DebugTimeWidget';
 import { PwaServiceWorkerRegistration } from '@/components/PwaServiceWorkerRegistration';
 import { ThemedHeader, ThemedMain } from '@/components/ThemedAppShell';
@@ -40,31 +39,28 @@ import { SyncBadge } from './SyncBadge';
 import { useOfflineStart } from './useOfflineStart';
 import { Waiting } from './Waiting';
 
-// The frame of the app on PowerSync: it starts the session manager, signs this device in, points the data layer at
+// The frame of the app: it starts the session manager, signs this device in, points the data layer at
 // the signed-in person's local database, and draws the header every page shares. A page is what it is given to
-// show (docs/powersync-migration.md, "How the app gets there").
+// show .
 
 type Started =
     | { phase: 'ready'; manager: SessionManager; storageMode: StorageMode; watch: InstallationWatch }
     | { phase: 'unsupported'; missing: string[] }
-    | { phase: 'elsewhere' }
     | { phase: 'failed'; message: string };
 
 const CONFIG_KEY = 'family-organizer.client-config';
 
-type PowerSyncConfig = InstallationConfig & { backend: 'powersync' };
-type ClientConfig = PowerSyncConfig | { backend: 'instant' };
 /** `isOld` once the server is known to say something else by now. */
-type KeptConfig = ClientConfig & { isOld?: true };
+type KeptConfig = InstallationConfig & { isOld?: true };
 
-const runsOnPowerSync = (config: ClientConfig | null): config is PowerSyncConfig => config?.backend === 'powersync' && 'installationId' in config;
 /** What about a deployment decides which database is opened, and where it syncs. */
-const whichData = (config: ClientConfig | null) => (runsOnPowerSync(config) ? [config.installationId, config.dataGeneration, config.powersyncUrl].join(' ') : String(config?.backend));
+const whichData = (config: InstallationConfig | null) => config && [config.installationId, config.dataGeneration, config.powersyncUrl].join(' ');
 
 function keptConfig(): KeptConfig | null {
     try {
         const kept = window.localStorage.getItem(CONFIG_KEY);
-        return kept ? JSON.parse(kept) : null;
+        const config = kept ? JSON.parse(kept) : null;
+        return config?.installationId ? config : null;
     } catch {
         return null;
     }
@@ -79,11 +75,11 @@ function keep(config: KeptConfig): void {
 }
 
 /** Asks the server what this deployment runs on, and keeps the answer. `null` when there is none to be had. */
-async function askForConfig(): Promise<ClientConfig | null> {
+async function askForConfig(): Promise<InstallationConfig | null> {
     try {
         const response = await fetch('/api/client-config', { cache: 'no-store', credentials: 'same-origin' });
         if (!response.ok) return null;
-        const config: ClientConfig = await response.json();
+        const config: InstallationConfig = await response.json();
         keep(config);
         return config;
     } catch {
@@ -95,9 +91,9 @@ async function askForConfig(): Promise<ClientConfig | null> {
  * What this deployment runs on. The app starts from what the server said last time, so that opening it waits for no
  * network, and the server is asked again meanwhile. An answer that means other data opens the page again, on that.
  */
-async function loadConfig(): Promise<ClientConfig | null> {
+async function loadConfig(): Promise<InstallationConfig | null> {
     const kept = keptConfig();
-    if (!runsOnPowerSync(kept) || kept.isOld) return (await askForConfig()) ?? kept;
+    if (!kept || kept.isOld) return (await askForConfig()) ?? kept;
     void askForConfig().then((said) => {
         // Only if it was kept, or the page would open on the old answer again, and again.
         if (said && whichData(said) !== whichData(kept) && whichData(keptConfig()) === whichData(said)) window.location.reload();
@@ -133,7 +129,6 @@ function start(): Promise<Started> {
             if (missing.length) return { phase: 'unsupported', missing };
             const config = await loadConfig();
             if (!config) return { phase: 'failed', message: 'This device is offline and has not been set up yet. Connect it once to get started.' };
-            if (!runsOnPowerSync(config)) return { phase: 'elsewhere' };
             const web = await createWebPlatform();
             const manager = await SessionManager.start(web.platform, config, { remembered: rememberedBefore() });
             forgetRememberedBefore();
@@ -152,7 +147,7 @@ function watchFor(manager: SessionManager, config: InstallationConfig): Installa
     // A queued change carries no time of its own. This is when the page first saw that there were any.
     let unsentSince: string | null = null;
     const watch = new InstallationWatch({
-        running: { build: CLIENT_BUILD, backend: 'powersync', dataGeneration: config.dataGeneration },
+        running: { build: CLIENT_BUILD, dataGeneration: config.dataGeneration },
         report: async () => {
             const unsentCount = await manager.countUnsent();
             unsentSince = unsentCount === 0 ? null : unsentSince ?? new Date().toISOString();
@@ -166,7 +161,7 @@ function watchFor(manager: SessionManager, config: InstallationConfig): Installa
     // The page is about to start again, on what the server says now. It asks for that first, or it would open on the old
     // data and then start once more.
     watch.subscribe(() => {
-        if (watch.getState().verdict === 'restart') keep({ ...config, backend: 'powersync', isOld: true });
+        if (watch.getState().verdict === 'restart') keep({ ...config, isOld: true });
     });
     return watch;
 }
@@ -255,7 +250,6 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
             ) : null}
             <NepaliDatesNotice />
             <WithdrawalsNotice />
-            <LeftoverChanges onInstant={false} nameOf={(id) => names.get(id)} />
             <RefusalList />
         </>
     );
@@ -379,13 +373,6 @@ export default function PowerSyncApp({ children }: { children: React.ReactNode }
                 <Centered>
                     <p className="text-base font-medium text-foreground">This browser cannot run Family Organizer.</p>
                     <p>It is missing: {started.missing.join(', ')}. A current version of Safari, Firefox or Chrome has all of them.</p>
-                </Centered>
-            ) : started.phase === 'elsewhere' ? (
-                <Centered>
-                    <p>This copy of Family Organizer is not running on PowerSync.</p>
-                    <a className="font-medium text-sky-700 hover:underline" href="/">
-                        Go to the app
-                    </a>
                 </Centered>
             ) : (
                 <Centered>

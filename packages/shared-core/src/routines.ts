@@ -3,8 +3,7 @@
 //
 // A routine is a named, ordered group of chores — "Morning Routine" — run by
 // the same countdown machinery as the day itself. Membership lives on
-// `routineSteps`, a join row that carries each step's position, because an
-// Instant link cannot hold an attribute.
+// `routineSteps`, a join row that carries each step's position.
 // ---------------------------------------------------------------------------
 
 type LinkedRef = { id?: string | null } | Array<{ id?: string | null }> | null | undefined;

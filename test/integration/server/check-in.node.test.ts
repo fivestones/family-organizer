@@ -16,7 +16,7 @@ import { DANA, deviceRequest, ELI, seedFamily } from '@/test/utils/family-fixtur
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 const BROWSER_ID = '7d6f9d1e-0a55-4bb8-9d2c-3f6f3a0f0001';
-const report = (more: object = {}) => ({ build: CLIENT_BUILD, backend: 'instant', familyMemberId: null, unsentCount: 0, oldestUnsentAt: null, browserId: BROWSER_ID, ...more });
+const report = (more: object = {}) => ({ build: CLIENT_BUILD, familyMemberId: null, unsentCount: 0, oldestUnsentAt: null, browserId: BROWSER_ID, ...more });
 
 let test: TestDatabase;
 beforeEach(async () => {
@@ -47,8 +47,8 @@ const from = (cookie: string, url: string, init: { method?: string; body?: unkno
 describe('checking in', () => {
     it('gives a device from before a token of its own, and writes down what it said', async () => {
         const { says, cookie } = await firstCheckIn({ familyMemberId: ELI, unsentCount: 3, oldestUnsentAt: '2026-03-10T08:00:00.000Z', touch: true });
-        expect(says).toMatchObject({ backend: 'instant', dataGeneration: 1, writesFrozen: false, minClientBuild: 0 });
-        expect(await row()).toMatchObject({ id: BROWSER_ID, kind: 'browser', client_build: CLIENT_BUILD, backend: 'instant', family_member_id: ELI, unsent_count: 3, oldest_unsent_at: '2026-03-10T08:00:00.000Z' });
+        expect(says).toMatchObject({ dataGeneration: 1, writesFrozen: false, minClientBuild: 0 });
+        expect(await row()).toMatchObject({ id: BROWSER_ID, kind: 'browser', client_build: CLIENT_BUILD, family_member_id: ELI, unsent_count: 3, oldest_unsent_at: '2026-03-10T08:00:00.000Z' });
 
         // Later it comes in with that, is given no other, and is still one device.
         const again = await checkIn(from(cookie!, '/api/devices/check-in', { method: 'POST', body: report() }));
@@ -58,23 +58,15 @@ describe('checking in', () => {
     });
 
     it('goes by the session for who is logged in, and not by what the device says', async () => {
-        await firstCheckIn({ familyMemberId: DANA, backend: 'powersync' }, await sessionOf('kid', ELI));
+        await firstCheckIn({ familyMemberId: DANA }, await sessionOf('kid', ELI));
         expect((await row()).family_member_id).toBe(ELI);
     });
 
     it('is for activated devices, and for reports', async () => {
         expect((await checkIn(deviceRequest('/api/devices/check-in', { body: report(), activated: false }))).status).toBe(401);
-        for (const nonsense of [{}, report({ build: -1 }), report({ backend: 'other' }), report({ unsentCount: 'many' })]) {
+        for (const nonsense of [{}, report({ build: -1 }), 'hello', report({ unsentCount: 'many' })]) {
             expect((await checkIn(deviceRequest('/api/devices/check-in', { body: nonsense }))).status).toBe(400);
         }
-    });
-
-    it('with no Postgres has nothing more to hear than that it is on InstantDB', async () => {
-        setDbForTests(null);
-        vi.stubEnv('DATABASE_URL', '');
-        expect(await firstCheckIn()).toEqual({ status: 200, says: { backend: 'instant' }, cookie: null });
-        vi.unstubAllEnvs();
-        setDbForTests(test.db);
     });
 });
 
@@ -134,15 +126,15 @@ describe('while changes are paused', () => {
         return response.headers.get('x-middleware-next') === '1' ? 'in' : response.status;
     };
 
-    it('the gate refuses every change on either backend, and serves what changes nothing', async () => {
+    it('the gate refuses every change, and serves what changes nothing', async () => {
         const kid = await sessionOf('kid', ELI);
         const changes = [
             ['POST', '/api/finance/mutations'], ['POST', '/api/messages/messages'], ['PUT', '/api/auth/pin'], ['POST', '/api/avatar-variants'], ['POST', '/api/content/queue/advance'],
             ['POST', '/api/mobile/files/finalize'], ['POST', '/api/mobile/shortcuts/chore-create'], ['POST', '/api/calendar-sync/apple/settings'],
         ] as const;
         const others = [
-            ['GET', '/api/messages/messages'], ['POST', '/api/auth/sessions'], ['POST', '/api/instant-auth-kid-token'], ['POST', '/api/mobile/device-session/refresh'],
-            ['POST', '/api/devices/check-in'], ['GET', '/api/sync/token'], ['POST', '/api/mobile/instant-auth-parent-token'],
+            ['GET', '/api/messages/messages'], ['POST', '/api/auth/sessions'], ['POST', '/api/mobile/device-session/refresh'],
+            ['POST', '/api/devices/check-in'], ['GET', '/api/sync/token'],
         ] as const;
         for (const [method, path] of [...changes, ...others]) expect([path, await gate(method, path)]).toEqual([path, 'in']);
         await run('freeze');
@@ -178,32 +170,26 @@ describe('while changes are paused', () => {
 
     it('every answer from a route says what the server says of itself', async () => {
         const header = async (path: string) => (await proxy(deviceRequest(path))).headers.get(INSTALLATION_HEADER);
-        expect(await header('/api/client-config')).toBe('instant/1/0/open');
+        expect(await header('/api/client-config')).toBe('1/0/open');
         await run('freeze');
-        await run('backend', 'powersync');
         await run('new-generation');
         await run('require-build', '4');
-        expect(await header('/api/exchange-rates')).toBe('powersync/2/4/frozen');
+        expect(await header('/api/exchange-rates')).toBe('2/4/frozen');
         expect([await header('/'), await header('/api/health')]).toEqual([null, null]);
     });
 });
 
 describe('what a device does about what it is told', () => {
-    const says = (more: object = {}) => ({ backend: 'powersync', installationId: 'x', dataGeneration: 3, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync', ...more }) as Extract<ServerSays, { installationId: string }>;
-    const running = { build: 5, backend: 'powersync', dataGeneration: 3 } as const;
+    const says = (more: object = {}) => ({ installationId: 'x', dataGeneration: 3, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync', ...more }) as ServerSays;
+    const running = { build: 5, dataGeneration: 3 };
     it.each([
         ['carries on', says(), 'carry-on'],
         ['changes nothing while writes are frozen', says({ writesFrozen: true }), 'frozen'],
-        ['needs an update when it is too old, before anything else', says({ minClientBuild: 6, writesFrozen: true, backend: 'instant' }), 'update'],
+        ['needs an update when it is too old, before anything else', says({ minClientBuild: 6, writesFrozen: true, dataGeneration: 4 }), 'update'],
         ['starts again when the data is replaced', says({ dataGeneration: 4, writesFrozen: true }), 'restart'],
-        ['starts again when the family has moved', says({ backend: 'instant' }), 'restart'],
-        ['starts again on a server that has no Postgres', { backend: 'instant' } as ServerSays, 'restart'],
     ])('%s', (_, said, verdict) => {
         expect(judge(running, said)).toBe(verdict);
         expect(typeof installationHeader(says())).toBe('string');
-    });
-    it('on InstantDB has no generation of its own to compare', () => {
-        expect(judge({ build: 5, backend: 'instant', dataGeneration: null }, says({ backend: 'instant', dataGeneration: 9 }))).toBe('carry-on');
     });
 });
 
@@ -213,14 +199,14 @@ describe('the installation script', () => {
         await test.sql.query("INSERT INTO devices (kind) VALUES ('phone')");
         await run('require-build', '9');
         const shown = await run();
-        for (const line of ['backend: instant', 'changes: open', 'devices seen in the last month: 2', '1 device on a build that does not check in', '1 device on a build too old to be let in', '2 changes not sent yet, on 1 device', 'others may still come in']) {
+        for (const line of ['changes: open', 'devices seen in the last month: 2', '1 device on a build that does not check in', '1 device on a build too old to be let in', '2 changes not sent yet, on 1 device', 'others may still come in']) {
             expect(shown).toContain(line);
         }
     });
 
     it('does nothing with what it does not understand', async () => {
         const before = await run();
-        for (const args of [['frieze'], ['backend'], ['backend', 'mysql'], ['require-build', 'two'], ['open-for', 'Dana'], ['freeze', 'now', 'please'], ['toString']]) await expect(run(...args)).rejects.toThrow('Usage');
+        for (const args of [['frieze'], ['backend', 'powersync'], ['require-build', 'two'], ['open-for', 'Dana'], ['freeze', 'now', 'please'], ['toString']]) await expect(run(...args)).rejects.toThrow('Usage');
         expect(await run()).toBe(before);
     });
 });

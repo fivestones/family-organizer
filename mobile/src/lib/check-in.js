@@ -1,7 +1,7 @@
 import { CHECK_IN_PATH } from '../../../packages/data/src/session/check-in';
 import { getServerUrl } from './server-url';
 
-// How the phone checks in with the server, the same in the app on either backend (lib/check-in-client.ts on the web).
+// How the phone checks in with the server (lib/check-in-client.ts on the web).
 
 const TIMEOUT_MS = 10_000;
 

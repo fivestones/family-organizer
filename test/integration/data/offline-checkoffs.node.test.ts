@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import { completeJointChore, toggleChoreNotDone } from '@family-organizer/data';
 import { bindDevice } from '@family-organizer/data/powersync';
-import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/chores';
 import { ChangeTooLargeError, mutate } from '@family-organizer/data/powersync/mutate';
 import { createSession } from '@/lib/server/sessions';
 import { applyUpload, type UploadOutcome } from '@/lib/server/upload';
 import { openTestDevice, type TestDevice } from '@/test/utils/device';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
+import { choresOn } from '@/test/utils/on-device';
 
 // Two devices that record the same person's chore for the same day without knowing of each other, and then send what
 // they have, in either order. Each is a real local database; the server is the real upload code on a real Postgres.
@@ -60,8 +60,8 @@ async function send(device: TestDevice) {
     for (const body of await device.takeUploads()) outcomes.push((await applyUpload(server.db, session, body)).outcome);
     return outcomes.map((outcome) => (outcome.ok ? 'ok' : outcome.reason));
 }
-const check = (device: TestDevice, memberId = ELI, choreId = DISHES) => createPowerSyncChoresBackend(device.device).completeChore({ choreId, memberId, day: DAY, markedBy: device.device.principal.familyMemberId === memberId ? null : device.device.principal.familyMemberId });
-const uncheck = (device: TestDevice, memberId = ELI, undo?: { id: string; at: string }) => createPowerSyncChoresBackend(device.device).reopenChore({ choreId: DISHES, memberId, day: DAY, undo, markedBy: device.device.principal.familyMemberId === memberId ? null : device.device.principal.familyMemberId });
+const check = (device: TestDevice, memberId = ELI, choreId = DISHES) => choresOn(device.device).completeChore({ choreId, memberId, day: DAY, markedBy: device.device.principal.familyMemberId === memberId ? null : device.device.principal.familyMemberId });
+const uncheck = (device: TestDevice, memberId = ELI, undo?: { id: string; at: string }) => choresOn(device.device).reopenChore({ choreId: DISHES, memberId, day: DAY, undo, markedBy: device.device.principal.familyMemberId === memberId ? null : device.device.principal.familyMemberId });
 const notDone = async (device: TestDevice, memberId = ELI) => {
     bindDevice(device.device);
     return toggleChoreNotDone({ choreId: DISHES, memberId, day: DAY });

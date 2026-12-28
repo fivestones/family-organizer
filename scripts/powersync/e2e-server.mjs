@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the app on PowerSync for the browser tests in e2e-sync/: the throwaway Postgres and sync service from
+// Runs the app for the browser tests in e2e-sync/: the throwaway Postgres and sync service from
 // test-stack.mjs, and the production build of the app pointed at them. Stops all of it when it is told to stop.
 //
 //   npm run build && node scripts/powersync/e2e-server.mjs
@@ -30,7 +30,6 @@ const server = spawn('node', ['server.js'], {
         HOSTNAME: '127.0.0.1',
         NODE_ENV: 'production',
         DEVICE_ACCESS_KEY: 'sync-e2e-device-key',
-        DATA_BACKEND: 'powersync',
         // A test's dates are its own, and no test asks anything of somebody else's site.
         NEPALI_CALENDAR_CHECK: 'off',
     },

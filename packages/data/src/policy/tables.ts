@@ -3,9 +3,7 @@ import type { ColumnRule, Row, TablePolicy, Verdict } from './types';
 
 // The write rules: for each table a device may write, who may insert, change and delete a row.
 //
-// They start from instant.perms.ts and keep every ability a person has today. docs/powersync-migration.md, "The
-// write rules", lists the few places where they are deliberately stricter. A table that is not here cannot be
-// written from a device at all: money, messages and everything the server keeps for itself.
+// A table that is not here cannot be written from a device at all: money, messages and everything the server keeps for itself.
 //
 // Each rule is a pure function of who is asking and the row, so the same file answers at once on the device and
 // with authority on the server.

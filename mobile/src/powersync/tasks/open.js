@@ -4,15 +4,15 @@ import { openThread } from '../../lib/data';
 
 // The ways from one task page to another.
 
-export const openSeries = ({ seriesId, date, memberId }) => router.push({ pathname: '/sync/task-series/series', params: { seriesId, date, memberId: memberId || '' } });
+export const openSeries = ({ seriesId, date, memberId }) => router.push({ pathname: '/task-series/series', params: { seriesId, date, memberId: memberId || '' } });
 
 /** `review` opens it from the tasks waiting for a parent. */
 export const openTask = ({ taskId, seriesId, date, review = false }) =>
-  router.push({ pathname: '/sync/task-series/task', params: { taskId, seriesId, date, review: review ? '1' : '' } });
+  router.push({ pathname: '/task-series/task', params: { taskId, seriesId, date, review: review ? '1' : '' } });
 
 /** What happened to a series, or to one of its tasks. */
 export const openTaskHistory = ({ seriesId, taskId, title }) =>
-  router.push({ pathname: '/sync/task-series/history', params: { seriesId, taskId: taskId || '', title: title || '' } });
+  router.push({ pathname: '/task-series/history', params: { seriesId, taskId: taskId || '', title: title || '' } });
 
 /** The family's discussion of a series, made the first time it is opened. It is under Messages. */
 export async function openDiscussion(series) {
@@ -23,7 +23,7 @@ export async function openDiscussion(series) {
       linkedEntityId: `task-series:${series.id}`,
       title: series.name ? `${series.name} Discussion` : 'Task Series Discussion',
     });
-    router.navigate({ pathname: '/sync/messages', params: { threadId } });
+    router.navigate({ pathname: '/messages', params: { threadId } });
   } catch (problem) {
     Alert.alert('Unable to open discussion', problem?.message || 'Please try again.');
   }

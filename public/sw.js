@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'family-organizer-v2';
+const CACHE_VERSION = 'family-organizer-v3';
 const APP_SHELL_CACHE = `${CACHE_VERSION}-app-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const OFFLINE_URL = '/offline.html';
@@ -33,8 +33,7 @@ function isSameOriginGet(request) {
     return request.method === 'GET' && new URL(request.url).origin === self.location.origin;
 }
 
-// The page the app runs on when the deployment is on PowerSync, and where its local database's worker files live.
-const POWERSYNC_PAGE = '/sync';
+// Where the local database's worker files live.
 const POWERSYNC_ASSETS = '/@powersync/';
 
 function isStaticAsset(pathname) {
@@ -71,9 +70,6 @@ self.addEventListener('fetch', (event) => {
                 } catch {
                     const cachedPage = await caches.match(request);
                     if (cachedPage) return cachedPage;
-                    // On a deployment on PowerSync the home page leads to the one page that runs there, and the
-                    // server is not here to say so.
-                    if (url.pathname === '/' && (await caches.match(POWERSYNC_PAGE))) return Response.redirect(POWERSYNC_PAGE, 302);
                     const offlineFallback = await caches.match(OFFLINE_URL);
                     return (
                         offlineFallback ||

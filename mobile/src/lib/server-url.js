@@ -46,13 +46,16 @@ export async function preloadServerUrl() {
   }
 }
 
+const isServerConfig = (config) => Boolean(config?.installationId && Number.isInteger(config.dataGeneration) && config.powersyncUrl);
+
 export async function preloadServerConfig() {
   if (_cachedConfig) return _cachedConfig;
 
   try {
     const stored = await AsyncStorage.getItem(CONFIG_CACHE_KEY);
     if (stored) {
-      _cachedConfig = JSON.parse(stored);
+      const config = JSON.parse(stored);
+      if (isServerConfig(config)) _cachedConfig = config;
     }
   } catch {
     // Ignore parse errors.
@@ -93,11 +96,7 @@ export async function clearServerUrl() {
   }
 }
 
-/**
- * The activated device endpoint already knows which backend serves this household.
- * Older servers only have the Instant mobile endpoint. Never fall through to Instant
- * because a PowerSync server is temporarily unreachable.
- */
+/** Asks the server what it runs on, and keeps the answer. With no answer, what it last said stands. */
 export async function refreshServerConfig() {
   const serverUrl = getServerUrl();
   if (serverUrl) {
@@ -117,14 +116,9 @@ export async function refreshServerConfig() {
         ...(controller ? { signal: controller.signal } : {}),
       };
       const response = await fetch(`${serverUrl}/api/client-config`, options);
-      let config = response.ok ? await response.json() : null;
-      if (config?.backend === 'instant' || response.status === 404 || response.status === 401) {
-        const instant = await fetch(`${serverUrl}/api/mobile/config`, options);
-        config = instant.ok ? await instant.json() : null;
-      }
+      const config = response.ok ? await response.json() : null;
       if (serverUrl !== getServerUrl()) return null;
-      if (config?.instantAppId || (config?.backend === 'powersync' && config.installationId &&
-          Number.isInteger(config.dataGeneration) && config.powersyncUrl)) {
+      if (isServerConfig(config)) {
         _cachedConfig = config;
         await AsyncStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(config));
       }
@@ -138,11 +132,6 @@ export async function refreshServerConfig() {
   }
 
   return _cachedConfig;
-}
-
-export async function fetchServerConfig() {
-  await preloadServerConfig();
-  return refreshServerConfig();
 }
 
 /**

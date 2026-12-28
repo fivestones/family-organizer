@@ -8,7 +8,7 @@ import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 // The phone's file routes: who may list what the family has stored, what may be uploaded, and how a file is sent.
 
-const mocks = vi.hoisted(() => ({ send: vi.fn(), createPresignedPost: vi.fn(), verifyToken: vi.fn(), member: vi.fn() }));
+const mocks = vi.hoisted(() => ({ send: vi.fn(), createPresignedPost: vi.fn() }));
 vi.mock('@aws-sdk/client-s3', async (original) => ({
     ...(await original<typeof import('@aws-sdk/client-s3')>()),
     S3Client: vi.fn(function MockS3Client(this: { send: unknown }) {
@@ -16,10 +16,6 @@ vi.mock('@aws-sdk/client-s3', async (original) => ({
     }),
 }));
 vi.mock('@aws-sdk/s3-presigned-post', () => ({ createPresignedPost: mocks.createPresignedPost }));
-vi.mock('@/lib/instant-admin', () => ({
-    getInstantAdminDb: () => ({ auth: { verifyToken: mocks.verifyToken, getUserFromRequest: async () => null } }),
-    getFamilyMemberById: mocks.member,
-}));
 
 import { GET as list } from '@/app/api/mobile/files/route';
 import { POST as presign } from '@/app/api/mobile/files/presign/route';
@@ -39,53 +35,37 @@ beforeEach(() => {
 });
 
 describe('listing the family\'s files', () => {
-    it('is not for a device alone', async () => {
+    let database: TestDatabase;
+    beforeEach(async () => {
+        database = await createTestDatabase();
+        await seedFamily(database);
+    });
+    afterEach(() => database.close());
+    const as = async (principal: Principal) => list(get({ ...DEVICE, [SESSION_TOKEN_HEADER]: (await createSession(database.db, principal)).token }));
+
+    it('is a parent\'s, and not for a device alone', async () => {
         expect((await list(get())).status).toBe(401);
         expect((await list(get(DEVICE))).status).toBe(401);
-        expect(mocks.send).not.toHaveBeenCalled();
-    });
-
-    it('is a parent\'s, in the app on InstantDB', async () => {
-        mocks.verifyToken.mockImplementation(async (token: string) => ({ familyMemberId: token }));
-        mocks.member.mockImplementation(async (id: string) => ({ id, role: id === 'parent-1' ? 'parent' : 'child' }));
-        expect((await list(get({ ...DEVICE, 'x-instant-auth-token': 'kid-1' }))).status).toBe(403);
+        expect((await list(get({ ...DEVICE, [SESSION_TOKEN_HEADER]: 'nobody' }))).status).toBe(401);
+        expect((await as({ type: 'kid', familyMemberId: ELI })).status).toBe(403);
+        expect((await as({ type: 'kid', familyMemberId: null })).status).toBe(403);
         expect(mocks.send).not.toHaveBeenCalled();
 
-        const answer = await list(get({ ...DEVICE, 'x-instant-auth-token': 'parent-1' }));
+        const answer = await as({ type: 'parent', familyMemberId: DANA });
         expect(answer.status).toBe(200);
         expect(await answer.json()).toEqual({ files: [{ key: 'a.png', size: 5, lastModified: '2026-01-01T00:00:00.000Z' }] });
     });
 
     it('reads every page the store has', async () => {
-        mocks.verifyToken.mockResolvedValue({ familyMemberId: 'parent-1' });
-        mocks.member.mockResolvedValue({ id: 'parent-1', role: 'parent' });
         const asked: unknown[] = [];
         mocks.send.mockImplementation(async (command: { input: { ContinuationToken?: string } }) => {
             asked.push(command.input);
             const page = Number(command.input.ContinuationToken ?? 0);
             return { Contents: [{ Key: `${page}.png`, Size: 1 }], IsTruncated: page < 2, NextContinuationToken: page < 2 ? String(page + 1) : undefined };
         });
-        const answer = await list(get({ ...DEVICE, 'x-instant-auth-token': 'parent-1' }));
+        const answer = await as({ type: 'parent', familyMemberId: DANA });
         expect((await answer.json()).files.map((file: { key: string }) => file.key)).toEqual(['0.png', '1.png', '2.png']);
         expect(asked).toHaveLength(3);
-    });
-
-    describe('in the app on PowerSync', () => {
-        let database: TestDatabase;
-        beforeEach(async () => {
-            database = await createTestDatabase();
-            await seedFamily(database);
-        });
-        afterEach(() => database.close());
-        const as = async (principal: Principal) => list(get({ ...DEVICE, [SESSION_TOKEN_HEADER]: (await createSession(database.db, principal)).token }));
-
-        it('is a parent\'s too', async () => {
-            expect((await as({ type: 'kid', familyMemberId: ELI })).status).toBe(403);
-            expect((await as({ type: 'kid', familyMemberId: null })).status).toBe(403);
-            expect((await list(get({ ...DEVICE, [SESSION_TOKEN_HEADER]: 'nobody' }))).status).toBe(401);
-            expect(mocks.send).not.toHaveBeenCalled();
-            expect((await as({ type: 'parent', familyMemberId: DANA })).status).toBe(200);
-        });
     });
 });
 

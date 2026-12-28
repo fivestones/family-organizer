@@ -5,7 +5,7 @@ type BadgePresentation = {
     spinning?: boolean;
 };
 
-export function getSyncBadgePresentation(params: { online: boolean; instantStatus: string }): BadgePresentation {
+export function getSyncBadgePresentation(params: { online: boolean; status: string }): BadgePresentation {
     if (!params.online) {
         return {
             label: 'Offline',
@@ -14,7 +14,7 @@ export function getSyncBadgePresentation(params: { online: boolean; instantStatu
         };
     }
 
-    if (params.instantStatus === 'authenticated') {
+    if (params.status === 'authenticated') {
         return {
             label: 'Synced',
             className: 'border-emerald-300/70 bg-emerald-50 text-emerald-700',
@@ -22,7 +22,7 @@ export function getSyncBadgePresentation(params: { online: boolean; instantStatu
         };
     }
 
-    if (params.instantStatus === 'connecting' || params.instantStatus === 'opened') {
+    if (params.status === 'connecting' || params.status === 'opened') {
         return {
             label: 'Syncing',
             className: 'border-sky-300/70 bg-sky-50 text-sky-700',

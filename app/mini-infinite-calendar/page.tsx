@@ -2,17 +2,17 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
-import NepaliDate from 'nepali-date-converter';
 import { CalendarDays, Filter, SlidersHorizontal } from 'lucide-react';
-import MiniInfiniteCalendar from '@/components/MiniInfiniteCalendar';
+import MiniInfiniteCalendar from '@/components/sync/calendar/MiniInfiniteCalendar';
 import CalendarEventFontScaleControl from '@/components/calendar/CalendarEventFontScaleControl';
-import { useCalendarFilterOptions } from '@/components/calendar/useCalendarFilterOptions';
+import { useCalendarFilterOptions } from '@/components/sync/calendar/useCalendarFilterOptions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CALENDAR_YEAR_FONT_SCALE_DEFAULT, clampCalendarYearFontScale } from '@/lib/calendar-controls';
+import { bsDateOf } from '@/lib/calendar-display';
 
 const clampNumber = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const normalizeChecked = (value: boolean | 'indeterminate') => value === true;
@@ -20,13 +20,13 @@ const normalizeChecked = (value: boolean | 'indeterminate') => value === true;
 export default function MiniInfiniteCalendarPage() {
     const { familyMembers, familyMemberIds, chores, choreIds, tags, tagIds } = useCalendarFilterOptions();
     const today = useMemo(() => new Date(), []);
-    const todayBs = useMemo(() => new NepaliDate(today), [today]);
+    const todayBs = useMemo(() => bsDateOf(today), [today]);
 
     const [startMode, setStartMode] = useState<'gregorian' | 'bs'>('gregorian');
     const [gregorianDate, setGregorianDate] = useState(() => format(today, 'yyyy-MM-dd'));
-    const [bsYear, setBsYear] = useState(() => String(todayBs.getYear()));
-    const [bsMonth, setBsMonth] = useState(() => String(todayBs.getMonth() + 1));
-    const [bsDay, setBsDay] = useState(() => String(todayBs.getDate()));
+    const [bsYear, setBsYear] = useState(() => String(todayBs.year));
+    const [bsMonth, setBsMonth] = useState(() => String(todayBs.month + 1));
+    const [bsDay, setBsDay] = useState(() => String(todayBs.date));
     const [showGregorianDays, setShowGregorianDays] = useState(true);
     const [showBsDays, setShowBsDays] = useState(true);
     const [showChores, setShowChores] = useState(true);
@@ -79,9 +79,9 @@ export default function MiniInfiniteCalendarPage() {
 
     const initialTopBsDate = useMemo(() => {
         if (startMode !== 'bs') return undefined;
-        const year = clampNumber(Number(bsYear) || todayBs.getYear(), 1970, 2200);
-        const month = clampNumber(Number(bsMonth) || todayBs.getMonth() + 1, 1, 12);
-        const day = clampNumber(Number(bsDay) || todayBs.getDate(), 1, 32);
+        const year = clampNumber(Number(bsYear) || todayBs.year, 1970, 2200);
+        const month = clampNumber(Number(bsMonth) || todayBs.month + 1, 1, 12);
+        const day = clampNumber(Number(bsDay) || todayBs.date, 1, 32);
         return {
             year,
             monthIndex: month - 1,
@@ -177,9 +177,9 @@ export default function MiniInfiniteCalendarPage() {
                                         size="sm"
                                         onClick={() => {
                                             setGregorianDate(format(today, 'yyyy-MM-dd'));
-                                            setBsYear(String(todayBs.getYear()));
-                                            setBsMonth(String(todayBs.getMonth() + 1));
-                                            setBsDay(String(todayBs.getDate()));
+                                            setBsYear(String(todayBs.year));
+                                            setBsMonth(String(todayBs.month + 1));
+                                            setBsDay(String(todayBs.date));
                                         }}
                                     >
                                         Reset to today

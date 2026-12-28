@@ -14,8 +14,7 @@ import { momentDayName } from '@/lib/data';
 import { cn } from '@/lib/utils';
 
 // Every phone, tablet and browser the household has let in: what each is called, when it was last seen, whether it has
-// sent everything, and a way to shut one out. The settings page of the app on either backend shows it, and gives it
-// what differs between them: how a parent's request is made, and the family's names.
+// sent everything, and a way to shut one out. The settings page gives it how a parent's request is made, and the family's names.
 
 const A_MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const REFRESH_MS = 60_000;

@@ -1,18 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { leftOver } from '../../../packages/data/src/session/journal';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, Keyboard } from 'react-native';
 import { mayRestartFor } from '../lib/check-in';
-import { momentName } from '../lib/data';
-import { deviceJournal } from '../lib/device-journal';
 import { useDeviceSession } from '../providers/DeviceSessionProvider';
 import { useNetworkStatus } from '../providers/NetworkStatusProvider';
-import { useAppTheme } from '../theme/ThemeProvider';
-import { radii, shadows, spacing, withAlpha } from '../theme/tokens';
 import { NoticeBar, UnderBars } from './NoticeBar';
 
 // What the phone does about what the server says of itself, as components/devices/ does on the web: a bar over the app
-// while changes are paused, a fresh start when the family has moved, and word of any change that never got there. The
-// frame of the app on either backend puts it around its screens.
+// while changes are paused, and a fresh start when the family's data has been replaced.
 
 const CHECK_EVERY_MS = 60_000;
 
@@ -26,7 +20,6 @@ const BARS = {
 function useCheckIns(watch) {
   const { isOnline } = useNetworkStatus();
   useEffect(() => {
-    if (!watch) return undefined;
     // Asked with no network too: a server in the house answers without the internet, and no answer changes nothing.
     const ifSeen = () => {
       if (AppState.currentState === 'active') void watch.check();
@@ -43,37 +36,17 @@ function useCheckIns(watch) {
   }, [isOnline, watch]);
 }
 
-const nothingYet = { verdict: 'carry-on', reason: '' };
-const never = () => () => undefined;
-
 /** Whether changes are paused. Until the server has been asked, it is what it said when it was last heard from. */
 export function useChangesPaused(watch, lastHeard) {
   const { verdict, reason } = useSyncExternalStore(watch.subscribe, watch.getState);
   return reason ? verdict === 'frozen' : Boolean(lastHeard);
 }
 
-function useLeftOver(onInstant) {
-  const [lines, setLines] = useState([]);
-  useEffect(() => {
-    const read = () => setLines(leftOver(deviceJournal.lines(), onInstant));
-    read();
-    return deviceJournal.subscribe(read);
-  }, [onInstant]);
-  return lines;
-}
-
-/**
- * `watch` is the app's own InstallationWatch, or `null` before there is one. `onRestart` starts the app again on what
- * the server now says. `nameOf` gives a person's name from their id.
- */
-export function AppNotice({ watch, onInstant, nameOf, onRestart, children }) {
+/** `watch` is the app's own InstallationWatch. `onRestart` starts the app again on what the server now says. */
+export function AppNotice({ watch, onRestart, children }) {
   const { validateDeviceSession } = useDeviceSession();
-  const { colors } = useAppTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const { verdict, reason } = useSyncExternalStore(watch?.subscribe ?? never, watch?.getState ?? (() => nothingYet));
+  const { verdict, reason } = useSyncExternalStore(watch.subscribe, watch.getState);
   const [restarting, setRestarting] = useState(false);
-  const [showing, setShowing] = useState(false);
-  const lines = useLeftOver(onInstant);
   useCheckIns(watch);
 
   // Refreshing its token settles whether this device is still let in, and says why on the activation page if it is not.
@@ -105,63 +78,11 @@ export function AppNotice({ watch, onInstant, nameOf, onRestart, children }) {
   }, [reason, restart, verdict]);
 
   const bar = BARS[verdict];
-  const one = lines.length === 1;
   return (
     <UnderBars
-      bars={
-        bar || lines.length ? (
-          <>
-            {bar ? <NoticeBar testID="app-notice" icon={bar.icon} text={bar.text} button={verdict === 'restart' ? { label: 'Reload', onPress: restart, isBusy: restarting } : null} /> : null}
-            {lines.length ? (
-              <NoticeBar testID="leftover-changes" icon="warning" text={`${one ? 'A change' : `${lines.length} changes`} made on this device may not have been saved.`} button={{ label: 'Show', onPress: () => setShowing(true) }} />
-            ) : null}
-          </>
-        ) : null
-      }
+      bars={bar ? <NoticeBar testID="app-notice" icon={bar.icon} text={bar.text} button={verdict === 'restart' ? { label: 'Reload', onPress: restart, isBusy: restarting } : null} /> : null}
     >
       {children}
-      <Modal visible={showing && lines.length > 0} transparent animationType="fade" onRequestClose={() => setShowing(false)}>
-        <Pressable style={styles.overlay} onPress={() => setShowing(false)}>
-          <Pressable style={styles.sheet} onPress={() => undefined}>
-            <Text style={styles.heading}>Changes to check</Text>
-            <Text style={styles.why}>
-              {one ? 'This was' : 'These were'} made on this device, and the family may not have {one ? 'it' : 'them'}. Make {one ? 'it' : 'them'} again if {one ? 'it is' : 'they are'} missing.
-            </Text>
-            <ScrollView style={styles.lines}>
-              {lines.map((line) => (
-                <View key={line.id} style={styles.line}>
-                  <Text style={styles.what}>{line.what}</Text>
-                  <Text style={styles.when}>{[line.by ? nameOf(line.by) : null, momentName(line.at, 'full')].filter(Boolean).join(' · ')}</Text>
-                </View>
-              ))}
-            </ScrollView>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.done}
-              onPress={() => {
-                setShowing(false);
-                lines.forEach(({ id }) => deviceJournal.cross(id));
-              }}
-            >
-              <Text style={styles.doneText}>Got it</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </UnderBars>
   );
 }
-
-const createStyles = (colors) =>
-  StyleSheet.create({
-    overlay: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: withAlpha(colors.canvasStrong, 0.48) },
-    sheet: { maxHeight: '80%', width: '100%', maxWidth: 480, alignSelf: 'center', backgroundColor: colors.panel, borderRadius: 20, padding: spacing.lg, gap: spacing.sm, ...shadows.float },
-    heading: { color: colors.ink, fontSize: 18, fontWeight: '800' },
-    why: { color: colors.inkMuted, fontSize: 14, lineHeight: 20 },
-    lines: { flexGrow: 0, flexShrink: 1 },
-    line: { paddingVertical: spacing.sm, gap: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-    what: { color: colors.ink, fontSize: 15, fontWeight: '700' },
-    when: { color: colors.inkMuted, fontSize: 13 },
-    done: { alignItems: 'center', paddingVertical: 12, borderRadius: radii.md, backgroundColor: colors.accentDashboard },
-    doneText: { color: colors.onAccent, fontSize: 15, fontWeight: '800' },
-  });

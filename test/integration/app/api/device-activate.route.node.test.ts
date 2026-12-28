@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET, POST } from '@/app/api/device-activate/route';
 import { POST as activatePhone } from '@/app/api/mobile/device-activate/route';
-import { __resetPinTriesForTests } from '@/lib/pin-tries';
 import { activationKeyConcern } from '@/lib/server/activation';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
-// Letting a device in: with the key typed on the activation page, in a link, or by the phone. SHA-256('test-device-key'):
-const VALID_COOKIE = 'activation_token=dbf8307f327810a7080ea7a691ee058251dbc4b4eb030adce9d1a880cb07fcd6';
+// Letting a device in: with the key typed on the activation page, in a link, or by the phone. Each is given a token of
+// its own.
+const TOKEN_COOKIE = /^device_token=[\w-]{43};/;
 const NOON = new Date('2026-03-10T12:00:00.000Z').getTime();
 
 const json = (url: string, body: unknown) => new NextRequest(`http://localhost:3000${url}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -16,11 +16,13 @@ const phone = (accessKey: string) => activatePhone(json('/api/mobile/device-acti
 const link = (key: string, origin = 'http://localhost:3000') =>
     GET(new NextRequest(`${origin}/api/device-activate?activate=${encodeURIComponent(key)}`, { headers: { host: new URL(origin).host } }));
 
-beforeEach(() => {
+let database: TestDatabase;
+beforeEach(async () => {
     process.env.DEVICE_ACCESS_KEY = 'test-device-key';
     delete process.env.DEVICE_AUTH_COOKIE_DOMAIN;
-    __resetPinTriesForTests();
+    database = await createTestDatabase();
 });
+afterEach(() => database.close());
 
 describe('POST /api/device-activate', () => {
     it('requires a key', async () => {
@@ -39,8 +41,7 @@ describe('POST /api/device-activate', () => {
         const response = await typed('test-device-key');
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ ok: true });
-        // Cookie value is the SHA-256 hash of the activation key
-        expect(response.headers.get('set-cookie')).toContain(VALID_COOKIE);
+        expect(response.headers.get('set-cookie')).toMatch(TOKEN_COOKIE);
         expect(response.headers.get('Cache-Control')).toBe('no-store');
     });
 });
@@ -50,7 +51,7 @@ describe('an activation link', () => {
         const response = await link('test-device-key');
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toBe('/');
-        expect(response.headers.get('set-cookie')).toContain(VALID_COOKIE);
+        expect(response.headers.get('set-cookie')).toMatch(TOKEN_COOKIE);
     });
 
     it('with a wrong key gets what any unknown device gets', async () => {
@@ -58,29 +59,17 @@ describe('an activation link', () => {
         expect([response.status, await response.text(), response.headers.get('set-cookie')]).toEqual([404, 'Not Found', null]);
     });
 
-    it.each([
-        ['a subdomain', 'http://fam.domain.com', 'Domain=.domain.com'],
-        ['a root domain', 'http://family-organizer.com', null],
-        ['an address on the home network', 'http://192.168.1.20:3000', null],
-    ])('on %s, sets a cookie that reaches as far as it should', async (_where, origin, domain) => {
-        const cookie = (await link('test-device-key', origin)).headers.get('set-cookie') ?? '';
-        expect(cookie).toContain(VALID_COOKIE);
-        if (domain) expect(cookie).toContain(domain);
-        else expect(cookie).not.toContain('Domain=');
+    it('sets a cookie for this address alone, unless a domain is set to share it on', async () => {
+        const cookie = async () => (await link('test-device-key', 'http://fam.domain.com')).headers.get('set-cookie');
+        expect(await cookie()).not.toContain('Domain=');
+        process.env.DEVICE_AUTH_COOKIE_DOMAIN = 'domain.com';
+        expect(await cookie()).toContain('Domain=.domain.com');
     });
 });
 
-describe.each(['in memory, on InstantDB', 'in Postgres'])('wrong keys, counted %s', (where) => {
-    let database: TestDatabase | undefined;
-    beforeEach(async () => {
-        if (where === 'in Postgres') database = await createTestDatabase();
-        vi.useFakeTimers({ toFake: ['Date'], now: NOON });
-    });
-    afterEach(async () => {
-        vi.useRealTimers();
-        await database?.close();
-        database = undefined;
-    });
+describe('wrong keys', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: NOON }));
+    afterEach(() => void vi.useRealTimers());
 
     it('are counted together whichever way they are given, and then no key is looked at for a while', async () => {
         for (let n = 0; n < 4; n += 1) expect((await typed(`wrong-${n}`)).status).toBe(403);

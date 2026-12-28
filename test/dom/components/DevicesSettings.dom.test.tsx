@@ -11,7 +11,7 @@ vi.mock('@/components/ui/use-toast', () => ({ useToast: () => ({ toast }) }));
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const device = (id: string, more: Partial<ListedDevice> = {}): ListedDevice => ({
     id, kind: 'browser', name: null, describedAs: 'Safari on an iPad', isThisOne: false, activatedAt: minutesAgo(9_000), lastSeenAt: minutesAgo(5), reportedAt: minutesAgo(5),
-    build: CLIENT_BUILD, backend: 'instant', familyMemberId: null, unsentCount: 0, oldestUnsentAt: null, ...more,
+    build: CLIENT_BUILD, familyMemberId: null, unsentCount: 0, oldestUnsentAt: null, ...more,
 });
 
 let answers: Array<{ status?: number; body: unknown }>;

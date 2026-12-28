@@ -24,14 +24,6 @@ describe('POST /api/auth/sessions', () => {
         expect((await response.json()).code).toBe('unauthorized_device');
     });
 
-    it('says so when the deployment has no Postgres', async () => {
-        setDbForTests(null);
-        delete process.env.DATABASE_URL;
-        const response = await signIn({});
-        expect(response.status).toBe(503);
-        expect((await response.json()).code).toBe('postgres_not_configured');
-    });
-
     it('gives any activated device the shared kid session', async () => {
         const response = await signIn({});
         const body = await response.json();

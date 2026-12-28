@@ -1,6 +1,6 @@
 /**
- * What every device used to show: one value for the household, worked out from the activation key. A deployment with no
- * Postgres still uses it. One with Postgres takes it until each device has a token of its own (lib/server/devices.ts).
+ * What every device used to show: one value for the household, worked out from the activation key. It is taken
+ * until each device has a token of its own (lib/server/devices.ts).
  */
 export const DEVICE_AUTH_COOKIE_NAME = 'activation_token';
 /** A browser's own token. A cookie of its own name, so that one server's never replaces a neighbor's on the same domain. */
@@ -8,14 +8,6 @@ export const DEVICE_TOKEN_COOKIE_NAME = 'device_token';
 export const DEVICE_AUTH_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400; // ~400 days
 
 /** SHA-256 hex digest. Uses crypto.subtle so it works in both Edge and Node runtimes. */
-export async function sha256hex(text: string): Promise<string> {
-    const encoded = new TextEncoder().encode(text);
-    const buf = await crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(buf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-}
-
 const COMMON_COUNTRY_CODE_SECOND_LEVEL_DOMAINS = new Set([
     'ac',
     'co',
@@ -46,8 +38,8 @@ function isIpLiteral(hostname: string): boolean {
 }
 
 /**
- * Returns the shared parent domain for subdomain deployments so the activation
- * cookie is visible to all sibling subdomains (SSO).
+ * The parent domain a subdomain shares with its neighbors. The cookie every device used to share was set for it, so
+ * ending that cookie takes the same domain.
  *
  * Examples:
  *   fam.domain.com   → '.domain.com'
@@ -73,23 +65,18 @@ export function getParentDomain(hostname: string): string | undefined {
     return `.${parts.slice(-registrableDomainParts).join('.')}`;
 }
 
-export function getDeviceAuthCookieOptions(hostname?: string) {
-    const configuredDomain = process.env.DEVICE_AUTH_COOKIE_DOMAIN?.trim();
-    const domain = configuredDomain
-        ? configuredDomain.startsWith('.') ? configuredDomain : `.${configuredDomain}`
-        : hostname ? getParentDomain(hostname) : undefined;
+/** A browser's own token goes to this address and no other, unless a domain is set to share it on. */
+export function getDeviceTokenCookieOptions() {
+    const domain = process.env.DEVICE_AUTH_COOKIE_DOMAIN?.trim();
     return {
         maxAge: DEVICE_AUTH_COOKIE_MAX_AGE_SECONDS,
         path: '/',
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax' as const,
-        ...(domain !== undefined ? { domain } : {}),
+        ...(domain ? { domain: domain.startsWith('.') ? domain : `.${domain}` } : {}),
     };
 }
-
-/** A browser's own token goes to this address and no other, unless a domain is set to share it on. */
-export const getDeviceTokenCookieOptions = () => getDeviceAuthCookieOptions();
 
 /**
  * API routes that check for an activated device themselves, so the gate (proxy.ts) lets a request through to them
@@ -107,7 +94,6 @@ export const SELF_AUTHENTICATING_API_PREFIXES = [
     '/api/messages/',
 ] as const;
 
-/** A name ending in a slash covers everything beneath it; any other names one route exactly. */
 /**
  * Routes that change nothing of the family's: letting a device or a person in, and what a device has to say of itself.
  * They are served while writes are frozen. Under /api/sync/ are an upload and the first parent, which look at the
@@ -118,14 +104,13 @@ const SERVED_WHILE_FROZEN = [
     '/api/auth/members/',
     '/api/device-activate',
     '/api/devices',
-    '/api/instant-auth-',
     '/api/mobile/device-',
-    '/api/mobile/instant-auth-',
     '/api/mobile/shortcuts/chore-create-token',
     '/api/sync/',
 ];
 export const isServedWhileFrozen = (method: string, pathname: string) =>
     ['GET', 'HEAD', 'OPTIONS'].includes(method) || SERVED_WHILE_FROZEN.some((prefix) => pathname.startsWith(prefix));
 
+/** A name ending in a slash covers everything beneath it; any other names one route exactly. */
 export const isSelfAuthenticatingApiPath = (pathname: string) =>
     SELF_AUTHENTICATING_API_PREFIXES.some((prefix) => (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname === prefix));

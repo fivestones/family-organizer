@@ -5,7 +5,7 @@ import type { DeviceKind } from '@/db/types';
 import type { DeviceList, DeviceReport } from '@family-organizer/data/session/check-in';
 import type { AppDatabase } from './db';
 
-// The household's devices, on a deployment with Postgres. Each shows a random token of its own, which exists nowhere
+// The household's devices. Each shows a random token of its own, which exists nowhere
 // else: only its hash is stored. Removing a device keeps its row, so that the device is known for one that was removed.
 
 /** Marks a phone's token as one of these, and not the signed kind from before (lib/device-auth-server.ts). */
@@ -126,7 +126,6 @@ export async function recordCheckIn(db: AppDatabase, id: string, report: DeviceR
             last_seen_at: now,
             reported_at: now,
             client_build: report.build,
-            backend: report.backend,
             family_member_id: report.familyMemberId,
             unsent_count: report.unsentCount,
             oldest_unsent_at: report.oldestUnsentAt,
@@ -143,11 +142,10 @@ export function parseReport(body: unknown): DeviceReport | null {
     if (!body || typeof body !== 'object') return null;
     const said = body as Record<string, unknown>;
     const [build, unsentCount] = [count(said.build, 1_000_000), count(said.unsentCount, 1_000_000)];
-    if (build === null || unsentCount === null || (said.backend !== 'instant' && said.backend !== 'powersync')) return null;
+    if (build === null || unsentCount === null) return null;
     const oldest = typeof said.oldestUnsentAt === 'string' ? new Date(said.oldestUnsentAt) : null;
     return {
         build,
-        backend: said.backend,
         familyMemberId: isDeviceId(said.familyMemberId) ? said.familyMemberId : null,
         unsentCount,
         oldestUnsentAt: unsentCount > 0 && oldest && !Number.isNaN(oldest.getTime()) ? oldest.toISOString() : null,
@@ -173,7 +171,6 @@ export async function listDevices(db: AppDatabase, askedFrom: string | null): Pr
             lastSeenAt: row.last_seen_at,
             reportedAt: row.reported_at,
             build: row.client_build,
-            backend: row.backend,
             familyMemberId: row.family_member_id,
             unsentCount: row.unsent_count,
             oldestUnsentAt: row.oldest_unsent_at,

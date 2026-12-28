@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The new screens write a day one way: `dayName` and the names made from it, in packages/data. This finds a screen
+// The screens write a day one way: `dayName` and the names made from it, in packages/data. This finds a screen
 // that writes one with options of its own, which is how forty of them came to disagree.
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -32,9 +32,9 @@ function filesUnder(directory: string): string[] {
 
 const ownWays = (source: string) => source.split('\n').flatMap((line, index) => (WAYS.some((way) => way.test(line)) ? [`${index + 1}: ${line.trim()}`] : []));
 
-describe('a day on a new screen', () => {
+describe('a day on a screen', () => {
     it('is written by the shared names, in every file', () => {
-        const files = [...filesUnder('components/sync'), ...filesUnder('app/sync'), ...filesUnder('mobile/src/powersync'), ...filesUnder('mobile/app/sync')];
+        const files = [...filesUnder('components/sync'), ...filesUnder('app'), ...filesUnder('mobile/src/powersync'), ...filesUnder('mobile/app')];
         expect(files.length).toBeGreaterThan(150);
         const found = files.flatMap((file) => {
             const source = readFileSync(path.join(ROOT, file), 'utf8');

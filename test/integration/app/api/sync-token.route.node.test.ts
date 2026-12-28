@@ -69,19 +69,13 @@ describe('GET /api/sync/token', () => {
 describe('GET /api/client-config', () => {
     const config = (init: { activated?: boolean } = {}) => getConfig(deviceRequest('/api/client-config', init));
 
-    it('tells a deployment with no Postgres that it is on InstantDB, and nothing more', async () => {
-        setDbForTests(null);
-        delete process.env.DATABASE_URL;
-        expect(await (await config()).json()).toEqual({ backend: 'instant' });
-    });
-
-    it('tells a deployment with Postgres what its installation row says', async () => {
+    it('tells a device what the installation row says', async () => {
         const fresh = await (await config()).json();
-        expect(fresh).toMatchObject({ backend: 'instant', dataGeneration: 1, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync' });
+        expect(fresh).toMatchObject({ dataGeneration: 1, writesFrozen: false, minClientBuild: 0, powersyncUrl: '/powersync' });
         expect(fresh.installationId).toMatch(/^[0-9a-f-]{36}$/);
 
-        await database.sql.query(`UPDATE installation SET backend = 'powersync', data_generation = 2, writes_frozen = true`);
-        expect(await (await config()).json()).toMatchObject({ backend: 'powersync', dataGeneration: 2, writesFrozen: true, installationId: fresh.installationId });
+        await database.sql.query(`UPDATE installation SET data_generation = 2, writes_frozen = true`);
+        expect(await (await config()).json()).toMatchObject({ dataGeneration: 2, writesFrozen: true, installationId: fresh.installationId });
     });
 
     it('is for activated devices only', async () => {

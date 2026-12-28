@@ -17,8 +17,8 @@ export function DeviceSessionProvider({ children }) {
   const [networkValidated, setNetworkValidated] = useState(false);
   const refreshInFlightRef = useRef(null);
   const refreshRef = useRef(null);
-  // A server with no Postgres revokes the old bearer token before the replacement reaches the Keychain.
-  // Local reads can start immediately, but a new request must wait for the rotation.
+  // The server may answer with another token in place of this one. Local reads can start at once, but a request waits
+  // until whichever it is has reached the Keychain.
   const readDeviceToken = useCallback(async () => {
     await refreshInFlightRef.current;
     return getDeviceSessionToken();

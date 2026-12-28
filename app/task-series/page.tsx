@@ -1,15 +1,13 @@
-// app/task-series/page.tsx
 'use client';
 
 import React from 'react';
-import { db } from '@/lib/db';
-import TaskSeriesManager from '@/components/task-series/TaskSeriesManager';
-import { ParentGate } from '@/components/auth/ParentGate'; // +++ Added
+import TaskSeriesManager from '@/components/sync/task-series/TaskSeriesManager';
+import { ParentOnly } from '@/components/sync/ParentOnly';
 
 export default function TaskSeriesPage() {
     return (
-        <ParentGate>
-            <TaskSeriesManager db={db} />
-        </ParentGate>
+        <ParentOnly>
+            <TaskSeriesManager />
+        </ParentOnly>
     );
 }

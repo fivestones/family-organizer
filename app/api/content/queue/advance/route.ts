@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDeviceAuthContextFromNextRequest } from '@/lib/device-auth-server';
-import { getInstantAdminDb } from '@/lib/instant-admin';
 import { advanceQueue, NoSuchCategoryError } from '@/lib/server/content-queue';
 import { getDb } from '@/lib/server/db';
-import { servesFromPostgres } from '@/lib/server/installation';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,81 +37,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-        if (await servesFromPostgres()) {
-            return NextResponse.json(await advanceQueue(getDb(), body.categorySlug), { headers: { 'Cache-Control': 'no-store' } });
-        }
-        const adminDb = getInstantAdminDb();
-
-        const result = await adminDb.query({
-            contentCategories: {
-                $: { where: { slug: body.categorySlug } },
-                items: {},
-            },
-        });
-
-        const categories = result.contentCategories as any[];
-        const category = categories[0];
-        if (!category) {
-            return NextResponse.json(
-                { error: `Category not found: ${body.categorySlug}` },
-                { status: 404 },
-            );
-        }
-
-        const items = (category.items ?? []) as any[];
-        const now = new Date();
-        const txs: any[] = [];
-
-        // Archive the current live item
-        const liveItem = items.find((i: any) => i.status === 'live');
-        if (liveItem) {
-            txs.push(
-                (adminDb.tx as any).contentQueueItems[liveItem.id].update({
-                    status: 'archived',
-                    archivedAt: now.toISOString(),
-                    updatedAt: now.toISOString(),
-                }),
-            );
-        }
-
-        // Promote the next queued item
-        const queued = items
-            .filter((i: any) => i.status === 'queued')
-            .sort((a: any, b: any) => a.sortOrder - b.sortOrder);
-
-        let promotedId: string | null = null;
-        if (queued.length > 0) {
-            const next = queued[0];
-            const duration =
-                (next.durationMs && next.durationMs > 0
-                    ? next.durationMs
-                    : null) ?? category.defaultDurationMs;
-            const liveUntil = new Date(
-                now.getTime() + duration,
-            ).toISOString();
-            txs.push(
-                (adminDb.tx as any).contentQueueItems[next.id].update({
-                    status: 'live',
-                    liveAt: now.toISOString(),
-                    liveUntil,
-                    updatedAt: now.toISOString(),
-                }),
-            );
-            promotedId = next.id;
-        }
-
-        if (txs.length > 0) {
-            await adminDb.transact(txs);
-        }
-
-        return NextResponse.json(
-            {
-                advanced: true,
-                archivedId: liveItem?.id ?? null,
-                promotedId,
-            },
-            { headers: { 'Cache-Control': 'no-store' } },
-        );
+        return NextResponse.json(await advanceQueue(getDb(), body.categorySlug), { headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
         if (error instanceof NoSuchCategoryError) return NextResponse.json({ error: error.message }, { status: 404 });
         console.error('Failed to advance content queue', error);

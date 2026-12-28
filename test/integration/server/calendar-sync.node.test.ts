@@ -315,9 +315,7 @@ describe('the log of runs', () => {
     });
 });
 
-describe('the routes, on a deployment that is on PowerSync', () => {
-    beforeEach(() => database.sql.exec(`UPDATE installation SET backend = 'powersync'`));
-
+describe('the routes', () => {
     it('are a parent\'s and the scheduled job\'s, and nobody else\'s', async () => {
         process.env.CALENDAR_SYNC_CRON_SECRET = 'the-job-knows-this';
         const parent = (await createSession(database.db, { type: 'parent', familyMemberId: DANA })).token;

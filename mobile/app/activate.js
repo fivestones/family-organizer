@@ -1,14 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, Platform, ScrollView } from 'react-native';
-import { router } from 'expo-router';
 import Constants from 'expo-constants';
 import { ScreenScaffold } from '../src/components/ScreenScaffold';
 import { radii, spacing, withAlpha } from '../src/theme/tokens';
 import { mobileDeviceActivate } from '../src/lib/api-client';
 import { getServerUrl, setServerUrl } from '../src/lib/server-url';
-import { useAppSession } from '../src/providers/AppProviders';
+import { useDeviceSession } from '../src/providers/DeviceSessionProvider';
 import { useAppTheme } from '../src/theme/ThemeProvider';
-import { useBootstrap } from './_layout';
+import { useServer } from './_layout';
 
 function normalizeUrl(raw) {
   const trimmed = (raw || '').trim();
@@ -18,21 +17,13 @@ function normalizeUrl(raw) {
 }
 
 export default function ActivateScreen() {
-  const { completeActivation, activationRequired, activationIssue, clearActivationIssue, isBootstrapping } = useAppSession();
-  const { rebootstrap, bootstrapError } = useBootstrap();
+  const { completeActivation, activationIssue, clearActivationIssue } = useDeviceSession();
+  const { askAgain } = useServer();
   const { colors } = useAppTheme();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
   const [serverUrl, setServerUrlState] = useState(() => getServerUrl() || '');
   const [submitting, setSubmitting] = useState(false);
 
-  // After rebootstrap remounts the tree, Expo Router stays on /activate.
-  // Redirect away as soon as activation is complete. The lock flow handles
-  // Instant readiness with loading + retry behavior.
-  useEffect(() => {
-    if (!isBootstrapping && !activationRequired && !bootstrapError && !submitting) {
-      router.replace('/lock');
-    }
-  }, [isBootstrapping, activationRequired, bootstrapError, submitting]);
   const [accessKey, setAccessKey] = useState('');
   const [error, setError] = useState('');
   const [urlStatus, setUrlStatus] = useState('');
@@ -64,8 +55,8 @@ export default function ActivateScreen() {
         appVersion: Constants.expoConfig?.version,
       });
       await completeActivation(result.deviceSessionToken);
-      // Reload the server's backend choice before opening any household screens.
-      await rebootstrap({ resetDb: true });
+      // The family's pages open on what this server says of itself.
+      await askAgain();
     } catch (e) {
       setError(e?.message || 'Activation failed');
     } finally {

@@ -4,12 +4,9 @@ import { isSkipped } from '../chores/occurrences';
 import { assigneesOn } from '../chores/schedule';
 import { choreOn, termsOn } from '../chores/versions';
 import { completionId as recordId } from '../chores/completion-id';
-import type { ChoresBackend } from '../chores/backend';
 import type { Chore, ChoreCompletionInput, ChoreCompletionResult, ChoreDay, Day } from '../chores/types';
 import { toServerForm } from '../policy';
-import type { QueryResult, ReadOptions } from '../query-result';
 import type { Device } from './device';
-import { useLiveRead } from './live';
 import { ensureInsert, ensureUpdate, mutate } from './mutate';
 import type { ClientDatabase } from './schema';
 import { all, first, fromJson, run, sqlFor, type Reader, type Writer } from './sql';
@@ -101,7 +98,8 @@ export async function familyDayAt(reader: Reader, instant: Date): Promise<Day> {
     return familyDay(instant, householdSchedule.decode(stored(householdSchedule.name)), householdTimeZone.decode(stored(householdTimeZone.name)));
 }
 
-function changeCompletion(device: Device, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
+/** Checks a chore off for someone on a day, or takes that back, with its history entry. */
+export function changeCompletion(device: Device, input: ChoreCompletionInput, done: boolean): Promise<ChoreCompletionResult> {
     return mutate(device, done ? 'completeChore' : input.undo ? 'undoChore' : 'reopenChore', (writer) => writeCompletion(device, writer, input, done));
 }
 
@@ -168,24 +166,4 @@ export async function writeCompletion(device: Device, writer: Writer, input: Cho
     }
     await recordInHistory(device, writer, input, title, true, occurredAt);
     return { status: 'completed', completionId, ...(markedBy && {recordedAt: occurredAt}) };
-}
-
-const EMPTY_DAY = (day: Day): ChoreDay => ({ day, chores: [], completions: [] });
-
-export function createPowerSyncChoresBackend(device: Device): ChoresBackend {
-    return {
-        useChoreDay(day: Day, options?: ReadOptions): QueryResult<ChoreDay> {
-            return useLiveRead(
-                device.db,
-                [...CHORE_TABLES, 'chore_completions'],
-                (reader) => readChoreDay(reader, day),
-                (raw) => toChoreDay(day, raw),
-                EMPTY_DAY(day),
-                [day],
-                options
-            );
-        },
-        completeChore: (input) => changeCompletion(device, input, true),
-        reopenChore: (input) => changeCompletion(device, input, false),
-    };
 }

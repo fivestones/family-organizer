@@ -3,7 +3,7 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_TOKEN_HEADER } from '@family-organizer/data/session/platform';
 import { getDeviceAuthContextFromNextRequest } from '@/lib/device-auth-server';
-import { getDb, isPostgresConfigured, type AppDatabase } from './db';
+import { getDb, type AppDatabase } from './db';
 import { findSession, type Session } from './sessions';
 
 export { SESSION_TOKEN_HEADER };
@@ -15,16 +15,12 @@ export const jsonError = (status: number, code: string, error: string, headers: 
 
 export const jsonOk = (body: unknown) => NextResponse.json(body, { headers: noStore });
 
-/** Whether a request is made under the app's own session, which is how a client on PowerSync asks for anything. */
-export const askedUnderSession = (request: NextRequest) => request.headers.has(SESSION_TOKEN_HEADER);
-
 export type DatabaseContext = { ok: true; db: AppDatabase } | { ok: false; response: NextResponse };
 
-/** An activated device, on a deployment that has Postgres. Every route of the new backend starts here. */
+/** An activated device, and the database. Every route that needs no session starts here. */
 export async function requireDeviceAndDatabase(request: NextRequest): Promise<DatabaseContext> {
     const device = await getDeviceAuthContextFromNextRequest(request);
     if (!device.authorized) return { ok: false, response: jsonError(401, 'unauthorized_device', 'Unauthorized device') };
-    if (!isPostgresConfigured()) return { ok: false, response: jsonError(503, 'postgres_not_configured', 'This deployment has no Postgres database') };
     return { ok: true, db: getDb() };
 }
 

@@ -13,12 +13,13 @@ import {
     type Principal,
     type TimeOffChange,
 } from '@family-organizer/data';
-import { createPowerSyncChoresBackend, readChore } from '@family-organizer/data/powersync/chores';
+import { readChore } from '@family-organizer/data/powersync/chores';
 import { household, type Household } from '@/test/utils/data-area';
 import type { TestDevice } from '@/test/utils/device';
 import { DANA, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 import { readChoresForSettlement } from '@/lib/server/allowance-evidence';
+import { choresOn } from '@/test/utils/on-device';
 
 // Time off, entered on a device and carried to the server by the real upload route. Dana, Eli and Fay take turns with
 // the pans from Monday, March 9, and only Eli feeds the cat.
@@ -52,7 +53,7 @@ async function turns(device: TestDevice, choreId: string, count = 7) {
     const chore = (await readChore(device.device.db, choreId))!;
     return Array.from({ length: count }, (_, index) => assigneesOn(chore, dayToDate(addDays(MONDAY, index))).map((id) => NAMES[id]).join('') || '.').join(' ');
 }
-const completeChore = (on: TestDevice, input: Omit<ChoreCompletionInput, 'markedBy'>) => createPowerSyncChoresBackend(on.device).completeChore({ ...input, markedBy: DANA });
+const completeChore = (on: TestDevice, input: Omit<ChoreCompletionInput, 'markedBy'>) => choresOn(on.device).completeChore({ ...input, markedBy: DANA });
 const away = (overrides: Partial<TimeOffChange> = {}): TimeOffChange => ({ memberId: ELI, firstDay: TUESDAY, returnDay: FRIDAY, everyChore: true, coverBy: FAY, owesTurns: false, jobs: [], ...overrides });
 
 it('is entered with no network, and reads the same on the server, on a second device and after a restart', async () => {

@@ -4,8 +4,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
 import { toggleChoreNotDone } from '@family-organizer/data';
 import { bindDevice } from '@family-organizer/data/powersync';
-import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/chores';
-import { createPowerSyncSettingsBackend } from '@family-organizer/data/powersync/settings';
 import { SessionManager } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
 import { getDb, type AppDatabase } from '@/lib/server/db';
@@ -21,6 +19,7 @@ import { applyUpload } from '@/lib/server/upload';
 import { DANA, DISHES, ELI, FAY, LAUNDRY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestPlatform, type TestPlatform } from '@/test/utils/session-platform';
 import { sql } from 'kysely';
+import { choresOn, settingsOn } from '@/test/utils/on-device';
 
 // The whole path, with nothing stood in for: real devices, the app's real routes, a real Postgres and the real
 // PowerSync service between them. Run with `npm run test:sync:live`, which starts the service in Docker first.
@@ -454,7 +453,7 @@ describe('a completion', () => {
         await parent.manager.signIn({ familyMemberId: DANA, pin: PINS[DANA] });
         const parentDb = await synced(parent.db());
 
-        await createPowerSyncChoresBackend(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
+        await choresOn(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
 
         const took = await until(() => has(parentDb, `SELECT 1 FROM chore_completions WHERE chore_id = ? AND completed_by = ?`, [DISHES, ELI]), 'the other device has the completion');
         expect(await serverRows(`SELECT completed_by FROM chore_completions`)).toEqual([{ completed_by: ELI }]);
@@ -468,7 +467,7 @@ describe('a completion', () => {
         await synced(kid.db());
         kid.platform.setOnline(false);
 
-        await createPowerSyncChoresBackend(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
+        await choresOn(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
         await new Promise((resolve) => setTimeout(resolve, 400));
         expect(await serverRows(`SELECT 1 FROM chore_completions`)).toEqual([]);
 
@@ -488,8 +487,8 @@ describe('two kids claiming one chore with no network', () => {
         eli.platform.setOnline(false);
         fay.platform.setOnline(false);
 
-        const first = await createPowerSyncChoresBackend(eli.device()).completeChore({ choreId: LAUNDRY, memberId: ELI, day: DAY });
-        const second = await createPowerSyncChoresBackend(fay.device()).completeChore({ choreId: LAUNDRY, memberId: FAY, day: DAY });
+        const first = await choresOn(eli.device()).completeChore({ choreId: LAUNDRY, memberId: ELI, day: DAY });
+        const second = await choresOn(fay.device()).completeChore({ choreId: LAUNDRY, memberId: FAY, day: DAY });
         expect([first.status, second.status]).toEqual(['completed', 'completed']);
 
         eli.platform.setOnline(true);
@@ -524,8 +523,8 @@ describe('one person\'s chore recorded on two devices with no network', () => {
         const { kid, parent } = await offline();
         kid.platform.setNow('2026-03-09T10:00:00.000Z');
         parent.platform.setNow('2026-03-09T11:00:00.000Z');
-        await createPowerSyncChoresBackend(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
-        await createPowerSyncChoresBackend(parent.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
+        await choresOn(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
+        await choresOn(parent.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
 
         kid.platform.setOnline(true);
         await until(async () => (await serverRows(`SELECT 1 FROM chore_completions`)).length === 1, 'the first has reached the server');
@@ -535,14 +534,14 @@ describe('one person\'s chore recorded on two devices with no network', () => {
         expect(await serverRows(`SELECT marked_by FROM chore_completions`)).toEqual([{ marked_by: null }]);
         expect(await serverRows(`SELECT 1 FROM write_refusals`)).toEqual([]);
         // Unchecked from what sync delivered, the server still knows it for the same checkoff.
-        await createPowerSyncChoresBackend(parent.device()).reopenChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
+        await choresOn(parent.device()).reopenChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
         await until(() => shows(kid, 'completed_at IS NULL'), 'the kid\'s device shows it unchecked');
         expect(await serverRows(`SELECT 1 FROM write_refusals`)).toEqual([]);
     });
 
     it('stays not done when a parent said so first, and the kid is told', async () => {
         const { kid, parent } = await offline();
-        await createPowerSyncChoresBackend(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
+        await choresOn(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
         bindDevice(parent.device());
         await toggleChoreNotDone({ choreId: DISHES, memberId: ELI, day: DAY });
 
@@ -553,7 +552,7 @@ describe('one person\'s chore recorded on two devices with no network', () => {
         await until(() => has(kid.db(), `SELECT 1 FROM write_refusals WHERE reason = 'marked_not_done'`), 'the kid\'s device has the refusal');
         await until(() => shows(kid, 'not_done = 1 AND completed_at IS NULL'), 'the kid\'s device shows it as not done');
         // Knowing that, the kid may check it off.
-        await createPowerSyncChoresBackend(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
+        await choresOn(kid.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY });
         await until(() => shows(parent, 'completed_at IS NOT NULL'), 'the parent\'s device shows it done');
     });
 });
@@ -822,8 +821,8 @@ describe('a parent on a shared device', () => {
         await synced(shared.db());
         shared.platform.setOnline(false);
 
-        await createPowerSyncChoresBackend(shared.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
-        await createPowerSyncSettingsBackend(shared.device()).saveStoredSetting('dashboardTheme', 'dark');
+        await choresOn(shared.device()).completeChore({ choreId: DISHES, memberId: ELI, day: DAY, markedBy: DANA });
+        await settingsOn(shared.device()).save('dashboardTheme', 'dark');
         await shared.manager.signOut();
 
         expect(shared.manager.getSnapshot().device!.principal).toEqual({ type: 'kid', familyMemberId: ELI });

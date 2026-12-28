@@ -1473,7 +1473,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
         const hasAnyContent = hasMetadataContent || hasTaskContent;
 
         // If this is a new series and literally nothing has been entered yet,
-        // don't write anything to InstantDB.
+        // don't write anything.
         if (!hasPersisted && !hasAnyContent) {
             return;
         }

@@ -1,6 +1,6 @@
 import 'server-only';
 
-// Who has a message thread open, and who is writing in it. PowerSync has nothing like Instant's rooms, so this is
+// Who has a message thread open, and who is writing in it. PowerSync syncs tables and nothing passing, so this is
 // a map in the server's memory: a device says it is in a thread every second while the thread is on screen,
 // and hears back who else is. Nothing here is kept: someone not heard from for a while has gone. It is right for
 // one app instance, which is what this deployment runs (docs/powersync-migration.md, "Presence and typing").

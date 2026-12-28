@@ -18,14 +18,14 @@ import { Facts, useMoreChips, useMoreStyles } from './pieces';
 
 /** `needsParent` pages say so to anyone else, with a way to log in. */
 const PAGES = [
-  { key: 'countdown', title: 'Countdown', about: 'Run today’s chores or a routine one timed step at a time.', href: '/sync/countdown' },
-  { key: 'taskSeries', title: 'Task Series Manager', about: 'Write series of tasks, see how each is going, and review what is waiting for you.', href: '/sync/more/task-series', needsParent: true },
-  { key: 'familyMembers', title: 'Family Members', about: 'Names, photos, roles, and PINs.', href: '/sync/more/family-members', needsParent: true },
-  { key: 'routineMarkers', title: 'Routine Markers', about: 'Note when household moments, such as getting up, happened today.', href: '/sync/more/routine-markers', needsParent: true },
-  { key: 'allowanceDistribution', title: 'Allowance Distribution', about: 'See what everyone has earned, and pay it.', href: '/sync/more/allowance-distribution', needsParent: true },
-  { key: 'files', title: 'Files', about: 'Everything the family has uploaded.', href: '/sync/more/files', needsParent: true },
-  { key: 'settings', title: 'Settings', about: 'How this device looks, its server, and what the household has set up.', href: '/sync/more/settings' },
-  { key: 'devTools', title: 'Dev Tools', about: 'What this device knows about its connection, for when something goes wrong.', href: '/sync/more/dev-tools', needsParent: true },
+  { key: 'countdown', title: 'Countdown', about: 'Run today’s chores or a routine one timed step at a time.', href: '/countdown' },
+  { key: 'taskSeries', title: 'Task Series Manager', about: 'Write series of tasks, see how each is going, and review what is waiting for you.', href: '/more/task-series', needsParent: true },
+  { key: 'familyMembers', title: 'Family Members', about: 'Names, photos, roles, and PINs.', href: '/more/family-members', needsParent: true },
+  { key: 'routineMarkers', title: 'Routine Markers', about: 'Note when household moments, such as getting up, happened today.', href: '/more/routine-markers', needsParent: true },
+  { key: 'allowanceDistribution', title: 'Allowance Distribution', about: 'See what everyone has earned, and pay it.', href: '/more/allowance-distribution', needsParent: true },
+  { key: 'files', title: 'Files', about: 'Everything the family has uploaded.', href: '/more/files', needsParent: true },
+  { key: 'settings', title: 'Settings', about: 'How this device looks, its server, and what the household has set up.', href: '/more/settings' },
+  { key: 'devTools', title: 'Dev Tools', about: 'What this device knows about its connection, for when something goes wrong.', href: '/more/dev-tools', needsParent: true },
 ];
 
 const DEVICE = Platform.isPad ? 'iPad' : 'iPhone';

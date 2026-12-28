@@ -20,11 +20,11 @@ import { OutboxProvider } from './messages/outbox';
 import { WithdrawalsNotice } from './finance/Withdrawals';
 import { NepaliDatesNotice } from './NepaliDates';
 import { nativePlatform } from './platform';
-import { SessionProvider, useSession } from './session';
+import { SessionProvider } from './session';
 import { StayPut } from './StayPut';
 
 /** Stopped, with a way to try again and a way back to choosing a server. */
-function CouldNotOpen({ message, onRetry }) {
+export function CouldNotOpen({ message, onRetry }) {
   const { clearDeviceSession } = useDeviceSession();
   return <Loading message={message} stopped actions={[{ label: 'Try again', onPress: onRetry }, { label: 'Return to activation', onPress: () => clearDeviceSession() }]} />;
 }
@@ -34,7 +34,7 @@ function watchFor(manager, config, readDeviceToken) {
   // A queued change carries no time of its own. This is when the app first saw that there were any.
   let unsentSince = null;
   return new InstallationWatch({
-    running: { build: CLIENT_BUILD, backend: 'powersync', dataGeneration: config.dataGeneration },
+    running: { build: CLIENT_BUILD, dataGeneration: config.dataGeneration },
     report: async () => {
       const unsentCount = await manager.countUnsent();
       unsentSince = unsentCount === 0 ? null : unsentSince ?? new Date().toISOString();
@@ -50,7 +50,7 @@ function watchFor(manager, config, readDeviceToken) {
 // Wait for the previous owner of the SQLite handles to close them before opening them again.
 let closing = Promise.resolve();
 
-/** The app on PowerSync around its screens: it opens the family's data on this device and says who is using it. */
+/** The app around its screens: it opens the family's data on this device and says who is using it. */
 export function PowerSyncHome({ config, onRestart, children }) {
   const { readDeviceToken } = useDeviceSession();
   const [manager, setManager] = useState(null);
@@ -88,26 +88,18 @@ export function PowerSyncHome({ config, onRestart, children }) {
   );
 }
 
-/** Keeps everyone's name where the frame can find it, which is outside what knows the family. */
-function Names({ into }) {
-  const { family } = useSession();
-  into.current = new Map(family.map(({ id, name }) => [id, name]));
-  return null;
-}
-
 function Session({ manager, config, onRestart, children }) {
   const { readDeviceToken } = useDeviceSession();
   const watch = useMemo(() => watchFor(manager, config, readDeviceToken), [config, manager, readDeviceToken]);
   const frozen = useChangesPaused(watch, config.writesFrozen);
-  const names = useRef(new Map());
   return (
-    <AppNotice watch={watch} onInstant={false} onRestart={onRestart} nameOf={(id) => names.current.get(id)}>
-      <SignedIn manager={manager} frozen={frozen} names={names}>{children}</SignedIn>
+    <AppNotice watch={watch} onRestart={onRestart}>
+      <SignedIn manager={manager} frozen={frozen}>{children}</SignedIn>
     </AppNotice>
   );
 }
 
-function SignedIn({ manager, frozen, names, children }) {
+function SignedIn({ manager, frozen, children }) {
   const { isOnline } = useNetworkStatus();
   const snapshot = useSyncExternalStore(manager.subscribe, manager.getSnapshot);
   const { device, ends } = snapshot;
@@ -168,7 +160,6 @@ function SignedIn({ manager, frozen, names, children }) {
     <View style={{ flex: 1 }} onStartShouldSetResponderCapture={recordTouch}>
       <StatusBar style="light" />
       <SessionProvider key={key} manager={manager} snapshot={snapshot} frozen={frozen}>
-        <Names into={names} />
         <MessageNotices />
         <NepaliDatesNotice>
           <WithdrawalsNotice>

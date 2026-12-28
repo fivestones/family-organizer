@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { id } from '@instantdb/admin';
 import { getDeviceAuthContextFromNextRequest } from '@/lib/device-auth-server';
-import { getInstantAdminDb } from '@/lib/instant-admin';
 import { addQueueItem, NoSuchCategoryError } from '@/lib/server/content-queue';
 import { getDb } from '@/lib/server/db';
-import { servesFromPostgres } from '@/lib/server/installation';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,58 +41,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-        if (await servesFromPostgres()) {
-            return NextResponse.json(await addQueueItem(getDb(), body), { status: 201, headers: { 'Cache-Control': 'no-store' } });
-        }
-        const adminDb = getInstantAdminDb();
-
-        // Look up category by slug
-        const result = await adminDb.query({
-            contentCategories: {
-                $: { where: { slug: body.categorySlug } },
-                items: {},
-            },
-        });
-
-        const categories = result.contentCategories as any[];
-        const category = categories[0];
-        if (!category) {
-            return NextResponse.json(
-                { error: `Category not found: ${body.categorySlug}` },
-                { status: 404 },
-            );
-        }
-
-        // Compute next sort order
-        const items = (category.items ?? []) as any[];
-        const maxOrder = items.reduce(
-            (max: number, item: any) =>
-                Math.max(max, item.sortOrder ?? 0),
-            0,
-        );
-
-        const now = new Date().toISOString();
-        const itemId = id();
-
-        await adminDb.transact(
-            (adminDb.tx as any).contentQueueItems[itemId]
-                .create({
-                    title: body.title,
-                    richTextContent: body.richTextContent ?? '',
-                    linkUrl: body.linkUrl ?? '',
-                    status: 'queued',
-                    sortOrder: maxOrder + 1,
-                    durationMs: body.durationMs ?? 0,
-                    createdAt: now,
-                    updatedAt: now,
-                })
-                .link({ category: category.id }),
-        );
-
-        return NextResponse.json(
-            { id: itemId, status: 'queued', sortOrder: maxOrder + 1 },
-            { status: 201, headers: { 'Cache-Control': 'no-store' } },
-        );
+        return NextResponse.json(await addQueueItem(getDb(), body), { status: 201, headers: { 'Cache-Control': 'no-store' } });
     } catch (error) {
         if (error instanceof NoSuchCategoryError) return NextResponse.json({ error: error.message }, { status: 404 });
         console.error('Failed to add content queue item', error);

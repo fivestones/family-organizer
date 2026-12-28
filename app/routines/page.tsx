@@ -1,13 +1,13 @@
 'use client';
 
 import React from 'react';
-import RoutineManager from '@/components/routines/RoutineManager';
-import { ParentGate } from '@/components/auth/ParentGate';
+import RoutineManager from '@/components/sync/routines/RoutineManager';
+import { ParentOnly } from '@/components/sync/ParentOnly';
 
 export default function RoutinesPage() {
     return (
-        <ParentGate>
+        <ParentOnly>
             <RoutineManager />
-        </ParentGate>
+        </ParentOnly>
     );
 }

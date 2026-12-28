@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AbstractPowerSyncDatabase } from '@powersync/common';
-import { createPowerSyncChoresBackend } from '@family-organizer/data/powersync/chores';
 import { setWritesPaused, WritesPausedError } from '@family-organizer/data/session/freeze';
 import { SessionManager, SignInError } from '@family-organizer/data/session/manager';
 import type { InstallationConfig } from '@family-organizer/data/session/platform';
 import { DANA, DISHES, ELI, FAY, PINS, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 import { createTestPlatform, type TestPlatform } from '@/test/utils/session-platform';
+import { choresOn } from '@/test/utils/on-device';
 
 // Who is signed in on a device, and whose local database is whose. The databases are real, the server is the app's
 // real routes on a real Postgres, and the device can be cut off from it.
@@ -57,7 +57,7 @@ async function deliverChores(db: AbstractPowerSyncDatabase): Promise<void> {
     });
 }
 
-const completeDishes = (memberId: string, markedBy: string | null = null) => createPowerSyncChoresBackend(manager.getSnapshot().device!).completeChore({ choreId: DISHES, memberId, day: DAY, markedBy });
+const completeDishes = (memberId: string, markedBy: string | null = null) => choresOn(manager.getSnapshot().device!).completeChore({ choreId: DISHES, memberId, day: DAY, markedBy });
 
 describe('signing in', () => {
     it('starts with nobody', () => {

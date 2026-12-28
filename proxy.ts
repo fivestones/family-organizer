@@ -1,4 +1,4 @@
-// The gate every request passes: it knows the household's devices from everyone else, and which app's pages to show.
+// The gate every request passes: it knows the household's devices from everyone else.
 // Next.js runs it on Node, in the server's own process, so it can ask the database about a device.
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
@@ -17,30 +17,26 @@ const PUBLIC_ALLOWLIST_PATHS = [
     '/manifest.webmanifest',
     '/offline.html',
     '/activate',
-    // The activation page as the app on PowerSync has it, which /activate is shown from on such a deployment.
-    '/sync/activate',
     '/api/health',
     '/api/device-activate',
 ];
 const PUBLIC_ALLOWLIST_PREFIXES = ['/api/mobile/'];
 
-const POWERSYNC_HOME = '/sync';
-const isPowerSyncPage = (pathname: string) => pathname === POWERSYNC_HOME || pathname.startsWith(`${POWERSYNC_HOME}/`);
 /** A page of the app, as opposed to an API route or one of the files a page loads. */
 const isAppPage = (pathname: string) => !pathname.startsWith('/api/') && !pathname.startsWith('/_next/') && !pathname.startsWith('/@powersync/') && !/\.[a-z0-9]+$/i.test(pathname);
 
 export async function proxy(request: NextRequest) {
     const response = await admit(request);
     const { pathname } = request.nextUrl;
-    // Safari keeps a page that has been left, as it was, for the way back to it. A page of the app on PowerSync kept like
-    // that still holds the local database, and the next page would wait for it without end. It keeps none sent like this.
-    if (isPowerSyncPage(pathname) || (process.env.DATA_BACKEND === 'powersync' && isAppPage(pathname))) response.headers.set('Cache-Control', 'no-store');
+    // Safari keeps a page that has been left, as it was, for the way back to it. A page of the app kept like that
+    // still holds the local database, and the next page would wait for it without end. It keeps none sent like this.
+    if (isAppPage(pathname)) response.headers.set('Cache-Control', 'no-store');
     // The health report is asked for by machines, and does its own looking at the database.
     if (!pathname.startsWith('/api/') || pathname === '/api/health') return response;
 
     const says = await lastReadConfig();
-    if (says.installationId === undefined) return response;
-    // While the app is being moved nothing of the family's may change, by any route, on either backend.
+    if (!says) return response;
+    // While the data is being replaced nothing of the family's may change, by any route.
     const letThrough = response.headers.get('x-middleware-next') === '1';
     const answer =
         letThrough && says.writesFrozen && !isServedWhileFrozen(request.method, pathname) && !(await mayWriteWhileFrozen(request.headers))
@@ -50,7 +46,7 @@ export async function proxy(request: NextRequest) {
     return answer;
 }
 
-/** Whether the request gets in, and which app's pages it is shown. */
+/** Whether the request gets in. */
 async function admit(request: NextRequest): Promise<NextResponse> {
     // 1. Read the key INSIDE the function to ensure we get the runtime value
     const SECRET_KEY = process.env.DEVICE_ACCESS_KEY;
@@ -66,21 +62,12 @@ async function admit(request: NextRequest): Promise<NextResponse> {
         isSelfAuthenticatingApiPath(pathname) ||
         PUBLIC_FILE_EXTENSIONS.some((ext) => pathname.endsWith(ext))
     ) {
-        // The activation page too is the app on PowerSync's on a deployment whose clients are on it.
-        if (pathname === '/activate' && process.env.DATA_BACKEND === 'powersync') {
-            return NextResponse.rewrite(new URL(`${POWERSYNC_HOME}/activate`, request.url));
-        }
         return NextResponse.next();
     }
 
     if (SECRET_KEY) {
         // --- B. PASS: Check if device is already authenticated ---
         if ((await recognizeBrowser(request.cookies)).authorized) {
-            // On a deployment whose clients are on PowerSync, every page is shown from the app built on it, which
-            // lives under /sync, at the address the old page had. The old pages need InstantDB and are not reached.
-            if (process.env.DATA_BACKEND === 'powersync' && isAppPage(pathname) && !isPowerSyncPage(pathname)) {
-                return NextResponse.rewrite(new URL(`${POWERSYNC_HOME}${pathname === '/' ? '' : pathname}`, request.url));
-            }
             return NextResponse.next();
         }
 

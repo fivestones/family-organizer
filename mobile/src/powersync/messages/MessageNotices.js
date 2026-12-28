@@ -103,14 +103,13 @@ export function MessageNotices() {
       .catch(() => undefined);
   }, [memberId, threads]);
 
-  // Set here and not as this file is read, which the app on InstantDB does too: it has a way of its own.
   useEffect(() => Notifications.setNotificationHandler(SHOWN), []);
 
   useEffect(() => {
     if (!memberId) return undefined;
     const tapped = Notifications.addNotificationResponseReceivedListener(({ notification }) => {
       const { memberId: whose, threadId } = notification.request.content.data ?? {};
-      if (whose === memberId) router.navigate({ pathname: '/sync/messages', params: threadId ? { threadId } : {} });
+      if (whose === memberId) router.navigate({ pathname: '/messages', params: threadId ? { threadId } : {} });
     });
     return () => {
       tapped.remove();

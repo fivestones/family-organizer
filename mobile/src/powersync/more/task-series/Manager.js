@@ -19,8 +19,8 @@ const NAME = 'Task Series';
 const STATUSES = { draft: ['Draft'], pending: ['Pending', 'warning'], in_progress: ['In Progress', 'accent'], archived: ['Archived', 'success'] };
 const FILTERS = [['all', 'All'], ...Object.entries(STATUSES).map(([status, [label]]) => [status, label])];
 
-export const openEditor = (seriesId) => router.push(`/sync/more/task-series/${seriesId}`);
-export const openReview = (seriesId) => router.push({ pathname: '/sync/more/task-series/review', params: { seriesId: seriesId || '' } });
+export const openEditor = (seriesId) => router.push(`/more/task-series/${seriesId}`);
+export const openReview = (seriesId) => router.push({ pathname: '/more/task-series/review', params: { seriesId: seriesId || '' } });
 
 export function TaskSeriesManager() {
   return (

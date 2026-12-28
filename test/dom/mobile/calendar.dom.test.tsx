@@ -9,7 +9,7 @@ import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { Alert, placed, screen as glass } from '@/test/utils/react-native';
 import { setNepaliYears } from '@family-organizer/data/calendar/nepali';
-import CalendarTab from '../../../mobile/app/sync/(tabs)/calendar';
+import CalendarTab from '../../../mobile/app/(family)/(tabs)/calendar';
 import { NepaliDatesNotice } from '../../../mobile/src/powersync/NepaliDates';
 
 // The phone's Calendar tab over a real local database. React Native, the long list and the finger that drags are stood

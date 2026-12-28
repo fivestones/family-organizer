@@ -11,13 +11,14 @@ import {
     type Day,
     type Principal,
 } from '@family-organizer/data';
-import { createPowerSyncChoresBackend, readChore } from '@family-organizer/data/powersync/chores';
+import { readChore } from '@family-organizer/data/powersync/chores';
 import { setCurrentDevice } from '@family-organizer/data/powersync/current';
 import { household, type Household } from '@/test/utils/data-area';
 import type { TestDevice } from '@/test/utils/device';
 import { DANA, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 import { readChoresForSettlement } from '@/lib/server/allowance-evidence';
+import { choresOn } from '@/test/utils/on-device';
 
 // "Not today", entered on a device and carried to the server by the real upload route. Dana, Eli and Fay take turns with
 // the pans from Monday, March 9, and only Eli feeds the cat.
@@ -52,7 +53,7 @@ async function turns(device: TestDevice, choreId: string, count = 7) {
     const chore = (await readChore(device.device.db, choreId))!;
     return Array.from({ length: count }, (_, index) => assigneesOn(chore, dayToDate(addDays(MONDAY, index))).map((id) => NAMES[id]).join('') || '.').join(' ');
 }
-const backend = (on: TestDevice) => createPowerSyncChoresBackend(on.device);
+const backend = (on: TestDevice) => choresOn(on.device);
 
 it('calls several chores off at once with no network, and reads the same on the server and on a second device', async () => {
     const phone = await home.deviceFor(parent, { now: `${TUESDAY}T07:00:00.000Z` });

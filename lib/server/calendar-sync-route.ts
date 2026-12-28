@@ -5,11 +5,11 @@ import { WRITES_FROZEN_MESSAGE } from '@family-organizer/data/session/check-in';
 import { isParent } from '@family-organizer/data/session/principal';
 import { getCalendarSyncCronSecret } from '@/lib/apple-caldav/config';
 import { connectCalendarAccount, getCalendarSyncStatus, runCalendarSync, updateCalendarSyncSettings } from './calendar-sync';
-import { getDb, isPostgresConfigured, type AppDatabase } from './db';
+import { getDb, type AppDatabase } from './db';
 import { writesAreFrozen } from './installation';
 import { jsonError, jsonOk, requireSession } from './request-session';
 
-// The calendar import's routes, served from Postgres. Two kinds of asker may use them: the scheduled job, which
+// The calendar import's routes. Two kinds of asker may use them: the scheduled job, which
 // proves itself with a secret of its own, and a parent, signed in on an activated device.
 
 type Asker = { ok: true; db: AppDatabase; by: 'cron' | 'parent'; memberId: string | null } | { ok: false; response: Response };
@@ -17,7 +17,6 @@ type Asker = { ok: true; db: AppDatabase; by: 'cron' | 'parent'; memberId: strin
 async function whoIsAsking(request: NextRequest): Promise<Asker> {
     const secret = getCalendarSyncCronSecret();
     if (secret && (request.headers.get('authorization') === `Bearer ${secret}` || request.headers.get('x-calendar-sync-secret') === secret)) {
-        if (!isPostgresConfigured()) return { ok: false, response: jsonError(503, 'postgres_not_configured', 'This deployment has no Postgres database') };
         return { ok: true, db: getDb(), by: 'cron', memberId: null };
     }
     const context = await requireSession(request);
@@ -31,20 +30,20 @@ const failed = (error: unknown, fallback: string) => {
     return jsonError(500, 'calendar_sync_failed', error instanceof Error && error.message ? error.message : fallback);
 };
 
-export async function statusOnPostgres(request: NextRequest) {
+export async function status(request: NextRequest) {
     const asker = await whoIsAsking(request);
     if (!asker.ok) return asker.response;
     return jsonOk(await getCalendarSyncStatus(asker.db));
 }
 
-export async function calendarsOnPostgres(request: NextRequest) {
+export async function listCalendars(request: NextRequest) {
     const asker = await whoIsAsking(request);
     if (!asker.ok) return asker.response;
-    const status = await getCalendarSyncStatus(asker.db);
-    return jsonOk({ accountId: status.account?.id ?? null, calendars: status.calendars });
+    const { account, calendars } = await getCalendarSyncStatus(asker.db);
+    return jsonOk({ accountId: account?.id ?? null, calendars });
 }
 
-export async function connectOnPostgres(request: NextRequest) {
+export async function connect(request: NextRequest) {
     const asker = await whoIsAsking(request);
     if (!asker.ok) return asker.response;
     const body = (await request.json().catch(() => null)) as { username?: unknown; appSpecificPassword?: unknown; accountLabel?: unknown } | null;
@@ -59,7 +58,7 @@ export async function connectOnPostgres(request: NextRequest) {
     }
 }
 
-export async function settingsOnPostgres(request: NextRequest) {
+export async function saveSettings(request: NextRequest) {
     const asker = await whoIsAsking(request);
     if (!asker.ok) return asker.response;
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -80,7 +79,7 @@ export async function settingsOnPostgres(request: NextRequest) {
     }
 }
 
-export async function runOnPostgres(request: NextRequest) {
+export async function run(request: NextRequest) {
     const asker = await whoIsAsking(request);
     if (!asker.ok) return asker.response;
     const body = (await request.json().catch(() => null)) as { accountId?: unknown; trigger?: unknown } | null;

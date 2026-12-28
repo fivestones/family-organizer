@@ -181,8 +181,8 @@ export function Series() {
         <View style={styles.line}>
           <Button label="Discussion" onPress={() => (currentUser ? void openDiscussion(series) : openHousehold())} />
           <Button label="History" onPress={() => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' })} />
-          {isParent ? <Button label="Edit" onPress={() => router.push(`/sync/more/task-series/${series.id}`)} /> : null}
-          {isParent ? <Button label="Review Queue" onPress={() => router.push({ pathname: '/sync/more/task-series/review', params: { seriesId: series.id } })} /> : null}
+          {isParent ? <Button label="Edit" onPress={() => router.push(`/more/task-series/${series.id}`)} /> : null}
+          {isParent ? <Button label="Review Queue" onPress={() => router.push({ pathname: '/more/task-series/review', params: { seriesId: series.id } })} /> : null}
         </View>
       </View>
       <View style={styles.card}>

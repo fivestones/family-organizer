@@ -113,7 +113,7 @@ describe('the manager', () => {
         expect(screen.queryByTestId(`task-series-${READING}`)).toBeNull();
         await press(button('All'));
         await press(button('Edit: Reading'));
-        expect(stood.push).toHaveBeenCalledWith(`/sync/more/task-series/${READING}`);
+        expect(stood.push).toHaveBeenCalledWith(`/more/task-series/${READING}`);
     });
 
     it('copies a series and opens the copy', async () => {
@@ -121,7 +121,7 @@ describe('the manager', () => {
         await press(button('Duplicate: Writing'));
         await waitFor(() => expect(stood.push).toHaveBeenCalledTimes(1));
         const [copy] = await device.rows(`SELECT id FROM task_series WHERE id NOT IN ('${READING}', '${WRITING}')`) as Array<{ id: string }>;
-        expect(stood.push).toHaveBeenCalledWith(`/sync/more/task-series/${copy!.id}`);
+        expect(stood.push).toHaveBeenCalledWith(`/more/task-series/${copy!.id}`);
     });
 
     it('deletes those chosen, once asked', async () => {
@@ -165,7 +165,7 @@ describe('the review', () => {
         await open(dana, <TaskReview />, { params: { seriesId: WRITING } });
         expect(screen.queryByTestId(`review-task-${REPORT}`)).toBeNull();
         await press(button('Open Essay'));
-        expect(stood.push).toHaveBeenCalledWith({ pathname: '/sync/task-series/task', params: { taskId: ESSAY, seriesId: WRITING, date: TODAY, review: '1' } });
+        expect(stood.push).toHaveBeenCalledWith({ pathname: '/task-series/task', params: { taskId: ESSAY, seriesId: WRITING, date: TODAY, review: '1' } });
     });
 });
 

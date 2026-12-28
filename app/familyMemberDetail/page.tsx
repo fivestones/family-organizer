@@ -1,21 +1,16 @@
-'use client'
+'use client';
 
-import React, { useState } from 'react';
-import FamilyAllowanceView from '@/components/allowance/FamilyAllowanceView';
-import { OpenLinkedThreadButton } from '@/components/messages/OpenLinkedThreadButton';
+import FamilyAllowanceView from '@/components/sync/money/FamilyAllowanceView';
+import { OpenLinkedThreadButton } from '@/components/sync/messages/OpenLinkedThreadButton';
 
-
-function App() {
- 
-  return (
-    <div className="space-y-4 p-4">
-        <div className="flex justify-end">
-            <OpenLinkedThreadButton linkedDomain="finance" linkedEntityId="finance-board" title="Family Finance" />
+/** Money: each member's envelopes, with deposits, withdrawals, transfers and their history. */
+export default function Page() {
+    return (
+        <div className="space-y-4 p-4">
+            <div className="flex justify-end">
+                <OpenLinkedThreadButton linkedDomain="finance" linkedEntityId="finance-board" title="Family Finance" />
+            </div>
+            <FamilyAllowanceView />
         </div>
-        <FamilyAllowanceView />
-    </div>
-  )
+    );
 }
-
-
-export default App
