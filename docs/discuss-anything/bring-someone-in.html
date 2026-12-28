@@ -8,7 +8,7 @@ button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;backgro
 button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style></head><body>
-<h2 class="sr-only">Mockup of bringing someone into the discussion of one task. On the left, choose who and whether they see everything said about it or only what comes next. When a parent brings in a sibling, messages, hand-ins, grades and feedback can each be turned off. On the right is what that person will see, which changes with the choice.</h2>
+<h2 class="sr-only">Mockup of bringing someone into the discussion of one task. On the left, choose who and whether they see everything said about it or only what comes next. When a sibling is brought in, by a parent or a child, messages, hand-ins, grades and feedback can each be turned off. On the right is what that person will see, which changes with the choice.</h2>
 <style>
 .w{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
 .p{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -69,7 +69,7 @@ let on=new Set(KINDS.map(k=>k[0]));
 const howMany=k=>ABOUT.filter(a=>a[1]===k).length,said=()=>howMany('messages')+howMany('feedback');
 const NAME={d:'Dana',j:'Eli'};
 const el=(cls,text,top)=>{const e=document.createElement('div');e.className=cls;if(top){const r=document.createElement('div');r.className='r';r.textContent=top;e.append(r)}e.append(text);return e};
-const person=()=>who==='m'?'Sam':'Fay',choosing=()=>by==='d'&&who==='s'&&see==='all';
+const person=()=>who==='m'?'Sam':'Fay',choosing=()=>who==='s'&&see==='all';
 function theirs(){
 const out=[];
 if(see==='all'){let day=-1;ABOUT.filter(x=>!choosing()||on.has(x[1])).forEach(([d,k,from,t])=>{if(d!==day){day=d;out.push(el('l',DAY[d]))}
@@ -82,8 +82,6 @@ function chat(){
 const lab='Lab report: onion cells',rows=[['j','Can we go to the park after lunch?'],['j',ABOUT[0][3],lab],['d',ABOUT[1][3]],['d','And yes to the park.'],['',ABOUT[2][3]],['',ABOUT[3][3]],['d',ABOUT[4][3],lab+', hand-in 1'],['j',ABOUT[5][3]],['d',ABOUT[6][3]]];
 return [...rows.map(([a,t,p])=>el(a?'m'+(a===by?' own':''):'l',t,p)),el('l','You brought '+person()+' in on '+lab)]}
 function draw(){
-const onlyNext=by==='j'&&who==='s';if(onlyNext)see='next';
-$('allRow').hidden=onlyNext;
 $('allCount').textContent=(choosing()?'From ':said()+' messages, from ')+DAY[0];
 $('kinds').hidden=!choosing();
 document.querySelectorAll('[data-kind]').forEach(c=>c.checked=on.has(c.dataset.kind));
