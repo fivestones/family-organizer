@@ -1,8 +1,8 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, StyleSheet, View } from 'react-native';
+import { Alert, Modal, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
-import { addDays, eventMoved, isDay, makeEdit, scopesOf, seriesOf, useCalendar, wallClock } from '../../lib/data';
+import { addDays, eventMoved, eventToShow, isDay, makeEdit, pointerToEvent, readAddress, scopesOf, seriesOf, useCalendar, wallClock } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
 import { useCheckingOff } from '../CheckingOff';
@@ -10,6 +10,9 @@ import { memberName } from '../names';
 import { Notices } from '../Notices';
 import { useSession } from '../session';
 import { SyncState } from '../SyncState';
+import { FLASH_MS, useAsked } from '../things/arrival';
+import { useDiscuss } from '../things/Discuss';
+import { WayBackToTab } from '../things/WayBack';
 import { useNow, useShownDay } from '../time';
 import { ANY_WAY_UP, useWayUp } from '../turning';
 import { AgendaView } from './AgendaView';
@@ -22,6 +25,7 @@ import { FilterSheet } from './FilterSheet';
 import { Header } from './Header';
 import { JumpSheet } from './JumpSheet';
 import { MonthView } from './MonthView';
+import { PointedOutProvider } from './PointedOut';
 import { ScopeSheet } from './ScopeChooser';
 import { useCalendarSettings } from './settings';
 import { SettingsSheet } from './SettingsSheet';
@@ -36,6 +40,8 @@ const single = (value) => (Array.isArray(value) ? value[0] : value) || '';
 const LOGIN_TAKES_MS = 3 * 60_000;
 /** iOS puts up no sheet while the one with the names is on its way out. */
 const AFTER_LOGIN_MS = 700;
+/** Long enough for a view to get to an event, and to see it lit there. */
+const LIT_MS = FLASH_MS + 600;
 let left = null;
 function takeLeft() {
   const found = left && Date.now() - left.at < LOGIN_TAKES_MS ? left : null;
@@ -176,6 +182,41 @@ export function Calendar() {
     setJump({ day });
   }
 
+  // Coming here to see one event: the day it is on, and a light on it. Where the filters leave it out there is only the day.
+  const arriving = useAsked();
+  const [goal, setGoal] = useState(null);
+  const [pointedOut, setPointedOut] = useState(null);
+  useEffect(() => {
+    if (!arriving || isLoading || goal?.arriving === arriving) return;
+    const { id, day: askedDay } = readAddress(arriving.at) ?? {};
+    const event = eventToShow(items, id, askedDay, today)?.shown;
+    if (!event) return;
+    const { day, minute } = wallClock(startsAt(event));
+    goTo(day);
+    setGoal({ arriving, day, minute: event.isAllDay ? null : minute });
+    setPointedOut(event);
+  }, [arriving, goal, isLoading, items, today]); // eslint-disable-line react-hooks/exhaustive-deps -- `goTo` is another every time, and does the same.
+  useEffect(() => {
+    if (!pointedOut) return undefined;
+    const end = setTimeout(() => setPointedOut(null), LIT_MS);
+    return () => clearTimeout(end);
+  }, [pointedOut]);
+
+  const discuss = useDiscuss();
+  const talkAbout = (event) => discuss(pointerToEvent(event, seriesOf(event, items)));
+  // iOS shows one sheet at a time, so the names of whoever could log in wait until this one has gone.
+  const afterSheet = useRef(null);
+  function discussEvent(event) {
+    const { onPress } = talkAbout(event);
+    if (Platform.OS === 'ios') afterSheet.current = onPress;
+    else onPress();
+    closeSheet();
+  }
+  function handleSheetGone() {
+    afterSheet.current?.();
+    afterSheet.current = null;
+  }
+
   function add(day) {
     if (canEdit) {
       if (!frozen) showSheet({ isForm: true, day });
@@ -241,15 +282,18 @@ export function Calendar() {
         <Notices messages={viewMode === 'day' && error ? [error.message || 'Failed to load the calendar'] : []} style={styles.notices} />
 
         <View style={styles.container}>
-          <DragProvider onMove={handleMove} today={today} style={styles.container}>
-            {viewMode === 'day' ? (
-              <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} sides={sides} onDay={showFrom} />
-            ) : viewMode === 'agenda' ? (
-              <AgendaView {...viewProps} {...scrollProps} lastDay={wallClock(lastDay).day} hasFilters={hasFilters} />
-            ) : (
-              <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} onPickMonth={setAsksFor} isWide={isWide} isLow={isLow} {...panel} />
-            )}
-          </DragProvider>
+          <PointedOutProvider value={pointedOut}>
+            <DragProvider onMove={handleMove} today={today} style={styles.container}>
+              {viewMode === 'day' ? (
+                <DayView {...viewProps} now={now} day={firstDay} visibleDayCount={dayCount} dayRowCount={rowCount} hourHeight={settings.dayHourHeight} hoursAt={hoursAt} goal={goal} sides={sides} onDay={showFrom} />
+              ) : viewMode === 'agenda' ? (
+                <AgendaView {...viewProps} {...scrollProps} lastDay={wallClock(lastDay).day} hasFilters={hasFilters} />
+              ) : (
+                <MonthView {...viewProps} {...scrollProps} selectedDay={selectedDay} personName={member ? memberName(family, member.id) : ''} onSelectDay={selectDay} onPickMonth={setAsksFor} isWide={isWide} isLow={isLow} {...panel} />
+              )}
+            </DragProvider>
+          </PointedOutProvider>
+          {arriving ? <WayBackToTab tab={arriving.backTo} /> : null}
           {/* Over the calendar, which goes on being used behind them. */}
           <FilterSheet
             visible={openSheet === 'filters'}
@@ -267,7 +311,7 @@ export function Calendar() {
         </View>
       </View>
 
-      <Modal visible={sheet.visible} animationType="slide" transparent onRequestClose={() => (leavingForm.current ?? closeSheet)()} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
+      <Modal visible={sheet.visible} onDismiss={handleSheetGone} animationType="slide" transparent onRequestClose={() => (leavingForm.current ?? closeSheet)()} presentationStyle="overFullScreen" supportedOrientations={ANY_WAY_UP}>
         {sheet.isForm ? (
           <EventForm
             key={sheet.opened}
@@ -291,6 +335,7 @@ export function Calendar() {
             today={today}
             canEdit={canEdit}
             isPaused={frozen}
+            talk={{ ...talkAbout(sheet.event), onPress: () => discussEvent(sheet.event) }}
             onEdit={() => setSheet((previous) => ({ ...previous, isForm: true }))}
             onClose={closeSheet}
           />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { AttachmentCollection } from '@/components/attachments/AttachmentCollection';
@@ -13,7 +13,11 @@ import { SeriesTasks } from '@/components/sync/tasks/SeriesTasks';
 import { TaskView, useSeries } from '@/components/sync/tasks/TaskView';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/use-toast';
-import { pointerToTask, useThings, type FamilyMember, type Pointer, type Thing, type ThingKind } from '@/lib/data';
+import { cn } from '@/lib/utils';
+import { pointerToTask, useThings, type Day, type FamilyMember, type Pointer, type Thing, type ThingKind } from '@/lib/data';
+import { ChoreView } from './ChoreView';
+import { useDiscussedCount } from './DiscussThis';
+import { EventView } from './EventView';
 import { pageOf } from './places';
 import { showThing } from './store';
 import { ThingIcon } from './ThingLabel';
@@ -21,6 +25,8 @@ import { ThingBox, useThingTalk, type ShowMessage } from './ThingMessages';
 
 interface ViewProps {
     id: string;
+    /** Of one time of it. */
+    day?: Day;
     onOpenThing: (pointer: Pointer) => void;
 }
 
@@ -46,6 +52,10 @@ const VIEWS: Partial<Record<ThingKind, (props: ViewProps) => ReactNode>> = {
     task: ({ id }) => <TaskView taskId={id} />,
     task_file: FileView,
     series: SeriesView,
+    chore: ChoreView,
+    chore_on: ChoreView,
+    event: EventView,
+    event_on: EventView,
 };
 
 interface ThingPanelProps {
@@ -70,7 +80,7 @@ export function ThingPanel({ pointer, toDiscuss, onOpenThing, onShow, onLeave, o
     const button = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#1B1B1B] outline-none hover:bg-[#F0F0F0] focus-visible:ring-2 focus-visible:ring-[#2C6BED]';
     const details = View ? (
         <div className="bg-gradient-to-b from-slate-50 to-white p-4" key={thing.address}>
-            <View id={thing.id} onOpenThing={onOpenThing} />
+            <View id={thing.id} day={thing.day} onOpenThing={onOpenThing} />
         </div>
     ) : null;
 
@@ -116,13 +126,40 @@ export function ThingPanel({ pointer, toDiscuss, onOpenThing, onShow, onLeave, o
     );
 }
 
+/** What the messages are about, where the thing is one time of something: this time, or every time. */
+function Which({ time, whole, isWhole, onChange }: { time: Thing; whole: Pointer; isWhole: boolean; onChange: (isWhole: boolean) => void }) {
+    const counts = [useDiscussedCount(time.address), useDiscussedCount(whole.address)];
+    const choice = (name: string, count: number, isOn: boolean, choose: () => void) => (
+        <button
+            type="button"
+            role="radio"
+            aria-checked={isOn}
+            onClick={choose}
+            className={cn('flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#2C6BED]', isOn ? 'bg-white text-[#1B1B1B] shadow-sm' : 'text-[#5E5E5E] hover:text-[#1B1B1B]')}
+        >
+            {name}
+            {count > 0 ? <span className="tabular-nums text-[#5E5E5E]">{count}</span> : null}
+        </button>
+    );
+    return (
+        <div role="radiogroup" aria-label="Messages about" className="flex rounded-full bg-[#F0F0F0] p-0.5">
+            {choice('This time', counts[0], !isWhole, () => onChange(false))}
+            {choice('Every time', counts[1], isWhole, () => onChange(true))}
+        </div>
+    );
+}
+
 /** The thing with its messages under it, and the box for the next one, which stays in sight. */
-function Talk({ me, thing, details, toDiscuss, onShow, onOpenThing }: { me: FamilyMember; thing: Thing; details: ReactNode; toDiscuss: boolean; onShow: ShowMessage; onOpenThing: (pointer: Pointer) => void }) {
+function Talk({ me, thing: opened, details, toDiscuss, onShow, onOpenThing }: { me: FamilyMember; thing: Thing; details: ReactNode; toDiscuss: boolean; onShow: ShowMessage; onOpenThing: (pointer: Pointer) => void }) {
     const people = usePeople(me.id);
     const outbox = useOutbox();
     const now = useServerNow();
     const { toast } = useToast();
     const isParent = me.role === 'parent';
+    const [isWhole, setWhole] = useState(false);
+    const whole = useThings(opened.everyTime ? [opened.everyTime] : []);
+    // One time of something stays in view while everything said about it is read.
+    const thing = isWhole && opened.everyTime ? whole(opened.everyTime) : opened;
     const place = useRef<HTMLDivElement>(null);
     const end = useRef<HTMLDivElement>(null);
     const { count, messages } = useThingTalk({ thing, people, isParent, outbox, now, onShow, onOpenThing });
@@ -168,15 +205,19 @@ function Talk({ me, thing, details, toDiscuss, onShow, onOpenThing }: { me: Fami
             <div ref={place} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div>{details}</div>
                 <div className={details ? 'border-t border-[#E9E9E9]' : undefined}>
-                    <h3 className="px-4 pb-2 pt-3 text-[13px] font-semibold text-[#1B1B1B]">
-                        Messages{count > 0 ? <span className="ml-1.5 font-normal tabular-nums text-[#5E5E5E]">{count}</span> : null}
-                    </h3>
+                    <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-4 pb-2 pt-3">
+                        <h3 className="text-[13px] font-semibold text-[#1B1B1B]">
+                            Messages{count > 0 ? <span className="ml-1.5 font-normal tabular-nums text-[#5E5E5E]">{count}</span> : null}
+                        </h3>
+                        {opened.everyTime ? <Which time={opened} whole={opened.everyTime} isWhole={isWhole} onChange={setWhole} /> : null}
+                    </div>
                     {messages}
                     <div ref={end} />
                 </div>
             </div>
             <div className="shrink-0 border-t border-[#E9E9E9]">
                 <ThingBox
+                    key={thing.address}
                     thing={thing}
                     people={people}
                     isParent={isParent}

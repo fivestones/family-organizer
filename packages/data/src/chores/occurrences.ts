@@ -183,6 +183,12 @@ export function nextOccurrence(chore: Scheduled, date: Date, inclusive = false):
     return next;
 }
 
+/** The day to show a chore on where none was asked for: the next it is due, from today, or else the last it was. */
+export function dayToShow(chore: Scheduled, today: Day): Day {
+    const day = nextOccurrence(chore, dayToDate(today), true) ?? lastOccurrence(chore);
+    return day ? dayKey(day) : choreStart(chore);
+}
+
 /** The same, counting a day that has been called off. */
 export function nextPlanned(chore: Scheduled, date: Date, inclusive = false): Date | null {
     const earliest = inclusive ? dayKey(date) : addDays(dayKey(date), 1);

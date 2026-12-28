@@ -9,8 +9,8 @@ import { useSession } from '../session';
 import { eventTime, isImported, startsAt } from './calendar-data';
 import { ModalSheet } from './ModalSheet';
 
-/** What there is to know about an event. `series` is the repeating event it is a date of, if it is one. */
-export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, onClose }) {
+/** Everything about an event but its name and when it is. `series` is the repeating event it is a date of, if it is one. */
+export function EventFacts({ event, series }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createDetailStyles(colors), [colors]);
   const { family } = useSession();
@@ -18,34 +18,7 @@ export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, o
   const repeats = series ? repeatsInWords(series) || series.rrule : null;
 
   return (
-    <ModalSheet
-      testID="calendar-event"
-      onClose={onClose}
-      header={
-        <View style={styles.header}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.title}>{event.title || 'Untitled event'}</Text>
-            <Text style={styles.rangeLabel}>{eventTime(event, today)}</Text>
-            <Text style={styles.dateLabel}>{dayName(wallClock(startsAt(event)).day, 'full', { today })}</Text>
-          </View>
-          <Pressable style={styles.closeButton} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
-            <Ionicons name="close" size={20} color={colors.inkMuted} />
-          </Pressable>
-        </View>
-      }
-      footer={
-        !canEdit ? (
-          <Text style={styles.readOnlyHint}>Read only. A parent can change events.</Text>
-        ) : isPaused ? (
-          <Text style={styles.readOnlyHint}>Changes are paused on the family server.</Text>
-        ) : (
-          <Pressable style={styles.editButton} onPress={onEdit} accessibilityRole="button" accessibilityLabel="Edit this event">
-            <Ionicons name="pencil" size={16} color={colors.onAccent} />
-            <Text style={styles.editButtonText}>Edit</Text>
-          </Pressable>
-        )
-      }
-    >
+    <>
       <View style={styles.badgeRow}>
         <View style={[styles.badge, event.isAllDay ? styles.badgeAllDay : styles.badgeTimed]}>
           <Text style={[styles.badgeText, event.isAllDay ? styles.badgeTextAllDay : styles.badgeTextTimed]}>
@@ -112,6 +85,50 @@ export function EventDetail({ event, series, today, canEdit, isPaused, onEdit, o
           <Text style={styles.sectionText}>{repeats}</Text>
         </View>
       ) : null}
+    </>
+  );
+}
+
+/** An event's sheet over the calendar. `talk` is from `useDiscuss`. */
+export function EventDetail({ event, series, today, canEdit, isPaused, talk, onEdit, onClose }) {
+  const { colors } = useAppTheme();
+  const styles = useMemo(() => createDetailStyles(colors), [colors]);
+
+  return (
+    <ModalSheet
+      testID="calendar-event"
+      onClose={onClose}
+      header={
+        <View style={styles.header}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={styles.title}>{event.title || 'Untitled event'}</Text>
+            <Text style={styles.rangeLabel}>{eventTime(event, today)}</Text>
+            <Text style={styles.dateLabel}>{dayName(wallClock(startsAt(event)).day, 'full', { today })}</Text>
+          </View>
+          <Pressable style={styles.closeButton} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
+            <Ionicons name="close" size={20} color={colors.inkMuted} />
+          </Pressable>
+        </View>
+      }
+      footer={
+        <View style={{ gap: spacing.sm }}>
+          <View style={styles.buttons}>
+            <Pressable style={[styles.editButton, styles.talkButton]} onPress={talk.onPress} accessibilityRole="button" accessibilityLabel={talk.label}>
+              <Ionicons name="chatbubble-outline" size={16} color={colors.accentCalendar} />
+              <Text style={[styles.editButtonText, styles.talkButtonText]} numberOfLines={1}>{talk.label}</Text>
+            </Pressable>
+            {canEdit && !isPaused ? (
+              <Pressable style={styles.editButton} onPress={onEdit} accessibilityRole="button" accessibilityLabel="Edit this event">
+                <Ionicons name="pencil" size={16} color={colors.onAccent} />
+                <Text style={styles.editButtonText}>Edit</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {canEdit && !isPaused ? null : <Text style={styles.readOnlyHint}>{canEdit ? 'Changes are paused on the family server.' : 'Read only. A parent can change events.'}</Text>}
+        </View>
+      }
+    >
+      <EventFacts event={event} series={series} />
     </ModalSheet>
   );
 }
@@ -238,7 +255,11 @@ const createDetailStyles = (colors) =>
       fontSize: 11,
       fontWeight: '700',
     },
+    buttons: { flexDirection: 'row', gap: spacing.sm },
+    talkButton: { borderWidth: 1, borderColor: withAlpha(colors.accentCalendar, 0.3), backgroundColor: withAlpha(colors.accentCalendar, 0.08) },
+    talkButtonText: { flexShrink: 1, color: colors.accentCalendar },
     editButton: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',

@@ -1,7 +1,7 @@
 export { CALENDAR_TABLES, readCalendar, toCalendar, toCalendarItem, toCalendarTag, useCalendar, useCalendarTags, type Calendar, type RawCalendar } from './reads';
 export { changeCalendar, type CalendarHistory } from './writes';
 export type { CalendarChange, CalendarItem, CalendarItemFields, CalendarItemStatus, CalendarItemSyncStatus, CalendarItemTransparency, CalendarTag } from './types';
-export { comingUp, eventsOn, occurrencesOf, replacedDates, type Occurrence, type ReplacedDates } from './occurrences';
+export { comingUp, dateOf, daysOfEvent, eventOnDate, eventsOn, eventToShow, occurrencesOf, replacedDates, whenIs, type Occurrence, type ReplacedDates } from './occurrences';
 export { repeatsInWords } from './repeats';
 export { changeEvent, removeEvent, scopesOf, seriesOf, type ChangedEvent, type DateScope, type DayRun, type EventChange, type Repeats } from './series';
 export { eventAdded, eventDeleted, eventMoved, eventSaved, makeEdit, type CalendarEdit, type ChosenTag, type EventForm } from './edits';

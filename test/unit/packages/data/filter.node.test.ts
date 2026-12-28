@@ -25,6 +25,8 @@ const outline = toOutline({
         series: [{ id: BIOLOGY, name: 'Biology' }, { id: FRENCH, name: 'French' }],
         tasks: [task(CHAPTER, 'Chapter 4', BIOLOGY), task(LAB, 'Lab report', BIOLOGY, CHAPTER), task(VERBS, 'Verbs', FRENCH)],
         files: [{ id: PHOTO, name: 'cells.jpg', task_id: LAB }],
+        chores: [],
+        events: [],
     },
 });
 const counts = (lines: FilterLine[]) => lines.map(({ name, choices }) => [name, ...choices.map((each) => `${each.name} ${each.count}`)]);

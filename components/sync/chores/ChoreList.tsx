@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { ChevronRight, Loader2, Trash2 } from 'lucide-react';
 import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
+import { DiscussedCount } from '../things/DiscussThis';
+import { placeOf } from '../things/places';
 import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
 import { PullForward } from '@/components/sync/task-series/PullForward';
 import type { TaskChecklistUpdateInput } from '@/components/sync/tasks/TaskDetails';
@@ -17,6 +19,7 @@ import { cn } from '@/lib/utils';
 import ChoreDetailDialog from './ChoreDetailDialog';
 import type { CountdownSettings, SharedScheduleSettings } from '@family-organizer/shared-core';
 import {
+    pointerToChore,
     assigneesOn,
     dayName,
     familyDay,
@@ -120,6 +123,8 @@ interface ChoreListProps {
     countdownSettings?: CountdownSettings | null;
     /** In the Family view, each person's jobs under their own heading. */
     groupPeople?: boolean;
+    /** The chore someone followed a link to. */
+    arrivedAt?: string | null;
     /** After a chore is recorded done together, with who it was recorded for. */
     onRecorded?: (chore: Chore, memberIds: string[]) => void;
 }
@@ -201,6 +206,7 @@ function ChoreList({
     countdownTimelines = null,
     countdownSettings = null,
     groupPeople = false,
+    arrivedAt = null,
     onRecorded,
 }: ChoreListProps) {
     // Which section a chore is in moves on with the clock, a minute at a time.
@@ -446,6 +452,14 @@ function ChoreList({
         const teller = people.find((id) => id === declined.familyMemberId) ?? peopleGroups.find(({ member }) => member && people.includes(member.id))?.member?.id;
         return inView === teller;
     };
+    // Whoever came here for a chore that is done under everyone's name sees it under the first.
+    const isArrivedAt = ({ chore }: { chore: ChoreOnDay }) => chore.id === arrivedAt;
+    const arrivedUnder = arrivedAt && !peopleGroups.some(({ open }) => open.some(isArrivedAt)) ? peopleGroups.find(({ done }) => done.some(isArrivedAt)) : undefined;
+    const openFor = arrivedUnder && (arrivedUnder.member?.id ?? 'All');
+    useEffect(() => {
+        if (openFor) setOpenDone((before) => new Set(Array.from(before).concat(openFor)));
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- As they arrive, and not as it is checked off again.
+    }, [arrivedAt]);
     // Someone else's claim puts the chore away under Done, so that is opened for it.
     const putAway = peopleGroups.flatMap(({ member, done }) => (done.some(({ chore }) => tellsDeclined(chore, member?.id ?? 'All')) ? [member?.id ?? 'All'] : [])).join(' ');
     useEffect(() => {
@@ -695,6 +709,7 @@ function ChoreList({
     /** One chore's row, for everyone it is for (`All`) or as one person's. */
     const renderChore = ({ chore, timing }: { chore: ChoreOnDay; timing: ResolvedTiming }, inView: string, showSectionHeader: boolean) => {
         const slots = selectedDateIsToday ? (countdownSlotsByChore.get(chore.id) ?? []).filter(({ personId }) => inView === 'All' || personId === inView) : [];
+        const pointer = pointerToChore(chore, formattedSelectedDate);
         const slot = mostUrgent(slots.map((entry) => entry.slot), minuteNow);
         // Determine assigned members for THIS specific date
         const assignedMembers = assigneesOn(chore, safeSelectedDate).map((id) => ({ id, name: familyMemberNamesById[id] ?? null }));
@@ -856,6 +871,7 @@ function ChoreList({
                     >
                         {chore.title}
                     </button>
+                    <DiscussedCount pointer={pointer} />
                     {/* +++ ADDED: "with..." Text +++ */}
                     {withOthersText && <span className="text-xs text-muted-foreground md:whitespace-nowrap">{withOthersText}</span>}
 
@@ -1175,6 +1191,7 @@ function ChoreList({
                 <li
                     // Under each of its people a shared chore has a row, and only one can have the plain id.
                     id={isGrouped ? `chore-${chore.id}-${inView}` : `chore-${chore.id}`}
+                    {...placeOf(pointer.address)}
                     className={cn(
                         'mb-2 flex flex-col rounded bg-gray-50 p-2',
                         focusedChoreId === chore.id && 'ring-2 ring-sky-300 ring-offset-2 ring-offset-background'

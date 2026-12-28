@@ -175,6 +175,12 @@ const createStyles = (c) =>
       shadowOffset: { width: 0, height: 2 },
       elevation: 4,
     },
+    /** One of two, beside each other in one shape. */
+    whichRow: { flexDirection: 'row', padding: 2, borderRadius: 17, backgroundColor: c.field },
+    which: { minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 15 },
+    whichOn: { backgroundColor: c.file, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+    whichText: { color: c.soft, fontSize: 13, fontWeight: '600' },
+    whichTextOn: { color: c.ink },
     wayBack: {
       position: 'absolute',
       alignSelf: 'center',

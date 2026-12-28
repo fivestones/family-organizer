@@ -6,6 +6,7 @@ import { draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
 import { cn } from '../lib/utils';
 import { CALENDAR_YEAR_FONT_SCALE_MAX, CALENDAR_YEAR_FONT_SCALE_MIN } from '../lib/calendar-controls';
 import { buildCalendarOccurrenceKey } from '@/lib/calendar-search';
+import { placeOfEvent } from '@/components/sync/things/places';
 import { buildMemberColorMap, getReadableTextColor, hexToRgbaString } from '../lib/family-member-colors';
 import { getPhotoUrl } from '@/lib/photo-urls';
 import { Avatar } from '@/components/ui/avatar';
@@ -108,6 +109,7 @@ export const DraggableCalendarEvent = ({
     const usesChipChrome = itemKind === 'event' && (item.isAllDay || isSpanLayout);
     const isInteractive = draggableEnabled || typeof onClick === 'function';
     const occurrenceKey = useMemo(() => buildCalendarOccurrenceKey(item), [item]);
+    const place = useMemo(() => placeOfEvent(item), [item]);
     const searchState = item.__liveSearchState === 'match' || item.__liveSearchState === 'dim' ? item.__liveSearchState : 'normal';
     const descriptionText = useMemo(() => String(item.description || '').replace(/\s+/g, ' ').trim(), [item.description]);
     const metaText = useMemo(
@@ -261,6 +263,7 @@ export const DraggableCalendarEvent = ({
             data-calendar-chip-surface={usesChipChrome ? 'chip' : 'plain'}
             data-calendar-selected={selected ? 'true' : 'false'}
             data-calendar-occurrence-key={occurrenceKey}
+            {...place}
             data-calendar-appearance={appearance}
             data-calendar-search-state={searchState}
             style={eventSurfaceStyle}

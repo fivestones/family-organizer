@@ -142,7 +142,8 @@ function PersonCardWidget({ config, width, height, todayUtc }: FreeformWidgetPro
 
     const detailEvent = useMemo(() => {
         if (!detailKey) return null;
-        return comingUp(calendar.items, todayKey).find((item) => item.occurrenceKey === detailKey) ?? null;
+        const event = comingUp(calendar.items, todayKey).find((item) => item.occurrenceKey === detailKey);
+        return event ? { ...event, __masterEvent: calendar.items.find((item) => item.id === event.recurringEventId) } : null;
     }, [detailKey, calendar.items, todayKey]);
 
     const handleCalendarDoubleClick = useCallback((key: string) => {

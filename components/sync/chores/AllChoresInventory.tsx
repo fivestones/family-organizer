@@ -650,6 +650,7 @@ export default function AllChoresInventory({
                 onDuplicate={duplicateChore ? handleDuplicateFromDetails : undefined}
                 selectedDate={referenceDate}
                 selectedMember="All"
+                isOnDay={false}
             />
 
             <Dialog open={editingChore !== null} onOpenChange={() => setEditingChore(null)}>

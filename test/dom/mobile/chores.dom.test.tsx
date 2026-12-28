@@ -13,10 +13,21 @@ import { Chores } from '../../../mobile/src/powersync/Chores';
 // The phone's Chores tab over a real local database. React Native is stood in for, so this is what the screen says and
 // does, and not how it looks.
 
-const router = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn() }));
+const { router, params } = vi.hoisted(() => ({
+    router: { push: vi.fn(), navigate: vi.fn(), setParams: vi.fn() },
+    params: { current: {} as Record<string, unknown> },
+}));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
 vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View }));
-vi.mock('expo-router', () => ({ router }));
+vi.mock('expo-router', async () => {
+    const { useEffect } = await import('react');
+    return { router, useLocalSearchParams: () => params.current, useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]) };
+});
+vi.mock('react-native-reanimated', async () => {
+    const { View } = await import('@/test/utils/react-native');
+    const same = (value: unknown) => value;
+    return { default: { View }, FadeIn: { duration: same }, FadeOut: { duration: same } };
+});
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
 vi.mock('../../../mobile/src/providers/NetworkStatusProvider', () => ({ useNetworkStatus: () => ({ isOnline: true, isOffline: false }) }));
@@ -36,7 +47,8 @@ const TOMORROW = '2027-03-11';
 const YESTERDAY = '2027-03-09';
 
 let device: TestDevice;
-async function open(principal: Principal, { frozen = false } = {}) {
+async function open(principal: Principal, { frozen = false, asked = {}, prepare = async () => {} }: { frozen?: boolean; asked?: Record<string, string>; prepare?: () => Promise<void> } = {}) {
+    params.current = asked;
     device = await openScreenDevice(principal, { now: `${TODAY}T12:00:00` });
     await device.receive('settings', [{ id: 'householdTimeZone', value: JSON.stringify(Intl.DateTimeFormat().resolvedOptions().timeZone) }]);
     await device.receive('family_members', [[DANA, 'Dana', 'parent'], [ELI, 'Eli', 'child'], [FAY, 'Fay', 'child']].map(([id, name, role], index) => ({ id, name, role, sort_order: index })));
@@ -54,6 +66,7 @@ async function open(principal: Principal, { frozen = false } = {}) {
     await device.receive('routines', [{ id: BEDTIME, name: 'Bedtime', on_step_overrun: 'wait', sort_order: 0, created_at: '2027-03-01T00:00:00.000Z' }]);
     await device.receive('routine_steps', [{ id: `${BEDTIME}.${TEETH}`, routine_id: BEDTIME, chore_id: TEETH, position: 0 }]);
     await device.receive('task_series', [{ id: SERIES, name: 'Reading', chore_id: DISHES, created_at: '2027-03-01T00:00:00.000Z' }]);
+    await prepare();
     render(<Phone manager={phoneSession(device, principal)} frozen={frozen}><Chores /></Phone>);
     await screen.findByText(/scheduled •/);
 }
@@ -267,6 +280,53 @@ describe('the Chores tab on the phone', () => {
         await press(screen.getByRole('button', { name: 'Put back Dishes' }));
         await waitFor(() => expect(mark(DISHES, ELI)).toHaveTextContent('Mark'));
         expect(await device.rows('SELECT id FROM chore_skips')).toEqual([]);
+    });
+
+    describe('what is said about a chore', () => {
+        const [THREAD, QUESTION] = [uuid(41), uuid(42)];
+        const today = `chore_on:${DISHES}.${TODAY}`;
+
+        it('is behind its name, and counted beside it once there is any', async () => {
+            await open(eli, {
+                prepare: async () => {
+                    await device.receive('message_threads', [{ id: THREAD, thread_type: 'direct', created_at: '2027-03-01T00:00:00.000Z', latest_message_at: '2027-03-10T08:00:00.000Z' }]);
+                    await device.receive('message_thread_members', [DANA, ELI].map((person) => ({ id: `${THREAD}.${person}`, thread_id: THREAD, family_member_id: person, member_role: 'member', notification_level: 'all', is_archived: 0, joined_at: '2027-03-01T00:00:00.000Z' })));
+                    await device.receive('messages', [{ id: QUESTION, thread_id: THREAD, author_id: DANA, body: 'Pots too, please', importance: 'normal', is_system: 0, created_at: '2027-03-10T08:00:00.000Z', about: today, about_name: 'Dishes', about_within: JSON.stringify([`chore:${DISHES}`, 'all:chores']) }]);
+                },
+            });
+            await press(screen.getByRole('button', { name: 'Open Dishes' }));
+            const about = { address: today, name: 'Dishes', within: `chore:${DISHES} all:chores` };
+            expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { ...about, discuss: '' } });
+            await press(await screen.findByRole('button', { name: '1 message about Dishes' }));
+            expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { ...about, discuss: '1' } });
+            expect(screen.queryByRole('button', { name: /about Laundry$/ })).toBeNull();
+        });
+
+        it('leads to the chore on its day, in the list of someone who has it, and back', async () => {
+            await open(eli, { asked: { at: `chore_on:${HENS}.${TOMORROW}`, backTo: 'messages' } });
+            // Eli’s day was up, and the hens are Fay’s.
+            const lit = await screen.findByTestId('pointed-out');
+            expect(screen.getByTestId(`chore-card-${HENS}`)).toContainElement(lit);
+            expect(screen.getByText("Fay's chores")).toBeInTheDocument();
+            expect(screen.getByTestId('chores-date-picker')).toHaveTextContent('Thu, Mar 11');
+            expect(router.setParams).toHaveBeenCalledWith({ at: undefined, backTo: undefined });
+            expect(scrollTo).toHaveBeenCalled();
+            await waitFor(() => expect(screen.queryByTestId('pointed-out')).toBeNull(), { timeout: 3000 });
+            // Once: going to another day and back is only that.
+            await goTo(TODAY);
+            await goTo(TOMORROW);
+            await act(async () => void (await new Promise((after) => setTimeout(after, 500))));
+            expect(screen.queryByTestId('pointed-out')).toBeNull();
+            await press(screen.getByRole('button', { name: 'Back to Messages' }));
+            expect(router.navigate).toHaveBeenLastCalledWith('/messages');
+        });
+
+        it('leads to the row of the routine that a step is folded into', async () => {
+            await open(eli, { asked: { at: `chore:${TEETH}` } });
+            const lit = await screen.findByTestId('pointed-out');
+            expect(screen.getByTestId(`chores-routine-${BEDTIME}`).parentElement).toContainElement(lit);
+            expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
+        });
     });
 
     it('saves how a person likes their list', async () => {

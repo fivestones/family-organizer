@@ -7,7 +7,8 @@ import { Sheet } from '../messages/sheets';
 import { useFamilyDay } from '../time';
 import { ThingFace } from './ThingLabel';
 
-const [MOST_LATELY, MOST_TODAY] = [5, 12];
+const [MOST_LATELY, MOST_TODAY] = [5, 30];
+const SEARCH = 'Search chores, events, tasks and files';
 
 /**
  * "Something in the app": what was talked about lately, what is on today for these `people`, whole pages, and a search
@@ -48,7 +49,7 @@ export function ThingPicker({ title, threadId, people, offersNothing = false, on
           <>
             <View style={[styles.search, { marginHorizontal: 0, marginBottom: 0 }]}>
               <Ionicons name="search" size={17} color={c.soft} />
-              <TextInput accessibilityLabel="Search tasks, series and files" value={words} onChangeText={setWords} autoCorrect={false} placeholder="Search tasks, series and files" placeholderTextColor={c.soft} keyboardAppearance={isDark ? 'dark' : 'light'} style={styles.searchField} />
+              <TextInput accessibilityLabel={SEARCH} value={words} onChangeText={setWords} autoCorrect={false} placeholder={SEARCH} placeholderTextColor={c.soft} keyboardAppearance={isDark ? 'dark' : 'light'} style={styles.searchField} />
             </View>
             {isSearching ? (
               found.length > 0 ? (

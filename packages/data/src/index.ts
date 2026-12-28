@@ -12,6 +12,7 @@ export * from './settings';
 export * from './sync';
 export * from './tasks';
 export * from './things';
+export { listed } from './listed';
 export { newId } from './powersync/current';
 export * from './units';
 export { isParent, principalKey, type Principal } from './session/principal';

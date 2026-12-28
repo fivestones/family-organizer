@@ -7,6 +7,7 @@ import { radii, spacing, withAlpha } from '../../theme/tokens';
 import { AddButton } from './AddButton';
 import { eventTime, isImported, monthAfter, monthOf } from './calendar-data';
 import { EventPeople, peopleInWords } from './EventPeople';
+import { PointedOut } from './PointedOut';
 import { RowList } from './RowList';
 
 // The old Calendar tab's agenda: the days that have anything on, from a month ago onward, with what is on each. It goes
@@ -128,6 +129,7 @@ export function AgendaView({ today, jump, eventsOn, lastDay, hasFilters, canAdd,
               </View>
             ) : null}
           </View>
+          <PointedOut event={event} />
         </Pressable>
       );
     },

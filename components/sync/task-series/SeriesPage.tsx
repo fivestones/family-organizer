@@ -11,7 +11,7 @@ import { showThing } from '@/components/sync/things/store';
 import { LATE } from '@/components/sync/Waiting';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { isActionableTask, isTaskDone, pointerToSeries, pointerToTask, useFamilyMembers } from '@/lib/data';
+import { addressOf, isActionableTask, isTaskDone, pointerToSeries, pointerToTask, useFamilyMembers } from '@/lib/data';
 
 /** A whole series to read, for whoever cannot edit it. Each task opens with everything about it. */
 export function SeriesPage({ seriesId }: { seriesId: string }) {
@@ -32,7 +32,7 @@ export function SeriesPage({ seriesId }: { seriesId: string }) {
                     {!owner || owner.id === me?.id ? 'My Task Series' : `${owner.name}’s task series`}
                 </Link>
             </Button>
-            <header {...placeOf('series', series.id)} className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-sky-50 p-5 shadow-sm">
+            <header {...placeOf(addressOf('series', series.id))} className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-sky-50 p-5 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                         <h1 className="break-words text-2xl font-bold text-slate-900">{series.name || 'Untitled series'}</h1>

@@ -1,5 +1,5 @@
 import { RRule } from 'rrule';
-import { addDays, dayToDate, daysBetween } from '../chores/family-day';
+import { addDays, daySpanName, dayToDate, daysBetween, momentName, wallClock } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { clockAt, DAY_MS, dayOf, momentAt, readWritten, zoneOf, type Written } from './clock';
 import { nepaliCalendar, readNepali, writeNepali } from './nepali';
@@ -134,6 +134,54 @@ export function occurrencesOf<Item extends Timed>(item: Item, replaced: Replaced
             return { ...item, ...nepali, startDate: startsAt.toISOString(), endDate: new Date(startsAt.getTime() + length).toISOString(), occurrenceKey: `${item.id}:${startsAt.toISOString()}` };
         })
         .filter((occurrence) => isWithin(occurrence, from, to));
+}
+
+/**
+ * Which of a repeating event's dates an item is, on the event's own clock: one its rule gives, or one that has an event of
+ * its own, wherever that has been moved to. `null` for an event that happens once. `series` is the repeating event, for an
+ * item that is an event of its own.
+ */
+export function dateOf(item: Timed, series?: Timed | null): Day | null {
+    if (item.recurringEventId && item.recurrenceId && !item.rrule) {
+        const whole = series ?? item;
+        const replaced = readWritten(item.recurrenceId, whole.isAllDay ? null : zoneOf(whole));
+        return replaced && dayOf(replaced.clock);
+    }
+    return item.rrule ? startsOn(item) : null;
+}
+/** The day an event starts, on its own clock. */
+const startsOn = (item: Timed): Day => (item.isAllDay ? item.startDate : dayOf(clockAt(new Date(item.startDate), zoneOf(item))));
+
+/** An event on one of its dates, as it is then: as that date was changed, or as its rule has it. `null` when it is not on. */
+export function eventOnDate<Item extends Timed>(series: Item, day: Day, items: readonly Item[]): Item | null {
+    const isKept = (item: Item) => !(item.sourceType === 'apple-caldav' && item.sourceSyncStatus === 'deleted-remote');
+    const own = items.find((item) => item.recurringEventId === series.id && !item.rrule && isKept(item) && dateOf(item, series) === day);
+    if (own) return shown([own])[0] ?? null;
+    if (!series.rrule) return startsOn(series) === day ? series : null;
+    // Two days either side reach the date whichever clock the event is on.
+    const found = occurrencesOf(series, replacedDates(items), startOfDay(addDays(day, -2)), startOfDay(addDays(day, 3)));
+    return found.find((occurrence) => dateOf(occurrence) === day) ?? null;
+}
+
+/** The first and last day an event is on, on this device's clock. One that ends at midnight is not on the day that begins there. */
+export function daysOfEvent(event: Timed): [first: Day, last: Day] {
+    if (event.isAllDay) return [event.startDate, event.endDate > event.startDate ? addDays(event.endDate, -1) : event.startDate];
+    const start = new Date(event.startDate);
+    return [wallClock(start).day, wallClock(new Date(Math.max(start.getTime(), new Date(event.endDate).getTime() - 1))).day];
+}
+
+/** When an event starts, short enough for a label on it: "Mon, Mar 1", with the time of one that has a time. */
+export function whenIs(event: Timed, today?: Day): string {
+    const [first, last] = daysOfEvent(event);
+    return event.isAllDay ? daySpanName(first, last, 'short', { today }) : momentName(event.startDate, 'short', { today });
+}
+
+/** An event as it is to be shown: on one of its dates, or, where none was asked for, on its next. `shown` is `null` when it is not on then. */
+export function eventToShow<Item extends Timed>(items: readonly Item[], id: string, day: Day | null | undefined, today: Day): { series: Item; shown: Item | null } | null {
+    const series = items.find((item) => item.id === id);
+    if (!series) return null;
+    const all = items.filter((item) => item === series || item.recurringEventId === id);
+    return { series, shown: day ? eventOnDate(series, day, all) : comingUp(all, today)[0] ?? series };
 }
 
 /** How far ahead the next date of an event that seldom repeats is looked for. */

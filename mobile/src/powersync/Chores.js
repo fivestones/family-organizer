@@ -9,11 +9,12 @@ import {
   choresInRoutines,
   dayName,
   dayToDate,
+  dayToShow,
   declinedThing,
-  familyDay,
   isDoneBy,
   isHiddenFromDayList,
-  momentName,
+  pointerToChore,
+  readAddress,
   sortForDay,
   summarizeRoutinesForDay,
   updateFamilyMember,
@@ -26,7 +27,8 @@ import {
 import { useAppTheme } from '../theme/ThemeProvider';
 import { radii, spacing, withAlpha } from '../theme/tokens';
 import { CheckingOffStrip } from './CheckingOff';
-import { standingOf, useCheckoff } from './checkoff';
+import { doneInWords, standingOf, useCheckoff } from './checkoff';
+import { ChoreTags, MarkButton, Tag } from './ChoreParts';
 import { Declined, DeclinedPointer, useDeclinedWords } from './Declined';
 import { createInitials, memberName } from './names';
 import { Notices } from './Notices';
@@ -35,6 +37,10 @@ import { useSession } from './session';
 import { SkippedChores } from './SkippedChores';
 import { SyncState } from './SyncState';
 import { PullForward } from './tasks/PullForward';
+import { Place, useArrival, useAsked } from './things/arrival';
+import { DiscussedCount } from './things/Discuss';
+import { openThing } from './things/open';
+import { WayBackToTab } from './things/WayBack';
 import { useFamilyDay, useNow, useShownDay } from './time';
 import { membersToView, useViewedMember } from './viewed';
 
@@ -109,6 +115,23 @@ export function Chores() {
     [chores, completions, date, family, routines, viewedMemberId]
   );
 
+  // Coming here to see one chore: its day, someone who has it then, and its card, or the row of the routine it is folded into.
+  const asked = useAsked();
+  const [goal, setGoal] = useState(null);
+  useEffect(() => {
+    if (!asked || isLoading || goal?.asked === asked) return;
+    const { id, day: askedDay } = readAddress(asked.at) ?? {};
+    const chore = chores.find((candidate) => candidate.id === id);
+    if (!chore) return;
+    const dueOn = askedDay ?? dayToShow(chore, today);
+    const people = assigneesOn(chore, dayToDate(dueOn));
+    const routine = isHiddenFromDayList(chore, choresInRoutines(routines)) ? routines.find(({ choreIds }) => choreIds.includes(id)) : null;
+    chooseDay(dueOn);
+    if (people.length > 0 && !people.includes(viewedMemberId)) viewMember(people[0]);
+    setGoal({ asked, day: dueOn, place: routine ? `routine:${routine.id}` : pointerToChore(chore, dueOn).address });
+  }, [asked, chooseDay, chores, goal, isLoading, routines, today, viewMember, viewedMemberId]);
+  const arrival = useArrival(goal?.place, !isLoading && goal?.day === day, goal);
+
   // A declined change is told on the card of the chore it was to. Where that card is on another day or in someone else's
   // list, `showsFor` is whose to open. Without a card anywhere, it is told above the list, by the chore's name if known.
   const { data: refusals } = useRefusals();
@@ -131,7 +154,7 @@ export function Chores() {
 
   // Which of those messages are scrolled out of sight, and which way.
   const listRef = useRef(null);
-  const scrollRef = useRef(null);
+  const scrollRef = arrival.scroll;
   const scrolledTo = useRef(0);
   const messageNodes = useRef(new Map());
   const goingTo = useRef(null);
@@ -226,19 +249,6 @@ export function Chores() {
     setIsMarkingVisibleDone(true);
     await markAllDone(targets);
     setIsMarkingVisibleDone(false);
-  }
-
-  /** What the row beside the button says. */
-  function completionText({ completion, blocked }) {
-    if (blocked) return 'Already claimed';
-    if (!completion) return 'Not done yet';
-    // The time alone says when, unless it was done on another day than the one it was due.
-    const doneOn = familyDay(new Date(completion.completedAt), schedule, timeZone);
-    const when = doneOn === day
-      ? new Date(completion.completedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-      : momentName(completion.completedAt, 'short', { today });
-    const by = completion.markedBy && completion.markedBy !== completion.completedBy ? ` • Recorded by ${nameOf(completion.markedBy)}` : '';
-    return `Done • ${when}${by}`;
   }
 
   const onThisDay = day === today ? ' today' : '';
@@ -354,245 +364,198 @@ export function Chores() {
                 }}
                 scrollEventThrottle={100}
               >
-                <CheckingOffStrip onPick={(person) => viewMember(person.id)} />
+                <View ref={arrival.content} collapsable={false} style={styles.inOrder}>
+                  <CheckingOffStrip onPick={(person) => viewMember(person.id)} />
 
-                {routineRows.length > 0 ? (
+                  {routineRows.length > 0 ? (
+                    <View style={styles.panel}>
+                      <View style={styles.panelHeaderRow}>
+                        <Text style={styles.panelTitle}>Routines</Text>
+                        <Text style={styles.metaText}>Run from the countdown</Text>
+                      </View>
+                      <View style={styles.cards}>
+                        {routineRows.map((routine) => {
+                          const finished = routine.completed === routine.total;
+                          return (
+                            <Place key={routine.id} arrival={arrival} address={`routine:${routine.id}`}>
+                              <Pressable
+                                testID={`chores-routine-${routine.id}`}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${routine.name}, ${routine.completed} of ${routine.total} done. Open the countdown.`}
+                                onPress={() => router.push('/countdown')}
+                                style={styles.routineRow}
+                              >
+                                <View style={[styles.routineIcon, finished && styles.routineIconDone]}>
+                                  <Ionicons name={finished ? 'checkmark' : 'list'} size={18} color={colors.onAccent} />
+                                </View>
+                                <View style={styles.routineCopy}>
+                                  <Text style={styles.choreTitle} numberOfLines={isNarrow ? 2 : 1}>
+                                    {routine.name}
+                                  </Text>
+                                  <View style={styles.routineTrack}>
+                                    <View
+                                      style={[
+                                        styles.routineFill,
+                                        finished && styles.routineFillDone,
+                                        { width: `${Math.round((routine.completed / routine.total) * 100)}%` },
+                                      ]}
+                                    />
+                                  </View>
+                                </View>
+                                <Text style={styles.routineCount}>
+                                  {routine.completed}/{routine.total}
+                                </Text>
+                                {routine.xpPossible > 0 ? (
+                                  <Tag tone="xp">{`XP ${routine.xpEarned}/${routine.xpPossible}`}</Tag>
+                                ) : null}
+                                <Ionicons name="chevron-forward" size={16} color={colors.inkMuted} />
+                              </Pressable>
+                            </Place>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ) : null}
+
+                  <SkippedChores chores={chores} completions={completions} day={day} today={today} memberId={viewedMemberId} />
+
                   <View style={styles.panel}>
                     <View style={styles.panelHeaderRow}>
-                      <Text style={styles.panelTitle}>Routines</Text>
-                      <Text style={styles.metaText}>Run from the countdown</Text>
-                    </View>
-                    <View style={styles.cards}>
-                      {routineRows.map((routine) => {
-                        const finished = routine.completed === routine.total;
-                        return (
-                          <Pressable
-                            key={routine.id}
-                            testID={`chores-routine-${routine.id}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${routine.name}, ${routine.completed} of ${routine.total} done. Open the countdown.`}
-                            onPress={() => router.push('/countdown')}
-                            style={styles.routineRow}
-                          >
-                            <View style={[styles.routineIcon, finished && styles.routineIconDone]}>
-                              <Ionicons name={finished ? 'checkmark' : 'list'} size={18} color={colors.onAccent} />
-                            </View>
-                            <View style={styles.routineCopy}>
-                              <Text style={styles.choreTitle} numberOfLines={isNarrow ? 2 : 1}>
-                                {routine.name}
-                              </Text>
-                              <View style={styles.routineTrack}>
-                                <View
-                                  style={[
-                                    styles.routineFill,
-                                    finished && styles.routineFillDone,
-                                    { width: `${Math.round((routine.completed / routine.total) * 100)}%` },
-                                  ]}
-                                />
-                              </View>
-                            </View>
-                            <Text style={styles.routineCount}>
-                              {routine.completed}/{routine.total}
-                            </Text>
-                            {routine.xpPossible > 0 ? (
-                              <View style={[styles.tag, styles.tagXp]}>
-                                <Text style={[styles.tagText, styles.tagXpText]}>
-                                  XP {routine.xpEarned}/{routine.xpPossible}
-                                </Text>
-                              </View>
-                            ) : null}
-                            <Ionicons name="chevron-forward" size={16} color={colors.inkMuted} />
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
-
-                <SkippedChores chores={chores} completions={completions} day={day} today={today} memberId={viewedMemberId} />
-
-                <View style={styles.panel}>
-                  <View style={styles.panelHeaderRow}>
-                    <Text style={styles.panelTitle}>Due Chores</Text>
-                    <View style={styles.panelHeaderActions}>
-                      <Text style={styles.metaText}>
-                        {isLoading ? 'Loading…' : `${visibleChores.length} scheduled • ${chores.length} total chores`}
-                      </Text>
-                      <Pressable
-                        testID="chores-mark-visible-done-button"
-                        accessibilityRole="button"
-                        accessibilityLabel="Mark all visible chores done"
-                        onPress={handleMarkVisibleDonePress}
-                        disabled={isMarkingVisibleDone || isReadOnly || visibleChores.length === 0}
-                        style={[
-                          styles.markAllButton,
-                          (isMarkingVisibleDone || isReadOnly || visibleChores.length === 0) && styles.markAllButtonDisabled,
-                        ]}
-                      >
-                        <Text style={styles.markAllButtonText}>
-                          {isMarkingVisibleDone ? 'Working…' : 'Mark Visible Done'}
+                      <Text style={styles.panelTitle}>Due Chores</Text>
+                      <View style={styles.panelHeaderActions}>
+                        <Text style={styles.metaText}>
+                          {isLoading ? 'Loading…' : `${visibleChores.length} scheduled • ${chores.length} total chores`}
                         </Text>
-                      </Pressable>
+                        <Pressable
+                          testID="chores-mark-visible-done-button"
+                          accessibilityRole="button"
+                          accessibilityLabel="Mark all visible chores done"
+                          onPress={handleMarkVisibleDonePress}
+                          disabled={isMarkingVisibleDone || isReadOnly || visibleChores.length === 0}
+                          style={[
+                            styles.markAllButton,
+                            (isMarkingVisibleDone || isReadOnly || visibleChores.length === 0) && styles.markAllButtonDisabled,
+                          ]}
+                        >
+                          <Text style={styles.markAllButtonText}>
+                            {isMarkingVisibleDone ? 'Working…' : 'Mark Visible Done'}
+                          </Text>
+                        </Pressable>
+                      </View>
                     </View>
-                  </View>
 
-                  {isPastForThem ? <Text style={styles.helperText}>Only a parent can change a past day.</Text> : null}
+                    {isPastForThem ? <Text style={styles.helperText}>Only a parent can change a past day.</Text> : null}
 
-                  {error ? (
-                    <Text style={styles.errorText}>{error.message || 'Failed to load chores'}</Text>
-                  ) : isLoading ? (
-                    <Text style={styles.emptyText}>Loading…</Text>
-                  ) : visibleChores.length === 0 ? (
-                    <Text style={styles.emptyText}>No chores are due for this date.</Text>
-                  ) : (
-                    <View style={styles.cards}>
-                      {visibleChores.map((row, index) => {
-                        const { chore, timing, completionsOnDate, claimedBy, completion, blocked } = row;
-                        const previousTiming = index > 0 ? visibleChores[index - 1]?.timing : null;
-                        const showSectionHeader = !previousTiming || previousTiming?.sectionKey !== timing?.sectionKey;
-                        const isBusy = pendingChoreIds.has(chore.id);
-                        const seriesIds = choreSeries.get(chore.id) || [];
-                        const declinedHere = declined.onCards.get(chore.id);
-                        const description = !!chore.description && showChoreDescriptions ? (
-                          <Text style={styles.choreDescription}>{chore.description}</Text>
-                        ) : null;
+                    {error ? (
+                      <Text style={styles.errorText}>{error.message || 'Failed to load chores'}</Text>
+                    ) : isLoading ? (
+                      <Text style={styles.emptyText}>Loading…</Text>
+                    ) : visibleChores.length === 0 ? (
+                      <Text style={styles.emptyText}>No chores are due for this date.</Text>
+                    ) : (
+                      <View style={styles.cards}>
+                        {visibleChores.map((row, index) => {
+                          const { chore, timing, completionsOnDate, claimedBy } = row;
+                          const previousTiming = index > 0 ? visibleChores[index - 1]?.timing : null;
+                          const showSectionHeader = !previousTiming || previousTiming?.sectionKey !== timing?.sectionKey;
+                          const about = pointerToChore(chore, day);
+                          const isBusy = pendingChoreIds.has(chore.id);
+                          const seriesIds = choreSeries.get(chore.id) || [];
+                          const declinedHere = declined.onCards.get(chore.id);
+                          const description = !!chore.description && showChoreDescriptions ? (
+                            <Text style={styles.choreDescription}>{chore.description}</Text>
+                          ) : null;
 
-                        return (
-                          <React.Fragment key={chore.id}>
-                            {showSectionHeader ? (
-                              <View style={[styles.sectionChip, timing?.isActiveNow && styles.sectionChipActive]}>
-                                <Text style={[styles.sectionChipText, timing?.isActiveNow && styles.sectionChipTextActive]}>
-                                  {timing?.sectionLabel || 'Anytime'}
-                                </Text>
-                              </View>
-                            ) : null}
-                            <View testID={`chore-card-${chore.id}`} style={styles.choreCard}>
-                              <View style={[styles.choreHeaderRow, isNarrow && styles.choreHeaderNarrow]}>
-                                <View style={isNarrow ? null : { flex: 1 }}>
-                                  <Text style={styles.choreTitle}>{chore.title || 'Untitled chore'}</Text>
-                                  {isNarrow ? null : description}
-                                </View>
-                                <View style={[styles.tagRow, isNarrow && styles.tagRowNarrow]}>
-                                  {timing?.label && timing?.mode !== 'anytime' ? (
-                                    <View style={[styles.tag, styles.tagSky]}>
-                                      <Text style={[styles.tagText, styles.tagSkyText]}>{timing.label}</Text>
-                                    </View>
-                                  ) : null}
-                                  {chore.isUpForGrabs ? (
-                                    <View style={[styles.tag, styles.tagWarm]}>
-                                      <Text style={[styles.tagText, styles.tagWarmText]}>Up for grabs</Text>
-                                    </View>
-                                  ) : null}
-                                  {chore.rewardType !== 'fixed' && Number.isFinite(Number(chore.weight)) ? (
-                                    <View style={[styles.tag, styles.tagXp]}>
-                                      <Text style={[styles.tagText, styles.tagXpText]}>
-                                        XP {Number(chore.weight) > 0 ? '+' : ''}
-                                        {Number(chore.weight || 0)}
-                                      </Text>
-                                    </View>
-                                  ) : null}
-                                  {chore.rewardType === 'fixed' ? (
-                                    <View style={[styles.tag, styles.tagNeutral]}>
-                                      <Text style={[styles.tagText, styles.tagNeutralText]}>Fixed reward</Text>
-                                    </View>
-                                  ) : null}
-                                  {chore.isJoint ? (
-                                    <View style={[styles.tag, styles.tagNeutral]}>
-                                      <Text style={[styles.tagText, styles.tagNeutralText]}>Joint</Text>
-                                    </View>
-                                  ) : null}
-                                </View>
-                                {isNarrow ? description : null}
-                              </View>
-
-                              {declinedHere ? (
-                                <Declined
-                                  refusals={declinedHere}
-                                  choreTitle={chore.title || 'this chore'}
-                                  nodeRef={(node) => {
-                                    if (node) messageNodes.current.set(chore.id, node);
-                                    else messageNodes.current.delete(chore.id);
-                                  }}
-                                  onLayout={() => handleMessageLayout(chore.id)}
-                                />
-                              ) : claimedBy ? (
-                                <Text style={styles.helperText}>Completed{onThisDay} by {nameOf(claimedBy)}</Text>
-                              ) : null}
-
-                              {seriesIds.length > 0 ? (
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={`View tasks for ${chore.title}`}
-                                  onPress={() =>
-                                    router.navigate({
-                                      pathname: '/tasks',
-                                      params: {
-                                        scrollToSeriesId: seriesIds[0],
-                                        memberId: viewedMemberId,
-                                      },
-                                    })
-                                  }
-                                  style={styles.taskSeriesChip}
-                                >
-                                  <Ionicons name="list-outline" size={14} color={colors.accentTasks} />
-                                  <Text style={styles.taskSeriesChipText}>
-                                    {seriesIds.length === 1 ? 'View Tasks' : `${seriesIds.length} Task Series`}
+                          return (
+                            <React.Fragment key={chore.id}>
+                              {showSectionHeader ? (
+                                <View style={[styles.sectionChip, timing?.isActiveNow && styles.sectionChipActive]}>
+                                  <Text style={[styles.sectionChipText, timing?.isActiveNow && styles.sectionChipTextActive]}>
+                                    {timing?.sectionLabel || 'Anytime'}
                                   </Text>
-                                  <Ionicons name="chevron-forward" size={12} color={colors.accentTasks} />
-                                </Pressable>
-                              ) : null}
-
-                              {day === today
-                                ? workAhead
-                                    .filter(({ series }) => series.choreId === chore.id && (!series.familyMemberId || series.familyMemberId === viewedMemberId))
-                                    .map(({ series, tasks }) => <PullForward key={series.id} series={series} chore={chore} tasks={tasks} today={today} />)
-                                : null}
-
-                              <View style={styles.toggleRow}>
-                                <View style={{ flex: 1 }}>
-                                  <Text style={styles.toggleMetaSolo}>{completionText(row)}</Text>
                                 </View>
-                                <Pressable
-                                  testID={`chore-toggle-${chore.id}-${viewedMemberId}`}
-                                  accessibilityRole="button"
-                                  accessibilityState={{ disabled: isBusy || blocked || isReadOnly, busy: isBusy }}
-                                  accessibilityLabel={`${
-                                    completion ? 'Mark not done' : 'Mark done'
-                                  } for ${viewedMemberName} on ${chore.title || 'chore'}`}
-                                  disabled={isBusy || blocked || isReadOnly}
-                                  onPress={() => toggle(row)}
-                                  style={[
-                                    styles.toggleButton,
-                                    completion && styles.toggleButtonDone,
-                                    (blocked || (isReadOnly && !completion)) && styles.toggleButtonDisabled,
-                                    isBusy && styles.toggleButtonBusy,
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.toggleButtonText,
-                                      completion && styles.toggleButtonTextDone,
-                                      (blocked || (isReadOnly && !completion)) && styles.toggleButtonTextDisabled,
-                                    ]}
+                              ) : null}
+                              <Place arrival={arrival} address={about.address} testID={`chore-card-${chore.id}`} style={styles.choreCard}>
+                                <View style={[styles.choreHeaderRow, isNarrow && styles.choreHeaderNarrow]}>
+                                  <View style={isNarrow ? null : { flex: 1 }}>
+                                    <View style={styles.choreTitleRow}>
+                                      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${chore.title || 'Untitled chore'}`} hitSlop={8} style={styles.choreOpens} onPress={() => openThing(about)}>
+                                        <Text style={styles.choreTitle}>{chore.title || 'Untitled chore'}</Text>
+                                        <Ionicons name="chevron-forward" size={16} color={colors.inkMuted} />
+                                      </Pressable>
+                                      <DiscussedCount pointer={about} />
+                                    </View>
+                                    {isNarrow ? null : description}
+                                  </View>
+                                  <ChoreTags chore={chore} timing={timing} style={isNarrow && styles.tagRowNarrow} />
+                                  {isNarrow ? description : null}
+                                </View>
+
+                                {declinedHere ? (
+                                  <Declined
+                                    refusals={declinedHere}
+                                    choreTitle={chore.title || 'this chore'}
+                                    nodeRef={(node) => {
+                                      if (node) messageNodes.current.set(chore.id, node);
+                                      else messageNodes.current.delete(chore.id);
+                                    }}
+                                    onLayout={() => handleMessageLayout(chore.id)}
+                                  />
+                                ) : claimedBy ? (
+                                  <Text style={styles.helperText}>Completed{onThisDay} by {nameOf(claimedBy)}</Text>
+                                ) : null}
+
+                                {seriesIds.length > 0 ? (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`View tasks for ${chore.title}`}
+                                    onPress={() =>
+                                      router.navigate({
+                                        pathname: '/tasks',
+                                        params: {
+                                          scrollToSeriesId: seriesIds[0],
+                                          memberId: viewedMemberId,
+                                        },
+                                      })
+                                    }
+                                    style={styles.taskSeriesChip}
                                   >
-                                    {isBusy ? '…' : completion ? 'Done' : 'Mark'}
-                                  </Text>
-                                </Pressable>
-                              </View>
+                                    <Ionicons name="list-outline" size={14} color={colors.accentTasks} />
+                                    <Text style={styles.taskSeriesChipText}>
+                                      {seriesIds.length === 1 ? 'View Tasks' : `${seriesIds.length} Task Series`}
+                                    </Text>
+                                    <Ionicons name="chevron-forward" size={12} color={colors.accentTasks} />
+                                  </Pressable>
+                                ) : null}
 
-                              {completionsOnDate.length > 0 ? (
-                                <Text style={styles.completionSummary}>
-                                  {completionsOnDate.length} completion{completionsOnDate.length === 1 ? '' : 's'} recorded{onThisDay}
-                                </Text>
-                              ) : null}
-                            </View>
-                          </React.Fragment>
-                        );
-                      })}
-                    </View>
-                  )}
+                                {day === today
+                                  ? workAhead
+                                      .filter(({ series }) => series.choreId === chore.id && (!series.familyMemberId || series.familyMemberId === viewedMemberId))
+                                      .map(({ series, tasks }) => <PullForward key={series.id} series={series} chore={chore} tasks={tasks} today={today} />)
+                                  : null}
+
+                                <View style={styles.toggleRow}>
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={styles.toggleMetaSolo}>{doneInWords(row, { day, today, schedule, timeZone, nameOf })}</Text>
+                                  </View>
+                                  <MarkButton row={row} memberId={viewedMemberId} memberName={viewedMemberName} isBusy={isBusy} isReadOnly={isReadOnly} onPress={() => toggle(row)} />
+                                </View>
+
+                                {completionsOnDate.length > 0 ? (
+                                  <Text style={styles.completionSummary}>
+                                    {completionsOnDate.length} completion{completionsOnDate.length === 1 ? '' : 's'} recorded{onThisDay}
+                                  </Text>
+                                ) : null}
+                              </Place>
+                            </React.Fragment>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
                 </View>
               </ScrollView>
+              {asked ? <WayBackToTab tab={asked.backTo} /> : null}
               {pointer ? <DeclinedPointer label={pointer.label} icon={pointer.icon} onPress={pointer.go} /> : null}
             </View>
           </View>
@@ -841,8 +804,8 @@ const createStyles = (colors, isDark) =>
     flex: 1,
     backgroundColor: colors.bg,
   },
+  inOrder: { gap: spacing.md },
   scrollContent: {
-    gap: spacing.md,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
@@ -1022,24 +985,10 @@ const createStyles = (colors, isDark) =>
   // On a phone the title, the tags and the description each have the card's whole width.
   choreHeaderNarrow: { flexDirection: 'column', alignItems: 'stretch', gap: spacing.xs },
   tagRowNarrow: { justifyContent: 'flex-start', maxWidth: '100%' },
-  choreTitle: { color: colors.ink, fontWeight: '800', fontSize: 16 },
+  choreTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  choreOpens: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  choreTitle: { flexShrink: 1, color: colors.ink, fontWeight: '800', fontSize: 16 },
   choreDescription: { color: colors.inkMuted, marginTop: 4, lineHeight: 18 },
-  tagRow: { flexDirection: 'row', gap: spacing.xs, flexWrap: 'wrap' },
-  tag: {
-    borderRadius: radii.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderWidth: 1,
-  },
-  tagText: { fontSize: 11, fontWeight: '700' },
-  tagWarm: { backgroundColor: withAlpha(colors.warning, 0.12), borderColor: withAlpha(colors.warning, 0.24) },
-  tagWarmText: { color: colors.warning },
-  tagSky: { backgroundColor: withAlpha(colors.accentChores, 0.1), borderColor: withAlpha(colors.accentChores, 0.22) },
-  tagSkyText: { color: colors.accentChores },
-  tagXp: { backgroundColor: withAlpha(colors.accentCalendar, 0.1), borderColor: withAlpha(colors.accentCalendar, 0.24) },
-  tagXpText: { color: colors.accentCalendar },
-  tagNeutral: { backgroundColor: isDark ? colors.panel : colors.panelElevated, borderColor: colors.line },
-  tagNeutralText: { color: colors.inkMuted },
   helperText: { color: colors.inkMuted, fontSize: 12 },
   taskSeriesChip: {
     flexDirection: 'row',
@@ -1070,29 +1019,5 @@ const createStyles = (colors, isDark) =>
     paddingVertical: 10,
   },
   toggleMetaSolo: { color: colors.inkMuted, fontSize: 12 },
-  toggleButton: {
-    minWidth: 62,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: isDark ? colors.canvasText : withAlpha(colors.accentChores, 0.24),
-    backgroundColor: isDark ? colors.canvasText : withAlpha(colors.accentChores, 0.08),
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-  },
-  toggleButtonDone: {
-    borderColor: withAlpha(colors.success, 0.26),
-    backgroundColor: withAlpha(colors.success, 0.12),
-  },
-  toggleButtonDisabled: {
-    opacity: 0.55,
-    backgroundColor: withAlpha(colors.locked, 0.16),
-    borderColor: withAlpha(colors.locked, 0.28),
-  },
-  toggleButtonBusy: { opacity: 0.7 },
-  toggleButtonText: { color: isDark ? colors.canvasStrong : colors.accentChores, fontWeight: '800', fontSize: 12 },
-  toggleButtonTextDone: { color: colors.success },
-  toggleButtonTextDisabled: { color: colors.inkMuted },
   completionSummary: { color: colors.inkMuted, fontSize: 12, marginTop: 2 },
   });

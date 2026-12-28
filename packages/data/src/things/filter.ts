@@ -39,7 +39,9 @@ export const isNarrowed = ({ step, authorId }: MessageFilter): boolean => step !
 
 export interface FilterChoice {
     step: FilterStep;
+    /** What it is called on its line, and what it is called by itself: "Every time", and the chore's name. */
     name: string;
+    called: string;
     /** How many messages choosing it shows. */
     count: number;
 }
@@ -114,20 +116,20 @@ export function applyFilter({ said, things }: Outline, filter: MessageFilter): F
     const about = new Map<Address | null, number>();
     for (const each of theirs) about.set(each.about, (about.get(each.about) ?? 0) + 1);
     const tally = Array.from(about, ([address, count]) => ({ address, count, within: withinOf(things, address) }));
-    const choice = (at: FilterStep, name: string): FilterChoice => ({ step: at, name, count: tally.reduce((sum, { address, count, within }) => (isAt(at, withInside, address, within) ? sum + count : sum), 0) });
+    const choice = (at: FilterStep, name: string, called = name): FilterChoice => ({ step: at, name, called, count: tally.reduce((sum, { address, count, within }) => (isAt(at, withInside, address, within) ? sum + count : sum), 0) });
 
     const start = thing && things.get(thing);
     const lines: FilterLine[] = start
-        ? [{ name: 'Just this', choices: [choice(start.address, start.name)], isWay: true }, ...start.ways.map(({ name, steps }) => ({ name, choices: steps.map((each) => choice(each.address, each.name)), isWay: true }))]
+        ? [{ name: 'Just this', choices: [choice(start.address, start.inFull)], isWay: true }, ...start.ways.map(({ name, steps }) => ({ name, choices: steps.map((each) => choice(each.address, each.name, each.called)), isWay: true }))]
         : [
-              { name: 'Lately', choices: Array.from(things.values()).filter(({ kind }) => kind !== null && kind !== 'all').slice(0, LATELY).map(({ address, name }) => choice(address, name)), isWay: false },
+              { name: 'Lately', choices: Array.from(things.values()).filter(({ kind }) => kind !== null && kind !== 'all').slice(0, LATELY).map((each) => choice(each.address, each.inFull)), isWay: false },
               { name: 'Kinds', choices: PAGES.map((page) => choice(allOf(page), LINE_NAMES[page])), isWay: false },
           ].filter(({ choices }) => choices.length > 0);
     lines.push({ name: 'Everything', choices: [choice('anything', 'Anything in the app'), choice('all', 'All messages')], isWay: true });
 
     const chosen = lines.flatMap(({ choices }) => choices).find((each) => each.step === step);
     const shown = new Set(tally.filter(({ address, within }) => isAt(step, withInside, address, within)).map(({ address }) => address));
-    return { lines, name: chosen?.name ?? things.get(step)?.name ?? '…', ids: theirs.filter((each) => shown.has(each.about)).map(({ id }) => id) };
+    return { lines, name: chosen?.called ?? things.get(step)?.inFull ?? '…', ids: theirs.filter((each) => shown.has(each.about)).map(({ id }) => id) };
 }
 
 /** Who has said anything in a conversation, whoever said the most first. */

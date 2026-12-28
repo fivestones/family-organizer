@@ -1,14 +1,15 @@
 'use client';
 
 import { CalendarDays, CheckSquare, ListChecks, ListTodo, Paperclip, Pin, Wallet, X, type LucideIcon } from 'lucide-react';
-import type { Thing, ThingPage } from '@/lib/data';
+import type { Thing, ThingKind, ThingPage } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { useHold } from './useHold';
 
 const PAGE_ICONS: Record<ThingPage, LucideIcon> = { tasks: ListTodo, chores: CheckSquare, calendar: CalendarDays, money: Wallet };
+const KIND_ICONS: Record<Exclude<ThingKind, 'all'>, LucideIcon> = { series: ListTodo, task: ListChecks, task_file: Paperclip, chore: CheckSquare, chore_on: CheckSquare, event: CalendarDays, event_on: CalendarDays };
 
 export function ThingIcon({ thing, className }: { thing: Pick<Thing, 'kind' | 'id'>; className?: string }) {
-    const Icon = thing.kind === 'all' ? PAGE_ICONS[thing.id as ThingPage] : thing.kind === 'series' ? ListTodo : thing.kind === 'task' ? ListChecks : thing.kind === 'task_file' ? Paperclip : Pin;
+    const Icon = thing.kind === 'all' ? PAGE_ICONS[thing.id as ThingPage] : thing.kind ? KIND_ICONS[thing.kind] : Pin;
     return <Icon className={cn('h-4 w-4 shrink-0', className)} aria-hidden />;
 }
 

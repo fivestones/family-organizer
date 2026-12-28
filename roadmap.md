@@ -530,17 +530,19 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 David had it wait for the move to the new app, which was made on December 28, 2026 ([7.8](#78-rehearsal-and-cutover)). It is for the web and the phone together. The phases are in order, and each can go live alone. Each has its "Pass when" list in the specification.
 
 - [~] **[8.1 · Pointers, for tasks and today's buttons](docs/discuss-anything.md#1-pointers-for-tasks-and-todays-buttons)** The label in the chat, the thing beside the chat, going to it and back, and replies that keep the pointer. The old "Discuss this" conversations move.
-  - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-1-pointers)). Not on either site yet. David's check is left.
+  - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-1-pointers)). On st.dat.im since then, and not on fam.dat.im. David's check is left.
   - **(you)** Ask about a task from your own conversation, answer from the other device, and go to the task and back.
 - [~] **[8.2 · The filter](docs/discuss-anything.md#2-the-filter)** One line for each way up, "Include everything in it", and stepping through the matches.
-  - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-2-the-filter)). Not on either site yet. It came with a fix to the sync service's rules, without which anyone with about 1,000 messages would have stopped getting changes.
+  - Built December 28, 2026, on the web and the phone ([what was built](docs/discuss-anything.md#december-28-2026--phase-2-the-filter)). On st.dat.im since then, and not on fam.dat.im. It came with a fix to the sync service's rules, without which anyone with about 1,000 messages would have stopped getting changes.
   - **(you)** Filter a conversation on the oldest iPad, and see whether there is a wait.
 - [ ] **[8.3 · A task as one stream](docs/discuss-anything.md#3-a-task-as-one-stream)** Siblings are no longer sent hand-ins, grades or feedback. Feedback becomes messages, old notes move with their dates, and Settings gets "Without logging in".
   - **(you)** Before it goes live, look over a few old tasks on a copy of the family's data. Afterward, look at a brother's or sister's task while logged in as a kid.
 - [ ] **[8.4 · People come and go](docs/discuss-anything.md#4-people-come-and-go)** A row of faces over the message box: bring anyone in with everything said about it, go on without someone, or leave. Whoever comes back can be filled in on what they missed.
   - **(you)** Play the kitchen table with two others: call someone in, let someone leave, and go on without someone.
 - [ ] **[8.5 · Stuck, waiting, notices, and keeping an answer](docs/discuss-anything.md#5-stuck-waiting-notices-and-keeping-an-answer)** "I'm stuck until you answer", what is waiting on you, notices of hand-ins, and the count in the navigation.
-- [ ] **[8.6 · Everything else](docs/discuss-anything.md#6-everything-else)** Chores, routines, the calendar, money, the dashboard's posts, history, files, and dates with their Nepali line.
+- [~] **[8.6 · Everything else](docs/discuss-anything.md#6-everything-else)** Chores, routines, the calendar, money, the dashboard's posts, history, files, and dates with their Nepali line.
+  - Chores and calendar events were built on December 28, 2026, ahead of 8.3, as David asked ([what was built](docs/discuss-anything.md#december-28-2026--chores-and-calendar-events-ahead-of-the-rest-of-phase-6)). Not on either site yet. The rest is left.
+  - **(you)** Start a discussion from a chore and from an event, on the computer and the iPhone, and go back to each from the message.
 - [ ] **[8.7 · Later: part of a thing](docs/discuss-anything.md#7-later-part-of-a-thing)** A page of a PDF, a place in a picture, a point in a recording. Design it with David first.
 - [ ] **[8.8 · Later: a message into a task or an event](docs/discuss-anything.md#8-later-a-message-into-a-task-or-an-event)** With a link back to the message. Design it with David first.
 

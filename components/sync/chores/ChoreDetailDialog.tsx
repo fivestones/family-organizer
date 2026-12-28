@@ -18,6 +18,7 @@ import {
     momentName,
     nextOccurrence as nextDueDate,
     pauseStatus,
+    pointerToChore,
     seriesQueue,
     taskSeriesProgress,
     tasksForDate,
@@ -35,26 +36,34 @@ import {
     type UnitDefinition,
 } from '@/lib/data';
 import { formatReward } from '@/lib/money';
+import { cn } from '@/lib/utils';
 import ChoreAssignmentPreviewSection from './ChoreAssignmentPreviewSection';
 import TimeOff from './TimeOff';
 import { useIsParent } from '../session';
+import { DiscussThis } from '../things/DiscussThis';
 import { useFamilyDay } from '../useFamilyDay';
 
-interface ChoreDetailDialogProps {
+interface ChoreDetailsProps {
     /** As it is on the day in view. */
-    chore: ChoreOnDay | null;
+    chore: ChoreOnDay;
     /** What has been done about it on the day in view. */
     completions: readonly ChoreCompletion[];
     /** The task series its turns bring up. */
     taskSeries: readonly SeriesWithTasks[];
     familyMembers: readonly FamilyMember[];
+    selectedDate: Date;
+    selectedMember: string;
+}
+
+interface ChoreDetailDialogProps extends Omit<ChoreDetailsProps, 'chore'> {
+    chore: ChoreOnDay | null;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onEdit?: () => void;
     /** Starts a new chore from this one. */
     onDuplicate?: () => void;
-    selectedDate: Date;
-    selectedMember: string;
+    /** Whether it was opened as one day's chore, and not as the chore it is every time. */
+    isOnDay?: boolean;
 }
 
 type TaskSeriesDetail = {
@@ -179,16 +188,14 @@ function MetaRow({ label, value }: { label: string; value: React.ReactNode }) {
     );
 }
 
-export default function ChoreDetailDialog({ chore, completions, taskSeries, familyMembers, open, onOpenChange, onEdit, onDuplicate, selectedDate, selectedMember }: ChoreDetailDialogProps) {
+/** What there is to say about a chore on a day. */
+export function useChoreDetails({ chore, completions, taskSeries, familyMembers, selectedDate, selectedMember }: ChoreDetailsProps) {
     const { today } = useFamilyDay();
     const { data: units } = useUnitDefinitions();
-    const isParent = useIsParent();
     const selectedDateKey = selectedDate.toISOString().slice(0, 10);
 
     const {data: versions} = usePaydayVersions();
-    const detailState = useMemo(() => {
-        if (!chore) return null;
-
+    return useMemo(() => {
         const familyMemberNamesById = new Map((familyMembers || []).map((member) => [member.id, member.name || 'Unknown member']));
         const assignedMembersForDate = assigneesOn(chore, selectedDate).map((id) => ({ id, name: familyMemberNamesById.get(id) ?? null }));
         const choreCompletions = completions.filter((completion) => completion.choreId === chore.id);
@@ -296,11 +303,50 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                 choreId: chore.id,
             }).toString()}#chore-${chore.id}`,
         };
-    }, [versions, chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember, today]);
+    }, [versions, chore, completions, taskSeries, familyMembers, selectedDate, selectedDateKey, selectedMember, today, units]);
+}
 
-    if (!chore || !detailState) return null;
+type ChoreInDetail = ReturnType<typeof useChoreDetails>;
 
-    const showTaskLink = detailState.taskSeriesDetails.length > 0;
+/** How often it is due, and what is special about it. */
+export function ChoreBadges({ chore, detail: detailState }: { chore: ChoreOnDay; detail: ChoreInDetail }) {
+    return (
+        <div className="flex flex-wrap gap-2">
+            <Badge variant="outline">{detailState.recurrenceDetails.summary}</Badge>
+            {chore.estimatedDurationSecs != null && chore.estimatedDurationSecs > 0 ? (
+                <Badge className="bg-violet-100 text-violet-800">{formatDuration(chore.estimatedDurationSecs)}</Badge>
+            ) : null}
+            {chore.isUpForGrabs ? <Badge className="bg-emerald-100 text-emerald-800">Up for Grabs</Badge> : null}
+            {chore.isJoint ? <Badge className="bg-amber-100 text-amber-800">Joint</Badge> : null}
+            {chore.rotationType && chore.rotationType !== 'none' ? (
+                <Badge className="bg-sky-100 text-sky-800">Rotates {String(chore.rotationType).toLowerCase()}</Badge>
+            ) : null}
+            {detailState.scheduleStatus.kind === 'pauses_later' || detailState.scheduleStatus.kind === 'ends_later' ? (
+                <Badge className="bg-orange-100 text-orange-800">{detailState.scheduleStatus.kind === 'ends_later' ? 'End scheduled' : 'Pause scheduled'}</Badge>
+            ) : null}
+            {detailState.scheduleStatus.kind === 'paused' ? (
+                <Badge className="bg-orange-100 text-orange-800">Paused</Badge>
+            ) : null}
+            {detailState.scheduleStatus.kind === 'ended' ? <Badge className="bg-rose-100 text-rose-800">Ended</Badge> : null}
+            {detailState.taskSeriesDetails.length > 0 ? (
+                <Badge className="bg-indigo-100 text-indigo-800">{detailState.taskSeriesDetails.length} task series</Badge>
+            ) : null}
+        </div>
+    );
+}
+
+interface ChoreFactsProps extends Omit<ChoreDetailsProps, 'taskSeries' | 'selectedMember'> {
+    detail: ChoreInDetail;
+    /** In one column, for beside a conversation. */
+    isNarrow?: boolean;
+    /** Leaves out what is about the day: how it stands, and who has done it. */
+    isEveryTime?: boolean;
+}
+
+/** Everything about a chore, and how it stands on a day. */
+export function ChoreFacts({ chore, completions, familyMembers, selectedDate, detail: detailState, isNarrow = false, isEveryTime = false }: ChoreFactsProps) {
+    const { data: units } = useUnitDefinitions();
+    const selectedDateKey = selectedDate.toISOString().slice(0, 10);
     const memberName = (id: string) => familyMembers.find((member) => member.id === id)?.name || 'Unknown member';
     const allAssigneeNames = chore.assigneeIds.map(memberName);
     // A rotation runs through its assignees in their order.
@@ -311,6 +357,241 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
         const back = off && backOn(off, selectedDateKey);
         return off ? [back ? `${memberName(id)} until ${dayName(back, 'short', { today: selectedDateKey })}` : memberName(id)] : [];
     });
+
+    return (
+        <>
+            {isEveryTime ? null : (
+                <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm">
+                    <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Selected Date</div>
+                    <div className={cn('mt-2 flex flex-col gap-3', !isNarrow && 'md:flex-row md:items-end md:justify-between')}>
+                        <div>
+                            <div className="text-lg font-semibold text-slate-950">{detailState.statusHeadline}</div>
+                            <p className="mt-1 text-sm text-slate-600">{detailState.statusDescription}</p>
+                        </div>
+                        <div className="text-sm text-slate-500">{formatDateLabel(selectedDate, 'full')}</div>
+                    </div>
+                    <div className={cn('mt-4 grid gap-3', isNarrow ? 'grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-4')}>
+                        <div className="rounded-xl border border-white bg-white p-3">
+                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Assigned today</div>
+                            <div className="mt-2 text-sm font-medium text-slate-900">
+                                {detailState.assignedMembersForDate.length > 0
+                                    ? detailState.assignedMembersForDate.map((member) => member.name || 'Unknown member').join(', ')
+                                    : 'No one assigned'}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-white bg-white p-3">
+                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Completion</div>
+                            <div className="mt-2 text-sm font-medium text-slate-900">
+                                {detailState.completedCount} / {Math.max(detailState.completionStatuses.length, detailState.assignedMembersForDate.length, 1)} complete
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-white bg-white p-3">
+                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Next due</div>
+                            <div className="mt-2 text-sm font-medium text-slate-900">
+                                {detailState.nextOccurrence ? formatDateLabel(detailState.nextOccurrence) : 'No future occurrence'}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border border-white bg-white p-3">
+                            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reward</div>
+                            <div className="mt-2 text-sm font-medium text-slate-900">{describeReward(chore, units)}</div>
+                        </div>
+                    </div>
+                </section>
+            )}
+
+            <div className={cn('grid gap-4', !isNarrow && 'md:grid-cols-[1.25fr,0.95fr]')}>
+                <div className="min-w-0 space-y-4">
+                    {chore.description ? (
+                        <Section title="Description">
+                            <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{chore.description}</p>
+                        </Section>
+                    ) : null}
+
+                    {isEveryTime ? null : (
+                        <Section title="Completion Status">
+                            <div className="space-y-3">
+                                {detailState.completionStatuses.length > 0 ? (
+                                    detailState.completionStatuses.map(({ member, completion, isComplete }) => (
+                                        <div key={member.id} className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="text-sm font-medium text-slate-900">{member.name || 'Unknown member'}</div>
+                                                <Badge className={isComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}>
+                                                    {isComplete ? 'Done' : 'Not done'}
+                                                </Badge>
+                                            </div>
+                                            {completion?.completedAt ? (
+                                                <div className="mt-2 text-xs text-slate-500">Completed {momentName(completion.completedAt, 'short')}{completion.markedBy && <> · Recorded by {familyMembers.find(m => m.id === completion.markedBy)?.name || "another member"} for {member.name}</>}</div>
+                                            ) : null}
+                                        </div>
+                                    ))
+                                ) : (
+                                    <p className="text-sm text-slate-600">No assignees are active for this date.</p>
+                                )}
+                                {chore.isUpForGrabs && detailState.claimedByName ? (
+                                    <p className="text-xs text-slate-500">
+                                        This was claimed first by {detailState.claimedByName}. Other assignees are blocked once it is completed.
+                                    </p>
+                                ) : null}
+                            </div>
+                        </Section>
+                    )}
+
+                    {detailState.taskSeriesDetails.length > 0 ? (
+                        <Section title="Task Series">
+                            <div className="space-y-3">
+                                {detailState.taskSeriesDetails.map((series) => {
+                                    const completedTasks = series.scheduledTasks.filter((task) => isTaskDone(task)).length;
+                                    return (
+                                        <div key={series.id} className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                                <div>
+                                                    <div className="text-sm font-semibold text-slate-900">{series.name}</div>
+                                                    <div className="mt-1 text-xs text-slate-500">
+                                                        {series.ownerName ? `${series.ownerName}'s series` : 'Shared series'}
+                                                    </div>
+                                                </div>
+                                                <div className="text-xs font-medium text-slate-600">
+                                                    {series.progress != null
+                                                        ? `${completedTasks}/${series.scheduledTasks.length} tasks done`
+                                                        : series.scheduledTasks.length > 0
+                                                          ? `${series.scheduledTasks.length} scheduled`
+                                                          : 'No tasks scheduled'}
+                                                </div>
+                                            </div>
+
+                                            {series.scheduledTasks.length > 0 ? (
+                                                <div className="mt-3 space-y-2">
+                                                    {series.scheduledTasks.map((task) => (
+                                                        <div key={task.id} className="rounded-lg border border-white bg-white px-3 py-2">
+                                                            <div className="flex items-start justify-between gap-3">
+                                                                <div className="min-w-0 flex-1">
+                                                                    <div className={`text-sm font-medium ${isTaskDone(task) ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+                                                                        {task.title}
+                                                                    </div>
+                                                                    {(task.notes || (task.attachments || []).length > 0) && (
+                                                                        <div className="mt-1 text-xs text-slate-500">
+                                                                            {task.notes ? 'Has notes' : null}
+                                                                            {task.notes && (task.attachments || []).length > 0 ? ' • ' : null}
+                                                                            {(task.attachments || []).length > 0
+                                                                                ? `${(task.attachments || []).length} attachment${
+                                                                                      (task.attachments || []).length === 1 ? '' : 's'
+                                                                                  }`
+                                                                                : null}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                <Badge className={isTaskDone(task) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}>
+                                                                    {isTaskDone(task) ? 'Done' : 'Open'}
+                                                                </Badge>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <p className="mt-3 text-sm text-slate-600">No scheduled tasks are active for this date.</p>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Section>
+                    ) : null}
+
+                    <ChoreAssignmentPreviewSection
+                        chore={chore}
+                        completions={completions}
+                        familyMembers={familyMembers}
+                        anchorDate={selectedDate}
+                        description="Scroll through the schedule to see assignments and completion status across past and future dates."
+                    />
+
+                    {!isEveryTime && detailState.latestCompletions.length > 0 ? (
+                        <Section title="Recent Activity">
+                            <div className="space-y-3">
+                                {detailState.latestCompletions.map((completion) => (
+                                    <div key={completion.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                                        <div>
+                                            <div className="text-sm font-medium text-slate-900">{completion.memberName}</div>
+                                            <div className="mt-1 text-xs text-slate-500">
+                                                Due {formatDateLabel(completion.dateDue)}
+                                                {completion.dateCompleted ? ` • completed ${momentName(completion.dateCompleted, 'short')}` : ''}
+                                            </div>
+                                        </div>
+                                        <Badge className={completion.allowanceAwarded ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'}>
+                                            {completion.allowanceAwarded ? 'Allowance awarded' : 'Pending allowance'}
+                                        </Badge>
+                                    </div>
+                                ))}
+                            </div>
+                        </Section>
+                    ) : null}
+                </div>
+
+                <div className="space-y-4">
+                    <Section title="Schedule">
+                        {chore.estimatedDurationSecs != null && chore.estimatedDurationSecs > 0 ? (
+                            <MetaRow label="Estimated duration" value={formatDuration(chore.estimatedDurationSecs)} />
+                        ) : null}
+                        <MetaRow label="Starts" value={formatDateLabel(chore.startDate)} />
+                        <MetaRow label="Repeats" value={detailState.recurrenceDetails.summary} />
+                        <MetaRow label="Repeat end" value={detailState.recurrenceDetails.repeatEnd} />
+                        <MetaRow label="Schedule status" value={describeScheduleStatus(detailState.scheduleStatus)} />
+                        <MetaRow label="Next occurrence" value={detailState.nextOccurrence ? formatDateLabel(detailState.nextOccurrence) : 'No future occurrence'} />
+                        <MetaRow label="Skipped dates" value={detailState.exdateCount > 0 ? detailState.exdateCount : 'None'} />
+                    </Section>
+
+                    <Section title="Assignment">
+                        <MetaRow label="All assignees" value={allAssigneeNames.length > 0 ? allAssigneeNames.join(', ') : 'None'} />
+                        {isEveryTime ? null : (
+                            <MetaRow
+                                label="Today"
+                                value={
+                                    detailState.assignedMembersForDate.length > 0
+                                        ? detailState.assignedMembersForDate.map((member) => member.name || 'Unknown member').join(', ')
+                                        : 'None'
+                                }
+                            />
+                        )}
+                        <MetaRow label="Assignment mode" value={describeRotation(chore)} />
+                        <MetaRow label="Joint work" value={chore.isJoint ? 'Yes' : 'No'} />
+                        {rotationOrder.length > 0 ? <MetaRow label="Rotation order" value={rotationOrder.join(' -> ')} /> : null}
+                        {away.length > 0 ? <MetaRow label="Away" value={away.join(', ')} /> : null}
+                    </Section>
+
+                    <Section title="Reward">
+                        <MetaRow label="Display" value={describeReward(chore, units)} />
+                        <MetaRow
+                            label="Reward model"
+                            value={chore.isUpForGrabs && chore.rewardType === 'fixed' ? 'Fixed allowance amount' : 'Weight based'}
+                        />
+                        <MetaRow
+                            label="Weight notes"
+                            value={
+                                Number.isFinite(chore.weight)
+                                    ? Number(chore.weight) === 0
+                                        ? 'Zero-weight chores do not affect allowance.'
+                                        : Number(chore.weight) < 0
+                                          ? 'Negative weight works like a penalty.'
+                                          : 'Positive weight contributes toward allowance and XP.'
+                                    : 'No weight note'
+                            }
+                        />
+                    </Section>
+                </div>
+            </div>
+        </>
+    );
+}
+
+export default function ChoreDetailDialog({ chore, ...props }: ChoreDetailDialogProps) {
+    return chore ? <OpenChoreDetails chore={chore} {...props} /> : null;
+}
+
+function OpenChoreDetails({ open, onOpenChange, onEdit, onDuplicate, isOnDay = true, ...props }: ChoreDetailDialogProps & ChoreDetailsProps) {
+    const { chore, selectedDate } = props;
+    const isParent = useIsParent();
+    const detailState = useChoreDetails(props);
+    const selectedDateKey = selectedDate.toISOString().slice(0, 10);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -328,35 +609,16 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                                         : `Viewing details for ${formatDateLabel(selectedDate, 'full')}.`}
                                 </DialogDescription>
                             </div>
-                            <div className="flex flex-wrap gap-2">
-                                <Badge variant="outline">{detailState.recurrenceDetails.summary}</Badge>
-                                {chore.estimatedDurationSecs != null && chore.estimatedDurationSecs > 0 ? (
-                                    <Badge className="bg-violet-100 text-violet-800">{formatDuration(chore.estimatedDurationSecs)}</Badge>
-                                ) : null}
-                                {chore.isUpForGrabs ? <Badge className="bg-emerald-100 text-emerald-800">Up for Grabs</Badge> : null}
-                                {chore.isJoint ? <Badge className="bg-amber-100 text-amber-800">Joint</Badge> : null}
-                                {chore.rotationType && chore.rotationType !== 'none' ? (
-                                    <Badge className="bg-sky-100 text-sky-800">Rotates {String(chore.rotationType).toLowerCase()}</Badge>
-                                ) : null}
-                                {detailState.scheduleStatus.kind === 'pauses_later' || detailState.scheduleStatus.kind === 'ends_later' ? (
-                                    <Badge className="bg-orange-100 text-orange-800">{detailState.scheduleStatus.kind === 'ends_later' ? 'End scheduled' : 'Pause scheduled'}</Badge>
-                                ) : null}
-                                {detailState.scheduleStatus.kind === 'paused' ? (
-                                    <Badge className="bg-orange-100 text-orange-800">Paused</Badge>
-                                ) : null}
-                                {detailState.scheduleStatus.kind === 'ended' ? <Badge className="bg-rose-100 text-rose-800">Ended</Badge> : null}
-                                {detailState.taskSeriesDetails.length > 0 ? (
-                                    <Badge className="bg-indigo-100 text-indigo-800">{detailState.taskSeriesDetails.length} task series</Badge>
-                                ) : null}
-                            </div>
+                            <ChoreBadges chore={chore} detail={detailState} />
                         </div>
 
                         <div className="flex shrink-0 flex-wrap gap-2">
-                            {showTaskLink ? (
+                            {detailState.taskSeriesDetails.length > 0 ? (
                                 <Link href={detailState.buildTasksHref}>
                                     <Button variant="outline">Open Tasks</Button>
                                 </Link>
                             ) : null}
+                            <DiscussThis pointer={pointerToChore(chore, isOnDay ? selectedDateKey : null)} size="default" />
                             <TimeOff day={selectedDateKey} choreId={chore.id}/>
                             {isParent && onDuplicate && <Button type="button" variant="outline" onClick={onDuplicate}>Duplicate</Button>}
                             {isParent && onEdit && <Button type="button" onClick={onEdit}>Edit Chore</Button>}
@@ -365,220 +627,7 @@ export default function ChoreDetailDialog({ chore, completions, taskSeries, fami
                 </DialogHeader>
 
                 <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-                    <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm">
-                        <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Selected Date</div>
-                        <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                            <div>
-                                <div className="text-lg font-semibold text-slate-950">{detailState.statusHeadline}</div>
-                                <p className="mt-1 text-sm text-slate-600">{detailState.statusDescription}</p>
-                            </div>
-                            <div className="text-sm text-slate-500">{formatDateLabel(selectedDate, 'full')}</div>
-                        </div>
-
-                        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Assigned today</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detailState.assignedMembersForDate.length > 0
-                                        ? detailState.assignedMembersForDate.map((member) => member.name || 'Unknown member').join(', ')
-                                        : 'No one assigned'}
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Completion</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detailState.completedCount} / {Math.max(detailState.completionStatuses.length, detailState.assignedMembersForDate.length, 1)} complete
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Next due</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detailState.nextOccurrence ? formatDateLabel(detailState.nextOccurrence) : 'No future occurrence'}
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Reward</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">{describeReward(chore, units)}</div>
-                            </div>
-                        </div>
-                    </section>
-
-                    <div className="grid gap-4 md:grid-cols-[1.25fr,0.95fr]">
-                        <div className="min-w-0 space-y-4">
-                            {chore.description ? (
-                                <Section title="Description">
-                                    <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{chore.description}</p>
-                                </Section>
-                            ) : null}
-
-                            <Section title="Completion Status">
-                                <div className="space-y-3">
-                                    {detailState.completionStatuses.length > 0 ? (
-                                        detailState.completionStatuses.map(({ member, completion, isComplete }) => (
-                                            <div key={member.id} className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                                                <div className="flex items-center justify-between gap-3">
-                                                    <div className="text-sm font-medium text-slate-900">{member.name || 'Unknown member'}</div>
-                                                    <Badge className={isComplete ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}>
-                                                        {isComplete ? 'Done' : 'Not done'}
-                                                    </Badge>
-                                                </div>
-                                                {completion?.completedAt ? (
-                                                    <div className="mt-2 text-xs text-slate-500">Completed {momentName(completion.completedAt, 'short')}{completion.markedBy && <> · Recorded by {familyMembers.find(m => m.id === completion.markedBy)?.name || "another member"} for {member.name}</>}</div>
-                                                ) : null}
-                                            </div>
-                                        ))
-                                    ) : (
-                                        <p className="text-sm text-slate-600">No assignees are active for this date.</p>
-                                    )}
-                                    {chore.isUpForGrabs && detailState.claimedByName ? (
-                                        <p className="text-xs text-slate-500">
-                                            This was claimed first by {detailState.claimedByName}. Other assignees are blocked once it is completed.
-                                        </p>
-                                    ) : null}
-                                </div>
-                            </Section>
-
-                            {detailState.taskSeriesDetails.length > 0 ? (
-                                <Section title="Task Series">
-                                    <div className="space-y-3">
-                                        {detailState.taskSeriesDetails.map((series) => {
-                                            const completedTasks = series.scheduledTasks.filter((task) => isTaskDone(task)).length;
-                                            return (
-                                                <div key={series.id} className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                                        <div>
-                                                            <div className="text-sm font-semibold text-slate-900">{series.name}</div>
-                                                            <div className="mt-1 text-xs text-slate-500">
-                                                                {series.ownerName ? `${series.ownerName}'s series` : 'Shared series'}
-                                                            </div>
-                                                        </div>
-                                                        <div className="text-xs font-medium text-slate-600">
-                                                            {series.progress != null
-                                                                ? `${completedTasks}/${series.scheduledTasks.length} tasks done`
-                                                                : series.scheduledTasks.length > 0
-                                                                  ? `${series.scheduledTasks.length} scheduled`
-                                                                  : 'No tasks scheduled'}
-                                                        </div>
-                                                    </div>
-
-                                                    {series.scheduledTasks.length > 0 ? (
-                                                        <div className="mt-3 space-y-2">
-                                                            {series.scheduledTasks.map((task) => (
-                                                                <div key={task.id} className="rounded-lg border border-white bg-white px-3 py-2">
-                                                                    <div className="flex items-start justify-between gap-3">
-                                                                        <div className="min-w-0 flex-1">
-                                                                            <div className={`text-sm font-medium ${isTaskDone(task) ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
-                                                                                {task.title}
-                                                                            </div>
-                                                                            {(task.notes || (task.attachments || []).length > 0) && (
-                                                                                <div className="mt-1 text-xs text-slate-500">
-                                                                                    {task.notes ? 'Has notes' : null}
-                                                                                    {task.notes && (task.attachments || []).length > 0 ? ' • ' : null}
-                                                                                    {(task.attachments || []).length > 0
-                                                                                        ? `${(task.attachments || []).length} attachment${
-                                                                                              (task.attachments || []).length === 1 ? '' : 's'
-                                                                                          }`
-                                                                                        : null}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                        <Badge className={isTaskDone(task) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}>
-                                                                            {isTaskDone(task) ? 'Done' : 'Open'}
-                                                                        </Badge>
-                                                                    </div>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    ) : (
-                                                        <p className="mt-3 text-sm text-slate-600">No scheduled tasks are active for this date.</p>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </Section>
-                            ) : null}
-
-                            <ChoreAssignmentPreviewSection
-                                chore={chore}
-                                completions={completions}
-                                familyMembers={familyMembers}
-                                anchorDate={selectedDate}
-                                description="Scroll through the schedule to see assignments and completion status across past and future dates."
-                            />
-
-                            {detailState.latestCompletions.length > 0 ? (
-                                <Section title="Recent Activity">
-                                    <div className="space-y-3">
-                                        {detailState.latestCompletions.map((completion) => (
-                                            <div key={completion.id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                                                <div>
-                                                    <div className="text-sm font-medium text-slate-900">{completion.memberName}</div>
-                                                    <div className="mt-1 text-xs text-slate-500">
-                                                        Due {formatDateLabel(completion.dateDue)}
-                                                        {completion.dateCompleted ? ` • completed ${momentName(completion.dateCompleted, 'short')}` : ''}
-                                                    </div>
-                                                </div>
-                                                <Badge className={completion.allowanceAwarded ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'}>
-                                                    {completion.allowanceAwarded ? 'Allowance awarded' : 'Pending allowance'}
-                                                </Badge>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </Section>
-                            ) : null}
-                        </div>
-
-                        <div className="space-y-4">
-                            <Section title="Schedule">
-                                {chore.estimatedDurationSecs != null && chore.estimatedDurationSecs > 0 ? (
-                                    <MetaRow label="Estimated duration" value={formatDuration(chore.estimatedDurationSecs)} />
-                                ) : null}
-                                <MetaRow label="Starts" value={formatDateLabel(chore.startDate)} />
-                                <MetaRow label="Repeats" value={detailState.recurrenceDetails.summary} />
-                                <MetaRow label="Repeat end" value={detailState.recurrenceDetails.repeatEnd} />
-                                <MetaRow label="Schedule status" value={describeScheduleStatus(detailState.scheduleStatus)} />
-                                <MetaRow label="Next occurrence" value={detailState.nextOccurrence ? formatDateLabel(detailState.nextOccurrence) : 'No future occurrence'} />
-                                <MetaRow label="Skipped dates" value={detailState.exdateCount > 0 ? detailState.exdateCount : 'None'} />
-                            </Section>
-
-                            <Section title="Assignment">
-                                <MetaRow label="All assignees" value={allAssigneeNames.length > 0 ? allAssigneeNames.join(', ') : 'None'} />
-                                <MetaRow
-                                    label="Today"
-                                    value={
-                                        detailState.assignedMembersForDate.length > 0
-                                            ? detailState.assignedMembersForDate.map((member) => member.name || 'Unknown member').join(', ')
-                                            : 'None'
-                                    }
-                                />
-                                <MetaRow label="Assignment mode" value={describeRotation(chore)} />
-                                <MetaRow label="Joint work" value={chore.isJoint ? 'Yes' : 'No'} />
-                                {rotationOrder.length > 0 ? <MetaRow label="Rotation order" value={rotationOrder.join(' -> ')} /> : null}
-                                {away.length > 0 ? <MetaRow label="Away" value={away.join(', ')} /> : null}
-                            </Section>
-
-                            <Section title="Reward">
-                                <MetaRow label="Display" value={describeReward(chore, units)} />
-                                <MetaRow
-                                    label="Reward model"
-                                    value={chore.isUpForGrabs && chore.rewardType === 'fixed' ? 'Fixed allowance amount' : 'Weight based'}
-                                />
-                                <MetaRow
-                                    label="Weight notes"
-                                    value={
-                                        Number.isFinite(chore.weight)
-                                            ? Number(chore.weight) === 0
-                                                ? 'Zero-weight chores do not affect allowance.'
-                                                : Number(chore.weight) < 0
-                                                  ? 'Negative weight works like a penalty.'
-                                                  : 'Positive weight contributes toward allowance and XP.'
-                                            : 'No weight note'
-                                    }
-                                />
-                            </Section>
-                        </div>
-                    </div>
+                    <ChoreFacts {...props} detail={detailState} />
                 </div>
             </DialogContent>
         </Dialog>

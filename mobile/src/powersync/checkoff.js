@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert } from 'react-native';
-import { completeChore, dayName, daySpanName, firstCompletion, isDone, memberPeriods, reopenChore, settledOn, usePaydayVersions } from '../lib/data';
+import { completeChore, dayName, daySpanName, familyDay, firstCompletion, isDone, memberPeriods, momentName, reopenChore, settledOn, usePaydayVersions } from '../lib/data';
 import { useCheckingOff } from './CheckingOff';
 import { memberName } from './names';
 import { useSession } from './session';
@@ -32,6 +32,19 @@ export function standingOf(chore, completions, memberId) {
   const claimedBy = chore.isUpForGrabs ? firstCompletion(completionsOnDate)?.completedBy : null;
   const completion = completionsOnDate.find((entry) => entry.completedBy === memberId) || null;
   return { chore, completionsOnDate, claimedBy, completion, blocked: Boolean(claimedBy && !completion) };
+}
+
+/** How a chore stands for someone, in words: "Done • 4:10 PM • Recorded by Dana". `row` is from `standingOf`. */
+export function doneInWords({ completion, blocked }, { day, today, schedule, timeZone, nameOf }) {
+  if (blocked) return 'Already claimed';
+  if (!completion) return 'Not done yet';
+  // The time alone says when, unless it was done on another day than the one it was due.
+  const doneOn = familyDay(new Date(completion.completedAt), schedule, timeZone);
+  const when = doneOn === day
+    ? new Date(completion.completedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : momentName(completion.completedAt, 'short', { today });
+  const by = completion.markedBy && completion.markedBy !== completion.completedBy ? ` • Recorded by ${nameOf(completion.markedBy)}` : '';
+  return `Done • ${when}${by}`;
 }
 
 /**

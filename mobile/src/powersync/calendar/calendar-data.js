@@ -1,5 +1,5 @@
 import { calendarItemMatchesTextQuery } from '../../../../lib/calendar-search';
-import { addDays, daysBetween, daySpanName, deviceTimeZone, inDevanagari, isRemovedElsewhere, momentName, monthName, NEPALI_MONTH_NAMES, nepaliMonthTitle, nepaliVersion, occurrencesOf, replacedDates, toNepaliDay, wallClock, weekdayOf } from '../../lib/data';
+import { addDays, daysBetween, daysOfEvent as daysOf, daySpanName, deviceTimeZone, inDevanagari, isRemovedElsewhere, momentName, monthName, NEPALI_MONTH_NAMES, nepaliMonthTitle, nepaliVersion, occurrencesOf, replacedDates, toNepaliDay, weekdayOf, whenIs } from '../../lib/data';
 
 // What the calendar shows, worked out from every event this device holds. A day is a `YYYY-MM-DD` key, as everywhere on
 // PowerSync, and an event is on the days it has on this device's clock.
@@ -72,12 +72,7 @@ export const endsAt = (event) => (event.isAllDay ? startOf(event.endDate > event
 const inOrder = (left, right) =>
   Number(right.isAllDay) - Number(left.isAllDay) || startsAt(left) - startsAt(right) || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
 
-/** The first and last day an event is on. One that ends at midnight is not on the day that begins there. */
-export function daysOf(event) {
-  if (event.isAllDay) return [event.startDate, event.endDate > event.startDate ? addDays(event.endDate, -1) : event.startDate];
-  const start = new Date(event.startDate);
-  return [wallClock(start).day, wallClock(new Date(Math.max(start.getTime(), new Date(event.endDate).getTime() - 1))).day];
-}
+export { daysOf, whenIs };
 
 const NOTHING = [];
 
@@ -144,12 +139,6 @@ export function eventTime(event, today) {
   const [start, end] = [startsAt(event), endsAt(event)];
   if (first === last) return `${clockTime(start)} - ${clockTime(end)}`;
   return `${momentName(start, 'short', { today })} to ${momentName(end, 'short', { today })}`;
-}
-
-/** When an event starts, short enough for a label on it: "Mon, Mar 1", with the time of one that has a time. */
-export function whenIs(event, today) {
-  const [first, last] = daysOf(event);
-  return event.isAllDay ? daySpanName(first, last, 'short', { today }) : momentName(startsAt(event), 'short', { today });
 }
 
 /** An event moved by some days and, for a timed one, minutes. The days are the clock's, so it keeps its time of day. */

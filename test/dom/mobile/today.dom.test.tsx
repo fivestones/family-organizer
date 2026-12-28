@@ -101,7 +101,9 @@ async function open(principal: Principal, prepare?: () => Promise<void>) {
     await prepare?.();
     render(<Phone manager={phoneSession(device, principal)}><Today /></Phone>);
     await screen.findByText(/left/, { selector: '[data-testid="today-chores"] *' });
-    await waitFor(() => expect(within(screen.getByTestId('today-calendar')).queryByText('Loading…')).toBeNull());
+    await waitFor(() => {
+        for (const card of ['tasks', 'calendar']) expect(within(screen.getByTestId(`today-${card}`)).queryByText('Loading…')).toBeNull();
+    });
 }
 const eli: Principal = { type: 'kid', familyMemberId: ELI };
 const dana: Principal = { type: 'parent', familyMemberId: DANA };

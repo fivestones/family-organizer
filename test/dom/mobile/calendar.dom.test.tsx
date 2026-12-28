@@ -15,7 +15,8 @@ import { NepaliDatesNotice } from '../../../mobile/src/powersync/NepaliDates';
 // The phone's Calendar tab over a real local database. React Native, the long list and the finger that drags are stood
 // in for, so this is what the calendar says and does, and not how it looks or how a drag feels.
 
-const { ends, kept, params, turned } = vi.hoisted(() => ({
+const { ends, kept, params, router, turned } = vi.hoisted(() => ({
+    router: { push: vi.fn(), navigate: vi.fn(), setParams: vi.fn() },
     /** What the phone says to keep clear of at its ends, and which way it says its screen is turned. */
     ends: { left: 0, right: 0 },
     turned: { interfaceOrientation: 0 },
@@ -40,7 +41,7 @@ vi.mock('react-native-reanimated', async () => {
         return createElement(ScrollView, { ...props, ref, onScroll: flat(heard.onScroll), onScrollBeginDrag: flat(heard.onBeginDrag), onScrollEndDrag: flat(heard.onEndDrag), onMomentumScrollEnd: flat(heard.onMomentumEnd) });
     });
     return {
-        default: { ScrollView: Scroller, View, Text }, useAnimatedRef: () => useRef(null), useAnimatedScrollHandler: same, scrollTo: (list: any, x: number, y: number, animated: boolean) => list.current?.scrollTo({ x, y, animated }), useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, runOnJS: same, FadeIn: { duration: same },
+        default: { ScrollView: Scroller, View, Text }, useAnimatedRef: () => useRef(null), useAnimatedScrollHandler: same, scrollTo: (list: any, x: number, y: number, animated: boolean) => list.current?.scrollTo({ x, y, animated }), useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withSpring: same, withTiming: same, runOnJS: same, FadeIn: { duration: same }, FadeOut: { duration: same },
         SensorType: { ACCELEROMETER: 1 },
         useAnimatedSensor: () => ({ sensor: { value: turned } }),
         useAnimatedReaction: (look: () => unknown, react: (now: unknown, before: unknown) => void) => useEffect(() => react(look(), null)),
@@ -48,7 +49,10 @@ vi.mock('react-native-reanimated', async () => {
 });
 vi.mock('react-native-gesture-handler', () => import('@/test/utils/phone-gestures'));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => params.current }));
+vi.mock('expo-router', async () => {
+    const { useEffect } = await import('react');
+    return { router, useLocalSearchParams: () => params.current, useFocusEffect: (effect: () => (() => void) | undefined) => useEffect(effect, [effect]) };
+});
 vi.mock('@expo/vector-icons/Ionicons', () => ({ default: () => null }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
 vi.mock('../../../mobile/src/providers/NetworkStatusProvider', () => ({ useNetworkStatus: () => ({ isOnline: true, isOffline: false }) }));
@@ -750,6 +754,42 @@ describe('an event', () => {
         expect(screen.queryByRole('dialog')).toBeNull();
         await press(button(/^Dentist/));
         expect(screen.getByText('Changes are paused on the family server.')).toBeInTheDocument();
+    });
+});
+
+describe('what is said about an event', () => {
+    it('is behind a button in its details, for the date it was opened on', async () => {
+        await open(eli);
+        await press(day('2027-03-17'));
+        await press(panel().getByRole('button', { name: /^Piano lesson/ }));
+        await press(within(screen.getByTestId('calendar-event')).getByRole('button', { name: 'Discuss this' }));
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: `event_on:${LESSON}.2027-03-17`, name: 'Piano lesson', within: `event:${LESSON} all:calendar`, discuss: '1' } });
+        expect(screen.queryByTestId('calendar-event')).toBeNull();
+
+        await press(day(TODAY));
+        await press(panel().getByRole('button', { name: /^Dentist/ }));
+        await press(button('Discuss this'));
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: `event:${DENTIST}`, name: 'Dentist', within: 'all:calendar', discuss: '1' } });
+    });
+
+    it.each(['month', 'agenda', 'day'])('leads to it on its date in the %s, lights it, and leads back', async (view) => {
+        kept.set('cal.viewMode', view);
+        await open(eli, { asked: { at: `event_on:${LESSON}.2027-03-31`, backTo: 'messages' } });
+        const lit = await screen.findByTestId('pointed-out');
+        expect(lit.parentElement).toHaveTextContent(/Piano lesson/);
+        expect(router.setParams).toHaveBeenCalledWith({ at: undefined, backTo: undefined });
+        // Its hour is in sight, with some of what is before it.
+        if (view === 'day') expect(shownDays()).toContain('2027-03-31');
+        await waitFor(() => expect(screen.queryByTestId('pointed-out')).toBeNull(), { timeout: 3500 });
+        await press(button('Back to Messages'));
+        expect(router.navigate).toHaveBeenLastCalledWith('/messages');
+    });
+
+    it('leads to the next date of an event that was talked about as a whole', async () => {
+        await open(eli, { asked: { at: `event:${PARTY}` } });
+        expect((await screen.findByTestId('pointed-out')).parentElement).toHaveTextContent(/Garden party/);
+        expect(months()).toContain('September 2027');
+        expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
     });
 });
 

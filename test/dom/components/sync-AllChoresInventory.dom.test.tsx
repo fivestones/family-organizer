@@ -15,6 +15,7 @@ const DANA = '00000000-0000-4000-8000-000000000001';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock('@/components/sync/session', () => ({ useIsParent: () => true, useCurrentMember: () => ({ id: DANA, name: 'Dana', role: 'parent' }) }));
+vi.mock('@/components/sync/auth/CheckingOff', () => ({ useCheckingOff: () => ({ askToLogIn: vi.fn() }) }));
 
 import AllChoresInventory from '@/components/sync/chores/AllChoresInventory';
 

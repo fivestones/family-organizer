@@ -3,7 +3,7 @@
 import { Paperclip } from 'lucide-react';
 import { DiscussedCount } from '@/components/sync/things/DiscussThis';
 import { placeOf } from '@/components/sync/things/places';
-import { isActionableTask, pointerToTask, taskStatusLabel, type Task } from '@/lib/data';
+import { addressOf, isActionableTask, pointerToTask, taskStatusLabel, type Task } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { statusToneClassName } from './TaskDetails';
 
@@ -17,7 +17,7 @@ export function SeriesTasks({ tasks, onOpen }: { tasks: readonly Task[]; onOpen:
                 if (task.isDayBreak) return <li key={task.id} role="separator" className="!my-3 h-px bg-slate-200" />;
                 if (!isActionableTask(task, tasks)) {
                     return (
-                        <li key={task.id} {...placeOf('task', task.id)} style={indent} className="flex items-center gap-2 px-1 pt-3">
+                        <li key={task.id} {...placeOf(addressOf('task', task.id))} style={indent} className="flex items-center gap-2 px-1 pt-3">
                             <button type="button" onClick={() => onOpen(task)} className="min-w-0 truncate text-left text-xs font-bold uppercase tracking-wider text-slate-500 hover:text-sky-700 hover:underline">
                                 {task.title}
                             </button>
@@ -26,7 +26,7 @@ export function SeriesTasks({ tasks, onOpen }: { tasks: readonly Task[]; onOpen:
                     );
                 }
                 return (
-                    <li key={task.id} {...placeOf('task', task.id)} style={indent} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 pr-3 shadow-sm transition-colors hover:border-slate-300">
+                    <li key={task.id} {...placeOf(addressOf('task', task.id))} style={indent} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white/90 pr-3 shadow-sm transition-colors hover:border-slate-300">
                         <button type="button" onClick={() => onOpen(task)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-xl py-2.5 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-[#2C6BED]">
                             <span className={cn('min-w-0 break-words text-sm font-medium text-slate-900', task.workflowState === 'done' && 'text-slate-500 line-through')}>{task.title || 'Untitled task'}</span>
                             {task.attachments.length > 0 ? <Paperclip className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label={`${task.attachments.length} files`} /> : null}

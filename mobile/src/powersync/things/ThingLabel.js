@@ -5,7 +5,7 @@ import { heldBy, HOLD_MS } from '../messages/holding';
 import { useLook } from '../messages/look';
 
 const PAGE_ICONS = { tasks: 'list', chores: 'checkbox-outline', calendar: 'calendar-outline', money: 'wallet-outline' };
-const KIND_ICONS = { series: 'list', task: 'checkmark-circle-outline', task_file: 'attach' };
+const KIND_ICONS = { series: 'list', task: 'checkmark-circle-outline', task_file: 'attach', chore: 'checkbox-outline', chore_on: 'checkbox-outline', event: 'calendar-outline', event_on: 'calendar-outline' };
 export const iconOf = ({ kind, id }) => (kind === 'all' ? PAGE_ICONS[id] : KIND_ICONS[kind]) || 'pin-outline';
 
 /** A thing's sign, in a circle. */

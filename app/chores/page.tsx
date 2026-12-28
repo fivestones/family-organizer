@@ -12,7 +12,7 @@ export default function ChoresPage() {
             <div className="flex justify-end">
                 <DiscussThis pointer={pointerToPage('chores')} />
             </div>
-            <FamilyChoreTracker initialSelectedMember={params?.get("member")} initialSelectedDate={params?.get("date")} focusedChoreId={params?.get("choreId")} />
+            <FamilyChoreTracker initialSelectedMember={params?.get("member")} initialSelectedDate={params?.get("date")} focusedChoreId={params?.get("choreId")} arrivingAt={params?.get("at")} />
         </div>
     );
 }

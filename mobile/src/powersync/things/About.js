@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AttachmentPreviewModal } from '../../components/AttachmentPreviewModal';
@@ -19,7 +19,10 @@ import { single } from '../tasks/pieces';
 import { SeriesTasks } from '../tasks/SeriesTasks';
 import { TaskHistoryCard, TaskReferenceCard, TaskUpdateCard, useTask } from '../tasks/TaskParts';
 import { FileChips } from '../tasks/Updates';
-import { openThing, pointerIn, showMessage, wayTo } from './open';
+import { ChoreView } from './ChoreView';
+import { useDiscuss } from './Discuss';
+import { EventView } from './EventView';
+import { openThing, pointerIn, showMessage, tabUnder, wayTo } from './open';
 import { ThingBox, ThingMessages } from './ThingMessages';
 import { ThingFace } from './ThingLabel';
 
@@ -56,20 +59,20 @@ function FileView({ id, onOpenFile }) {
 }
 
 /** What each kind of thing opens as. A whole page has nothing to it but what is said about it. */
-const VIEWS = { task: TaskView, task_file: FileView, series: SeriesView };
+const VIEWS = { task: TaskView, task_file: FileView, series: SeriesView, chore: ChoreView, chore_on: ChoreView, event: EventView, event_on: EventView };
 
 export function About() {
   const { c, isDark, styles } = useLook();
   const { member } = useSession();
   const { openHousehold } = useCheckingOff();
+  const navigation = useNavigation();
   const params = useLocalSearchParams();
   const pointer = useMemo(() => pointerIn({ address: single(params.address), name: single(params.name), within: single(params.within) }), [params.address, params.name, params.within]);
   const thing = useThings([pointer])(pointer);
   const [previewing, setPreviewing] = useState(null);
-  // "Back" is what it is called from wherever this was opened: that page is still there behind this one.
-  const go = wayTo(thing, '');
+  const go = wayTo(thing);
   const View_ = thing.opens ? VIEWS[thing.kind] : null;
-  const details = View_ ? <View style={[styles.column, { gap: 12, padding: 16 }]}><View_ id={thing.id} onOpenFile={setPreviewing} /></View> : null;
+  const details = View_ ? <View style={[styles.column, { gap: 12, padding: 16 }]}><View_ id={thing.id} day={thing.day} onOpenFile={setPreviewing} /></View> : null;
 
   return (
     <SafeAreaView style={styles.page} edges={['top', 'left', 'right']} testID="thing">
@@ -80,7 +83,7 @@ export function About() {
           <Text accessibilityRole="header" style={styles.whoName} numberOfLines={2}>{thing.name}</Text>
           {thing.under ? <Text style={styles.whoLine} numberOfLines={1}>{thing.under}</Text> : null}
           {go ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={thing.goThere} hitSlop={{ top: 4, bottom: 8 }} style={[styles.row, { gap: 4, paddingTop: 3 }]} onPress={go}>
+            <Pressable accessibilityRole="button" accessibilityLabel={thing.goThere} hitSlop={{ top: 4, bottom: 8 }} style={[styles.row, { gap: 4, paddingTop: 3 }]} onPress={() => go(tabUnder(navigation))}>
               <Text style={[styles.word, { fontSize: 14, flexShrink: 1 }]} numberOfLines={1}>{thing.goThere}</Text>
               <Ionicons name="arrow-forward" size={14} color={c.blue} />
             </Pressable>
@@ -105,9 +108,31 @@ export function About() {
   );
 }
 
-/** The thing with its messages under it, and the box for the next one, which stays in sight. */
-function Talk({ thing, pointer, details, toDiscuss, openFile }) {
+/** What the messages are about, where the thing is one time of something: this time, or every time. */
+function Which({ time, whole, isWhole, onChange }) {
   const { styles } = useLook();
+  const discuss = useDiscuss();
+  const choice = (name, { count }, isOn, choose) => (
+    <Pressable accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ checked: isOn }} hitSlop={{ top: 6, bottom: 6 }} style={[styles.which, isOn && styles.whichOn]} onPress={choose}>
+      <Text style={[styles.whichText, isOn && styles.whichTextOn]}>{name}</Text>
+      {count > 0 ? <Text style={styles.whichText}>{count}</Text> : null}
+    </Pressable>
+  );
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="Messages about" style={styles.whichRow}>
+      {choice('This time', discuss(time), !isWhole, () => onChange(false))}
+      {choice('Every time', discuss(whole), isWhole, () => onChange(true))}
+    </View>
+  );
+}
+
+/** The thing with its messages under it, and the box for the next one, which stays in sight. */
+function Talk({ thing: opened, pointer, details, toDiscuss, openFile }) {
+  const { styles } = useLook();
+  const [isWhole, setWhole] = useState(false);
+  const whole = useThings(opened.everyTime ? [opened.everyTime] : []);
+  // One time of something stays in view while everything said about it is read.
+  const thing = isWhole && opened.everyTime ? whole(opened.everyTime) : opened;
   const { isOnline } = useNetworkStatus();
   const { width } = useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
@@ -142,12 +167,16 @@ function Talk({ thing, pointer, details, toDiscuss, openFile }) {
       >
         {details}
         <View style={[styles.column, details && styles.overLine]}>
-          <Text accessibilityRole="header" style={[styles.sectionText, { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }]}>Messages</Text>
-          <ThingMessages thing={thing} people={people} outbox={outbox} now={now} width={Math.min(width, 720)} onShow={show} onOpenThing={openThing} openPhotos={openPhotos} openFile={openFile} />
+          <View style={[styles.row, { gap: 8, minHeight: 48, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }]}>
+            <Text accessibilityRole="header" style={styles.sectionText}>Messages</Text>
+            {opened.everyTime ? <Which time={opened} whole={opened.everyTime} isWhole={isWhole} onChange={setWhole} /> : null}
+          </View>
+          <ThingMessages key={thing.address} thing={thing} people={people} outbox={outbox} now={now} width={Math.min(width, 720)} onShow={show} onOpenThing={openThing} openPhotos={openPhotos} openFile={openFile} />
         </View>
       </ScrollView>
       <View style={[styles.column, styles.overLine]}>
         <ThingBox
+          key={thing.address}
           thing={thing}
           people={people}
           outbox={outbox}

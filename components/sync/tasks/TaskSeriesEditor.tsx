@@ -42,6 +42,7 @@ import { uploadFilesToS3 } from '@/lib/file-uploads';
 import { sessionToken } from '@/lib/powersync/session-token';
 import { cn } from '@/lib/utils';
 import {
+    addressOf,
     addTaskAttachment,
     deletionImpact,
     momentDayName,
@@ -382,7 +383,7 @@ const TaskSeriesCard = React.memo(function TaskSeriesCard({
 
     return (
         <article
-            {...placeOf('task', item.id)}
+            {...placeOf(addressOf('task', item.id))}
             className="rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm transition-colors hover:border-slate-300"
             style={{ marginLeft: `${Math.min(item.indentationLevel, 4) * 18}px` }}
         >
@@ -1797,7 +1798,7 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
         <div data-testid="task-series-editor-root" className={cn('mx-auto w-full max-w-none space-y-6 px-4 py-6 sm:px-6 xl:px-8 2xl:px-10', className)}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                    <h1 {...placeOf('series', seriesId)} className="text-2xl font-bold">
+                    <h1 {...placeOf(addressOf('series', seriesId))} className="text-2xl font-bold">
                         Task Series Editor
                     </h1>
                     {hasPersisted ? (

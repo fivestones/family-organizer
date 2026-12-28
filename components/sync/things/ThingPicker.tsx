@@ -7,8 +7,8 @@ import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import { PAGE_POINTERS, pointerAt, useDiscussed, useThings, useThingsNamed, useTodaysThings, type Pointer, type Thing } from '@/lib/data';
 import { ThingIcon } from './ThingLabel';
 
-/** As many of today's tasks as are listed before anything is searched for. */
-const MOST_TODAY = 12;
+/** As much of what is on today as is listed before anything is searched for. */
+const MOST_TODAY = 30;
 
 interface ThingPickerProps {
     title: string;
@@ -76,8 +76,8 @@ export function ThingPicker({ title, threadId, people, offersNothing = false, on
                             ref={field}
                             value={words}
                             onChange={(event) => setWords(event.target.value)}
-                            placeholder="Search tasks, series and files"
-                            aria-label="Search tasks, series and files"
+                            placeholder="Search chores, events, tasks and files"
+                            aria-label="Search chores, events, tasks and files"
                             className="h-9 w-full rounded-lg bg-[#F0F0F0] pl-9 pr-3 text-base text-[#1B1B1B] outline-none placeholder:text-[#6E6E6E] focus:ring-2 focus:ring-[#2C6BED] sm:text-sm"
                         />
                     </span>

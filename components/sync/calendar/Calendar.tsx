@@ -46,7 +46,8 @@ import { DroppableDayCell } from '@/components/DroppableDayCell'; // Import new 
 import { DraggableCalendarEvent, CalendarItem } from '@/components/DraggableCalendarEvent';
 import { useSession } from '@/components/sync/session';
 import {
-    assigneesOn, choreOn, dayKey, eventDeleted, eventMoved, makeEdit, occurrencesOf, replacedDates, scopesOf, termsOn, useCalendar, useChores, useFamilyMembers, useNepaliVersion,
+    assigneesOn, choreOn, dayKey, eventDeleted, eventMoved, eventToShow, makeEdit, occurrencesOf, readAddress, replacedDates, scopesOf, termsOn, useCalendar, useChores, useFamilyMembers, useNepaliVersion,
+    wallClock,
     type CalendarEdit, type CalendarItem as StoredCalendarItem, type Chore, type DateScope,
 } from '@/lib/data';
 import { useDashboardTheme } from '@/lib/freeform-dashboard/useDashboardTheme';
@@ -166,6 +167,8 @@ interface CalendarProps {
     dayHourHeight?: number;
     dayFontScale?: number;
     dayBufferDays?: number;
+    /** The address of an event someone followed a link to. */
+    arrivingAt?: string | null;
 }
 
 interface MonthLabel {
@@ -548,6 +551,7 @@ const Calendar = ({
     dayHourHeight: controlledDayHourHeight,
     dayFontScale: controlledDayFontScale,
     dayBufferDays: controlledDayBufferDays,
+    arrivingAt = null,
 }: CalendarProps) => {
     // TODO: add displayInNepali = false, displayInRoman = true, can both be true and it will show them both
     // add displayOfficialNepaliMonthNames = false, when false will give the short month names everybody uses
@@ -1856,6 +1860,20 @@ const Calendar = ({
         },
         [dayAnchorDate, dayRowCount, dayVisibleDays, effectiveCurrentDate, initialWeeksPerSide, scrollToDateStr, scrollToMonthOffset, viewMode]
     );
+
+    // Someone followed a link to an event: the calendar goes to its date, as it does to one that was searched for. Once
+    // only, since they may go on to another.
+    const arrivalRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!arrivingAt || arrivalRef.current === arrivingAt || calendarQuery.isLoading) return;
+        arrivalRef.current = arrivingAt;
+        const read = readAddress(arrivingAt);
+        const event = read && (read.kind === 'event' || read.kind === 'event_on') ? eventToShow(calendarQuery.data.items, read.id, read.day, wallClock(new Date()).day)?.shown : null;
+        if (!event) return;
+        const item = event as unknown as CalendarItem;
+        const dateKey = getCalendarOccurrenceDateKey(item);
+        navigateCalendarToDateKey(dateKey, { itemKey: buildCalendarOccurrenceKey(item), minute: getClosestCalendarHitMinute(item, dateKey) });
+    }, [arrivingAt, calendarQuery.data.items, calendarQuery.isLoading, navigateCalendarToDateKey]);
 
     const handleCalendarResultDateClick = useCallback(
         (dateKey: string) => {

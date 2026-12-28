@@ -38,6 +38,7 @@ vi.mock('react-native-reanimated', async () => {
     return { default: { View }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withTiming: same, FadeIn: { duration: same }, FadeOut: { duration: same }, ZoomIn: { duration: same } };
 });
 vi.mock('react-native-webview', () => ({ WebView: () => null }));
+vi.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, getNumber: () => undefined, getBoolean: () => undefined, set: () => undefined }) }));
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, ImpactFeedbackStyle: {} }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-image', () => ({ Image: ({ source, accessibilityLabel }: any) => <img alt={accessibilityLabel ?? ''} src={source?.uri} /> }));
@@ -61,6 +62,8 @@ vi.mock('expo-router', async () => {
     return {
         router,
         useLocalSearchParams: () => params.current,
+        // Over the Messages tab.
+        useNavigation: () => ({ getState: () => ({ index: 1, routes: [{ name: '(tabs)', state: { index: 0, routes: [{ name: 'messages' }] } }, { name: 'about' }] }) }),
         useFocusEffect: (effect: () => (() => void) | undefined) => {
             const [, again] = useState(0);
             useEffect(() => {
@@ -885,7 +888,7 @@ describe('what a message is about', () => {
         await press(button('Add something'));
         await press(button('Something in the app'));
         const picker = within(screen.getByTestId('thing-picker'));
-        await write('Search tasks, series and files', 'essay');
+        await write('Search chores, events, tasks and files', 'essay');
         await press(await picker.findByRole('button', { name: 'Essay, Reading · Not started' }));
         expect(await screen.findByRole('button', { name: 'Not about Essay' })).toBeInTheDocument();
         await write('Message', 'Done!');
@@ -900,7 +903,7 @@ describe('what a message is about', () => {
         const picker = within(screen.getByTestId('thing-picker'));
         // It is about nothing, so there is nothing to take off.
         expect(picker.queryByRole('button', { name: 'Nothing in particular' })).toBeNull();
-        await write('Search tasks, series and files', 'chapter');
+        await write('Search chores, events, tasks and files', 'chapter');
         await press(await picker.findByRole('button', { name: /^Chapter two/ }));
         await waitFor(() => expect(requests('/about')).toEqual([{ about: expect.objectContaining({ address: chapter.address, name: 'Chapter two' }) }]));
     });
@@ -922,7 +925,7 @@ describe('what a message is about', () => {
         expect(router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/messages', params: { threadId: KIDS, messageId: OTHER, backTo: chapter.address, backName: 'Chapter two' } });
         // To where it is in the app.
         await press(await screen.findByRole('button', { name: 'Open in Reading' }));
-        expect(router.replace).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: expect.objectContaining({ seriesId: READING, at: chapter.address }) });
+        expect(router.replace).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: expect.objectContaining({ seriesId: READING, at: chapter.address, from: 'Messages' }) });
     });
 
     it('goes from there to exactly those whose faces are on', async () => {
@@ -975,6 +978,95 @@ describe('what a message is about', () => {
         await press(button('Back to Chapter two'));
         expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: chapter.address, name: 'Chapter two', within: '', discuss: '1' } });
         expect(screen.queryByRole('button', { name: 'Back to Chapter two' })).toBeNull();
+    });
+});
+
+describe('a chore or an event that is talked about', () => {
+    const [DISHES, LESSON, DENTIST, PLATES, POTS, SCALES] = [71, 72, 73, 74, 75, 76].map(uuid);
+    const TODAY = '2027-03-10';
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const local = (time: string) => new Date(time).toISOString();
+    const created_at = at('01:00');
+    const about = (address: string, about_name: string, ...within: string[]) => ({ about: address, about_name, about_within: JSON.stringify(within) });
+    const onIt = () => within(screen.getByTestId('thing-messages'));
+    const sent = () => requests('/messages').at(-1);
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00`) }));
+    afterEach(() => void vi.useRealTimers());
+    const which = async (name: string) => within(await screen.findByRole('radiogroup', { name: 'Messages about' })).getByRole('radio', { name });
+
+    const chores = async () => {
+        await device.receive('settings', [{ id: 'householdTimeZone', value: JSON.stringify(zone) }]);
+        await device.receive('chores', [{ id: DISHES, title: 'Dishes', description: 'Pots too', sort_order: 0, exdates: '[]', hide_from_day_list: 0, created_at }]);
+        await device.receive('chore_versions', [{ id: `${DISHES}.2027-03-01`, chore_id: DISHES, effective_from: '2027-03-01', start_date: '2027-03-01', rrule: 'FREQ=DAILY', is_ended: 0, assignee_ids: JSON.stringify([ELI, FAY]), rotation_type: 'none', is_joint: 0, is_up_for_grabs: 0, reward_type: 'weight', weight: 2, changed_at: created_at }]);
+        await device.receive('messages', [
+            message(PLATES, DIRECT, DANA, 'Mind the plates', '10:00', about(`chore_on:${DISHES}.${TODAY}`, 'Dishes', `chore:${DISHES}`, 'all:chores')),
+            message(POTS, DIRECT, ELI, 'Who does the pots?', '10:30', about(`chore:${DISHES}`, 'Dishes', 'all:chores')),
+        ]);
+    };
+    const events = async () => {
+        const event = (id: string, title: string, more: object) => ({ id, title, status: 'confirmed', event_type: 'default', visibility: 'default', transparency: 'opaque', sequence: 0, rdates: '[]', exdates: '[]', source_read_only: 0, created_at, updated_at: created_at, time_zone: zone, ...more });
+        await device.receive('calendar_items', [event(LESSON, 'Piano lesson', { starts_at: local('2027-03-03T16:00:00'), ends_at: local('2027-03-03T17:00:00'), rrule: 'FREQ=WEEKLY;BYDAY=WE', location: 'Studio two' })]);
+        await device.receive('calendar_items', [event(DENTIST, 'Dentist', { starts_at: local('2027-03-11T09:00:00'), ends_at: local('2027-03-11T10:00:00') })]);
+        await device.receive('messages', [message(SCALES, DIRECT, DANA, 'Bring the scales book', '10:00', about(`event_on:${LESSON}.2027-03-17`, 'Piano lesson', `event:${LESSON}`, 'all:calendar'))]);
+    };
+    const dishes = { address: `chore_on:${DISHES}.${TODAY}`, name: 'Dishes', within: `chore:${DISHES} all:chores`, discuss: '1' };
+
+    it('is checked off on its page as on its card, and led to where it is', async () => {
+        await open(eli, dishes, chores, { Page: About });
+        const view = within(await screen.findByTestId('chore-view'));
+        expect(view.getByText('Wednesday, March 10')).toBeInTheDocument();
+        expect(view.getByText('Every day')).toBeInTheDocument();
+        expect(view.getByText('Pots too')).toBeInTheDocument();
+        expect(view.getByText('XP +2')).toBeInTheDocument();
+        await press(button('Mark done for Eli on Dishes'));
+        expect(await screen.findByRole('button', { name: 'Mark not done for Eli on Dishes' })).toBeInTheDocument();
+        expect(await device.rows('SELECT chore_id, completed_by, date_due FROM chore_completions')).toEqual([{ chore_id: DISHES, completed_by: ELI, date_due: TODAY }]);
+        await press(button('Open in Chores'));
+        expect(router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/chores', params: { at: dishes.address, backTo: 'messages' } });
+    });
+
+    it('has the messages of this time, or of every time, and the next is about what is chosen', async () => {
+        await open(eli, dishes, chores, { Page: About });
+        expect(await onIt().findByText('Mind the plates')).toBeInTheDocument();
+        expect(onIt().queryByText('Who does the pots?')).toBeNull();
+        expect(await which('This time')).toHaveAttribute('aria-checked', 'true');
+        await press(await which('Every time'));
+        expect(await onIt().findByText('Who does the pots?')).toBeInTheDocument();
+        // The day it was opened on stays in view over them.
+        expect(within(screen.getByTestId('chore-view')).getByText('Wednesday, March 10')).toBeInTheDocument();
+        await write('Message about Dishes', 'I will');
+        await waitFor(() => expect(button('Send message')).not.toHaveAttribute('aria-disabled', 'true'));
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ threadId: DIRECT, body: 'I will', about: { address: `chore:${DISHES}`, name: 'Dishes' } }));
+    });
+
+    it('as a whole says how often it comes, whose it is and when it is next, with nothing to check off', async () => {
+        await open(eli, { address: `chore:${DISHES}`, name: 'Dishes', within: 'all:chores' }, chores, { Page: About });
+        const view = within(await screen.findByTestId('chore-view'));
+        expect(view.getByText('Every day')).toBeInTheDocument();
+        expect(view.getByText('Eli and Fay')).toBeInTheDocument();
+        expect(view.getByText('Next due Wednesday, March 10 · Eli and Fay')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+        expect(screen.queryByRole('radiogroup')).toBeNull();
+    });
+
+    it('is read on the event’s page, and edited there by a parent only', async () => {
+        const lesson = { address: `event_on:${LESSON}.2027-03-17`, name: 'Piano lesson', within: `event:${LESSON} all:calendar` };
+        await open(eli, lesson, events, { Page: About });
+        const view = within(await screen.findByTestId('event-view'));
+        expect(view.getByText('Wednesday, March 17')).toBeInTheDocument();
+        expect(view.getByText('Studio two')).toBeInTheDocument();
+        expect(view.getByText('Every week on Wednesday')).toBeInTheDocument();
+        expect(await onIt().findByText('Bring the scales book')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Edit event' })).toBeNull();
+        await press(button('Show on the calendar'));
+        expect(router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/calendar', params: { at: lesson.address, backTo: 'messages' } });
+        cleanup();
+        await device.close();
+
+        await open(dana, { address: `event:${DENTIST}`, name: 'Dentist', within: 'all:calendar' }, events, { Page: About });
+        await press(await screen.findByRole('button', { name: 'Edit event' }));
+        expect(within(await screen.findByTestId('calendar-event-form')).getByDisplayValue('Dentist')).toBeInTheDocument();
     });
 });
 

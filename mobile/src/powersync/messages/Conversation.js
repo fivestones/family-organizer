@@ -33,6 +33,7 @@ import { useNetworkStatus } from '../../providers/NetworkStatusProvider';
 import { useKeyboardRoom } from '../keyboard';
 import { useSession } from '../session';
 import { openThing } from '../things/open';
+import { WayBack } from '../things/WayBack';
 import { ThingPicker } from '../things/ThingPicker';
 import { attempt } from './attempt';
 import { Bubble } from './Bubble';
@@ -355,12 +356,7 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
             <Ionicons name="chevron-down" size={22} color={c.ink} />
           </Pressable>
         ) : null}
-        {back ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Back to ${back.name}`} style={({ pressed }) => [styles.wayBack, pressed && { opacity: 0.8 }]} onPress={back.onPress}>
-            <Ionicons name="arrow-back" size={18} color={c.back} />
-            <Text style={styles.wayBackText} numberOfLines={1}>{`Back to ${back.name}`}</Text>
-          </Pressable>
-        ) : null}
+        {back ? <WayBack {...back} /> : null}
       </View>
 
       {isMember ? (

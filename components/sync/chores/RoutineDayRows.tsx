@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, EyeOff, ListChecks, Play } from 'lucide-react';
-import type { Day, RoutineDaySummary } from '@/lib/data';
+import { type Day, type Pointer, type RoutineDaySummary } from '@/lib/data';
 import { DeclinedCheckoff } from '../declined';
+import { DiscussedCount } from '../things/DiscussThis';
+import { placeOf } from '../things/places';
+import { showThing } from '../things/store';
 import { cn } from '@/lib/utils';
 
 interface RoutineDayRowsProps {
@@ -14,6 +17,10 @@ interface RoutineDayRowsProps {
     canRun: boolean;
     /** Whether more than one person is in view, so each step names who it is for. */
     showMembers: boolean;
+    /** The chore someone followed a link to, which the routine it is folded into opens for. */
+    arrivedAt?: string | null;
+    /** What a message about a step is about. */
+    pointerOf: (choreId: string) => Pointer | null;
     /** Check off a step for one person. Omitted when this session may not change the date in view. */
     onToggleStep?: (choreId: string, memberId: string) => void;
 }
@@ -22,8 +29,12 @@ interface RoutineDayRowsProps {
  * The day list's stand-in for a routine's steps: one collapsed row per routine
  * with its progress and its own XP, opening to the steps it folds away.
  */
-export default function RoutineDayRows({ routines, day, canRun, showMembers, onToggleStep }: RoutineDayRowsProps) {
+export default function RoutineDayRows({ routines, day, canRun, showMembers, arrivedAt = null, pointerOf, onToggleStep }: RoutineDayRowsProps) {
     const [openId, setOpenId] = useState<string | null>(null);
+    const openFor = arrivedAt ? routines.find(({ steps }) => steps.some((step) => step.hidden && step.choreId === arrivedAt))?.id : undefined;
+    useEffect(() => {
+        if (openFor) setOpenId(openFor);
+    }, [arrivedAt, openFor]);
     if (routines.length === 0) return null;
 
     return (
@@ -110,12 +121,20 @@ export default function RoutineDayRows({ routines, day, canRun, showMembers, onT
                                 <ol className="space-y-1.5">
                                     {routine.steps.map((step, index) => {
                                         const allDone = step.members.every((member) => member.done);
+                                        const pointer = pointerOf(step.choreId);
                                         return (
                                             // Where its people don't fit beside the step's name, they have the next line.
-                                            <li key={step.choreId} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm">
+                                            <li key={step.choreId} {...(pointer && placeOf(pointer.address))} className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-sm">
                                                 <span className="w-4 shrink-0 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
-                                                <span className={cn('min-w-0 flex-1 basis-48 break-words', allDone && 'text-muted-foreground line-through')}>
-                                                    {step.title}
+                                                <span className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => pointer && showThing(pointer)}
+                                                        className={cn('min-w-0 break-words text-left transition-colors hover:text-sky-700 hover:underline', allDone && 'text-muted-foreground line-through')}
+                                                    >
+                                                        {step.title}
+                                                    </button>
+                                                    {pointer ? <DiscussedCount pointer={pointer} /> : null}
                                                 </span>
                                                 {step.hidden && (
                                                     <EyeOff className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Only listed here" />

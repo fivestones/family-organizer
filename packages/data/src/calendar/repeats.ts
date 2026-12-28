@@ -1,6 +1,7 @@
 import { RRule, Weekday } from 'rrule';
 import { formatDay } from '../chores/family-day';
 import { clockAt, dayOf, zoneOf } from './clock';
+import { listed } from '../listed';
 import { NEPALI_MONTH_NAMES, nepaliDayName, placeName, readNepali } from './nepali';
 import { nepaliRepeatOf } from './nepali-repeat';
 import { readDates, readRule } from './occurrences';
@@ -16,7 +17,6 @@ const ORDINALS: Record<number, string> = { 1: 'st', 2: 'nd', 3: 'rd' };
 
 /** From Monday, as the library counts them. */
 const weekdayName = (weekday: number) => formatDay(`2027-03-0${weekday + 1}`, { weekday: 'long' }, 'en-US');
-const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0] ?? '');
 const timeName = (minute: number) => {
     const [hour, past] = [Math.floor(minute / 60) % 24, minute % 60];
     return `${hour % 12 || 12}${past ? `:${String(past).padStart(2, '0')}` : ''} ${hour < 12 ? 'AM' : 'PM'}`;

@@ -16,6 +16,9 @@ export function DiscussedCounts({ children }: { children: ReactNode }) {
     return <Counts.Provider value={useDiscussedCounts().data}>{children}</Counts.Provider>;
 }
 
+/** How many messages are about something, or about anything in it. */
+export const useDiscussedCount = (address: string) => useContext(Counts).get(address) ?? 0;
+
 /** Opens a thing to talk about it. A message is someone's own, so a name alone is not enough: it opens once they are in. */
 export function useDiscuss(pointer: Pointer) {
     const isLoggedIn = useCurrentMember() !== null;
@@ -27,11 +30,11 @@ export function useDiscuss(pointer: Pointer) {
 const inWords = (count: number) => `${count} message${count === 1 ? '' : 's'}`;
 
 /** On a page, or in the details of something: what is said about it, and the place to say more. */
-export function DiscussThis({ pointer, variant = 'outline', className }: { pointer: Pointer; variant?: 'outline' | 'ghost'; className?: string }) {
+export function DiscussThis({ pointer, variant = 'outline', size = 'sm', className }: { pointer: Pointer; variant?: 'outline' | 'ghost'; size?: 'sm' | 'default'; className?: string }) {
     const discuss = useDiscuss(pointer);
-    const count = useContext(Counts).get(pointer.address) ?? 0;
+    const count = useDiscussedCount(pointer.address);
     return (
-        <Button type="button" variant={variant} size="sm" onClick={discuss} className={className}>
+        <Button type="button" variant={variant} size={size} onClick={discuss} className={className}>
             <MessageCircle className="mr-2 h-4 w-4" />
             Discuss this
             {count > 0 ? (
@@ -46,7 +49,7 @@ export function DiscussThis({ pointer, variant = 'outline', className }: { point
 /** On a row of a list, once there are messages about what is on it. */
 export function DiscussedCount({ pointer, className }: { pointer: Pointer; className?: string }) {
     const discuss = useDiscuss(pointer);
-    const count = useContext(Counts).get(pointer.address) ?? 0;
+    const count = useDiscussedCount(pointer.address);
     if (count === 0) return null;
     return (
         <button

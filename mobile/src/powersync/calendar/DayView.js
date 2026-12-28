@@ -22,6 +22,8 @@ const ALL_DAY_GAP = 2;
 const MOST_LANES = { low: 2.5, tall: 5.5 };
 /** A day is opened a little before 8 in the morning. */
 const OPENS_AT = 8;
+/** How much of the hours stays in sight over a time that someone came to see. */
+const OVER_GOAL = 80;
 
 /** The part of an event that is on a day, in minutes from its midnight. One that takes no time is given a few to be seen in. */
 function minutesOn(event, day) {
@@ -86,9 +88,10 @@ function layoutTimedEvents(segments) {
 
 /**
  * `hoursAt` is a ref with how far down each row's hours are scrolled, which it opens at and keeps up to date. `sides` is
- * what is left free of the screen at each.
+ * what is left free of the screen at each. `goal` is what someone came to see: its `day`, and
+ * the `minute` it is at if it has a time.
  */
-export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, sides, onDay, onOpenEvent, onAdd }) {
+export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHeight, hoursAt, goal, eventsOn, showGregorian, showBs, canEdit, sides, onDay, onOpenEvent, onAdd }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   return (
@@ -101,7 +104,7 @@ export function DayView({ today, now, day, visibleDayCount, dayRowCount, hourHei
           onFirst={onDay}
           row={index}
           rowCount={dayRowCount}
-          {...{ today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }}
+          {...{ today, now, hourHeight, hoursAt, goal, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }}
         />
       ))}
     </View>
@@ -124,7 +127,7 @@ function Landing({ day, hourHeight, colors, styles }) {
 const lanesHeight = (lanes) => (lanes > 0 ? lanes * (ALL_DAY_LANE_HEIGHT + ALL_DAY_GAP) + 8 : 0);
 const isAllDay = (event) => event.isAllDay;
 
-function DayRow({ row, rowCount, first, count, onFirst, today, now, hourHeight, hoursAt, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }) {
+function DayRow({ row, rowCount, first, count, onFirst, today, now, hourHeight, hoursAt, goal, eventsOn, showGregorian, showBs, canEdit, onOpenEvent, onAdd, sides, colors, styles }) {
   const screen = useWindowDimensions();
   const room = screen.width - sides.left - sides.right - HOUR_LABEL_WIDTH - EDGE_WIDTH;
   const columnWidth = Math.max(MIN_COLUMN_WIDTH, room / count);
@@ -146,6 +149,13 @@ function DayRow({ row, rowCount, first, count, onFirst, today, now, hourHeight, 
 
   const hours = useRef(null);
   const isOpened = useRef(false);
+  const cameTo = useRef(null);
+  useEffect(() => {
+    if (!goal || cameTo.current === goal || goal.minute === null || goal.day < first || goal.day >= addDays(first, count)) return;
+    cameTo.current = goal;
+    hoursAt.current[row] = Math.max(0, (goal.minute / 60) * hourHeight - OVER_GOAL);
+    if (isOpened.current) hours.current?.scrollTo({ y: hoursAt.current[row], animated: true });
+  }, [count, first, goal, hourHeight, hoursAt, row]);
 
   const arrow = (step, icon, label) => (
     <Pressable style={styles.jumpButton} onPress={() => onFirst(addDays(first, step * count))} hitSlop={8} accessibilityRole="button" accessibilityLabel={label}>

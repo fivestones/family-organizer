@@ -1,7 +1,7 @@
 # Discuss anything
 
 **Date:** Monday, December 28, 2026
-**Status:** Approved by David. Phases 1 and 2 are built, and not yet on either site. What was built, and what is left to look at, is in [the log](#implementation-log). [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap.
+**Status:** Approved by David. Phases 1 and 2 are built and on st.dat.im. Chores and calendar events, which are part of phase 6, are built and on neither site. What was built, and what is left to look at, is in [the log](#implementation-log). [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap.
 **Replaces:** the separate thread behind each "Discuss this" button, and the notes and feedback inside tasks.
 
 Any message can point at anything in the app: a task, one day's chore, a calendar event, a house rule, a month. You can see what has been said about a thing from the thing itself, and filter a conversation down to it. What is said about a task, and what is handed in for it, become one stream.
@@ -598,6 +598,8 @@ The new sync rules first, tried on real devices. Then the stream, handing in, ap
 
 Chores, routines, countdown runs, time off, the calendar, money, posts, history, files, days, weeks, months, years and the Nepali line. "Discuss this" on the pages that have none.
 
+David asked for a chore and a calendar event first, ahead of phase 3, since starting from the thing itself is what he expects to use most. [Those two are built](#december-28-2026--chores-and-calendar-events-ahead-of-the-rest-of-phase-6). The rest waits for its turn.
+
 **Pass when:**
 
 - Every kind in [the table](#what-can-be-pointed-at) can be pointed at, opened beside the chat, gone to and come back from. In three browsers.
@@ -633,7 +635,7 @@ David likes this one too. "Make this a task" or "Add to the calendar" on a messa
 
 ### December 28, 2026 — phase 1, pointers
 
-Built on the web and the phone, for tasks, their files, series, and the four pages. Nothing is on fam.dat.im or st.dat.im yet.
+Built on the web and the phone, for tasks, their files, series, and the four pages. On st.dat.im since December 28, 2026, and not on fam.dat.im.
 
 **Where it is.** `packages/data/src/things/` is the only place that knows what an address is, what a thing is in, and how it stands. The web, the phone and the server all use it. `components/sync/things/` and `mobile/src/powersync/things/` draw it. `about`, `about_name` and `about_within` came with migration `0037`, which also moved the old discussions.
 
@@ -644,7 +646,7 @@ Built on the web and the phone, for tasks, their files, series, and the four pag
 - The faces on a thing lead to the conversation those people already have. If there are several, it is the one this thing was last discussed in, then the latest. If there is none, a new one starts.
 - A child had no page for a whole series on the web. `/task-series/<id>` now shows one, with every task, to whoever isn't a parent. That is where "Open in Reading" leads. A parent gets the editor, as before.
 - On the phone, a thing opens as a page that slides up over the conversation, and "Open in Reading" goes to the series page. That page has a new last card, "Every task", so that a task that isn't due today can be scrolled to as well.
-- On the phone, the way back is the page's own Back button, which says "Back to Eli" where it has a name to say. The conversation stays open underneath, so the place in it and the half-written answer are as they were.
+- On the phone, the way back is the page's own Back button, which names the tab they came from. The conversation stays open underneath, so the place in it and the half-written answer are as they were.
 - Whoever opens a thing with "Discuss this" starts at its newest messages. Whoever taps a label starts at the top of the thing.
 - `CLIENT_BUILD` is 2. A phone with the older app can do everything but its old "Discussion" button, which the server no longer answers.
 
@@ -652,7 +654,7 @@ Built on the web and the phone, for tasks, their files, series, and the four pag
 
 ### December 28, 2026 — phase 2, the filter
 
-Built on the web and the phone. Nothing is on fam.dat.im or st.dat.im yet.
+Built on the web and the phone. On st.dat.im since December 28, 2026, and not on fam.dat.im.
 
 **Where it is.** `packages/data/src/things/filter.ts` decides what each step is called, what it holds and how many messages that is. The web (`components/sync/messages/Filter.tsx`) and the phone (`mobile/src/powersync/messages/Filter.js`) draw the same lines from it. What each message in a conversation is about is read once, so choosing a step reads nothing but the messages it shows.
 
@@ -682,3 +684,30 @@ Built on the web and the phone. Nothing is on fam.dat.im or st.dat.im yet.
 Slowing Chromium is only a stand-in for an old iPad. It slows the page and not the database beside it, and no real iPad has been measured. Going far back takes as long as it does because everything in between is loaded and drawn. If that ever matters, the conversation needs to load only what is around the match.
 
 **Tested:** each "Pass when" line but the one that needs the iPad. Counts against what is shown, for every step, with the switch on and off, in the data layer and in all three browsers; matches 10, 900, 2,500 and 4,960 messages back; and there and back with the filter kept. 5,000 messages with a reaction on each, among 101 conversations, reach a device through the real sync service. Migration `0038` was rehearsed there with messages already in the database: a device that was connected and a new one both had everything. The phone's screens are tested over a real local database with React Native stood in for, and have not been seen on a phone.
+
+### December 28, 2026 — chores and calendar events, ahead of the rest of phase 6
+
+Built on the web and the phone, and on neither site yet. It needs no migration and no change to the sync service.
+
+**From a chore.** On the web its details have "Discuss this". On the phone a chore had no details, so its name on the card now opens some: when it is, how often, what it is worth, a button to check it off for each person who has it, and its tasks. A step of a routine opens the same way on the web. On the phone, a routine's steps are not listed, so one opens only from a message or a search.
+
+**From an event.** Its details have "Discuss this", on the web's calendar and dashboard cards and on the phone's calendar.
+
+**From a message.** "Something in the app" offers today's events and chores after today's tasks, and its search finds any chore or event by name. Opened from a message, a parent can edit the event there, and on the web the chore too.
+
+**Filled in while building.** David has not confirmed these:
+
+- One day's turn at a chore is what a message from that day is about: `chore_on:<chore>.<day>`. A chore or an event that happens once is simply itself, and so is a chore opened from the list of all chores.
+- Beside the messages of one time is a choice of "This time" or "Every time". It changes which messages are shown and what the next one is about. The details over them stay on the day.
+- A label says how the thing stands now: "Mon, Mar 1 · Eli and Fay · Done", or "Every week on Saturday".
+- A date that was taken off the calendar, or an event moved to other days, says "Not on the calendar now". Its messages stay under every time.
+- "Open in Chores" goes to the day, shows someone who has the chore, and opens the routine or the "Done" list it is put away in. "Show on the calendar" goes to the date in whichever view was last used.
+- On the phone these lead to another tab, so the way back there is a small button at the foot of the page: "Back to Messages". The conversation is as it was left.
+
+**Known limits.**
+
+- An event that the calendar's own filters leave out is not flashed. The calendar only goes to its date.
+- Events on the calendar have no bubble with a count. They are too small for one. Chores have it.
+- "The day" and routines are not ways up yet. They come with the rest of phase 6.
+
+**Tested:** in Chromium, Firefox and WebKit against the real sync service: from a chore and from an event to a message, its answer, and there and back; "This time" and "Every time"; one date of a repeating event that was changed alone; and a routine's step. Addresses, labels, ways up, counts and search are tested in the data layer. The phone's screens are tested over a real local database with React Native stood in for, and have not been seen on a phone.

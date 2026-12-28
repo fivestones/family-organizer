@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyFilter, filterOn, openThread, pointMessage, removeMessage, sendMessage, type Address, type Pointer, type Principal } from '@family-organizer/data';
-import { readDiscussed, readDiscussedCounts, readMessagesBetween, readThingMessages, toDiscussed, type ThingMessagesOptions } from '@family-organizer/data/things/about';
+import { applyFilter, choresOnFor, describeThing, eventsOnFor, filterOn, openThread, pointMessage, removeMessage, sendMessage, type CalendarItem, type Address, type Pointer, type Principal } from '@family-organizer/data';
+import { readDiscussed, readDiscussedCounts, readLabels, readMessagesBetween, readThingMessages, toDiscussed, toLabelRows, type ThingMessagesOptions } from '@family-organizer/data/things/about';
+import { readCalendar, toCalendar } from '@family-organizer/data/calendar/reads';
+import { readChores, toChores } from '@family-organizer/data/powersync/chores';
 import { readDistance, readOutline, toOutline } from '@family-organizer/data/things/filter';
 import { readFound } from '@family-organizer/data/things/find';
 import { toMessages } from '@family-organizer/data/messages/reads';
 import type { TestDevice } from '@/test/utils/device';
 import { household, type Household } from '@/test/utils/data-area';
-import { DANA, ELI, FAY, seedFamily } from '@/test/utils/family-fixture';
+import { choresSql } from '@/test/utils/chore-seed';
+import { freezeTime, restoreTime } from '@/test/utils/fake-clock';
+import { DANA, DISHES, ELI, FAY, LAUNDRY, seedFamily } from '@/test/utils/family-fixture';
 import { createTestDatabase, type TestDatabase } from '@/test/utils/postgres';
 
 // What is said about the things in the app, from sending it through the real routes to reading it on each person's
@@ -203,4 +207,91 @@ it('filters a conversation by what its messages are about, without what was dele
     // What was deleted still takes up its place in the conversation.
     expect(await readDistance(elis.device.db, thread, asked)).toBe(3);
     expect(await readDistance(elis.device.db, thread, id(999))).toBeNull();
+});
+
+describe('chores and events', () => {
+    const [PORCH, WINDOWS, SOCCER, FINAL, DENTIST, OLD_DENTIST] = [60, 61, 70, 71, 72, 73].map(id) as [string, string, string, string, string, string];
+    beforeEach(async () => {
+        await server.sql.query(
+            choresSql([
+                { id: PORCH, title: 'Sweep the porch', startDate: '2026-03-02', rrule: 'FREQ=DAILY', people: [ELI, FAY], rotation: 'daily', columns: { hide_from_day_list: true } },
+                { id: WINDOWS, title: 'Wash the windows', startDate: '2026-03-14', people: [FAY] },
+            ])
+        );
+        const add = (which: string, title: string, first: string, after: string, more: Record<string, string> = {}) => {
+            const columns = { id: which, title, start_date: first, end_date: after, ...more };
+            return server.sql.query(`INSERT INTO calendar_items (${Object.keys(columns).join(', ')}) VALUES (${Object.keys(columns).map((_, index) => `$${index + 1}`).join(', ')})`, Object.values(columns));
+        };
+        await add(SOCCER, 'Soccer', '2026-03-07', '2026-03-08', { rrule: 'FREQ=WEEKLY' });
+        await add(FINAL, 'Soccer final', '2026-03-15', '2026-03-16', { recurring_event_id: SOCCER, recurrence_id: '2026-03-14' });
+        await add(DENTIST, 'Dentist', '2026-03-14', '2026-03-15');
+        await add(OLD_DENTIST, 'Dentist', '2024-03-14', '2024-03-15');
+        await server.sql.query(`INSERT INTO calendar_item_members (calendar_item_id, family_member_id) VALUES ($1, $2)`, [DENTIST, FAY]);
+        const done = (chore: string, by: string, day: string, at: string | null) =>
+            server.sql.query(`INSERT INTO chore_completions (id, chore_id, completed_by, date_due, completed_at) VALUES (gen_random_uuid(), $1, $2, $3, $4)`, [chore, by, day, at]);
+        await done(DISHES, ELI, '2026-03-09', '2026-03-09T12:00:00Z');
+        await done(DISHES, ELI, '2026-03-10', '2026-03-10T12:00:00Z');
+        await done(DISHES, FAY, '2026-03-10', '2026-03-10T13:00:00Z');
+        await done(LAUNDRY, FAY, '2026-03-09', '2026-03-09T12:00:00Z');
+        await done(LAUNDRY, ELI, '2026-03-09', '2026-03-09T12:30:00Z');
+        await done(LAUNDRY, ELI, '2026-03-10', null);
+    });
+
+    it('say on a label which day it is, whose turn, and whether it is done', async () => {
+        const elis = await home.deviceFor(eli);
+        const addresses: Address[] = [
+            `chore_on:${DISHES}.2026-03-09`, `chore_on:${DISHES}.2026-03-10`, `chore_on:${LAUNDRY}.2026-03-09`, `chore_on:${LAUNDRY}.2026-03-10`,
+            `chore_on:${PORCH}.2026-03-02`, `chore_on:${PORCH}.2026-03-03`, `chore_on:${WINDOWS}.2026-03-20`, `chore:${DISHES}`, `chore:${WINDOWS}`, `event_on:${SOCCER}.2026-03-14`, `event:${SOCCER}`,
+        ];
+        const labels = toLabelRows(await readLabels(elis.device.db, addresses));
+        freezeTime('2026-03-09T18:00:00Z');
+        try {
+            expect(addresses.map((address) => describeThing({ address, name: '', within: [] }, labels)).map(({ name, under }) => `${name}: ${under}`)).toEqual([
+                'Dishes: Mon, Mar 9 · Eli and Fay', 'Dishes: Tue, Mar 10 · Eli and Fay · Done', 'Laundry: Mon, Mar 9 · Done by Fay', 'Laundry: Tue, Mar 10 · Up for grabs',
+                'Sweep the porch: Mon, Mar 2 · Eli', 'Sweep the porch: Tue, Mar 3 · Fay', 'Wash the windows: Fri, Mar 20', 'Dishes: Every time', 'Wash the windows: Sat, Mar 14 · Fay',
+                'Soccer final: Sun, Mar 15', 'Soccer: Every week',
+            ]);
+        } finally {
+            restoreTime();
+        }
+    });
+
+    it('are found by their names, the events still to come first', async () => {
+        const elis = await home.deviceFor(eli);
+        const found = async (words: string) => (await readFound(elis.device.db, words)).addresses;
+        expect(await found('dishes')).toEqual([`chore:${DISHES}`]);
+        expect(await found('dentist')).toEqual([`event:${DENTIST}`, `event:${OLD_DENTIST}`]);
+        expect(await found('soccer')).toEqual([`event_on:${SOCCER}.2026-03-14`, `event:${SOCCER}`]);
+    });
+
+    it('are offered on their day to whom they are for, without what a routine has folded away', async () => {
+        const elis = await home.deviceFor(eli);
+        const items: CalendarItem[] = toCalendar(await readCalendar(elis.device.db)).items;
+        const chores = toChores(await readChores(elis.device.db));
+        const names = (pointers: Pointer[]) => pointers.map(({ name }) => name);
+        expect(eventsOnFor([ELI], '2026-03-21', items).map(({ address }) => address)).toEqual([`event_on:${SOCCER}.2026-03-21`]);
+        expect(names(eventsOnFor([ELI], '2026-03-14', items))).toEqual([]);
+        expect(names(eventsOnFor([ELI, FAY], '2026-03-14', items))).toEqual(['Dentist']);
+        expect(eventsOnFor([ELI], '2026-03-15', items).map(({ address }) => address)).toEqual([`event_on:${SOCCER}.2026-03-14`]);
+
+        expect(names(choresOnFor([ELI], '2026-03-14', chores, new Set()))).toEqual(['Dishes', 'Laundry', 'Sweep the porch']);
+        expect(names(choresOnFor([FAY], '2026-03-14', chores, new Set([PORCH])))).toEqual(['Dishes', 'Laundry', 'Wash the windows']);
+        expect(names(choresOnFor([DANA], '2026-03-14', chores, new Set()))).toEqual([]);
+    });
+
+    it('have what is said about one day under every time of it too, on the thing and in the filter', async () => {
+        const elis = await home.deviceFor(eli, { online: true });
+        const direct = await openThread({ threadType: 'direct', participantIds: [DANA] });
+        const day = (date: string): Pointer => ({ address: `chore_on:${DISHES}.${date}`, name: 'Dishes', within: [`chore:${DISHES}`, 'all:chores'] });
+        await say(direct, 'Can I do them later?', day('2026-03-09'));
+        await say(direct, 'Nobody did them', day('2026-03-10'));
+        await say(direct, 'Whose turn is it on Sundays?', { address: `chore:${DISHES}`, name: 'Dishes', within: ['all:chores'] });
+        await syncAs(elis, ELI, false);
+
+        expect(await aboutOn(elis, `chore_on:${DISHES}.2026-03-09`, ELI)).toMatchObject({ says: ['Can I do them later?'], total: 1, inside: 0 });
+        expect(await aboutOn(elis, `chore:${DISHES}`, ELI)).toMatchObject({ total: 3, inside: 2 });
+        expect(Object.fromEntries(await readDiscussedCounts(elis.device.db, ELI))).toEqual({ [`chore_on:${DISHES}.2026-03-09`]: 1, [`chore_on:${DISHES}.2026-03-10`]: 1, [`chore:${DISHES}`]: 3, 'all:chores': 3 });
+        const outline = toOutline(await readOutline(elis.device.db, direct, `chore_on:${DISHES}.2026-03-10`));
+        expect(applyFilter(outline, filterOn(`chore_on:${DISHES}.2026-03-10`)).lines[1]?.choices.map(({ name, count }) => [name, count])).toEqual([['Every time', 3], ['All chores', 3]]);
+    });
 });

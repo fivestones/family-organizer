@@ -9,6 +9,9 @@ import { recurrenceSummary, parseRecurrenceUiStateFromRrule } from '@/lib/recurr
 import { keptInWords } from '@family-organizer/data/calendar/nepali-keeps';
 import { wallClock } from '@family-organizer/data/chores/family-day';
 import { repeatsInWords } from '@family-organizer/data/calendar/repeats';
+import { DiscussThis } from '@/components/sync/things/DiscussThis';
+import { pointerToEvent, type CalendarItem as StoredEvent } from '@/lib/data';
+import { cn } from '@/lib/utils';
 
 interface FamilyMember {
     id: string;
@@ -199,11 +202,9 @@ function describeTravelBuffers(event: CalendarItem): string[] {
     return lines;
 }
 
-export default function CalendarEventDetailDialog({ event, open, onOpenChange, onEdit }: CalendarEventDetailDialogProps) {
-    const kept = event ? keptInWords(event.nepaliStart, event.isAllDay ? event.startDate : wallClock(new Date(event.startDate)).day) : null;
-    const detail = useMemo(() => {
-        if (!event) return null;
-
+/** What there is to say about an event. */
+export function useEventDetails(event: CalendarItem) {
+    return useMemo(() => {
         const localTz = getLocalTimeZone();
         const eventTz = event.timeZone || localTz;
         const startParsed = parseISO(event.startDate);
@@ -288,10 +289,229 @@ export default function CalendarEventDetailDialog({ event, open, onOpenChange, o
             advancedMeta,
             eventTz,
             localTz,
+            kept: keptInWords(event.nepaliStart, event.isAllDay ? event.startDate : wallClock(new Date(event.startDate)).day),
         };
     }, [event]);
+}
+type EventInDetail = ReturnType<typeof useEventDetails>;
 
-    if (!event || !detail) return null;
+/** When it is, how sure it is, and what it is kept under. */
+export function EventBadges({ event, detail }: { event: CalendarItem; detail: EventInDetail }) {
+    return (
+        <div className="flex flex-wrap gap-2">
+            {event.isAllDay ? (
+                <Badge variant="outline">All day</Badge>
+            ) : detail.timeDisplay ? (
+                <Badge variant="outline">{detail.timeDisplay}</Badge>
+            ) : null}
+            <Badge
+                className={
+                    detail.status === 'tentative'
+                        ? 'bg-amber-100 text-amber-800'
+                        : detail.status === 'cancelled'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-emerald-100 text-emerald-800'
+                }
+            >
+                {detail.statusLabel}
+            </Badge>
+            {detail.recurrence.summary !== 'Does not repeat' ? (
+                <Badge variant="outline">{detail.recurrence.summary}</Badge>
+            ) : null}
+            {detail.sourceCalendar ? (
+                <Badge className="bg-sky-100 text-sky-800">{detail.sourceCalendar}</Badge>
+            ) : null}
+            {detail.tags.map((tag) => (
+                <Badge key={tag.name} className="bg-indigo-100 text-indigo-800">
+                    {tag.name}
+                </Badge>
+            ))}
+        </div>
+    );
+}
+
+/** Everything about an event. `isNarrow` has it in one column, for beside a conversation. */
+export function EventFacts({ event, detail, isNarrow = false }: { event: CalendarItem; detail: EventInDetail; isNarrow?: boolean }) {
+    return (
+        <>
+            {/* Summary strip */}
+            <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm">
+                <div className={cn('grid gap-3', isNarrow ? 'grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-4')}>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</div>
+                        <div className="mt-2 text-sm font-medium text-slate-900">
+                            {detail.dateDisplay || 'Unknown'}
+                        </div>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Time</div>
+                        <div className="mt-2 text-sm font-medium text-slate-900">
+                            {event.isAllDay ? 'All day' : detail.timeDisplay || 'Not set'}
+                        </div>
+                        {detail.timeDisplayAlt ? (
+                            <div className="mt-1 text-xs text-slate-500">{detail.timeDisplayAlt}</div>
+                        ) : null}
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pertains to</div>
+                        <div className="mt-2 text-sm font-medium text-slate-900">
+                            {detail.memberNames.length > 0 ? humanJoin(detail.memberNames) : 'Everyone'}
+                        </div>
+                    </div>
+                    <div className="rounded-xl border border-white bg-white p-3">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Alerts</div>
+                        <div className="mt-2 text-sm font-medium text-slate-900">
+                            {detail.alarmDescriptions.length > 0 ? detail.alarmDescriptions[0] : 'None'}
+                            {detail.alarmDescriptions.length > 1 ? ` (+${detail.alarmDescriptions.length - 1} more)` : ''}
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div className={cn('grid gap-4', !isNarrow && 'md:grid-cols-[1.25fr,0.95fr]')}>
+                <div className="space-y-4">
+                    {/* Description */}
+                    {event.description ? (
+                        <Section title="Description">
+                            <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{event.description}</p>
+                        </Section>
+                    ) : null}
+
+                    {/* Location & meeting info */}
+                    {event.location ? (
+                        <Section title="Location">
+                            <p className="text-sm text-slate-700">{event.location}</p>
+                        </Section>
+                    ) : null}
+
+                    {/* Travel buffers */}
+                    {detail.travelDescriptions.length > 0 ? (
+                        <Section title="Travel Time">
+                            {detail.travelDescriptions.map((line) => (
+                                <p key={line} className="text-sm text-slate-700">{line}</p>
+                            ))}
+                        </Section>
+                    ) : null}
+
+                    {/* Alarms (full list if more than one) */}
+                    {detail.alarmDescriptions.length > 1 ? (
+                        <Section title="Alerts">
+                            <div className="space-y-2">
+                                {detail.alarmDescriptions.map((desc, i) => (
+                                    <div key={i} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-sm text-slate-700">
+                                        {desc}
+                                    </div>
+                                ))}
+                            </div>
+                        </Section>
+                    ) : null}
+
+                    {/* Source info */}
+                    {detail.hasSourceInfo ? (
+                        <Section title="Source">
+                            {detail.sourceCalendar ? (
+                                <MetaRow label="Calendar" value={detail.sourceCalendar} />
+                            ) : null}
+                            {event.sourceRemoteUrl ? (
+                                <MetaRow label="Remote URL" value={event.sourceRemoteUrl} />
+                            ) : null}
+                        </Section>
+                    ) : null}
+
+                    {/* Advanced metadata (collapsible) */}
+                    {detail.advancedMeta.length > 0 ? (
+                        <details className="group">
+                            <summary className="cursor-pointer rounded-xl border border-slate-200 bg-white/90 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm">
+                                Advanced Metadata
+                                <span className="ml-2 text-xs text-slate-400 group-open:hidden">{detail.advancedMeta.length} fields</span>
+                            </summary>
+                            <div className="mt-1 rounded-b-xl border border-t-0 border-slate-200 bg-white/90 p-4 shadow-sm">
+                                {detail.advancedMeta.map((meta) => (
+                                    <MetaRow key={meta.label} label={meta.label} value={<span className="break-all font-mono text-xs">{meta.value}</span>} />
+                                ))}
+                            </div>
+                        </details>
+                    ) : null}
+                </div>
+
+                <div className="space-y-4">
+                    {/* Schedule */}
+                    <Section title="Schedule">
+                        <MetaRow label="Repeats" value={detail.recurrence.summary} />
+                        <MetaRow label="Repeat end" value={detail.recurrence.repeatEnd} />
+                        {detail.kept ? (
+                            <MetaRow
+                                label="Keeps to"
+                                value={
+                                    <>
+                                        {detail.kept.name}
+                                        {detail.kept.note ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{detail.kept.note}</span> : null}
+                                    </>
+                                }
+                            />
+                        ) : null}
+                        {detail.exdateCount > 0 ? (
+                            <MetaRow label="Exception dates" value={`${detail.exdateCount} skipped`} />
+                        ) : null}
+                        {detail.rdateCount > 0 ? (
+                            <MetaRow label="Extra dates" value={`${detail.rdateCount} added`} />
+                        ) : null}
+                        {detail.eventTz !== detail.localTz ? (
+                            <MetaRow label="Time zone" value={detail.eventTz} />
+                        ) : null}
+                    </Section>
+
+                    {/* Members */}
+                    {detail.members.length > 0 ? (
+                        <Section title="Pertains To">
+                            <div className="space-y-2">
+                                {detail.members.map((member) => (
+                                    <div key={member.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-sm font-medium text-slate-900">
+                                        {member.name || 'Unknown member'}
+                                    </div>
+                                ))}
+                            </div>
+                        </Section>
+                    ) : null}
+
+                    {/* Tags */}
+                    {detail.tags.length > 0 ? (
+                        <Section title="Tags">
+                            <div className="flex flex-wrap gap-2">
+                                {detail.tags.map((tag) => (
+                                    <Badge key={tag.name} className="bg-indigo-100 text-indigo-800">
+                                        {tag.name}
+                                    </Badge>
+                                ))}
+                            </div>
+                        </Section>
+                    ) : null}
+
+                    {/* Status details */}
+                    <Section title="Event Details">
+                        <MetaRow label="Status" value={detail.statusLabel} />
+                        {event.location ? <MetaRow label="Location" value={event.location} /> : null}
+                        {detail.alarmDescriptions.length > 0 ? (
+                            <MetaRow label="Alerts" value={detail.alarmDescriptions.join(', ')} />
+                        ) : (
+                            <MetaRow label="Alerts" value="None" />
+                        )}
+                        {detail.travelDescriptions.length > 0 ? (
+                            <MetaRow label="Travel" value={detail.travelDescriptions.join(', ')} />
+                        ) : null}
+                    </Section>
+                </div>
+            </div>
+        </>
+    );
+}
+
+export default function CalendarEventDetailDialog({ event, ...props }: CalendarEventDetailDialogProps) {
+    return event ? <OpenEventDetails event={event} {...props} /> : null;
+}
+
+function OpenEventDetails({ event, open, onOpenChange, onEdit }: CalendarEventDetailDialogProps & { event: CalendarItem }) {
+    const detail = useEventDetails(event);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -307,38 +527,11 @@ export default function CalendarEventDetailDialog({ event, open, onOpenChange, o
                                     {detail.dateDisplay}
                                 </DialogDescription>
                             </div>
-                            <div className="flex flex-wrap gap-2">
-                                {event.isAllDay ? (
-                                    <Badge variant="outline">All day</Badge>
-                                ) : detail.timeDisplay ? (
-                                    <Badge variant="outline">{detail.timeDisplay}</Badge>
-                                ) : null}
-                                <Badge
-                                    className={
-                                        detail.status === 'tentative'
-                                            ? 'bg-amber-100 text-amber-800'
-                                            : detail.status === 'cancelled'
-                                              ? 'bg-rose-100 text-rose-800'
-                                              : 'bg-emerald-100 text-emerald-800'
-                                    }
-                                >
-                                    {detail.statusLabel}
-                                </Badge>
-                                {detail.recurrence.summary !== 'Does not repeat' ? (
-                                    <Badge variant="outline">{detail.recurrence.summary}</Badge>
-                                ) : null}
-                                {detail.sourceCalendar ? (
-                                    <Badge className="bg-sky-100 text-sky-800">{detail.sourceCalendar}</Badge>
-                                ) : null}
-                                {detail.tags.map((tag) => (
-                                    <Badge key={tag.name} className="bg-indigo-100 text-indigo-800">
-                                        {tag.name}
-                                    </Badge>
-                                ))}
-                            </div>
+                            <EventBadges event={event} detail={detail} />
                         </div>
 
                         <div className="flex shrink-0 flex-wrap gap-2">
+                            <DiscussThis pointer={pointerToEvent(event as unknown as StoredEvent, event.__masterEvent as StoredEvent | undefined)} size="default" />
                             <Button type="button" onClick={onEdit}>
                                 Edit Event
                             </Button>
@@ -347,174 +540,7 @@ export default function CalendarEventDetailDialog({ event, open, onOpenChange, o
                 </DialogHeader>
 
                 <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
-                    {/* Summary strip */}
-                    <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 shadow-sm">
-                        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Date</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detail.dateDisplay || 'Unknown'}
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Time</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {event.isAllDay ? 'All day' : detail.timeDisplay || 'Not set'}
-                                </div>
-                                {detail.timeDisplayAlt ? (
-                                    <div className="mt-1 text-xs text-slate-500">{detail.timeDisplayAlt}</div>
-                                ) : null}
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Pertains to</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detail.memberNames.length > 0 ? humanJoin(detail.memberNames) : 'Everyone'}
-                                </div>
-                            </div>
-                            <div className="rounded-xl border border-white bg-white p-3">
-                                <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Alerts</div>
-                                <div className="mt-2 text-sm font-medium text-slate-900">
-                                    {detail.alarmDescriptions.length > 0 ? detail.alarmDescriptions[0] : 'None'}
-                                    {detail.alarmDescriptions.length > 1 ? ` (+${detail.alarmDescriptions.length - 1} more)` : ''}
-                                </div>
-                            </div>
-                        </div>
-                    </section>
-
-                    <div className="grid gap-4 md:grid-cols-[1.25fr,0.95fr]">
-                        <div className="space-y-4">
-                            {/* Description */}
-                            {event.description ? (
-                                <Section title="Description">
-                                    <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">{event.description}</p>
-                                </Section>
-                            ) : null}
-
-                            {/* Location & meeting info */}
-                            {event.location ? (
-                                <Section title="Location">
-                                    <p className="text-sm text-slate-700">{event.location}</p>
-                                </Section>
-                            ) : null}
-
-                            {/* Travel buffers */}
-                            {detail.travelDescriptions.length > 0 ? (
-                                <Section title="Travel Time">
-                                    {detail.travelDescriptions.map((line) => (
-                                        <p key={line} className="text-sm text-slate-700">{line}</p>
-                                    ))}
-                                </Section>
-                            ) : null}
-
-                            {/* Alarms (full list if more than one) */}
-                            {detail.alarmDescriptions.length > 1 ? (
-                                <Section title="Alerts">
-                                    <div className="space-y-2">
-                                        {detail.alarmDescriptions.map((desc, i) => (
-                                            <div key={i} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-sm text-slate-700">
-                                                {desc}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </Section>
-                            ) : null}
-
-                            {/* Source info */}
-                            {detail.hasSourceInfo ? (
-                                <Section title="Source">
-                                    {detail.sourceCalendar ? (
-                                        <MetaRow label="Calendar" value={detail.sourceCalendar} />
-                                    ) : null}
-                                    {event.sourceRemoteUrl ? (
-                                        <MetaRow label="Remote URL" value={event.sourceRemoteUrl} />
-                                    ) : null}
-                                </Section>
-                            ) : null}
-
-                            {/* Advanced metadata (collapsible) */}
-                            {detail.advancedMeta.length > 0 ? (
-                                <details className="group">
-                                    <summary className="cursor-pointer rounded-xl border border-slate-200 bg-white/90 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm">
-                                        Advanced Metadata
-                                        <span className="ml-2 text-xs text-slate-400 group-open:hidden">{detail.advancedMeta.length} fields</span>
-                                    </summary>
-                                    <div className="mt-1 rounded-b-xl border border-t-0 border-slate-200 bg-white/90 p-4 shadow-sm">
-                                        {detail.advancedMeta.map((meta) => (
-                                            <MetaRow key={meta.label} label={meta.label} value={<span className="break-all font-mono text-xs">{meta.value}</span>} />
-                                        ))}
-                                    </div>
-                                </details>
-                            ) : null}
-                        </div>
-
-                        <div className="space-y-4">
-                            {/* Schedule */}
-                            <Section title="Schedule">
-                                <MetaRow label="Repeats" value={detail.recurrence.summary} />
-                                <MetaRow label="Repeat end" value={detail.recurrence.repeatEnd} />
-                                {kept ? (
-                                    <MetaRow
-                                        label="Keeps to"
-                                        value={
-                                            <>
-                                                {kept.name}
-                                                {kept.note ? <span className="mt-0.5 block text-xs font-normal text-slate-500">{kept.note}</span> : null}
-                                            </>
-                                        }
-                                    />
-                                ) : null}
-                                {detail.exdateCount > 0 ? (
-                                    <MetaRow label="Exception dates" value={`${detail.exdateCount} skipped`} />
-                                ) : null}
-                                {detail.rdateCount > 0 ? (
-                                    <MetaRow label="Extra dates" value={`${detail.rdateCount} added`} />
-                                ) : null}
-                                {detail.eventTz !== detail.localTz ? (
-                                    <MetaRow label="Time zone" value={detail.eventTz} />
-                                ) : null}
-                            </Section>
-
-                            {/* Members */}
-                            {detail.members.length > 0 ? (
-                                <Section title="Pertains To">
-                                    <div className="space-y-2">
-                                        {detail.members.map((member) => (
-                                            <div key={member.id} className="rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-sm font-medium text-slate-900">
-                                                {member.name || 'Unknown member'}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </Section>
-                            ) : null}
-
-                            {/* Tags */}
-                            {detail.tags.length > 0 ? (
-                                <Section title="Tags">
-                                    <div className="flex flex-wrap gap-2">
-                                        {detail.tags.map((tag) => (
-                                            <Badge key={tag.name} className="bg-indigo-100 text-indigo-800">
-                                                {tag.name}
-                                            </Badge>
-                                        ))}
-                                    </div>
-                                </Section>
-                            ) : null}
-
-                            {/* Status details */}
-                            <Section title="Event Details">
-                                <MetaRow label="Status" value={detail.statusLabel} />
-                                {event.location ? <MetaRow label="Location" value={event.location} /> : null}
-                                {detail.alarmDescriptions.length > 0 ? (
-                                    <MetaRow label="Alerts" value={detail.alarmDescriptions.join(', ')} />
-                                ) : (
-                                    <MetaRow label="Alerts" value="None" />
-                                )}
-                                {detail.travelDescriptions.length > 0 ? (
-                                    <MetaRow label="Travel" value={detail.travelDescriptions.join(', ')} />
-                                ) : null}
-                            </Section>
-                        </div>
-                    </div>
+                    <EventFacts event={event} detail={detail} />
                 </div>
             </DialogContent>
         </Dialog>

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { dayName } from '../chores/family-day';
 import { currentDevice } from '../powersync/current';
 import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
@@ -7,9 +8,10 @@ import type { QueryResult, ReadOptions } from '../query-result';
 import { MESSAGE_TABLES, NOTHING_SAID, readMessages, toMessages, type RawMessages } from '../messages/reads';
 import type { Message } from '../messages/types';
 import { readAddress, type Address, type Pointer } from './address';
-import { describeThing, type Thing } from './describe';
+import { describeThing, inFull, type Thing } from './describe';
 import { toPointer } from './pointer';
-import { readThings, THING_TABLES, toThingRows } from './rows';
+import { NO_THINGS, readThings, THING_TABLES, toThingRows, type RawThings } from './rows';
+import { NO_STANDING, readStanding, STANDING_TABLES, toStanding, type RawStanding } from './standing';
 import type { ThingRows } from './ways-up';
 
 // What has been said about the things in the app, from every conversation, and what each conversation has been about.
@@ -198,12 +200,13 @@ export function useDiscussed(threadId: string): QueryResult<Discussed> {
     return useLiveRead(currentDevice().db, ['messages'], (reader) => readDiscussed(reader, threadId), toDiscussed, NOTHING_DISCUSSED, [threadId]);
 }
 
-const NO_ROWS: ThingRows = { series: new Map(), tasks: new Map(), files: new Map() };
+/** The tables a label is drawn from. */
+export const LABEL_TABLES = [...THING_TABLES, ...STANDING_TABLES] as const;
 
 /** Live. These things as they are now, by address. Until the device has read one, it is what the pointer says. The same thing is the same object until something changes. */
 export function useThings(pointers: readonly Pointer[]): (pointer: Pointer) => Thing {
     const addresses = Array.from(new Set(pointers.flatMap(({ address, within }) => [address, ...within]))).filter((address) => readAddress(address)).sort();
-    const { data, isLoading } = useLiveRead(currentDevice().db, THING_TABLES, (reader) => readThings(reader, addresses).then((raw) => ({ raw, addresses })), (read) => ({ rows: toThingRows(read.raw), read: new Set<string>(read.addresses) }), NOT_READ, [addresses.join()]);
+    const { data, isLoading } = useLiveRead(currentDevice().db, LABEL_TABLES, (reader) => readLabels(reader, addresses), (raw) => ({ rows: toLabelRows(raw), read: new Set<string>(raw.addresses) }), NOT_READ, [addresses.join()]);
     return useMemo(() => {
         const described = new Map<string, Thing>();
         return (pointer) => {
@@ -215,10 +218,20 @@ export function useThings(pointers: readonly Pointer[]): (pointer: Pointer) => T
     }, [data, isLoading]);
 }
 
-const NOT_READ: { rows: ThingRows; read: ReadonlySet<string> } = { rows: NO_ROWS, read: new Set() };
+interface RawLabels {
+    addresses: string[];
+    things: RawThings;
+    standing: RawStanding;
+}
+
+/** Things, with how each of them that is a chore stands. */
+export const readLabels = async (reader: Reader, addresses: string[]): Promise<RawLabels> => ({ addresses, things: await readThings(reader, addresses), standing: await readStanding(reader, addresses) });
+export const toLabelRows = ({ addresses, things, standing }: RawLabels): ThingRows => ({ ...toThingRows(things), standing: toStanding(standing, addresses) });
+
+const NOT_READ: { rows: ThingRows; read: ReadonlySet<string> } = { rows: toLabelRows({ addresses: [], things: NO_THINGS, standing: NO_STANDING }), read: new Set() };
 
 /** What a pointer says by itself. */
 function stillUnread({ address, name, within }: Pointer): Thing {
     const read = readAddress(address);
-    return { address, kind: read?.kind ?? null, id: read?.id ?? '', name, under: '', isDeleted: false, opens: read !== null, goThere: '', ways: [], within: within as readonly Address[] };
+    return { address, kind: read?.kind ?? null, id: read?.id ?? '', day: read?.day, name, inFull: inFull(name, read?.day), under: read?.day ? dayName(read.day, 'short') : '', isDeleted: false, opens: read !== null, goThere: '', ways: [], within: within as readonly Address[], everyTime: null };
 }

@@ -98,7 +98,7 @@ export {
     type DayNameOptions,
     type Moment,
 } from './family-day';
-export { dayKey, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay } from './occurrences';
+export { dayKey, dayToShow, firstOccurrence, lastOccurrence, nextOccurrence, occurrencesBetween, toUtcDay } from './occurrences';
 export { assigneesOn, firstCompletion, isDone, isDoneBy, isDueOn, daysFor, xpForDay, type XpTally } from './schedule';
 export {
     cancelEnd,

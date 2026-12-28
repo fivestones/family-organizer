@@ -7,6 +7,7 @@ import { daysBetween } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { withAlpha } from '../../theme/tokens';
 import { daysOf, movedDates, whenIs } from './calendar-data';
+import { PointedOut } from './PointedOut';
 
 // Moving an event by holding it and dragging it to another day or, on a day's hours, to another time. It moves by as far
 // as it was dragged, wherever in it the finger was. All the while, the calendar shows where it would land if it were let
@@ -214,6 +215,7 @@ export function DraggableEvent({ event, day, hourHeight, enabled, onPress, acces
         <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={() => onPress(event)} style={style ? styles.fill : null}>
           {children}
         </Pressable>
+        <PointedOut event={event} />
       </View>
     </GestureDetector>
   );

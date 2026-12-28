@@ -61,6 +61,7 @@ import {
     dayName,
     daySpanName,
     dayToDate,
+    dayToShow,
     isDay,
     isDone,
     isHiddenFromDayList,
@@ -70,6 +71,8 @@ import {
     memberPeriods,
     membersOnLogin,
     planCountdowns,
+    pointerToChore,
+    readAddress,
     removeChore,
     reopenChore,
     setChoreSortOrders,
@@ -103,6 +106,8 @@ interface ChoresTrackerProps {
     initialSelectedMember?: string | null;
     initialSelectedDate?: string | null;
     focusedChoreId?: string | null;
+    /** The address of a chore someone followed a link to. */
+    arrivingAt?: string | null;
 }
 
 function ChoresTracker({
@@ -111,6 +116,7 @@ function ChoresTracker({
     initialSelectedMember = null,
     initialSelectedDate = null,
     focusedChoreId = null,
+    arrivingAt = null,
 }: ChoresTrackerProps) {
     const currentUser = useCurrentMember();
     const isParentMode = useIsParent();
@@ -207,6 +213,23 @@ function ChoresTracker({
         chooseDayRef.current(day);
         found();
     }, [chores, found, isLoading, pageMode, viewScope, wanted]);
+
+    // Someone followed a link to a chore: its day, and whoever is in view if it is theirs too. What has it put away, a
+    // routine or a list of what is done, opens for it. Once only, since they may go on to another day.
+    const [arrivedAt, setArrivedAt] = useState<string | null>(null);
+    const arrival = React.useRef<string | null>(null);
+    React.useEffect(() => {
+        if (!arrivingAt || arrival.current === arrivingAt || isLoading) return;
+        arrival.current = arrivingAt;
+        const read = readAddress(arrivingAt);
+        const chore = read && ['chore', 'chore_on'].includes(read.kind) ? chores.find(({ id }) => id === read.id) : undefined;
+        if (!read || !chore) return;
+        const day = read.day ?? dayToShow(chore, todayDateKey);
+        const people = assigneesOn(chore, dayToDate(day));
+        setSelectedMember((current) => (current === 'All' || people.includes(current) ? current : 'All'));
+        chooseDayRef.current(day);
+        setArrivedAt(chore.id);
+    }, [arrivingAt, chores, isLoading, todayDateKey]);
 
     // --- Compute Balances (existing logic) ---
     const membersBalances = useMemo(() => {
@@ -1117,6 +1140,11 @@ function ChoresTracker({
                         <RoutineDayRows
                             routines={routineRows}
                             day={selectedDateKey}
+                            arrivedAt={arrivedAt}
+                            pointerOf={(choreId) => {
+                                const chore = chores.find(({ id }) => id === choreId);
+                                return chore ? pointerToChore(chore, selectedDateKey) : null;
+                            }}
                             canRun={selectedDateKey === todayDateKey}
                             showMembers={selectedMember === 'All'}
                             // Today is anyone's to check off; another day's steps are a parent's to backfill.
@@ -1155,6 +1183,7 @@ function ChoresTracker({
                                 showTaskDetails={showTaskDetails}
                                 pageMode={pageMode}
                                 focusedChoreId={focusedChoreId}
+                                arrivedAt={arrivedAt}
                                 gradeTypes={gradeTypes}
                                 routineMarkerStatuses={routineMarkerStatuses}
                                 selectedDateKey={selectedDateKey}

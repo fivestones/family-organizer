@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef } from 'react';
 import { format, parseISO } from 'date-fns';
+import { placeOfEvent } from '@/components/sync/things/places';
 import { cn } from '@/lib/utils';
 import {
     buildCalendarOccurrenceKey,
@@ -169,6 +170,7 @@ export default function CalendarAgendaView({
                                             key={`${occurrenceKey}-${section.dateKey}`}
                                             type="button"
                                             data-agenda-item-key={occurrenceKey}
+                                            {...placeOfEvent(item)}
                                             data-calendar-search-state={searchState}
                                             className={cn(
                                                 'rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition hover:border-slate-300 hover:bg-slate-50',
