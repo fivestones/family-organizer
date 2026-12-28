@@ -8,7 +8,7 @@ button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;backgro
 button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style></head><body>
-<h2 class="sr-only">A working mockup of one discussion that people come into and go out of. Pick who you are, tap a face to bring someone in or go on without them, and send. Beside it is what another person sees at the same moment.</h2>
+<h2 class="sr-only">A working mockup of one discussion that people come into and go out of. Pick who you are, tap a face to bring someone in or go on without them, and send. Someone who was left out and writes again can be filled in. Beside it is what another person sees at the same moment.</h2>
 <style>
 .w{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
 .p{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -23,7 +23,7 @@ button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);colo
 button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
 [hidden]{display:none!important}
 </style>
-<div class="b" style="padding:0.5rem 0 1rem"><span class="s" id="youLabel">You are</span><div class="b" id="me" role="group" aria-labelledby="youLabel"></div><button id="again" style="margin-left:auto"><i class="ti ti-refresh" aria-hidden="true"></i> Start over</button></div>
+<div class="b" style="padding:0.5rem 0 1rem"><span class="s" id="youLabel">You are</span><div class="b" id="me" role="group" aria-labelledby="youLabel"></div><div class="b" style="margin-left:auto"><span class="s">Start with</span><button id="table">Sam and Eli</button><button id="out">Dana left out</button></div></div>
 <div class="w">
 <section class="p" aria-label="Your screen">
 <div style="font-size:16px;font-weight:500">Fractions, problem 6</div>
@@ -55,16 +55,25 @@ const gap=x=>view(me).filter(i=>i.text&&!i.seen.has(x)).length;
 const el=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e};
 function start(){me='Sam';them='Dana';items=[];said={Sam:0,Eli:0,Dana:0,Fay:0};
 add('Eli',['Sam','Eli'],{text:'Why can’t I just add the bottom numbers?'});add('Sam',['Sam','Eli'],{text:'I’m not sure how to explain that one.'});clear()}
+function leftOut(){start();const three=['Sam','Eli','Dana'],two=['Sam','Eli'],t=(from,to)=>{add(from,to,{text:SAY[from][said[from]]});said[from]++};
+items.forEach(i=>i.seen.add('Dana'));add('Sam',three,{brought:['Dana']});t('Sam',three);t('Dana',three);t('Eli',two);t('Sam',two);t('Eli',two);me='Dana';them='Sam'}
+const lacks=(v,x)=>view(v).filter(i=>i.text&&!i.seen.has(x));
+function offer(v,i){const who=i.text&&i.from!==v?[i.from]:(i.brought||[]).filter(x=>x!==v);return who.flatMap(x=>{const miss=lacks(v,x);if(!miss.length)return[];
+const after=items.indexOf(miss[miss.length-1]),first=items.findIndex((j,n)=>n>after&&((j.text&&j.from===x)||(j.brought||[]).includes(x)));
+if(items[first]!==i)return[];
+const row=el('div','l b','');row.style.justifyContent='center';const b=el('button','','Fill '+x+' in');b.style.fontSize='12px';b.onclick=()=>{miss.forEach(m=>m.seen.add(x));const to=last(v);add(v,to,{filled:x});clear();draw()};
+row.append(x+' hasn’t seen '+miss.length+(miss.length===1?' message':' messages'),b);return[row]})}
 function clear(){pick=null;all=true;missed=new Set()}
 const on=()=>pick||new Set(last(me));
 const fresh=()=>[...on()].filter(x=>!last(me).includes(x));
 function stream(v){const out=[];let prev='';
 view(v).forEach(i=>{const key=[...i.to].sort().join();
 if(i.brought)out.push(el('div','l',(i.from===v?'You':i.from)+' brought '+list(i.brought.map(x=>x===v?'you':x))+' in'));
+else if(i.filled)out.push(el('div','l',(i.from===v?'You':i.from)+' filled '+(i.filled===v?'you':i.filled)+' in'));
 else if(i.left)out.push(el('div','l',(i.from===v?'You':i.from)+' left'));
 else{if(key!==prev)out.push(el('div','l',list(i.to.includes(v)?['You',...P.filter(x=>x!==v&&i.to.includes(x))]:P.filter(x=>i.to.includes(x)))));
 const m=el('div','m'+(i.from===v?' own':''),'');if(i.from!==v){const n=el('div','',i.from);n.style.cssText='font-size:12px;font-weight:500';m.append(n)}m.append(i.text);out.push(m)}
-prev=key});
+prev=key;out.push(...offer(v,i))});
 if(!out.length)out.push(el('div','l','Nothing about this yet'));return out}
 function act(text){const to=[...on()],f=fresh(),had=view(me).filter(i=>!i.own);
 f.forEach(x=>{if(been(x)?missed.has(x):all)had.forEach(i=>i.seen.add(x))});
@@ -79,15 +88,15 @@ $('write').hidden=!view(me).length;const now=on(),f=fresh();
 $('faces').replaceChildren(...P.filter(x=>x!==me).map(x=>{const b=el('button','',(now.has(x)?'✓ ':'+ ')+x);b.setAttribute('aria-pressed',now.has(x));b.dataset.face=x;b.onclick=()=>{const s=new Set(on());s.has(x)?s.delete(x):s.add(x);pick=s;draw();document.querySelector('[data-face="'+x+'"]').focus()};return b}));
 const rows=[],news=f.filter(x=>!been(x));
 if(news.length)[[true,'Everything said about it'],[false,'Only from here on']].forEach(([v,t])=>{const l=el('label','k',''),r=el('input','','');r.type='radio';r.name='see';r.checked=all===v;r.onchange=()=>{all=v};l.append(r,list(news)+(news.length>1?' see: ':' sees: ')+t.toLowerCase());rows.push(l)});
-f.filter(been).filter(gap).forEach(x=>{const l=el('label','k',''),c=el('input','','');c.type='checkbox';c.checked=missed.has(x);c.onchange=()=>{c.checked?missed.add(x):missed.delete(x)};l.append(c,'Show '+x+' the '+gap(x)+(gap(x)===1?' message':' messages')+' sent without '+x);rows.push(l)});
+f.filter(been).filter(gap).forEach(x=>{const l=el('label','k',''),c=el('input','','');c.type='checkbox';c.checked=missed.has(x);c.onchange=()=>{c.checked?missed.add(x):missed.delete(x)};l.append(c,'Fill '+x+' in on '+gap(x)+(gap(x)===1?' missed message':' missed messages'));rows.push(l)});
 $('choices').replaceChildren(...rows);
 const alone=now.size<2,words=SAY[me][said[me]%4];$('next').textContent=alone?'Pick someone to talk to':words;$('send').hidden=alone;$('send').onclick=()=>act(words);
 $('call').hidden=!f.length;$('call').textContent='Just bring '+list(f)+' in';$('call').onclick=()=>act('');
 $('leave').hidden=pick!==null||now.size<3||view(me).slice(-1)[0].own;
 $('news').textContent=me+' is talking with '+list([...now].filter(x=>x!==me))}
 $('leave').onclick=()=>{const full=last(me);add(me,full.filter(x=>x!==me),{left:true});items.push({from:me,to:[...full],seen:new Set([me]),left:true,own:true});draw()};
-$('again').onclick=()=>{start();draw()};
-start();draw();
+$('table').onclick=()=>{start();draw()};$('out').onclick=()=>{leftOut();draw()};
+leftOut();draw();
 })();
 </script>
 </body></html>

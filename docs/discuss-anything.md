@@ -54,9 +54,10 @@ December 27 and 28, 2026.
 16. A child whose name is picked, without logging in, can mark tasks and hand in work, and must log in to read feedback or messages. Those are the defaults. A parent can change each in Settings.
 17. The old "Discuss this" conversations are kept, with their people and messages. Each message points at the page or series it was about.
 18. "I'm stuck until you answer", and putting a good answer into a task's instructions.
-19. **People come and go, as around a kitchen table.** Anyone can be brought in, anyone can leave, and any of them can go on without the others, keeping all that was said. Someone who is left out isn't told. They just don't get what comes next, unless they are brought back.
-20. **Feedback is no special case.** It goes where the task is being discussed, like any other message, and the parent can change who gets it.
-21. Later: [pointing at part of a thing](#7-later-part-of-a-thing), and [turning a message into a task or an event](#8-later-a-message-into-a-task-or-an-event).
+19. **People come and go, as around a kitchen table.** Anyone can be brought in, anyone can leave, and any of them can go on without the others, keeping all that was said. Someone who is left out isn't told. They just don't get what comes next, unless they are brought back or write again.
+20. **Someone who comes back can be filled in, or not.** It makes no difference whether they were brought back or just wrote something. They don't see what they missed until someone who has it chooses to fill them in, and anyone who has it can.
+21. **Feedback is no special case.** It goes where the task is being discussed, like any other message, and the parent can change who gets it.
+22. Later: [pointing at part of a thing](#7-later-part-of-a-thing), and [turning a message into a task or an event](#8-later-a-message-into-a-task-or-an-event).
 
 ### Filled in here
 
@@ -64,7 +65,7 @@ David has not decided these. They are what this document needed to be complete. 
 
 | | Choice | Why |
 | --- | --- | --- |
-| A | **Someone who is brought back doesn't see what was said while they were out,** until whoever brings them back taps "Show Fay the 3 messages sent without Fay". Someone new to it sees everything. | Otherwise, bringing them back would tell them they had been left out, and would show them anything said about them. |
+| A | **Everyone in it sees "Sam filled Dana in",** Dana too. | The others know what Dana has now read, and nobody fills Dana in twice. |
 | B | **Once work has been handed in for review, only a parent can mark the task done.** Only a parent can send it back or grade it. The server refuses these from anyone else. A task that was never handed in can still be marked done by a child. | Today a child can approve their own work. Without "once", they could take it back and then mark it done. |
 | C | **The same people keep one conversation.** Bringing Sam in on a second task uses the conversation the three already have. | A conversation is who. Otherwise there would be one for each task again. |
 | D | **Handing in, approving and grading never start a conversation.** Only words do, and words are needed only to ask for changes. | David asked for this to be possible. Most work needs no discussion. |
@@ -313,11 +314,23 @@ It is over the message box whenever the message is about something, on the thing
 - **Tap a face off to go on without someone.** It counts from the next message. That person isn't told, and no line says it. Their screen just stops where it was. For the others, the next message has "You and Eli" above it.
 - **Leave** takes you out yourself. The others see "Sam left". Your screen says "You left. Write to come back."
 - **Someone who is out can always write again.** It goes to the people they last talked with about it, and with that they are back. A person who was left out without knowing it can ask how it went, as if walking back into the kitchen.
-- **Bringing someone back** offers "Show Fay the 3 messages sent without Fay". It is off at first.
+- **Bringing someone back** offers "Fill Fay in on 3 missed messages". It is off at first.
 
 Anyone in it can do each of these, for anyone, and nobody has to be a parent. A parent who is out can still look, with "Show conversations I'm not in".
 
 A thing nobody has talked about works the same way. Eli can open his graded report, tap Fay, and press "Just bring Fay in".
+
+### Filling someone in
+
+Sam and Eli went on without Dana, and now Dana writes something. That brings Dana back, though Dana hasn't seen what was said meanwhile. Under Dana's message, Sam and Eli each see a small line: **"Dana hasn't seen 3 messages"**, with a button, **"Fill Dana in"**. Dana doesn't see that line.
+
+- **Anyone who has the messages can do it,** with one tap. The messages then show on Dana's screen where they belong, with their own dates, and everyone in it sees "Sam filled Dana in".
+- **Or nobody does.** The line doesn't ask again, and it stays under that message, so it can still be done next week. Once Dana has been filled in, it goes away for everyone.
+- Tapping "3 messages" marks which ones they are.
+- Each person's line counts what they have themselves and Dana doesn't, and that is what they share.
+- For a sibling, it covers what bringing them in would: hand-ins and grades too, with "Choose what they see" there as well.
+- The same line stands wherever someone comes in without having seen everything: under "Sam brought Dana in", when that was "Only from here on" or when nobody filled Dana in at the time.
+- **It counts only what was said by going on without them.** If Dana and Sam talk about Eli's problem in a chat of their own that didn't come out of this discussion, Eli's next message doesn't offer it.
 
 ### Where the messages are
 
@@ -467,10 +480,12 @@ In [sync-config.yaml](../powersync/sync-config.yaml):
 - **Grades** go to parents, and to the child whose work it is.
 - **A hand-in a sibling was brought in on** is sent to that sibling by `hand_in_shares`: the hand-in and its outcomes, its answers and files where `shows_work` is true, and its grades where `shows_grade` is.
 - **Messages someone was brought in on** are sent to that person by `message_shares`, with their files, reactions and acknowledgements. The conversation they are from is not, since its row holds the start of its latest message.
+- **Who else a message or a hand-in was shared with** goes to everyone who has it, so that their device can tell who hasn't seen it. Someone who doesn't have it is sent nothing about it.
+- **A parent is still sent every conversation,** as today, because of "Show conversations I'm not in". For a parent, being left out or not yet filled in is a matter of what the screen shows with that switch off.
 - **Private history entries,** with their files, are sent to parents, to whoever made them and to whoever they affected.
 - **The shared session's token** gains two claims from the setting, `reads_hand_ins` and `uses_messages`. With the first, it is sent every child's hand-ins and the messages with a `said_with`. With the second, it is sent every conversation a child is in.
 
-On December 28, 2026, 29 queries for all of this were put to the parser of the PowerSync service this app runs, 1.26.1. It took them all, and refused a deliberately broken one. **No device has synced through any of them yet.** That is the first job of phase 3, and of phase 4 for the two kinds of shares.
+On December 28, 2026, 33 queries for all of this were put to the parser of the PowerSync service this app runs, 1.26.1. It took them all, and refused a deliberately broken one. **No device has synced through any of them yet.** That is the first job of phase 3, and of phase 4 for the two kinds of shares.
 
 ### What may be written
 
@@ -486,7 +501,7 @@ Messages still go through the server:
 | --- | --- |
 | `POST /api/messages/messages` | also takes `about`, its name and what it is in, `saidWith`, `waitsForAnswer`, and `asMemberId` from a shared session that is allowed it |
 | `POST /api/messages/messages/[messageId]/about` | changes what a message is about |
-| `POST /api/messages/threads/[threadId]/people` | goes on about a thing with other people. `about`, `participantIds` (who is in it from now on), `see` (`everything` or `from_now`), `include` (any of `messages`, `hand_ins`, `grades`, `feedback`, and all four if it is left out), `showMissedTo` and a message, which may be empty when someone is new or the sender is leaving. It writes the conversation, both kinds of shares, the line and the message in one transaction |
+| `POST /api/messages/threads/[threadId]/people` | goes on about a thing with other people. `about`, `participantIds` (who is in it from now on), `see` (`everything` or `from_now`), `include` (any of `messages`, `hand_ins`, `grades`, `feedback`, and all four if it is left out), `fillIn` (who gets what they missed) and a message, which may be empty when someone is new or is being filled in, or when the sender is leaving. It writes the conversation, both kinds of shares, the line and the message in one transaction |
 
 - **The server shares only what the sender can see,** and answers with an error if asked for more. Only the server writes `message_shares` and `hand_in_shares`.
 - Replying to a message, reacting to it and acknowledging it are open to whoever it was shared with. Editing and taking down stay as they are.
@@ -558,15 +573,16 @@ The new sync rules first, tried on real devices. Then the stream, handing in, ap
 
 **Pass when:**
 
-- **The kitchen table, played through on real devices, in three browsers.** Sam and Eli talk. Sam brings Dana in, and Dana has everything they said. Sam leaves, and Dana and Eli go on. Eli goes on with Fay, without Dana. Sam writes again. At each step, each person's own database holds what they should have and nothing more.
-- Someone who is left out gets no message, notice, count or line, and nothing in their database says it.
+- **The kitchen table, played through on real devices, in three browsers.** Sam and Eli talk. Sam brings Dana in, and Dana has everything they said. Sam leaves, and Dana and Eli go on. Eli goes on with Fay, without Dana. Sam writes again. At each step, each person's screen shows what they should see and nothing more, and so does a child's own database.
+- Someone who is left out gets no message, notice, count or line. A child's database says nothing of it either.
 - Going back to just Eli goes on in the direct chat with him, with the earlier messages folded for both.
 - Eli brings Fay in with everything, and Fay can open his hand-in, see its grade and read the feedback.
 - The server refuses to share a message or a hand-in that the sender can't see.
 - With each switch off in turn, Fay's own database holds what the sheet listed, and nothing of the kind that was off. With Grades off, that means no grade anywhere, in the history too.
 - Eli's next hand-in is not in Fay's database.
-- Someone brought back doesn't get the messages sent without them, until those are shown to them.
-- What Dana and Sam said to each other is not in Eli's database, and the rest of Dana and Eli's chat is not in Sam's.
+- Sam and Eli go on without Dana, and Dana writes. Sam and Eli are both offered to fill Dana in, and Dana sees nothing of it. Eli does it. Dana has the messages, in their places, and Sam is no longer offered.
+- The same with Fay in place of Dana: the messages are not in Fay's database until someone fills Fay in.
+- What Dana and Sam said to each other in their own chat is not in Eli's database, and Eli's next message doesn't offer it. The rest of Dana and Eli's chat is not in Fay's.
 - A message taken down is gone for everyone it was shared with.
 - The same people always end up in the same conversation.
 
