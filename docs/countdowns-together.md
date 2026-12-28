@@ -6,7 +6,7 @@
 
 A countdown should help a family start, work side by side and finish. Today it mostly tells one person how late they are.
 
-There are eight stages. The first two fix what discourages people, and are worth having even if nothing after them is built. The more adventurous ideas come last.
+**Most runs are one person getting through their own chores or a routine, on their own device.** The first two stages are only about that, and are worth having even if nothing after them is built. Runs for several people come third, and the TV is an extra that no run needs. The more adventurous ideas come last.
 
 ---
 
@@ -15,7 +15,8 @@ There are eight stages. The first two fix what discourages people, and are worth
 - **It scolds before anyone has begun.** With no run going, the page counts from the time the planner had in mind. Open it in the afternoon and a morning chore shows a red ring, "Past due", and a clock counting up by the second. This happens even to a chore with no deadline.
 - **Starting doesn't help.** Once a run is going, the page says how far "behind" it is, and which deadlines it will miss, including ones that passed hours ago.
 - **Run on a routine doesn't run it.** The button only opens the countdown page, on the web and the phone. The routine still has to be found there and started.
-- **There is no way around a step.** Nobody can skip one, put it off or pick another.
+- **There is no way around a step.** Nobody can skip one, put it off or pick another. Nor can one chore be run by itself: Start takes the day's chores in order.
+- **It is out of sight as soon as you leave the page.** No other page shows that a run is going, and nothing says that the time is up.
 - **It is for one person at a time.** Each person has one run a day, stored as one row that the next run writes over. A family can't do anything together with it, and no record is kept of how long anything took.
 - **It is easy to miss.** Nothing calls anyone to it, and it can only be seen by whoever has the page open.
 
@@ -28,7 +29,7 @@ There are eight stages. The first two fix what discourages people, and are worth
 | **What** | A routine, a quick job typed on the spot, a few chores that fit the time there is, or a race |
 | **Who** | One person, a chosen few, or everyone |
 | **How** | [Together, own jobs, a shared list, or everyone does every step](#four-ways-to-share-the-work) |
-| **Where** | Everyone's own devices, the TV, or both |
+| **Where** | The device it was started on and those of the people in it. Also the TV, if someone turns that on for the run |
 | **Music** | None, or a playlist |
 
 **The clock belongs to the people doing the work.** It starts when they press Start, whatever the time of day.
@@ -59,10 +60,12 @@ December 28, 2026.
 14. Opening the TV's app with ADB can be an option for a family that sets it up.
 15. Guessing how long something will take is for later.
 16. The basics and what hurts today come first.
+17. **One person doing their own chores on their own device matters as much as a family run.** Not everything is a family event on the TV. The same goes for routines.
+18. **A quick job can have XP,** and a parent can add it easily while making the job.
 
 ### Filled in here
 
-David saw A to G, K and L in the plan he agreed to. H, I, J, M and N were filled in, in whole or in part, while writing this down, and he hasn't been asked about them yet. Say so if one is wrong.
+David has seen A to N, and changed H. O to T were added when he asked about one person and about routines, and he hasn't been asked about them yet. Say so if one is wrong.
 
 | | Choice | Why |
 | --- | --- | --- |
@@ -73,13 +76,19 @@ David saw A to G, K and L in the plan he agreed to. H, I, J, M and N were filled
 | E | **One OK marks a job done for everyone in the run, with full XP for each.** A parent can uncheck someone. | Everyone did it. A joint chore already gives each person a checkoff of their own. |
 | F | **Helping earns a star, and the job still counts for the person it belonged to.** | Accepting help shouldn't cost anything. |
 | G | **Stars aren't worth money** until a parent says what they are worth, in stage 8. | Payment for something a child enjoys can take the enjoyment out of it. |
-| H | **A quick job is a real joint chore for today,** with no XP unless a parent gives it some. | It shows in the day list and the history like anything else. |
+| H | **A quick job is a real chore for today,** a joint one when it is for several people. Its XP starts at none, and a parent adds it with one tap. | It shows in the day list and the history like anything else. |
 | I | **A chore run by people it isn't assigned to counts for those it is assigned to.** The others get a helper star. | It is the same rule as F. |
 | J | **A joint chore run by only some of its people stays open for the rest.** | They weren't there. A parent can mark them done. |
 | K | **Finishing a job early spreads what is left over the jobs still to come.** | The goal is to finish all of it in the time. |
 | L | **The next round of a race starts from the length used for the last extra one,** and 5 minutes the first time. | One press is enough when nothing changes. |
 | M | **A race's numbers stay hidden until everyone's is in,** or whoever started it goes on without the rest. | Nobody adjusts theirs to somebody else's, and nobody holds up the room. |
 | N | **When no song fits, the last one starts partway through.** | It still ends at zero. |
+| O | **The XP offered with one tap is one for each minute.** Any other number can be typed. | It is how the countdown already reads XP, when a chore has no length of its own. |
+| P | **XP on a quick job counts like XP on any other chore,** also when the job isn't done. | One rule for allowance. |
+| Q | **A child can make a quick job too, without XP.** A parent can add some afterward. | Today only a parent can add a chore. |
+| R | **One person's ring is for the step they are on,** as it is today. The ring of a run done together is for the whole time. | Alone, the question is how long this step has left. Together, it is whether it all gets done. |
+| S | **A run is on the TV only when someone turns that on.** | Most aren't for everybody. |
+| T | **A routine has one reminder and one star,** not one for each step. | Twelve reminders before breakfast would be the old countdown again. |
 
 ---
 
@@ -96,7 +105,45 @@ The first was read in full. The others come from summaries. Most of this work is
 
 ---
 
+## One person, on their own device
+
+Nothing here needs another person, the TV, music or anything set up at home. It works offline, on the web and the phone.
+
+There are five ways to begin:
+
+- **Start on any chore in the day list** runs that chore alone.
+- **Start on the countdown page** goes through the day's chores, one after another. This is what it does today.
+- **Run on a routine** runs [that routine](#routines).
+- **"I have 10, 20 or 40 minutes"** picks chores that fit.
+- **A quick job for yourself:** "Tidy my desk, 10 minutes."
+
+While it goes:
+
+- The ring is for the step you are on, starting full. Under it are what comes next, and when you will be done with everything.
+- Done, 5 more minutes, Not now, Pause, and picking another step are all there.
+- **On every other page a small bar shows the step and the time left,** and leads back.
+- **When a step's time is up and the phone is locked,** the phone says so once. It does this by itself, without the server or the Apple key.
+- Nobody else is told. Anyone who opens the countdown page can see it, as they can today.
+
+Several people can each have a run of their own at the same time, on their own devices or side by side on one screen.
+
+## Routines
+
+**A routine is still a named list of chores in an order,** made by a parent. What changes is how it is run.
+
+- **By one person:** Run starts it at once, on the first step still open. Steps done already are passed over. Whoever stops partway can go on later from there.
+- **By several, each at their own pace,** as in a morning routine: everyone does every step. Each device shows its own person's step.
+- **By several, together,** as in a family reset: everyone is on one step, and then on the next, with one time for all of it.
+- **It remembers how it is usually run:** who, which way, how long, and whether with music and the TV. One press starts it like that. Any of it can be changed for one time.
+- **It gets a time of its own.** Today only its steps have times. A parent can say when it starts and when it should be done, and the "start by" time, the reminder and the star go by that.
+- **A short version.** A parent marks the steps that can wait. "Short of time" runs it without them, and they stay open for later.
+- **It learns** how long the whole routine takes, for each person.
+
+Moving on by itself when a step's time is up stays a setting of each routine, as it is today.
+
 ## Four ways to share the work
+
+These are for a run with more than one person.
 
 **Together** is the usual one. Everyone is on one job, and then on the next, under one clock. The ring is for the whole run, with a white dot where it is time to move on to the next job. The dots divide the time evenly at first. Once the app knows how long each job really takes, a longer job gets more of the ring. Anyone presses Done, and everybody moves on. With one job there are no dots.
 
@@ -127,14 +174,21 @@ Stages 1 to 3 and 6 are for the web and the phone together. Each stage can go li
 
 ### 1. Fix what hurts
 
+All of this is for one person on their own device. It can go live in two parts, the second starting at "Start on any chore".
+
 - With no run going, the page shows what is next, how long it takes, and Start. Nothing counts up. A deadline still to come is said as a time: "Due at 8:00".
 - During a run, "behind" goes, and so does any warning about a deadline that has passed.
 - **Run on a routine starts that routine,** from the day list, the routine page and the phone. With nobody picked, it asks who.
 - Any open step can be picked. **Not now** puts one off, and it is offered again after the others.
+- **Pause** stops the clock, and the time paused isn't counted as work. There is no pause today.
 - When time runs out, the ring turns a calm color and the time over shows small. "Are you still here?" stays as it is.
 - A run ends on what was done: "3 things in 20 minutes."
 - In the day list, a chore past its deadline says "Late". It doesn't flash or count. A chore with no deadline says nothing.
 - **Real times are saved from now on:** for each finished step who, which chore, the day, when it started and when it ended. A step that ran on with nobody answering is kept, but marked so that nothing is learned from it.
+- **Start on any chore** in the day list runs that chore alone.
+- **"I have 10, 20 or 40 minutes"** picks chores that fit, with those that have a deadline first.
+- **A quick job for yourself:** what, and how many minutes. A parent also sees XP: none, one for each minute, or a number they type.
+- The small bar on every other page, and the phone saying once that a step's time is up.
 
 **Pass when:**
 
@@ -143,11 +197,16 @@ Stages 1 to 3 and 6 are for the web and the phone together. Each stage can go li
 - Run on a routine is one press, on the web and the phone, and the right routine is running afterward.
 - A step put off comes back at the end, and is still open in the day list if the run stops first.
 - Two devices finishing the same step save one time for it.
+- Start on one chore runs that one, and the run ends with it.
+- A quick job with XP adds exactly that to the day's XP, and to allowance, once it is done.
+- A child can make a quick job, and neither the app nor the server lets a child give it XP.
+- The phone says a step's time is up once, and not at all when the step was finished, put off or given more time.
 
 ### 2. Push toward on time
 
 - Things with a real deadline show a "start by" time, worked out from their lengths.
 - **One reminder before the start,** on the phone app even when it is closed: "Start by 7:10 and you'll be done by 8:00." It opens the run, ready to start. A parent can turn it off for a routine or a person.
+- **A routine gets a time of its own,** and a short version.
 - An on-time star for each routine or timed chore, by choice C. Late work counts as it does today, without the star.
 - A goal for the week with slack, set by a parent for each person.
 
@@ -162,10 +221,10 @@ The reminder is sent by the server through Apple. See [sending to a closed app](
 ### 3. Run things together
 
 - The four ways, and the choice of who.
-- **A quick job:** what, how many minutes, who. One short form, from the day list, the countdown page and the dashboard.
-- **"Hey Siri, quick job"** asks for the same three. It grows out of [the Shortcut there is](ios-shortcuts-add-today-chore.md), which adds a chore for one person and starts nothing.
-- **"I have 10, 20 or 40 minutes"** picks chores that fit, with those that have a deadline first.
-- The run shows on the device of everyone in it, with one clock.
+- A routine remembers how it is usually run.
+- **A quick job for others:** the form from stage 1 also asks who. It is on the day list, the countdown page and the dashboard. The XP is for each person in it, by choice E.
+- **"Hey Siri, quick job"** asks what, how many minutes and who, and last how much XP, which can be passed over. It grows out of [the Shortcut there is](ios-shortcuts-add-today-chore.md), which adds a chore for one person and starts nothing.
+- The run shows on the device of everyone in it, with one clock. None of this needs the TV.
 - Lending a hand.
 
 **Pass when:**
@@ -277,6 +336,8 @@ CREATE TABLE chore_times (
 );
 ```
 
+Stage 1 also gives `countdown_runs` two things: when it was paused and for how long, and the chores that were chosen, for a run of one chore, of those that fit, or of a quick job. With none chosen it is the day's own queue. Stage 2 gives `routines` a start and an end time, and `routine_steps` a mark for those that can wait.
+
 Stage 3 replaces `countdown_runs`, which holds one person for one day, with three tables:
 
 - **`runs`:** what it is and its name, the routine, the way, the day, who started it, its length, when it started and stopped, how long it has been paused, and whether it is on the TV.
@@ -292,6 +353,7 @@ Each new synced table needs every part listed in [CLAUDE.md](../CLAUDE.md#key-ar
 - Anyone in the family may start, change or stop any run (choice A). Today `countdown_runs` refuses a child who writes somebody else's.
 - **Marking a joint chore done for several people is only for a parent today** (`chores/joint.ts`). Stage 3 lets anyone in the run do it, for the people in that run.
 - Done names the step it finishes. The server takes the first one, and a second for the same step changes nothing.
+- **Only a parent can add a chore today.** Stage 1 lets a child add a quick job: one chore, for today only, without XP. The server refuses anything more.
 
 ### One clock
 
@@ -345,7 +407,7 @@ Without a helper, a run still shows on the TV when someone opens the app there.
 
 ## What was checked for this document
 
-- **By reading the code,** on December 28, 2026: what the countdown page says and when, what Run does on both platforms, the run's table and who may write it, how a joint chore is credited, what the check-in returns, and that nothing sends to phones.
+- **By reading the code,** on December 28, 2026: what the countdown page says and when, what Run does on both platforms, the run's table and who may write it, how a joint chore is credited, who may add a chore, how XP is counted, where a run can be seen, what the check-in returns, and that nothing sends to phones.
 - **By reading their own pages:** how Apple's sending works, and what Spotify's two ways can do.
 - **By trying it:** nothing. The TV, the helper, Jellyfin's timing and sending through Apple are all untried.
 

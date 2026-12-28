@@ -552,14 +552,14 @@ David had it wait for the move to the new app, which was made on December 28, 20
 
 ## Scope 9 — Countdowns together
 
-[docs/countdowns-together.md](docs/countdowns-together.md) is the specification, agreed with David on December 28, 2026. It builds on [Scope 2](#scope-2--the-countdown-redesign). The clock starts when someone presses Start, and nothing on the page counts how late they are. Any run can be for one person, a few or everyone, on all their devices and the TV. The usual way is everyone on the same job, then on to the next one together.
+[docs/countdowns-together.md](docs/countdowns-together.md) is the specification, agreed with David on December 28, 2026. It builds on [Scope 2](#scope-2--the-countdown-redesign). The clock starts when someone presses Start, and nothing on the page counts how late they are. Most runs are one person with their own chores or a routine, on their own device, and 9.1 and 9.2 are about that. A run can also be for a few people or everyone, on all their devices, and on the TV when someone turns that on. A family's usual way is everyone on the same job, then on to the next one together.
 
 The stages are in order, with what hurts today first, and each can go live alone. Each has its "Pass when" list in the specification.
 
-- [ ] **[9.1 · Fix what hurts](docs/countdowns-together.md#1-fix-what-hurts)** A fresh clock at Start, Run that starts its routine, picking a step or putting it off, a calm end, quiet "Late" badges, and real times saved from then on.
-- [ ] **[9.2 · Push toward on time](docs/countdowns-together.md#2-push-toward-on-time)** "Start by" times, one reminder before the start on a phone whose app is closed, on-time stars, and a weekly goal with slack.
+- [ ] **[9.1 · Fix what hurts](docs/countdowns-together.md#1-fix-what-hurts)** For one person: a fresh clock at Start, Run that starts its routine, picking a step or putting it off, a calm end, quiet "Late" badges, and real times saved from then on. Then starting any one chore, chores that fit the time there is, a quick job for yourself with XP if a parent gives it some, and a small bar with the time left on every other page.
+- [ ] **[9.2 · Push toward on time](docs/countdowns-together.md#2-push-toward-on-time)** "Start by" times, one reminder before the start on a phone whose app is closed, on-time stars, and a weekly goal with slack. A routine gets a time of its own and a short version.
   - **(you)** Find the Apple key's ID and check that it allows Sandbox. Turn on Push Notifications for the app in the Apple developer account, and put the key on the server.
-- [ ] **[9.3 · Run things together](docs/countdowns-together.md#3-run-things-together)** The four ways to share the work, quick jobs, Siri, chores that fit the time there is, and lending a hand. It replaces the run stored for each person and day.
+- [ ] **[9.3 · Run things together](docs/countdowns-together.md#3-run-things-together)** The four ways to share the work, quick jobs for others, Siri, routines that remember how they are run, and lending a hand. It replaces the run stored for each person and day.
 - [ ] **[9.4 · The TV](docs/countdowns-together.md#4-the-tv)** A bare test on the real TV first. Then the ring over the middle half of the screen, names beside it, the remote, and the helper at home that opens it.
   - **(you)** A few minutes with the TV for the test, and pairing the helper.
 - [ ] **[9.5 · Music](docs/countdowns-together.md#5-music)** Playlists from Jellyfin, a starting song, and a last song that ends at zero.
