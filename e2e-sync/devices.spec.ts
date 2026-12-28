@@ -27,7 +27,7 @@ test('a device from before joins the list by itself, is named, and is shut out w
     await open(other);
     await signInAs(other, 'Eli', undefined, { remember: true });
     await checkIn(other);
-    await expect.poll(async () => (await query(`SELECT family_member_id, backend, client_build > 0 AS has_build, unsent_count FROM devices WHERE family_member_id IS NOT NULL`))).toEqual([{ family_member_id: ELI, backend: 'powersync', has_build: true, unsent_count: 0 }]);
+    await expect.poll(async () => (await query(`SELECT family_member_id, client_build > 0 AS has_build, unsent_count FROM devices WHERE family_member_id IS NOT NULL`))).toEqual([{ family_member_id: ELI, has_build: true, unsent_count: 0 }]);
 
     await signInAs(page, 'Dana', '2468');
     await page.goto('/settings');

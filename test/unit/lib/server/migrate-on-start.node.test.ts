@@ -1,13 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { connectWhenReady, isNotReadyYet } from '@/lib/server/migrate-on-start';
+import { connectWhenReady, isNotReadyYet, migrateOnStart } from '@/lib/server/migrate-on-start';
 
 const failure = (code: string) => Object.assign(new Error(code), { code });
 const noPause = { pauseMs: 0, pause: async () => undefined };
 
 describe('connecting to the database as the server starts', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('says so when it is told of none, rather than trying whatever this machine has', async () => {
+        vi.stubEnv('DATABASE_URL', '');
+        await expect(migrateOnStart()).rejects.toThrow('DATABASE_URL is not set');
+    });
+
     it('waits while Postgres is still starting, as it is when the machine has just restarted', async () => {
         const answers = [failure('57P03'), failure('ECONNREFUSED'), failure('EAI_AGAIN')];
         const connect = vi.fn(async () => {

@@ -8,6 +8,7 @@
     "sync:assets": "node scripts/powersync/copy-web-assets.mjs",
     "predev": "npm run sync:assets",
     "dev": "next dev --turbo",
+    "dev:stack": "npm run sync:assets && node scripts/powersync/dev-server.mjs",
     "prebuild": "npm run sync:assets",
     "build": "next build",
     "start": "next start",

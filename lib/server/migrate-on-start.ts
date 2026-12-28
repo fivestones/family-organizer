@@ -37,6 +37,8 @@ export async function connectWhenReady<T>(
  * starting together are safe: the runner takes an advisory lock, and the second finds nothing left to apply.
  */
 export async function migrateOnStart(): Promise<void> {
+    // Without it the driver would try whatever Postgres this machine happens to have.
+    if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set. To try the app on a throwaway database, run `npm run dev:stack`.');
     const client = await connectWhenReady(async () => {
         const attempt = new pg.Client({ connectionString: process.env.DATABASE_URL });
         try {
