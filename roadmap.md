@@ -4,7 +4,7 @@ The ordered list of everything left to build and where each piece is specified.
 
 This file says **what to do next and how far along it is**. It does not define behavior. Each item links to the document that says when it is done.
 
-**InstantDB is deprecated, and closed to all further work** (David, December 27, 2026). No item here is to be built, fixed or tested on it. Some older items were written for it and name its files: build those in the PowerSync version, or ask David. [What that covers](CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).
+**The app runs on PowerSync and Postgres only.** The InstantDB version was deleted on December 28, 2026, when the family's app moved ([7.8](#78-rehearsal-and-cutover)). Some older items were written for it and name its files: build those in the app as it is, or ask David.
 
 ## Next up
 
@@ -75,8 +75,8 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 4. **Chore scheduling extras.** End dates, extra days and breaks. The specification exists but predates two quarters of change, so it is audited before it is followed.
 5. **Promoted audit ideas.** The three the July audits left open that are worth doing next.
 6. **Unscheduled.** Everything else talked through but neither built nor ordered. Items move from here into numbered scopes after David decides where they belong.
-7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built, and the 7.7C chore and allowance fixes are done. [The large-family fixes, 7.7D,](#next-up) come next, followed by the remaining phone and browser work, rehearsal and cutover.
-8. **Discuss anything.** Any message can point at anything in the app, and a task's notes, hand-ins and feedback become one stream with it. Specified and approved by David on December 28, 2026. It waits until the family has moved to the new app.
+7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built, and the 7.7C chore and allowance fixes are done. Done on December 28, 2026, but for the checks that wait for David.
+8. **Discuss anything.** Any message can point at anything in the app, and a task's notes, hand-ins and feedback become one stream with it. Specified and approved by David on December 28, 2026. The family has moved, so it can start.
 
 **Scope 7 is worked ahead of the unfinished product work in Scopes 4–6**, by David's decision of 11 October 2026 — it has a deadline and they do not. It is numbered last only so that no existing link breaks. Scope 0's remaining items can run alongside it, with one exception noted there.
 
@@ -279,15 +279,13 @@ The ninth group, "Bugs, correctness issues, and behavior gaps", is gone: its thr
 
 **The finished app is built for PowerSync, not adapted to it** (David, 12 October 2026): a relational schema designed as one, reads and writes in SQL, the server on database transactions, and nothing left in an Instant shape because it used to be Instant's ([the finished app](docs/powersync-migration.md#the-finished-app)). There is no compatibility layer.
 
-It gets there on `main`, with the live app untouched ([how](docs/powersync-migration.md#how-the-app-gets-there)). **David decided on 13 October 2026 that the screens are built new, beside the old ones**: each page gets a second version straight on PowerSync, shown only on a PowerSync deployment, and the old screens are frozen until they are deleted in 7.9. The data layer is written once, on PowerSync. The server is done on Postgres (7.4, 7.6). What is left is the pages (7.7), the cutover (7.8) and the cleanup (7.9).
+It gets there on `main`, with the live app untouched ([how](docs/powersync-migration.md#how-the-app-gets-there)). **David decided on 13 October 2026 that the screens are built new, beside the old ones**: each page gets a second version straight on PowerSync, shown only on a PowerSync deployment, and the old screens are frozen until they are deleted in 7.9. The data layer is written once, on PowerSync. The server is done on Postgres (7.4, 7.6). The pages (7.7), the cutover (7.8) and the cleanup (7.9) were finished on December 28, 2026.
 
 **The plan was revised on 12 October 2026, after a review** ([log](docs/powersync-migration.md#implementation-log)). A device keeps [one database per person](docs/powersync-migration.md#one-database-per-person). [The upload route](docs/powersync-migration.md#writes-the-upload-endpoint) judges a write by what the server holds and records every upload once. [Money is written only by the server](docs/powersync-migration.md#money-is-written-only-by-the-server). [Cutover has a protocol](docs/powersync-migration.md#the-cutover-protocol) for clients that are stale, offline or holding unsent writes. All of it is built.
 
-**If the rehearsal in 7.8 has not passed by 31 May 2027, self-host Instant first** — a small project of its own, most of which the rehearsal will already have done — so the deadline cannot be missed ([why](docs/powersync-migration.md#why-and-by-when)). This was planned before InstantDB was closed to further work, so ask David before starting it.
+**The app has moved,** so what was planned in case the deadline came first, an InstantDB of the family's own, is not needed.
 
-**While this scope is open**, other work follows the rules [set out in the specification](docs/powersync-migration.md#working-on-main-while-this-is-in-flight). In short: everything goes into the PowerSync version, and nothing is done to the InstantDB one.
-
-**The [household walkthrough queue](#next-up) is done (21 December 2026). Continue with the rest of 7.7.**
+**Where a check below says "on staging",** st.dat.im is still the place for it. fam.dat.im has the same version, with the family's real data in it.
 
 ### 7.0 The spike
 
@@ -494,35 +492,34 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 
 [Phase 8](docs/powersync-migration.md#phase-8--rehearsal-and-cutover), following [the cutover protocol](docs/powersync-migration.md#the-cutover-protocol).
 
-**Ask David before starting an item here that touches InstantDB.** He closed it to further work on December 27, 2026, after this section was planned. That puts on hold deploying the readiness build on the InstantDB app and rehearsing against a self-hosted Instant. How much of this section is still needed depends on where the family is using the app by then.
+**Done on December 28, 2026** ([log](docs/powersync-migration.md#implementation-log)). fam.dat.im runs the app on PowerSync, with staging's data, and st.dat.im stays for trying new versions. David was the only one using either, so nothing had to be frozen, and what was planned for a family in the middle of using the old app was dropped.
 
 - [x] The readiness build, on Instant: the configuration checks, the write freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends.
-  - Built on December 26, 2026, on the web and the phone ([what it does, what was checked and its limits](docs/powersync-migration.md#implementation-log)). Each device now has a token of its own, so one can be removed in Settings without locking out the others.
-- [ ] **(you)** Deploy it weeks ahead, with Postgres beside the live app. Postgres holds only the list of devices and what the server tells them until the move.
-- [ ] **(you)** Install that phone build on every phone.
+  - Built on December 26, 2026, and never deployed on InstantDB. The freeze, the check-ins and the list of devices are part of the app now. The journal and the choice of backend went with InstantDB.
 - [x] Check that staging holds everything InstantDB does, and back it up every night, now that the family's data lives there.
-  - Done on December 27, 2026 ([log](docs/powersync-migration.md#implementation-log)). David wants staging's functionality and content at the live address, so the move copies from staging and not from InstantDB.
-  - **(you)** On staging's Settings page, under Apple Calendar, press Update Credentials and enter the app-specific password. The 13 events and 18 changes since October 12 come in with the first import.
-  - **(you)** Say where a copy of the backups goes off feynman.
-- [ ] A staging deployment against a self-hosted Instant loaded from a backup of the live app, and the whole cutover rehearsed on it, timed, with a stale tab, a device offline through the freeze, and a device holding unsent writes.
-- [ ] A restore of the nightly Postgres dump into an empty database, with PowerSync and devices holding older local databases.
-- [ ] **(you)** Use staging on the family's real devices for a few days — chores, a countdown run, a message thread, an allowance payout, offline and back.
-- [ ] **(you)** Cutover day, following [the runbook](docs/powersync-migration.md#phase-8--rehearsal-and-cutover): the list of devices clear, writes frozen, Instant set read-only, export, import, verify, the backend switched, read-only checks on each device, write checks from your session alone, then the freeze lifted.
-- [ ] **(you)** Download a final Instant backup and leave the Instant app read-only until the deadline.
-- [ ] The files: copy the live MinIO bucket into VersityGW as was done for staging (rclone, checked by size and type), add the `/media/` rule to the live address's proxy, then retire MinIO and `esthree.dat.im`. MinIO's images can no longer be downloaded: Docker Hub and Quay both refused `minio/minio` and `minio/mc` on December 26, 2026. So a server that has them must keep them, and a new installation of the app on InstantDB cannot start its file store from `docker-compose.yml` as it is. The live bucket was public until December 25, 2026, when it was made private at David's request: an unsigned listing and an unsigned photo now return 403, and a signed link still opens the photo. `docker-compose.yml` no longer makes it public when it starts. The new one is private too.
+  - Done on December 27, 2026 ([log](docs/powersync-migration.md#implementation-log)). The move copied from staging and not from InstantDB.
+- [x] The whole move, rehearsed on a copy, and then made: the data, the files, the address and the nightly backup.
+- [x] A restore of the nightly Postgres dump into an empty database.
+  - The live app's own dump was collected on feynman, restored there into a throwaway database, and counted. Not tried: devices that hold an older local database than the restored one.
+- [x] The files, from MinIO into VersityGW. All 396 are the same, byte for byte.
+- [ ] **(you)** Look through what was entered on staging since October 12 and say which entries were only tests. They are in the live app until then.
+- [ ] **(you)** Say when the old app's containers, its folder on the server and MinIO with `esthree.dat.im` can go. Until then they are the way back, and the old files.
+- [ ] **(you)** Download a final InstantDB backup before August 31, 2027.
+- [ ] **(you)** Open fam.dat.im on each of the family's devices and activate it.
 
 ### 7.9 Cleanup
 
 [Phase 9](docs/powersync-migration.md#phase-9--cleanup).
 
-- [ ] Delete every Instant implementation in the data layer and on the server, the seam between implementations, the Instant packages, schema and permission files, the choice of backend and the `instant-auth-*` routes.
+- [x] Delete every Instant implementation in the data layer and on the server, the seam between implementations, the Instant packages, schema and permission files, the choice of backend and the `instant-auth-*` routes.
+  - Done on December 28, 2026 ([log](docs/powersync-migration.md#implementation-log)). The tag `last-instantdb` marks the last commit with both. `scripts/migrate/` stays, for other people's copies.
 - [x] Rewrite [CLAUDE.md](CLAUDE.md) and `AGENTS.md`, which told every agent to build on InstantDB.
-  - Done on December 27, 2026, ahead of the rest, when David closed InstantDB to further work. Both now open by saying so, and describe the PowerSync version only. The section listing what is deprecated goes when the code does.
-- [ ] Rewrite the README's setup, finish [the upgrade guide](docs/upgrade-from-instantdb.md) for other people running the app, and note the PowerSync licence.
-  - The guide exists as far as the data goes: export, rehearse, and a plain answer. The import stops on anything it does not know. Left: the steps of the move itself, when the app can make it.
+- [x] Rewrite the README's setup, finish [the upgrade guide](docs/upgrade-from-instantdb.md) for other people running the app, and note the PowerSync license.
+  - Done on December 28, 2026. The guide's rehearsal has been run many times. Its steps for the move itself follow what was done for fam.dat.im and what the scripts do, but nobody has followed them from start to end on a copy that is still on InstantDB.
 - [ ] Update the reference documents in `docs/`. Until then each that describes the InstantDB version says so at its top.
 - [x] Close what this makes moot: the hosted `choreManualStarts` deletion in [2.6](#26-checks-for-you) and the undeclared calendar attributes in [Scope 3](#scope-3--the-correctness-sweep). Both dropped on December 27, 2026.
-- [ ] Ship the phone build without Instant. Done when a search of the repository for `instant` finds only history.
+- [ ] Ship the phone build without Instant.
+  - The code is without it. `react-native-pdf` and `react-native-get-random-values` are not used by anything now and are still in the native project; take them out with the next build made in Xcode.
 
 ---
 
@@ -530,7 +527,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 
 [docs/discuss-anything.md](docs/discuss-anything.md) is the specification, approved by David on December 28, 2026. A message can point at a task, one day's chore, an event, a house rule or a month. What is said about a thing shows on the thing, and a conversation can be filtered down to it. A task's notes, hand-ins and feedback become one stream.
 
-**Not before the family has moved to the new app** ([7.8](#78-rehearsal-and-cutover)), by David's decision, so that it doesn't hold up the move. It is for the PowerSync app only, on the web and the phone together. The phases are in order, and each can go live alone. Each has its "Pass when" list in the specification.
+David had it wait for the move to the new app, which was made on December 28, 2026 ([7.8](#78-rehearsal-and-cutover)). It is for the web and the phone together. The phases are in order, and each can go live alone. Each has its "Pass when" list in the specification.
 
 - [ ] **[8.1 · Pointers, for tasks and today's buttons](docs/discuss-anything.md#1-pointers-for-tasks-and-todays-buttons)** The label in the chat, the thing beside the chat, going to it and back, and replies that keep the pointer. The old "Discuss this" conversations move.
   - **(you)** Ask about a task from your own conversation, answer from the other device, and go to the task and back.

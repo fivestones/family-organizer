@@ -1,6 +1,6 @@
 # Audit: Remaining Areas — Shell/PWA, Files & Server Actions, Messages, Calendar, History, Mobile API, Misc
 
-> **A record of the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** The files named here are not the ones the app uses now. An idea taken from here is built in the PowerSync version.
+> **A record of the InstantDB version, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it).** Most of the files named here are gone, and the app is not built this way now.
 
 **Date:** 2026-07-13
 **Scope:** everything not covered by the three prior audits ([task series/login/nav](audit-2026-07-task-series-login-nav.md), [chores](audit-2026-07-chores.md), [finance](audit-2026-07-finance-allowance.md)): service worker & PWA, S3/file server actions, messaging backend, calendar & CalDAV sync, history system, content queue, mobile API surface, docs/test hygiene.

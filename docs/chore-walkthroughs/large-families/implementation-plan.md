@@ -47,7 +47,7 @@ Decided while planning. These are easy to change if David disagrees:
 - Jack's $13.63 was stored as 13.629999999999999, which stopped him withdrawing the whole of his Spend envelope.
 - The payday page shows a "Simulated Date" control (Kesslers, and the Brennans on a phone).
 
-Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanceDetail.tsx), the shared `TransferFundsForm`, `WithdrawForm` and `CombinedBalanceDisplay` under `components/allowance/`, the shared [CurrencySelector](../../../components/CurrencySelector.tsx), the [payday page](../../../app/sync/allowance-distribution/page.tsx) and the [finance service](../../../lib/server/finance.ts).
+Start with [MemberAllowanceDetail](../../../components/sync/money/MemberAllowanceDetail.tsx), the shared `TransferFundsForm`, `WithdrawForm` and `CombinedBalanceDisplay` under `components/allowance/`, the shared [CurrencySelector](../../../components/CurrencySelector.tsx), the [payday page](../../../app/allowance-distribution/page.tsx) and the [finance service](../../../lib/server/finance.ts).
 
 1. **Main currency.** Add "Main currency" to Settings, beside the enabled currencies, stored as a `mainCurrency` setting that only parents write. Until a parent chooses, use the currency most of the ledger's entries are in. A household with no money yet gets a suggestion from the device locale: en-GB gives GBP, en-AU gives AUD. Every money form starts from it:
    - The deposit form, which today starts from a hard-coded `'USD'` (MemberAllowanceDetail.tsx:111).

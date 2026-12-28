@@ -2,7 +2,7 @@
 
 Hey! This is the code for our family's organizer. I'm building this to help us (and maybe you, if you like this kind of thing!) manage our family life a bit more smoothly. It's a personal project, so I'm putting it on GitHub mainly to track my own changes and updates, but if you find it useful, feel free to run with it!
 
-> **InstantDB is deprecated here.** Instant Cloud shuts down on August 31, 2027, and this app now runs on Postgres and [PowerSync](docs/powersync-migration.md). Everything about InstantDB, in the code and in this README, is closed to further work and will be deleted ([details](./CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it)). The setup steps below are still the InstantDB version's. If you run your own copy, [your data can be moved](docs/upgrade-from-instantdb.md).
+> **If you run your own copy from before December 28, 2026,** it is on InstantDB, whose cloud service ends on August 31, 2027. The app now runs on Postgres and [PowerSync](docs/powersync-migration.md) only. [Move your data over](docs/upgrade-from-instantdb.md) before you update.
 
 It runs as a Next.js web app plus an Expo mobile app, keeps its data in Postgres, synced to each device by PowerSync, and stores files in S3-compatible storage. There is a docker container you can use to spin the whole thing up.
 
@@ -46,12 +46,14 @@ The app is designed around shared family devices. Family members can signs in wi
 
 - Realtime sync across connected clients
 - Web app, installable PWA, and native mobile app
-- Some offline support already, but not a "fully offline is done" claim yet
+- Works offline: a device reads and writes its own copy, and sends what it has when it is back. Money, messages and PINs need a connection
 - Postgres and PowerSync for the main data layer, Next.js API routes for privileged/device flows, and S3-compatible storage for files
 
 Most day-to-day app data is read and written on each device's own copy, which PowerSync keeps in step, so changes show up very quickly across the web app and mobile app. That realtime behavior is one of the main reasons this project feels usable on shared family devices instead of like a single-user tracker.
 
-On the web side, the app can be installed like a PWA, while the mobile side runs as a native Expo app. The system is trying to feel local-first in practice, but I still think of the offline story as partial rather than finished: some pieces work fine when connectivity is spotty, but I would not describe the whole app as fully offline-complete yet.
+On the web side, the app can be installed like a PWA, while the mobile side runs as a native Expo app.
+
+PowerSync's service, which runs beside the app, is free to run yourself. The version used here, 1.26.1, is under the Functional Source License: you may not offer it to others as a competing product, and it becomes Apache 2.0 two years after it came out. PowerSync's release notes say that the service is under Apache 2.0 from version 1.29.1 on.
 
 ## Platforms
 
@@ -83,162 +85,68 @@ The web app is the most complete surface today. Main routes include:
 - Next.js 16 + React 18 for web
 - Expo / React Native for mobile
 - Postgres for the data, PowerSync to keep each device's local copy in step, and Kysely for typed queries
-- MinIO / S3-compatible object storage for files and images
+- S3-compatible object storage for files and images: VersityGW, which keeps them as ordinary files in a folder
 - npm workspaces for the monorepo
 
 ## Local Development
 
-1. Install dependencies:
+You need Node 24 and Docker.
 
 ```bash
 npm install
+npm run dev:stack
 ```
 
-2. Copy the example env files:
+This starts the app at `http://localhost:3000`, on a Postgres, a sync service and a file storage of its own. It prints a link that lets your browser in, and a setup code. Open the link, enter your name, the code and a PIN, and you are the first parent. Nothing is kept: stopping it with Ctrl+C throws all of it away.
 
-```bash
-cp .env.example .env
-cp mobile/.env.example mobile/.env
-```
+To run it on a database of your own instead, copy `.env.example` to `.env`, fill it in, and use `npm run dev`.
 
-3. Fill in the required values in `.env`:
-
-- `NEXT_PUBLIC_INSTANT_APP_ID`
-- `INSTANT_APP_ADMIN_TOKEN`
-- `DEVICE_ACCESS_KEY`
-- `NEXT_PUBLIC_S3_ENDPOINT`
-- `S3_ENDPOINT`
-- `S3_BUCKET_NAME`
-- `S3_ACCESS_KEY_ID`
-- `S3_SECRET_ACCESS_KEY`
-
-You can also set `INSTANT_APP_ID` explicitly for the server/admin side. In many local setups it can simply match `NEXT_PUBLIC_INSTANT_APP_ID`.
-
-Optional Apple Calendar sync and tuning variables are documented in [`.env.example`](./.env.example).
-
-4. Start the web app:
-
-```bash
-npm run dev
-```
-
-5. Start the mobile app in a second terminal when needed:
-
-```bash
-npm run mobile:start
-```
-
-or
+Start the mobile app in a second terminal when needed:
 
 ```bash
 npm run mobile:ios
 ```
 
-The mobile app talks to the Next.js server for activation, parent elevation, mobile config, and file-related APIs. Set `EXPO_PUBLIC_API_BASE_URL` in [`mobile/.env.example`](./mobile/.env.example) if your simulator or phone cannot reach `http://localhost:3000`.
+It is a native build, because Expo Go has no local database in it. The app asks for the server's address and the device key when it opens. [mobile/README.md](mobile/README.md) has the details.
 
 ## Docker / Self-Hosting
 
-[`docker-compose.yml`](./docker-compose.yml) runs:
+[`docker-compose.yml`](./docker-compose.yml) runs the app, Postgres, the PowerSync service, the file storage, and the worker that asks for new events from Apple calendars.
 
-- the Next.js app
-- a MinIO container
-- bucket bootstrap, which keeps the bucket private: files open only through links the app signs
-- the Apple Calendar sync worker
+You need a machine with Docker, a hostname, and a reverse proxy that gives it HTTPS. Browsers only keep a local copy of the data for a page that came over HTTPS.
 
-You still need to provide your Instant app credentials in `.env`.
+**1. Make the `.env`.** This prints one with fresh secrets:
+
+```bash
+docker run --rm -v "$PWD:/app:ro" -w /app node:24-alpine node scripts/powersync/setup-env.mjs > .env
+```
+
+Put the app's address in `NEXT_PUBLIC_S3_ENDPOINT`, and the name of your reverse proxy's Docker network in `DOCKER_NETWORK_NAME`. Everything else that can be set is in [`.env.example`](./.env.example).
+
+**2. Point the reverse proxy at it.** One address serves the app, the sync service under `/powersync/` and the uploaded files under `/media/`. I use linuxserver.io's SWAG container, and [`family-organizer.subdomain.conf`](./family-organizer.subdomain.conf) is the nginx file I put in its `config/nginx/proxy-confs/` folder. For Caddy, see [the staging guide](docs/powersync-staging.md).
+
+**3. Start it.** The app sets up its own database as it starts.
 
 ```bash
 docker compose up -d --build
 ```
-Once you've set up your `.env` file, to upgrade the app to get new updates from the repo, just do `git pull` and then `docker compose up -d --build`.
 
-When I use the docker setup, I usually use linuxserver.io's swag container, set up with a domain of mine, to get https and then I use the following files in swag's swag/config/nginx/proxy-conf/ folder:
-
-<details>
-<summary>Click to show the nginx conf files I use</summary>
-
-`family-organizer.subdomain.conf`:
-```
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-
-    server_name fam.*;
-
-    include /config/nginx/ssl.conf;
-
-    client_max_body_size 0;
-
-    location / {
-        include /config/nginx/proxy.conf;
-        include /config/nginx/resolver.conf;
-
-        # WEBSOCKET SUPPORT (Critical for Next.js & InstantDB)
-        # The standard proxy.conf includes basics, but explicitly ensuring
-        # upgrade headers is good practice for Next.js apps.
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-
-        # DOCKER DNS RESOLUTION
-        # "family-organizer" matches the container_name in your docker-compose.yml
-        set $upstream_app family-organizer;
-        set $upstream_port 3000;
-        set $upstream_proto http;
-
-        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
-    }
-}
-```
-
-`s3.subdomain.conf`:
-```
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-
-    server_name s3.*;
-
-    include /config/nginx/ssl.conf;
-
-    # Required for presigned upload POSTs
-    client_max_body_size 10G;
-
-    # Disable buffering for streaming large files
-    proxy_buffering off;
-    proxy_request_buffering off;
-
-    location / {
-        # CORS headers
-
-        include /config/nginx/proxy.conf;
-        include /config/nginx/resolver.conf;
-
-        set $upstream_app minio;
-        set $upstream_port 9000;
-        set $upstream_proto http;
-
-        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
-
-    }
-}
-```
-</details>
-
-## Instant Schema And Permissions (Deprecated)
-
-For copies still on InstantDB only. This repository no longer changes either file.
-
-The Instant schema lives in [`instant.schema.ts`](./instant.schema.ts) and permissions live in [`instant.perms.ts`](./instant.perms.ts).
-
-If you create a new Instant app or switch environments, use the Instant CLI to sync schema and permissions:
+**4. Make the first parent.** Get a setup code, then open `https://<your address>/?activate=<DEVICE_ACCESS_KEY>` ([more on this](docs/powersync-first-parent.md)):
 
 ```bash
-npx instant-cli pull --yes
-npx instant-cli push schema --yes
-npx instant-cli push perms --yes
+docker compose exec family-organizer node scripts/powersync/first-parent-code.mjs
 ```
 
-For self-hosted or local Instant development, you can also set `NEXT_PUBLIC_INSTANT_API_URI` and `NEXT_PUBLIC_INSTANT_WEBSOCKET_URI`.
+**5. Back it up every night.** [`scripts/powersync/nightly.sh`](scripts/powersync/nightly.sh) writes the database and the uploaded files to `./backups`. The line for cron is at its top. Get that folder off the machine too. `https://<your address>/api/health` says when a backup is late.
+
+To get new updates from the repo later:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+To try a new version before your family gets it, run [a second copy](docs/powersync-staging.md) beside the first.
 
 ## Testing
 
@@ -246,15 +154,15 @@ For self-hosted or local Instant development, you can also set `NEXT_PUBLIC_INST
 npm run lint
 npm run typecheck        # the web app and the phone app
 npm test
-npm run test:e2e
-npm run test:all
+npm run test:sync:live   # devices through a real sync service (needs Docker)
+npm run test:sync:e2e    # the browser tests, in three browsers (needs Docker)
 ```
 
-GitHub runs the first three, and a production build, on every push to `main` and every pull request. Each night that something has changed, it also tests the app on PowerSync against a real sync service, in three browsers.
+GitHub runs the first three, and a production build, on every push to `main` and every pull request. Each night that something has changed, it runs the last two.
 
 ## Apple Calendar Sync Setup
 
-The app now supports one-way Apple Calendar import via CalDAV. The Family Organizer server connects to Apple, pulls events into InstantDB, and keeps them updated on a schedule. Imported events can be edited and deleted locally inside the app for now.
+The app now supports one-way Apple Calendar import via CalDAV. The Family Organizer server connects to Apple, pulls events into the database, and keeps them updated on a schedule. Imported events can be edited and deleted locally inside the app for now.
 
 ### What this sync does right now
 
@@ -264,20 +172,9 @@ The app now supports one-way Apple Calendar import via CalDAV. The Family Organi
 -   Imported events appear in the normal calendar views.
 -   Imported events are marked as Apple-sourced in the UI and can be edited or deleted locally for now.
 
-### 1. Make sure your schema and perms are current
+### 1. Add the required server environment variables
 
-If you just pulled a version of the app that includes Apple sync, push the latest Instant schema and perms before trying to connect:
-
-```bash
-npx instant-cli push schema --yes
-npx instant-cli push perms --yes
-```
-
-The Apple sync feature depends on additional `calendarItems` fields plus the new `calendarSyncAccounts`, `calendarSyncCalendars`, `calendarSyncRuns`, and `calendarSyncLocks` entities.
-
-### 2. Add the required server environment variables
-
-These must be available to the Next.js server. Put them in your server environment or local `.env.local`. Do **not** expose them to the client as `NEXT_PUBLIC_*` variables.
+`setup-env.mjs` has made these if you used it. They must be available to the Next.js server. Put them in your server environment or local `.env.local`. Do **not** expose them to the client as `NEXT_PUBLIC_*` variables.
 
 ```bash
 CALDAV_CREDENTIAL_ENCRYPTION_KEY=replace-with-a-random-32-byte-secret
@@ -307,7 +204,7 @@ Notes:
 -   The poll settings control the near-real-time Apple polling behavior. The server stays “hot” after changes and automatically backs off when calendars are quiet or failing.
 -   `APPLE_CALDAV_DISCOVERY_REFRESH_HOURS` controls how often the server refreshes Apple calendar metadata. Hot polls reuse cached calendar URLs and `sync-token` state between refreshes to keep Apple request volume low.
 
-### 3. Create an Apple app-specific password
+### 2. Create an Apple app-specific password
 
 Apple Calendar CalDAV access should use an app-specific password, not your normal Apple ID password.
 
@@ -321,7 +218,7 @@ You will use:
 -   Apple ID email address
 -   App-specific password
 
-### 4. Start the app and connect Apple Calendar as a parent
+### 3. Start the app and connect Apple Calendar as a parent
 
 You can do this from the web settings page or the mobile settings screen, but using the web app is the easiest first setup path.
 
@@ -342,10 +239,10 @@ What happens during connect:
 
 -   The server authenticates to Apple via CalDAV.
 -   It discovers the principal URL and calendar home.
--   It stores the encrypted app-specific password in InstantDB sync metadata.
+-   It stores the encrypted app-specific password in the database, which no device is sent.
 -   It saves the discovered calendars and their selection state.
 
-### 5. Understand what you should expect after the first sync
+### 4. Understand what you should expect after the first sync
 
 -   The first sync imports events from the configured sync window.
 -   By default that is `90` days in the past and `365` days in the future.
@@ -354,7 +251,7 @@ What happens during connect:
 -   Those changes are local only. A future two-way sync will write changes back to Apple, but today Apple remains the source of truth if the remote event changes later.
 -   If an event is cancelled or deleted in Apple Calendar, the next sync will mark the imported Family Organizer copy as cancelled/deleted-remote.
 
-### 6. Set up the recurring server sync job
+### 5. Set up the recurring server sync job
 
 The sync route is:
 
@@ -390,7 +287,7 @@ Notes:
 -   If the next Apple poll is not due yet, the route will return a skipped `not_due` response with the next recommended poll delay.
 -   You can manually force a repair-style run with `{"trigger":"repair"}` if needed.
 
-### 6a. Optional self-hosted worker for fast polling
+### 5a. Optional self-hosted worker for fast polling
 
 If your hosting platform does not support 15-second cron-like schedules, run the included worker process instead:
 
@@ -433,7 +330,7 @@ docker compose ps
 docker compose logs -f family-organizer-calendar-sync-worker
 ```
 
-### 7. Verify that it is working
+### 6. Verify that it is working
 
 Good signs:
 
@@ -451,7 +348,7 @@ curl http://localhost:3001/api/calendar-sync/apple/status
 
 From the browser, that route uses your parent auth session. From cron, use the run route with the cron secret.
 
-### 8. Common problems and what they usually mean
+### 7. Common problems and what they usually mean
 
 -   **Connect fails immediately:** the Apple ID email or app-specific password is wrong, or the Apple account is not ready for app-specific passwords.
 -   **The route throws an encryption error:** `CALDAV_CREDENTIAL_ENCRYPTION_KEY` is missing on the server.
@@ -459,9 +356,8 @@ From the browser, that route uses your parent auth session. From cron, use the r
 -   **No events show up after connecting:** make sure at least one discovered Apple calendar is enabled and run a manual sync.
 -   **Events show up but your edits disappear after Apple changes the same event:** that is expected until two-way sync is added, because Apple is still the source of truth.
 -   **Apple password changed or revoked later:** reconnect from Settings with a fresh app-specific password.
--   **You imported the feature into a fresh Instant app and settings behave oddly:** double-check that schema and perms were pushed after pulling the latest code.
 
-### 9. Current limitations
+### 8. Current limitations
 
 -   This is one-way sync only. Editing Family Organizer events does not write back to Apple Calendar.
 -   The system currently supports one Apple account per Family Organizer deployment.

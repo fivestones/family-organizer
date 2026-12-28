@@ -1,22 +1,16 @@
-# Create the first parent on PowerSync
+# Create the first parent
 
 Use this once on a new, empty installation. For an imported household, sign in with an existing parent profile. The first parent is a regular family member with a PIN and a default Savings envelope.
 
 ## On the server
 
-Start the PowerSync deployment with its normal Postgres migrations and device activation key. Check that the web container uses `DATA_BACKEND=powersync` and that the installation is set to PowerSync. On a **new** database, select it once from the Compose project directory.
-
-```sh
-docker compose exec family-organizer node scripts/powersync/installation.mjs backend powersync
-```
-
-Generate the setup code in a private terminal on that host.
+Start the app and activate a browser with the device key. Then generate the setup code in a private terminal on that host.
 
 ```sh
 docker compose exec family-organizer node scripts/powersync/first-parent-code.mjs
 ```
 
-Outside Docker, run `node scripts/powersync/first-parent-code.mjs` with the deployment's `DATABASE_URL` set. The command prints a code valid for 30 minutes. Generating another invalidates the previous one. Share it privately with the first parent. Keep it out of links, screenshots and log files.
+Outside Docker, run `node scripts/powersync/first-parent-code.mjs` with the app's `DATABASE_URL` set. `npm run dev:stack` prints a code by itself. The command prints a code valid for 30 minutes. Generating another invalidates the previous one. Share it privately with the first parent. Keep it out of links, screenshots and log files.
 
 ## In the browser
 

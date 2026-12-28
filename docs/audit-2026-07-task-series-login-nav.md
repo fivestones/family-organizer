@@ -1,6 +1,6 @@
 # Audit: Task Series, `/tasks` Presentation, Login, and Nav Bar
 
-> **A record of the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** The files named here are not the ones the app uses now. An idea taken from here is built in the PowerSync version.
+> **A record of the InstantDB version, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it).** Most of the files named here are gone, and the app is not built this way now.
 
 **Date:** 2026-07-12
 **Scope:** `lib/task-*`, `components/task-series/*`, `components/TaskSeriesChecklist.tsx`, the `/tasks` page pipeline (`ChoresTracker` → `ChoreList`), the auth stack (`AuthProvider`, `InstantFamilySessionProvider`, `LoginModal`, gates, token routes), and the app shell (`layout.tsx`, `ThemedAppShell.tsx`, `MainNav.tsx`).

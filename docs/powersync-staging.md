@@ -1,21 +1,12 @@
-# Running the PowerSync slice on staging
+# A second copy for trying new versions
 
-**Date:** 2026-10-13
-**For:** [Scope 7.2](../roadmap.md#72-one-slice-end-to-end) of the roadmap. The plan is [powersync-migration.md](powersync-migration.md).
-
-This puts a second copy of the app beside the live one, running on Postgres and PowerSync with a copy of the family's data, so that the part of the app that has been built on PowerSync can be used on real devices. The live app is not touched: it keeps its own containers, its own environment file and InstantDB.
-
-What you get at the end is one address. Every page on it leads to `/sync`: a day's chores, checked off and unchecked, and the currency and countdown settings, with sign-in, a sync badge and a list of changes that did not go through.
-
-**What has been tried.** The native iPhone app activated on staging and received the family, settings and units. After the [25 December 2026 upgrade](powersync-migration.md#implementation-log), clients using HTTP streaming and WebSockets both received the chore schedules through the staging proxy. The iPhone and iPad browser checks below remain open.
-
-**If the phone says Synced but shows no chores**, check the staging revision, applied migrations and deployed sync configuration together. The native chore day needs the schedules and assignments in `chore_versions` from migration 0021. An older stream can finish successfully without sending any of those rows. After upgrading the server and sync rules, reopen the app with its existing database so pending changes are preserved.
+This puts a second copy of the app beside the one the family uses, with a copy of the family's data, so that a new version can be used on real devices before the family gets it. The two share nothing. David's is st.dat.im, beside fam.dat.im. [The README](../README.md#docker--self-hosting) has the steps for a first copy.
 
 ## What you need
 
 - A hostname for staging, served over HTTPS by a reverse proxy on the same machine. It has to be its own hostname: a browser keeps storage, the service worker and the activation cookie per address, and staging must not share them with the live app.
 - A folder of its own with a checkout of this repository. Staging shares nothing with the live app, which may be on this machine or another: its own folder and `.env`, its own image, its own Postgres, its own Docker network. It imports from Apple calendars by itself once an Apple account is connected in its Settings. Its files are kept by VersityGW, in an ordinary folder of the staging checkout.
-- The export of the live data, under `.migration/exports/` on the machine it was made on. It holds the family's data in plain text. Copy it to the staging folder by hand and do not commit it.
+- A nightly backup of the live copy, if staging is to have the family's data.
 
 ## Steps
 
@@ -62,34 +53,43 @@ handle @family-organizer-staging {
 
 The name after `@` on the first line must be the name `handle` is given on the second. A signed link to a file covers the hostname and the path, so the file storage's rule is `handle`, which keeps the path, not `handle_path`, and Caddy passes the Host header on unchanged by itself. Files come from the app's own address, so no cross-origin settings are needed. Caddy passes WebSocket upgrades by itself. In nginx the sync service's rule is a `location /powersync/` with `proxy_pass http://127.0.0.1:8430/;`, the `Upgrade` and `Connection` headers passed, `proxy_buffering off` and a long `proxy_read_timeout`; that one has not been run.
 
-**4. Load the family's data.** With the export copied to `.migration/exports/` in the staging folder:
+**4. Load a copy of the family's data.** Copy the newest dump and the `files` folder from the live copy's `backups` into the staging folder's `backups`, and stop what reads the database:
 
 ```bash
-docker compose run --rm --user "$(id -u):$(id -g)" -v "$PWD/.migration:/app/.migration" family-organizer node scripts/migrate/import.mjs
+docker compose stop family-organizer family-organizer-calendar-sync-worker fo-powersync
 ```
 
-It runs as you, so the export can stay readable by nobody else. It prints how many rows went into each table, anything it held back, and every conversion that changed how a value is held, and writes a report with the held-back rows under `.migration/imports/`.
-
-For a new household with nothing to import, skip this step. After step 5, create the first parent with a one-time setup code as [powersync-first-parent.md](powersync-first-parent.md) describes.
-
-**5. Tell staging's clients to use PowerSync.**
+Empty staging's database and load the dump into it. The compose services know which database is staging's own, so this cannot reach the live one:
 
 ```bash
-docker compose exec family-organizer node scripts/powersync/installation.mjs backend powersync
+docker compose exec -T fo-postgres dropdb -U family_organizer --force family_organizer
+docker compose exec -T fo-postgres createdb -U family_organizer family_organizer
+docker compose exec -T fo-postgres pg_restore -U family_organizer -d family_organizer --no-owner < backups/<the dump>
 ```
 
-**6. Open it.** On a device, go to `https://<staging hostname>/?activate=<DEVICE_ACCESS_KEY from the staging .env>`. It should open Home with the badge at the top saying "Synced". Pick yourself from the button at the top right to log in.
+Give staging an identity of its own, so that a device never takes one copy's data for the other's, and turn off the import from Apple calendars, so that only one copy asks Apple:
 
-## What to try
+```bash
+docker compose exec -T fo-postgres psql -U family_organizer -d family_organizer -c "UPDATE installation SET id = gen_random_uuid()" -c "UPDATE calendar_sync_accounts SET status = 'disabled'"
+```
 
-These are the checks only a real device can make ([Phase 2](powersync-migration.md#phase-2--one-slice-end-to-end)):
+Copy what is in `backups/files/` into `storage/<S3_BUCKET_NAME>/`, then start everything again with `docker compose up -d`.
 
-- On an iPad and an iPhone, in Safari, as a home-screen app, and in Orion: does it load and show "Synced"?
-- Check off a chore on one device. Does it appear on another, and how quickly?
-- Turn on airplane mode, check off a chore, turn it off. Does the badge go from "Offline" back to "Synced"? Holding the pointer over it says how many changes are waiting.
-- **Close the browser completely, turn on airplane mode, and open the app.** Does it start, show who was signed in and the day's chores, and take a checkoff? It does in Chromium and Firefox. On Safari nothing here could settle it: Playwright's WebKit cannot load any page offline, which says nothing about Safari either way.
-- Log in as a parent over a kid, with "Remember me on this device" off, and log out again. Does it go back to the kid?
-- Compare a few days' chores with the live app.
+For a household with nothing to load, skip this step, and create the first parent with a one-time setup code as [powersync-first-parent.md](powersync-first-parent.md) describes.
+
+**5. Open it.** On a device, go to `https://<staging hostname>/?activate=<DEVICE_ACCESS_KEY from the staging .env>`. It should open Home with the badge at the top saying "Synced". Pick yourself from the button at the top right to log in.
+
+**If a phone says Synced but shows no chores**, compare the version of the code, the applied migrations and the sync service's rules. A sync service started before the update can finish without sending what a new table holds. `docker compose restart fo-powersync` has it read its rules again.
+
+## Trying a new version
+
+```bash
+sh scripts/powersync/nightly.sh
+git pull
+docker compose up -d --build
+```
+
+The first line is a backup to go back to. A version that changes the database changes it as it starts, and an older version is not made to run on it.
 
 ## The nightly jobs
 

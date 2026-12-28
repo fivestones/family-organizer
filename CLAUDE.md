@@ -2,32 +2,14 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## InstantDB is deprecated. Do not work on it.
+## InstantDB is gone
 
-David closed InstantDB to all further work on December 27, 2026. The service shuts down on August 31, 2027, and **the app is PowerSync and Postgres only**. The InstantDB code is still in the repository, waiting to be deleted ([roadmap 7.9](roadmap.md#79-cleanup)). Until then it is a trap: it looks current, and it is not.
+Until December 28, 2026 the app ran on InstantDB. It runs on **PowerSync and Postgres only**, and the InstantDB version is deleted. The tag `last-instantdb` marks the last commit that had both. Build nothing on InstantDB, and bring nothing of it back.
 
-**Do not fix, extend, test, refactor, audit, document or update packages for anything on InstantDB.** There is no exception for something urgent. When a fault is in both versions, fix the PowerSync one, and say in your report that the old one still has it. When a task seems to need InstantDB work, stop and ask David.
-
-This is the InstantDB version:
-
-- **Old web pages:** the pages under `app/` that are not in `app/sync/`, and the components only they use. `components/ChoreList.tsx` is old; `components/sync/chores/ChoreList.tsx` is the app.
-- **Old phone pages:** the ones listed in `mobile/src/powersync/old-routes.js`, except `activate`, with the providers only they use and `mobile/src/features/`, except `countdown/CountdownRing.js`. The app uses those two.
-- **Its plumbing:** `instant.schema.ts`, `instant.perms.ts`, `lib/db.ts`, `lib/data-instant.ts`, `lib/instant-admin.ts`, `packages/data/src/instant/`, `components/InstantAppShell.tsx`, `mobile/src/lib/instant-*.js`, and every `instant-auth-*` route.
-- **Its half of a file that serves both.** Several routes under `app/api/` ask which backend the deployment is on. Work on the Postgres branch and leave the other as it is.
-- **Its tests and scripts:** `e2e/` (the PowerSync ones are in `e2e-sync/`), `npm run test:perms:live`, `scripts/backfill-*` and `scripts/print-*`.
-
-`test/contracts/instant-coupled-files.json` lists every file that reaches InstantDB directly. A contract test fails if a new one does.
-
-What is still allowed:
-
-- **Reading an old screen** to see how the new one should look and behave.
-- **Taking the family's data out:** `scripts/migrate/`, which only reads from InstantDB.
-- **Keeping it compiling:** the smallest edit that does, when shared code it uses has changed.
-- **Deleting it**, when David says so.
-
-**Never write to the InstantDB app.** `.env` points at the family's real data. Do not run `instant-cli push`, `npm run test:e2e`, `npm run test:all` or `npm run test:perms:live`, and do not use the old pages through `npm run dev`. Pushing the schema would delete data.
-
-Older documents in `docs/` were written while the app ran on InstantDB and describe it as current. Where they disagree with this section, this section is right.
+- **What is left** is `scripts/migrate/`, which takes a family's data out of InstantDB and into Postgres, for people whose copy of this app still has to move ([guide](docs/upgrade-from-instantdb.md)). It only reads from InstantDB. Keep it working.
+- **David's `.env` on his Mac is from before the move.** It has the keys to the old InstantDB app and the old file storage, which both still hold the family's real data, and no database. Point nothing at them. `npm run dev:stack` and the tests bring settings of their own.
+- **The live app is fam.dat.im, and st.dat.im is for trying new versions.** Both databases hold the family's real data. Back up before a change to either, and never import over one.
+- **Older documents in `docs/`** describe the InstantDB version and name files that are gone. Each says so at its top.
 
 ## Rules
 - Do your very best to write code that is both perfectly functional and exetremely good looking.
@@ -39,7 +21,8 @@ Older documents in `docs/` were written while the app ran on InstantDB and descr
 
 ```bash
 # Development
-npm run dev              # Start Next.js with Turbopack. With .env as it is, this shows the old InstantDB pages, on the family's real data
+npm run dev:stack        # The app with Turbopack, on an empty throwaway database, sync service and file storage (needs Docker). Prints a link that opens it
+npm run dev              # The same without the services, for a database that DATABASE_URL names
 
 # Mobile (Expo)
 npm run mobile:start     # Start Expo dev server
@@ -63,15 +46,13 @@ npm run test:sync:e2e    # builds the app, then Playwright in Chromium, Firefox 
 node scripts/powersync/e2e-browsers.mjs chore-day.spec.ts   # some specs, on the build there is
 ```
 
-`test:e2e`, `test:all` and `test:perms:live` are InstantDB's. Do not run them.
-
 ## Architecture
 
 This is a **Next.js 16 + Expo** family management app on **Postgres and PowerSync** ([docs/powersync-migration.md](docs/powersync-migration.md); its log is the record). Postgres is the database, each device keeps a local SQLite copy of what its person may see, and PowerSync syncs between them. A screen reads and writes the local copy, so it works offline. The server judges every write as it arrives. Money, sending a message and PINs go through server routes and need a connection.
 
 ### Key architectural layers
 
-**Screens.** On the web, `app/sync/` and `components/sync/`, shown at the plain address (`/chores`, not `/sync/chores`) on a deployment with `DATA_BACKEND=powersync`. On the phone, `mobile/app/sync/` and `mobile/src/powersync/`. `test/dom/mobile/` draws the phone's over a real local database. A new screen looks and behaves as the old one did.
+**Screens.** On the web, `app/` and `components/sync/`. On the phone, `mobile/app/(family)/` and `mobile/src/powersync/`. Both have the same addresses, such as `/chores`. `test/dom/mobile/` draws the phone's over a real local database.
 
 **Data layer** (`packages/data`, imported on the web from `@/lib/data` and on the phone from `mobile/src/lib/data.js`): typed reads and mutations, such as `useSetting('countdown')` and `saveSetting(...)`. A screen holds no queries. Read `packages/data/README.md` before adding to it.
 - `packages/data/src/powersync/` is the layer over a person's local database.
@@ -92,12 +73,12 @@ Two-layer auth:
 1. **Device auth** (`lib/device-auth.ts`, `lib/device-auth-server.ts`): `proxy.ts` gates the entire app — unauthenticated devices are redirected to `/activate`. The `/api/device-activate` endpoint validates `DEVICE_ACCESS_KEY` and sets a cookie. Each browser and phone has a token of its own (`lib/server/devices.ts`), so a parent can see and remove one in Settings. Always ask with `getDeviceAuthContextFromNextRequest` or `recognizeBrowser`, never by reading a cookie.
 2. **People** (`lib/server/sessions.ts`, `lib/server/sign-in.ts`): a person logs in with their PIN, if they have one, at `/api/auth/sessions`, and gets a session as a `kid` or a `parent`. Changing someone's role or PIN ends their sessions elsewhere. Wrong PINs are counted per person, before the PIN is looked at (`lib/pin-tries.ts`). With nobody logged in, someone can be picked to check off chores. `components/sync/ParentOnly.tsx` guards parent-only pages, `components/sync/auth/LoginModal.tsx` takes the PIN, and `components/sync/session.tsx` tells a screen who is there. On the phone these are `Guard.js`, `Household.js` and `session.js` in `mobile/src/powersync/`.
 
-**What the server tells every device** ([the cutover protocol](docs/powersync-migration.md#the-cutover-protocol)): the `installation` row says which backend to use, whether changes are paused, the oldest build allowed and the data generation. `node scripts/powersync/installation.mjs` shows and sets it. Devices check in at `POST /api/devices/check-in` as they open, on return to the front and every minute (`packages/data/src/session/watch.ts`; drawn by `components/devices/AppNotice.tsx` and `mobile/src/components/AppNotice.js`). While changes are paused `proxy.ts` refuses every non-GET API request: a new route that changes nothing but uses POST goes on the list in `isServedWhileFrozen` (`lib/device-auth.ts`), and a server action that changes something starts with `requireActionChange`. Raise `CLIENT_BUILD` in `packages/data/src/session/check-in.ts` when the server must be able to require a new build.
+**What the server tells every device** ([the cutover protocol](docs/powersync-migration.md#the-cutover-protocol)): the `installation` row says whether changes are paused, the oldest build allowed and the data generation. `node scripts/powersync/installation.mjs` shows and sets it. Devices check in at `POST /api/devices/check-in` as they open, on return to the front and every minute (`packages/data/src/session/watch.ts`; drawn by `components/devices/AppNotice.tsx` and `mobile/src/components/AppNotice.js`). While changes are paused `proxy.ts` refuses every non-GET API request: a new route that changes nothing but uses POST goes on the list in `isServedWhileFrozen` (`lib/device-auth.ts`), and a server action that changes something starts with `requireActionChange`. Raise `CLIENT_BUILD` in `packages/data/src/session/check-in.ts` when the server must be able to require a new build.
 
 ### Web app pages and features
 
-**Routes.** Each page's file is under `app/sync/`:
-- First, you have to activate the app. If you try to load any route before doing this, you will get a 404 not found error. After the server is running, get `DEVICE_ACCESS_KEY` from the .env file, and go to `http://<ip>:<port>/?activate=<DEVICE_ACCESS_KEY>`. This will activate you and immediately redirect you to `/`. Then you will be able to get to any of the other routes without a 404 error.
+**Routes.** Each page's file is under `app/`:
+- First, you have to activate the app. If you try to load any route before doing this, you will get a 404 not found error. `npm run dev:stack` prints the link that does it, `http://<ip>:<port>/?activate=<DEVICE_ACCESS_KEY>`; on a deployment the key is in its .env file. This will activate you and immediately redirect you to `/`. Then you will be able to get to any of the other routes without a 404 error.
 - `/activate` — Device activation screen (enter shared `DEVICE_ACCESS_KEY`). You should not use this to activate; it's for human use and you can use the method described above for quicker access.
 - `/` — The dashboard: the family's or one person's, arranged from widgets.
 - `/chores` — The day's chores (`ChoresTracker` + `ChoreList`). Family member sidebar, date carousel, add/edit/delete chores, task series checklists with file attachment previews, checking off.
@@ -108,11 +89,11 @@ Two-layer auth:
 - `/task-series/new` and `/task-series/[seriesId]` — TipTap-based rich text editor for creating/editing task series. Supports slash commands, nested task indentation, drag-and-drop reordering, and day-break markers.
 - `/familyMemberDetail` — Per-member allowance management: multiple currency envelopes, deposits/withdrawals/transfers between envelopes or to other members, transaction history, savings goals, recurring allowance schedule setup.
 - `/allowance-distribution` — Parent-only allowance distribution workflow. Selects a period, calculates weight-based completion percentage, handles fixed up-for-grabs rewards, previews and executes payouts.
-- `/files` — File manager backed by S3/MinIO. Upload images (resized server-side to 64/320/1200px via Sharp) and documents, grid gallery view, preview modal.
+- `/files` — File manager. Upload images (resized server-side to 64/320/1200px via Sharp) and documents, grid gallery view, preview modal.
 - `/settings` — Parent-only currency settings (toggle enabled currencies; at least one required).
 
 
-**Key components to know** (in `components/sync/` unless a path says otherwise; several have an old namesake outside it):
+**Key components to know** (in `components/sync/` unless a path says otherwise):
 - `chores/ChoresTracker.tsx` / `chores/ChoreList.tsx` — the core chore UI; chore display, completion toggling, and the `DetailedChoreForm.tsx` dialog for creating/editing chores (rrule picker, rotation, weight, up-for-grabs, reward type/currency, date preview).
 - `components/MainNav.tsx` — the header navigation. `NAV_ENTRIES` is the single list of pages: a new route gets its link by being added there, as a page of its own or inside a group.
 - `family/FamilyMembersList.tsx` — member management with photo upload (crop), drag-and-drop reorder (Atlaskit PDND), role and PIN configuration.
@@ -134,7 +115,7 @@ Two-layer auth:
 
 ### Core business logic
 
-All of it is in `packages/data/src/`, and the web, the phone and the server run the same code. `lib/chore-utils.ts`, `lib/task-scheduler.ts`, `lib/chore-completion.ts` and `lib/routine-mutations.ts`, which older documents point to, are InstantDB's.
+All of it is in `packages/data/src/`, and the web, the phone and the server run the same code.
 
 - **When a chore is due** (`chores/occurrences.ts`): `rrule` recurrence, less paused, ended and called-off days, worked out from the version of the chore in force that day (`chores/versions.ts`). An edit applies from a date and leaves earlier days as they were.
 - **Whose turn it is** (`chores/turns.ts`): rotations, and who stands in during time off. `chores/schedule.ts` answers who a chore falls to on a day.
@@ -149,7 +130,7 @@ All of it is in `packages/data/src/`, and the web, the phone and the server run 
 
 ### File storage
 
-S3-compatible object storage (VersityGW beside PowerSync; the InstantDB version used MinIO). Authenticated server actions in `app/actions.ts` issue constrained presigned uploads, finalize attachment metadata, list/delete objects for parents, and sweep orphaned task uploads. The browser creates 64/320/1200px PNG avatar variants and uploads them with parent-authorized presigned posts; `POST /api/avatar-variants` is the authenticated multipart fallback. Configured via `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` env vars.
+S3-compatible object storage: VersityGW, in `docker-compose.yml`. Authenticated server actions in `app/actions.ts` issue constrained presigned uploads, finalize attachment metadata, list/delete objects for parents, and sweep orphaned task uploads. The browser creates 64/320/1200px PNG avatar variants and uploads them with parent-authorized presigned posts; `POST /api/avatar-variants` is the authenticated multipart fallback. Configured via `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME` env vars.
 
 ### Monorepo workspace packages
 
@@ -160,10 +141,9 @@ S3-compatible object storage (VersityGW beside PowerSync; the InstantDB version 
 
 Expo/React Native app using Expo Router. Its reads and writes go through the data layer, over a local database opened by `mobile/src/powersync/platform.ts`. Next.js routes serve device activation, sessions, files, iOS Shortcuts, messages and money. Base URL configured via `EXPO_PUBLIC_API_BASE_URL` (defaults to `http://localhost:3000`). API client lives in `mobile/src/lib/api-client.js`.
 
-- `mobile/app/_layout.js` gives a device the pages under `sync/` or the old ones, by what its server says. `DeviceSessionProvider` keeps the device's token.
+- `mobile/app/_layout.js` gives a device the family's pages, or the activation page until it is let in. `DeviceSessionProvider` keeps the device's token.
 - `mobile/src/powersync/PowerSyncHome.js` is the frame: it starts the session manager, checks in with the server, and mounts everything afresh when the person changes.
-- **Built:** every page: the tab bar, Today, Chores, Tasks, the countdown, the Calendar, Messages, Finance and More. [Roadmap 7.7](roadmap.md#77-the-app-built-new-on-powersync) has what is left to try.
-- `InstantPrincipalProvider`, `FamilyAuthProvider`, the lock screen and everything under More outside `sync/` are InstantDB's.
+- [Roadmap 7.7](roadmap.md#77-the-app-built-new-on-powersync) has what is left to try on a real phone.
 
 ## Test conventions
 
@@ -172,7 +152,7 @@ Test files live under `test/` and `e2e-sync/`:
 - `*.node.test.ts` — Node environment (default vitest env)
 - `*.dom.test.ts` — Browser environment; add `// @vitest-environment jsdom` at top of file
 - `test/unit/` — Pure logic; `test/integration/` — route handlers and the gate, `proxy.ts`; `test/contracts/` — schema/permission regression guards; `test/dom/` — React component behavior
-- `e2e-sync/` — Playwright browser flows, against a real sync service. `e2e/` is InstantDB's
+- `e2e-sync/` — Playwright browser flows, against a real sync service
 
 Time-sensitive tests (recurrence, allowance periods, parent idle expiry) should use `test/utils/fake-clock.ts` rather than raw `vi.useFakeTimers()`.
 
@@ -182,15 +162,14 @@ Mock Radix UI primitives when testing form logic rather than UI internals.
 
 | Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_INSTANT_APP_ID`, `INSTANT_*`, `NEXT_PUBLIC_INSTANT_*` | **Deprecated.** The InstantDB app, which holds the family's real data. The build still needs the first one set; on a PowerSync deployment it is all zeros |
 | `DEVICE_ACCESS_KEY` | Shared secret for device activation |
 | `DEVICE_AUTH_COOKIE_DOMAIN` | Optional parent domain for activation-cookie SSO across sibling subdomains |
 | `NEXT_PUBLIC_ENABLE_TIME_MACHINE` | Explicitly enable the debug Date patch in production (normally unset) |
-| `S3_ENDPOINT` / `NEXT_PUBLIC_S3_ENDPOINT` | MinIO/S3 endpoints (internal/public) |
+| `S3_ENDPOINT` / `NEXT_PUBLIC_S3_ENDPOINT` | Where the server and where devices reach the file storage. The second is built into the app |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` / `S3_BUCKET_NAME` | S3 credentials |
-| `DATABASE_URL` | Postgres |
-| `DATA_BACKEND` | Must be `powersync`. Unset, the server shows the old InstantDB pages. Read at run time |
+| `DATABASE_URL` | Postgres. The server stops as it starts without it |
 | `POWERSYNC_JWT_PRIVATE_KEY` / `POWERSYNC_JWT_KID` / `POWERSYNC_JWK_N` / `POWERSYNC_JWK_E` | The key the app signs sync tokens with, and its public half for the sync service. `node scripts/powersync/setup-env.mjs` prints all of these |
-| `POSTGRES_PASSWORD` / `POWERSYNC_DB_PASSWORD` | For the Postgres and PowerSync services in `docker-compose.yml`'s `powersync` profile |
-| `NEPALI_CALENDAR_CHECK` | `off` stops the server on PowerSync from reading published Nepali calendars and correcting its own by them |
+| `POSTGRES_PASSWORD` / `POWERSYNC_DB_PASSWORD` | For the Postgres and PowerSync services in `docker-compose.yml` |
+| `NEPALI_CALENDAR_CHECK` | `off` stops the server from reading published Nepali calendars and correcting its own by them |
 | `BACKUP_DIR` / `BACKUP_KEEP_DAYS` / `BACKUP_OFFSITE_REMOTE` / `RCLONE_CONFIG_DIR` | For `scripts/powersync/nightly.sh`: where database dumps go, how long they stay, and the rclone remote they are copied to |
+| `INSTANT_APP_ID` / `INSTANT_APP_ADMIN_TOKEN` | Only for `scripts/migrate/export.mjs`, which takes a family's data out of InstantDB |

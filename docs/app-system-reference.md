@@ -1,6 +1,6 @@
 # Family Organizer App System Reference
 
-> **This describes the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** Much of what it says the app does for the family still holds, because the PowerSync screens were built to match. Where the code lives, how data is read and written, and who may change what do not: for those, see [CLAUDE.md](../CLAUDE.md) and [the PowerSync plan](powersync-migration.md).
+> **This describes the InstantDB version, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it).** Much of what it says the app does for the family still holds, because the PowerSync screens were built to match. Where the code lives, how data is read and written, and who may change what do not: for those, see [CLAUDE.md](../CLAUDE.md) and [the PowerSync plan](powersync-migration.md).
 
 This document is the current implementation guide for the Family Organizer app. It is meant to serve as the single high-level reference for how the app works today across web, iPhone, InstantDB, and the small amount of server code around auth, files, and bootstrap flows.
 

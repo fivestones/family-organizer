@@ -3,7 +3,7 @@
 This repo now uses a layered test strategy:
 
 - `Vitest` for unit, integration, contract, and DOM/component tests
-- `Playwright` for end-to-end browser smoke tests
+- `Playwright` for end-to-end browser tests, against a real sync service
 
 ## Test layout
 
@@ -11,7 +11,8 @@ This repo now uses a layered test strategy:
 - `test/integration/**` : route handlers, the gate (`proxy.ts`), API handlers, file-system interactions
 - `test/contracts/**` : policy/permission/schema coverage checks (regression guards)
 - `test/dom/**` : React component behavior tests (jsdom)
-- `e2e/**` : real browser flows (Playwright)
+- `test/live/**` : devices through a real sync service, without a browser
+- `e2e-sync/**` : real browser flows (Playwright)
 - `test/FEATURE_TEST_MATRIX.md` : web feature inventory + recommended automated/manual coverage matrix
 
 ## Naming conventions
@@ -28,25 +29,22 @@ This repo now uses a layered test strategy:
 - `npm run test:coverage` : Vitest with coverage
 - `npm run test:sync:live` : devices through a real sync service, no browser (needs Docker)
 - `npm run test:sync:e2e` : the browser tests in `e2e-sync/`, in Chromium, Firefox and WebKit (needs Docker)
-- `npm run test:e2e:install` : install Chromium for Playwright
+- `npx playwright install` : download the three browsers, once
 
-**Do not run `npm run test:e2e`, `npm run test:all` or `npm run test:perms:live`.** They test the old InstantDB version, which is [deprecated](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it), and with the project's `.env` they reach the family's real data. The advice below about `e2e/support/`, `@/lib/db` and Instant queries is for those old tests.
+The last two start a throwaway Postgres, sync service and file storage, and stop them afterwards. The browser tests run the production build, so run `npm run build` first when running only some of them: `node scripts/powersync/e2e-browsers.mjs chore-day.spec.ts`. Neither reads `.env`.
 
 ## Time-sensitive tests (recurrence, allowance, parent idle expiry)
 
 - Use `test/utils/fake-clock.ts` in Vitest suites instead of open-coding `vi.useFakeTimers()` / `vi.setSystemTime()` repeatedly.
-- Use `e2e/support/time-machine.ts` in Playwright to drive the app's `debug_time_offset` time-machine flow.
-- Reuse `e2e/support/device-auth.ts` and `e2e/support/login.ts` for activation/login setup in browser tests to keep specs focused on the behavior under test.
-- Reuse `e2e/support/parent-session.ts` for env-gated parent-only Playwright flows (credential bootstrapping + elevation).
+- In `e2e-sync/`, `support/family.ts` sets up a household in the database, `support/session.ts` logs someone in and out, and `support/sync-service.ts` holds the sync service still while a test looks at something.
 - Prefer fake time for recurrence/rotation math, task-series scheduling, allowance periods, and shared-device parent timeout behavior.
 
 ## DOM test stability tips (jsdom)
 
 - Mock Radix-heavy UI primitives (`Dialog`, `Select`, `Switch`, `RadioGroup`, `Checkbox`) when the test is about form logic rather than Radix internals.
-- If a component imports `@/lib/currency-utils`, consider mocking `@/lib/db` (and sometimes `@/lib/currency-utils` itself) in jsdom tests to avoid booting the real Instant client / IndexedDB storage layer.
+- Draw a screen over a real local database, not over mocked reads. `test/utils/screen-device.ts` opens one for a test, and `test/utils/signed-in.tsx` says who is logged in. For the phone's screens, `test/utils/react-native.tsx` and `phone-session.tsx` stand in for the phone.
 - For drag/drop integrations, mock Atlaskit PDnD adapters and assert the registered callbacks + payloads directly.
 - For server-action-driven client components (for example `FileManager`), mock the imported action module and `fetch`/`alert` globals rather than trying to invoke real server actions from jsdom.
-- For Instant query-backed display components (for example finance history views), pass a small fake `db.useQuery` implementation and focus on data-shaping/rendering behavior.
 - For responsive components that render both desktop and mobile DOM variants simultaneously (hidden via CSS classes), use `getAllBy*` queries or scope queries carefully to avoid duplicate-node assertion failures in jsdom.
 
 ## What to test for new features
@@ -66,15 +64,3 @@ When changing auth, permissions, or file handling, add at least:
 - Authorized request test
 - One malformed-input test
 - One regression test for the intended security property (for example, audit stamp required)
-
-## Hosted Instant perms smoke test (deprecated, do not run)
-
-`npm run test:perms:live` is a real hosted-app check that validates the current pushed `instant.perms.ts`
-behavior using:
-
-- anonymous client (should be denied)
-- kid principal token (shared kid principal)
-- parent principal token
-
-It is env-gated and safe by default (`RUN_LIVE_INSTANT_PERMS=1` is set by the script). It creates and
-deletes a small number of temporary records for validation.

@@ -1,6 +1,6 @@
 # Web Feature Test Matrix
 
-> **Written for the old InstantDB version, which is deprecated. [Do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** Do not add tests for it, and do not run its `E2E` or `Live` ones: they reach the family's real data. The app's browser tests are in `e2e-sync/`.
+> **Written for the InstantDB version, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it), with its `E2E` and `Live` tests.** It is kept as a list of what the app does. The app's browser tests are in `e2e-sync/`.
 
 Scope: Web app only (ignore iOS/mobile target for now). This matrix is based on the current codebase and uses the README as supporting context only.
 

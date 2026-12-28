@@ -1,6 +1,6 @@
 # Countdown Redesign
 
-> **The behavior specified here still holds. The files it names are the old InstantDB version's, which is deprecated: [do not work on it](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).** In the app, the planner is `packages/data/src/chores/countdown.ts`, the runner is `runner.ts` and `runs.ts` beside it, and the screens are in `components/sync/countdown/` and `mobile/src/powersync/`.
+> **The behavior specified here still holds. The files it names are the InstantDB version's, which was deleted on December 28, 2026 (the tag `last-instantdb` still has it).** In the app, the planner is `packages/data/src/chores/countdown.ts`, the runner is `runner.ts` and `runs.ts` beside it, and the screens are in `components/sync/countdown/` and `mobile/src/powersync/`.
 
 **Date:** 2026-08-02
 **Status:** Built. All five phases are implemented; what remains is checking it against real use — see the implementation log and the roadmap's checks.

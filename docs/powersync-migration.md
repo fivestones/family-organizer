@@ -1,9 +1,9 @@
 # Moving from InstantDB to PowerSync
 
 **Date:** 2026-10-12
-**Status:** In progress. The web pages and the [native chore day](#the-phone) run on PowerSync. The remaining phone screens belong to Phase 7. See the [roadmap](../roadmap.md#scope-7--the-move-to-powersync) for progress and the [mobile checks](../mobile/README.md#powersync-on-iphone-and-ipad) for the development build.
+**Status:** Done on December 28, 2026. The app runs on PowerSync at its live address, and the InstantDB version is deleted. What is left is in the [roadmap](../roadmap.md#scope-7--the-move-to-powersync).
 **Roadmap:** [Scope 7](../roadmap.md#scope-7--the-move-to-powersync).
-**InstantDB is deprecated and closed to all further work** (David, December 27, 2026). [What that covers](../CLAUDE.md#instantdb-is-deprecated-do-not-work-on-it).
+**How to read this:** the [log](#implementation-log) is the record of what was done. The sections after it are the plan as it was written, before and during the move, and speak of the InstantDB version as if it were there. [The cutover protocol](#the-cutover-protocol) is kept up to date, because the app still works by it.
 **Measured against:** commit `a4aed13`. The counts below were taken from the code on that commit, not estimated.
 
 ---
@@ -11,6 +11,24 @@
 ## Implementation log
 
 Record each completed phase here, newest first, in the prose style the audits use: what was built, what the work showed the plan had wrong, and what was left.
+
+- **2026-12-28 — Phases 8 and 9: the live app is on PowerSync, and InstantDB is out of the code.** David asked for the whole move, and said that he was the only one using either address, so that time away was no problem.
+
+  **What the plan had that was not needed.** It was written for a family in the middle of using the old app: the readiness build on every device weeks ahead, a freeze, a rehearsal against a self-hosted InstantDB. With nobody there, the old app was stopped and the new one started. The data came from staging and not from InstantDB, since staging had held everything since December 27 and the family's newer entries too.
+
+  **Rehearsed first, on a copy of staging's data,** with every migration applied. Then the new app was set up beside the old one on the live server, with its own Postgres, sync service and file storage. All 71 tables were the same row for row in staging and in the live database before the live one took its migrations, and all 396 files were the same by their SHA-256. The live copy was given an identity of its own, so that no device takes one copy's data for the other's.
+
+  **The switch took 21 seconds**, from stopping the old app to the new one answering at the live address. Checked from outside: the health report with nothing asking for attention, activation, the pages, a sync token, a full first copy of a parent's data in 1.8 seconds, six PDFs through signed links, and the sync service's WebSocket through nginx. The Apple calendars came in with the password saved before, 13 new events and 18 changes, and staging no longer asks Apple.
+
+  **Backups.** The live server dumps the database and copies the files each night and keeps a week. feynman fetches them afterwards with a key that can only read that folder. The first one was restored into a throwaway database there and counted.
+
+  **Going back** is a file of nginx's, and two containers that are stopped and kept, until David says that they can go. What is entered in the new app since would stay there.
+
+  **InstantDB left the code in three commits,** some 125,000 lines: the old pages of the web and the phone, everything only they used, the routes for InstantDB's tokens, its schema and permissions, and its packages. The pages under `app/sync/` are now in `app/`, and the phone's in `mobile/app/(family)/`. The column that said which backend to use is gone (`0031_one_backend.sql`), and with it the setting `DATA_BACKEND`. A server with no database stops and says so. `scripts/migrate/` stays, with the schema it reads by, for other people's copies. The tag `last-instantdb` marks the commit before.
+
+  **What the removal turned up.** The app could no longer be started for development without a database, so `npm run dev:stack` starts it on a throwaway one. The browser tests still set the column that had gone, so every one of them failed at first; they no longer do.
+
+  **Not seen by eye:** the phone's pages at their new addresses, on a phone.
 
 - **2026-12-28 — Phase 7, the rest of the phone's More tab: Allowance Distribution and the task series pages.** Every page of the phone is now built on PowerSync, and the page that said one had not been moved is gone.
   - **The phone can pay allowances.** The old page only showed what a payment would be. The web's page and the phone's now draw from one hook, [`usePaydayDesk`](../lib/payday/usePaydayDesk.ts): the periods, the sums, the questions asked first, paying and correcting, and trying again under the same request so that nobody is paid twice.
@@ -375,7 +393,7 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **The explanation was not seen.** The phone did not appear to say that its claim had been declined. The sync service's log shows the refusal reaching the phone's connection within a fifth of a second. The chore day (`ChoreDay.js`, since replaced) drew refusals and errors at the top of the scrolling list, out of sight of anyone scrolled down to the chore. David scrolled up and found the message there. Refusals and errors are now pinned above the list. The change passed lint and the typecheck, and a signed build with it is ready. It has not been run on a device. The web app's notices are inside the page's scrolling area too. Whether they can be scrolled out of sight there has not been checked.
 
-  **What remains.** The [device checklist](../mobile/README.md#powersync-on-iphone-and-ipad) still calls for a remembered child's view returning after a parent signs out. Backgrounding and resuming is also untested, and so is the pinned message. All three were run later the same day, on the build with the Chores tab (above).
+  **What remains.** The [device checklist](../mobile/README.md#on-iphone-and-ipad) still calls for a remembered child's view returning after a parent signs out. Backgrounding and resuming is also untested, and so is the pinned message. All three were run later the same day, on the build with the Chores tab (above).
 
 - **2026-12-22 — Phase 2, the chore day in the iOS app.** The [Expo app](../mobile/app/_layout.js) now opens a native chore day (`ChoreDay.js`, since replaced) on a PowerSync deployment. It uses the same session manager, schedule, completion writes and refusal stream as the web app. The household menu reads the roster, family day settings, currencies and units. Choosing a name to check off chores uses the shared session. Signing in uses the member's own database and the family's Remember me rule.
 
@@ -383,7 +401,7 @@ Record each completed phase here, newest first, in the prose style the audits us
 
   **Checked on an iPhone 17 and an iPad (A16) simulator on 26.5.** The full app ran with an embedded bundle and a fictional household on a local Next.js build, Postgres and PowerSync. Fresh activation reached the chore day on both. A name-only checkoff and its undo crossed devices. Sign-in worked with and without a PIN, and signing a parent out returned to a remembered child. With both services stopped, both children claimed Laundry and one recorded Dishes for the other. After quitting and reopening, one device still had one change waiting and the other had two. Postgres had no completed jobs yet. Once connected, both devices caught up. Postgres held one claim and the assisted completion with the right recorder. The second claimant saw and dismissed the refusal.
 
-  **Physical check pending.** The development copy installed on David's iPhone 15 Pro is named Family Sync. It uses a separate bundle ID and URL scheme. Its development profile omits push notifications. The [device checks](../mobile/README.md#powersync-on-iphone-and-ipad) still need a run against staging. The simulator tests stopped the services on the Mac. They do not establish what happens when iOS suspends the app or the radio is off.
+  **Physical check pending.** The development copy installed on David's iPhone 15 Pro is named Family Sync. It uses a separate bundle ID and URL scheme. Its development profile omits push notifications. The [device checks](../mobile/README.md#on-iphone-and-ipad) still need a run against staging. The simulator tests stopped the services on the Mac. They do not establish what happens when iOS suspends the app or the radio is off.
 
 - **2026-12-22 — S2, the native SDK on Expo 54.** The iPhone 17 and iPad (A16) simulators, both on 26.5, ran the app's iOS target with a separate bundle ID and an embedded test screen. The code and the steps to repeat it are on `codex/powersync-ios-spike` at `7f4dda2`, in `mobile/spike/README.md`. The shipping app still uses Instant.
 
@@ -1264,40 +1282,29 @@ The scripts and the mapping are documented in the README for other people runnin
 
 ## The cutover protocol
 
-On cutover day every copy of the app has to stop writing to Instant, and none may be left behind still doing so. The copies are not all within reach: a tab left open since last week, a build held in a service worker's cache, a phone in a drawer, a device that is offline with changes it has not sent. Changing a setting on the server does not reach them. This is what does.
+This was made for the day of the move, and is how the server speaks to every device now: to pause changes, to require a new version, and to replace the data after a restore. The copies of the app are not all within reach: a tab left open since last week, a build held in a service worker's cache, a phone in a drawer, a device that is offline with changes it has not sent. Changing a setting on the server does not reach them. This is what does.
 
-**What the server says.** One row in Postgres, `installation`, holds four things. Both clients read `/api/client-config`. The phone also reads `/api/mobile/config` for Instant credentials on an Instant deployment. The server also sends these values in a header, `x-family-installation`, with every answer from its routes. [One script](../scripts/powersync/installation.mjs) sets them.
+**What the server says.** One row in Postgres, `installation`, holds three things. Clients read them from `/api/client-config`, and the server sends them in a header, `x-family-installation`, with every answer from its routes. [One script](../scripts/powersync/installation.mjs) sets them.
 
-- the **backend** in use, `instant` or `powersync`;
-- the **data generation**, which changes whenever the data under the app is replaced: at cutover, and after any restore;
+- the **data generation**, which changes whenever the data under the app is replaced, as after a restore;
 - the **oldest build** allowed to run;
 - whether **writes are frozen**.
 
 **What a client does with it.** It asks at startup, whenever it returns to the foreground, and every minute while it is on screen; and it learns from the header at its next request in any case.
 
-- *Writes are frozen:* mutations refuse, under a banner saying the app is being moved and will be back shortly. This is one check in the data layer, and one on InstantDB's client for the old screens, not one per screen. The server's own routes refuse writes too.
+- *Writes are frozen:* mutations refuse, under a banner saying so. This is one check in the data layer, not one per screen. The server's own routes refuse writes too.
 - *A newer build is required:* the web app discards its cached files and reloads; the phone says an update is needed.
-- *The backend or the generation has changed:* the client stops, deals with what it has not sent, and restarts on what the server now says. A local database made under another generation is never opened.
+- *The generation has changed:* the client stops, deals with what it has not sent, and restarts on what the server now says. A local database made under another generation is never opened.
 
-**Every device reports in.** With each check a device tells the server which build it runs, which backend it is on, who is signed in, how many writes it has not sent, and how old the oldest is. Settings lists every device seen in the last month, for parents. "Every device is online and synced" stops being something assumed on the day and becomes a list that is either clear or is not.
+**Every device reports in.** With each check a device tells the server which build it runs, who is signed in, how many writes it has not sent, and how old the oldest is. Settings lists every device seen in the last month, for parents. "Every device is online and synced" stops being something assumed on the day and becomes a list that is either clear or is not.
 
-On Instant the count comes from a journal the data layer's Instant implementation keeps: a line for each write, removed when Instant confirms it. Instant holds unsent writes itself but offers no way to count or list them. On PowerSync the count is the upload queue.
-
-**The build that understands all this has to be everywhere first.** Today's deployed app knows none of it. So the protocol ships on Instant, weeks ahead, and cutover is not scheduled until every device on the list reports a build that has it — or David has decided that a device no longer matters.
-
-**Writes that miss the move.** A device that was offline through the freeze comes back holding writes Instant will now refuse. The journal is why they are not silently lost: the client shows what they were, and they can be done again by hand. The aim is for the list to show none before the freeze begins.
-
-**Going back.** Until the first real write lands in Postgres, going back costs nothing: turn Instant's read-only mode off and set the backend to `instant` again. So the checks made before the family is let in are read-only — sign in, look at every screen, compare the numbers the verification printed. Then the freeze is lifted for David's own session alone, for write checks made on a member and a chore created for the purpose and deleted afterwards. Only then is it lifted for everyone, and from that moment the way is forward.
+The count is the upload queue of the database on the device.
 
 **After a restore from backup** the same machinery applies. The generation changes, every client discards its local database and fills again, and anything a device had not sent is shown to its owner, since the server it was written against no longer exists in that form.
 
 ## Working on main while this is in flight
 
-`main` stays deployable on InstantDB throughout: the old screens are not edited, so the live app is what it was. The same image runs the new app in a staging deployment, because which app a page shows is decided as a request arrives. There is no long-lived branch.
-
-- **A fix or a feature goes into the new screen** under `app/sync/`, and its reads and writes into the data layer.
-- **Nothing goes into the old screen**, however urgent, nor into `instant.schema.ts`, `instant.perms.ts` or anything else on InstantDB. Until December 27, 2026 there was an exception for a fix the family could not wait for.
-- **Nothing new reaches InstantDB.** `test/contracts/instant-boundary.contract.node.test.ts` lists every file that does, and no file may join the list. Nothing under `app/sync/`, `components/sync/` or the data layer's PowerSync side may import an old screen that is on the list.
+This was how `main` stayed deployable on InstantDB while the new screens were built beside the old ones. It ended with the move, on December 28, 2026.
 
 ## Testing
 
@@ -1437,7 +1444,7 @@ Done when staging runs every page of the app on an imported copy of the live dat
 
 ### Phase 8 — Rehearsal and cutover
 
-**Ask David before doing any part of this that touches InstantDB**, which he closed to further work on December 27, 2026: deploying the readiness build on it, and the rehearsal against a self-hosted copy.
+**Done on December 28, 2026, more simply than this** ([log](#implementation-log)).
 
 **The readiness build**, on Instant, deployed weeks ahead ([the cutover protocol](#the-cutover-protocol)): the configuration checks, the freeze, device check-ins and the parent's list of devices, the journal of unconfirmed writes, and on the phone both backends. Production gains Postgres at this point, holding only the `installation` row, the devices and the check-ins. **Built on 26 December 2026; not deployed.**
 
@@ -1464,6 +1471,8 @@ Done when staging runs every page of the app on an imported copy of the live dat
 Keep the Instant app read-only and untouched until the August deadline, and download a final backup. **(you)**
 
 ### Phase 9 — Cleanup
+
+**Done on December 28, 2026,** but for the reference documents and two unused packages in the phone's native project ([log](#implementation-log)).
 
 - Delete every Instant implementation in the data layer and on the server, and with them the seam between implementations, the journal of unconfirmed writes and the choice of backend; the Instant packages, `instant.schema.ts`, `instant.perms.ts` and the suites that guard it, the `instant-auth-*` routes and the MMKV store.
 - Rewrite `CLAUDE.md` and `AGENTS.md`, which instructed every agent to build on InstantDB. **Done on December 27, 2026.** What is left is the section listing what is deprecated, which goes when the code does.
