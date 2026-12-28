@@ -159,7 +159,8 @@ streams:
         FROM history_event_attachments
 
   # Messages, for the person signed in: the threads they are in, with who else is, what was said, and what was done
-  # with it. The kid session a shared device rests on is nobody, and is sent none.
+  # with it. The kid session a shared device rests on is nobody, and is sent none. Everything here is found by its
+  # thread. The service looks up 1,000 things for a person and then sends them nothing at all, so never by its message.
   messaging_member:
     auto_subscribe: true
     priority: 1
@@ -183,14 +184,14 @@ streams:
         SELECT id, message_id, name, type, url, kind, size_bytes, width, height, duration_sec, thumbnail_url, thumbnail_width, thumbnail_height, blurhash,
         waveform_peaks, created_at, updated_at
         FROM message_attachments
-        WHERE message_id IN (SELECT id FROM messages WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id')))
+        WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
       - >-
         SELECT message_id || '.' || family_member_id || '.' || emoji AS id, message_id, family_member_id, emoji, created_at FROM message_reactions
-        WHERE message_id IN (SELECT id FROM messages WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id')))
+        WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
       - >-
         SELECT message_id || '.' || family_member_id || '.' || kind AS id, message_id, family_member_id, kind, created_at
         FROM message_acknowledgements
-        WHERE message_id IN (SELECT id FROM messages WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id')))
+        WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
 
   # A parent is sent every thread, as a parent may read every thread today.
   messaging_parent:

@@ -681,6 +681,8 @@ export interface MessagesTable {
 export interface MessageAttachmentsTable {
     id: string;
     message_id: string;
+    /** The message's own, filled in by a trigger for the sync service to go by. Never written. */
+    thread_id: ColumnType<string | null, never, never>;
     name: string;
     type: string;
     url: string;
@@ -700,6 +702,7 @@ export interface MessageAttachmentsTable {
 
 export interface MessageReactionsTable {
     message_id: string;
+    thread_id: MessageAttachmentsTable['thread_id'];
     family_member_id: string;
     emoji: string;
     created_at: InstantWithDefault;
@@ -707,6 +710,7 @@ export interface MessageReactionsTable {
 
 export interface MessageAcknowledgementsTable {
     message_id: string;
+    thread_id: MessageAttachmentsTable['thread_id'];
     family_member_id: string;
     kind: 'seen' | 'acknowledged';
     created_at: InstantWithDefault;
@@ -1232,11 +1236,11 @@ export const DATABASE_COLUMNS = {
         removed_reason: true, about: true, about_name: true, about_within: true,
     },
     message_attachments: {
-        id: true, message_id: true, name: true, type: true, url: true, kind: true, size_bytes: true, width: true, height: true, duration_sec: true,
+        id: true, message_id: true, thread_id: true, name: true, type: true, url: true, kind: true, size_bytes: true, width: true, height: true, duration_sec: true,
         thumbnail_url: true, thumbnail_width: true, thumbnail_height: true, blurhash: true, waveform_peaks: true, created_at: true, updated_at: true,
     },
-    message_reactions: { message_id: true, family_member_id: true, emoji: true, created_at: true },
-    message_acknowledgements: { message_id: true, family_member_id: true, kind: true, created_at: true },
+    message_reactions: { message_id: true, thread_id: true, family_member_id: true, emoji: true, created_at: true },
+    message_acknowledgements: { message_id: true, thread_id: true, family_member_id: true, kind: true, created_at: true },
     calendar_tags: { id: true, name: true, created_at: true, updated_at: true },
     calendar_items: {
         id: true, title: true, description: true, location: true, url: true, start_date: true, end_date: true, starts_at: true, ends_at: true,

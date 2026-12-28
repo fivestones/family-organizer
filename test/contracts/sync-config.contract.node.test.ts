@@ -44,6 +44,11 @@ describe('the sync configuration', () => {
         expect(Array.from(new Set(claims)).sort()).toEqual(['family_member_id', 'type']);
     });
 
+    it('finds what to send someone only by the conversations they are in, as what it looks up for them is limited', () => {
+        const lookups = queries.flatMap((query) => Array.from(query.matchAll(/\(\s*SELECT\s+[a-z_]+\s+FROM\s+([a-z_]+)/gi), (match) => match[1]));
+        expect(Array.from(new Set(lookups))).toEqual(['message_thread_members']);
+    });
+
     it('reads exactly the tables that are published to PowerSync', async () => {
         const published = (await db.query<{ tablename: string }>(`SELECT tablename FROM pg_publication_tables WHERE pubname = 'powersync'`)).rows.map((row) => row.tablename);
         expect(Array.from(new Set(queries.map(tableOf))).sort()).toEqual(published.sort());

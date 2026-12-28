@@ -380,6 +380,20 @@ describe('messages', () => {
         expect(await held(eliDb)).toEqual({ threads: ['Dana and Eli'], members: 2, messages: ['Dinner at six'], files: 0, reactions: ['👍'], seen: 0 });
     });
 
+    it('reach someone in many long conversations, with everything done with each message', async () => {
+        const [many, threads] = [5000, 100];
+        await sql.raw(`INSERT INTO messages (id, thread_id, author_id, body, created_at) SELECT gen_random_uuid(), '${WITH_ELI}', '${DANA}', 'One of many', '2026-03-09T12:00:00Z'::timestamptz + n * interval '1 second' FROM generate_series(1, ${many}) AS n`).execute(db);
+        await sql.raw(`INSERT INTO message_reactions (message_id, family_member_id, emoji) SELECT id, '${DANA}', '🎉' FROM messages WHERE body = 'One of many'`).execute(db);
+        await sql.raw(`INSERT INTO message_threads (id, thread_type, visibility, thread_key, title) SELECT id, 'group', 'members', 'group:' || id, 'One of many' FROM (SELECT gen_random_uuid() AS id FROM generate_series(1, ${threads})) AS made`).execute(db);
+        await sql.raw(`INSERT INTO message_thread_members (thread_id, family_member_id) SELECT id, '${ELI}' FROM message_threads WHERE title = 'One of many'`).execute(db);
+        const eli = await device();
+        await eli.manager.signIn({ familyMemberId: ELI });
+        const eliDb = await synced(eli.db());
+        const count = async (text: string) => (await eliDb.getAll<{ n: number }>(`SELECT count(*) AS n FROM ${text}`))[0]!.n;
+        await until(async () => (await count(`message_reactions WHERE emoji = '🎉'`)) === many, 'Eli\'s device has every reaction', 30_000);
+        expect([await count('messages'), await count('message_threads'), await count('message_reactions')]).toEqual([many + 1, threads + 1, many + 1]);
+    }, 60_000);
+
     it('are never written by a device: a message made on one is refused and gone again', async () => {
         const eli = await device();
         await eli.manager.signIn({ familyMemberId: ELI });
