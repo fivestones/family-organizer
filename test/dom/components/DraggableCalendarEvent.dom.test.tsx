@@ -126,7 +126,7 @@ describe('DraggableCalendarEvent', () => {
                     endDate: '2026-04-02',
                     isAllDay: true,
                     pertainsTo: [
-                        { id: 'member-1', name: 'Judah Bell', color: '#3B82F6' },
+                        { id: 'member-1', name: 'Jonah Bell', color: '#3B82F6' },
                         { id: 'member-2', name: 'Ava Bell', color: '#EF4444' },
                     ],
                 }}
@@ -158,7 +158,7 @@ describe('DraggableCalendarEvent', () => {
                     endDate: '2026-04-02',
                     isAllDay: true,
                     pertainsTo: [
-                        { id: 'member-1', name: 'Judah Bell', color: '#3B82F6' },
+                        { id: 'member-1', name: 'Jonah Bell', color: '#3B82F6' },
                         { id: 'member-2', name: 'Ava Bell', color: '#EF4444' },
                     ],
                 }}
@@ -236,9 +236,9 @@ describe('DraggableCalendarEvent', () => {
                     pertainsTo: [
                         {
                             id: 'member-1',
-                            name: 'Judah Bell',
+                            name: 'Jonah Bell',
                             color: '#3B82F6',
-                            photoUrls: { '64': 'judah-64.png' },
+                            photoUrls: { '64': 'jonah-64.png' },
                         },
                         { id: 'member-2', name: 'Ava Bell', color: '#EF4444' },
                     ],
@@ -250,11 +250,11 @@ describe('DraggableCalendarEvent', () => {
 
         const eventNode = screen.getByTestId('calendar-event-evt-day-row');
         const avatarStack = eventNode.querySelector('[data-avatar-layout="row"]');
-        const photoImage = eventNode.querySelector('img[alt="Judah Bell"]') as HTMLImageElement | null;
+        const photoImage = eventNode.querySelector('img[alt="Jonah Bell"]') as HTMLImageElement | null;
 
         expect(avatarStack).not.toBeNull();
         expect(photoImage).not.toBeNull();
-        expect(photoImage?.getAttribute('src')).toBe('/files/judah-64.png');
+        expect(photoImage?.getAttribute('src')).toBe('/files/jonah-64.png');
         expect(eventNode).toHaveTextContent('AB');
     });
 
@@ -271,7 +271,7 @@ describe('DraggableCalendarEvent', () => {
                     isAllDay: true,
                     __calendarAppearance: 'day',
                     pertainsTo: [
-                        { id: 'member-1', name: 'Judah Bell', color: '#3B82F6' },
+                        { id: 'member-1', name: 'Jonah Bell', color: '#3B82F6' },
                         { id: 'member-2', name: 'Ava Bell', color: '#EF4444' },
                     ],
                 }}
@@ -362,7 +362,7 @@ describe('DraggableCalendarEvent', () => {
                     endDate: '2026-04-01T15:20:00.000Z',
                     isAllDay: false,
                     __calendarAppearance: 'day',
-                    pertainsTo: [{ id: 'member-1', name: 'Judah Bell', color: '#3B82F6' }],
+                    pertainsTo: [{ id: 'member-1', name: 'Jonah Bell', color: '#3B82F6' }],
                 }}
                 index={0}
                 draggableEnabled={false}

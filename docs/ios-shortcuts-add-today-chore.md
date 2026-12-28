@@ -29,7 +29,7 @@ Expected JSON shape:
   "parentFamilyMemberId": "fm_parent_123",
   "parentName": "David",
   "assignees": [
-    { "id": "fm_1", "label": "Judah" },
+    { "id": "fm_1", "label": "Eli" },
     { "id": "fm_2", "label": "David (parent)" }
   ],
   "savedAt": "2026-03-22T12:34:56.000Z",
@@ -752,7 +752,7 @@ Response:
   "familyMembers": [
     {
       "id": "fm_1",
-      "name": "Judah",
+      "name": "Eli",
       "role": "child",
       "photoUrls": null,
       "hasPin": true
@@ -801,8 +801,8 @@ Response:
   "familyMembers": [
     {
       "id": "fm_1",
-      "label": "Judah",
-      "name": "Judah",
+      "label": "Eli",
+      "name": "Eli",
       "role": "child",
       "photoUrls": null
     }

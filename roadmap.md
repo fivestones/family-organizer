@@ -243,7 +243,7 @@ Everything below has been talked through but is neither built nor ordered. **Not
 
 Classified in July 2026 as product decisions rather than defects. The three promoted on 11 October are in [Scope 5](#scope-5--promoted-audit-ideas).
 
-- **Chores** ([audit §6](docs/audit-2026-07-chores.md)): rotation transparency — show "Next: Judah (Tue), Maya (Wed)" on rotating chores and add a swap-turns action that writes an explicit override instead of forcing exdate tricks; surfacing `completedBy` vs `markedBy` when they differ.
+- **Chores** ([audit §6](docs/audit-2026-07-chores.md)): rotation transparency — show "Next: Eli (Tue), Fay (Wed)" on rotating chores and add a swap-turns action that writes an explicit override instead of forcing exdate tricks; surfacing `completedBy` vs `markedBy` when they differ.
 - **Task series** ([audit part 8](docs/audit-2026-07-task-series-login-nav.md)): a kid-facing Today mode for `/tasks`; a work-ahead affordance on the empty state; series templates; paste-with-day-markers import; deferred-task visibility, so a task with a future `deferredUntilDate` shows greyed as "returns Mon" instead of vanishing; unifying the five structurally-similar `Task` types into one `shared-core` base.
 - **Accessibility**: re-enable pinch zoom now the app shell is fixed.
 - **Task dependencies**: a dependency-editing UI remains an explicit product decision; only the cycle crash was fixed.

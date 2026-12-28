@@ -476,17 +476,17 @@ describe('chore-countdown-engine', () => {
 
     describe('joint chore constraint propagation', () => {
         it('aligns joint chore start to the earliest participant need', () => {
-            // Sarala: make-bed (3m) + clean-living-room (10m, joint) before 11:00
-            // Judah: clean-living-room (10m, joint) + sweep-floor (5m) before 11:00
-            // Judah's schedule is tighter, so clean-living-room must start at
-            // 11:00 - 5m - 10m = 10:45, which pushes Sarala's make-bed to 10:42.
+            // Fay: make-bed (3m) + clean-living-room (10m, joint) before 11:00
+            // Eli: clean-living-room (10m, joint) + sweep-floor (5m) before 11:00
+            // Eli's schedule is tighter, so clean-living-room must start at
+            // 11:00 - 5m - 10m = 10:45, which pushes Fay's make-bed to 10:42.
             const chores = [
                 makeChoreInput({
                     id: 'make-bed',
                     title: 'Make your bed',
                     estimatedDurationSecs: 180,
                     sortOrder: 0,
-                    assigneeIds: ['sarala'],
+                    assigneeIds: ['fay'],
                     timingMode: 'named_window',
                     timingConfig: { mode: 'named_window', namedWindowKey: 'morning' },
                     timeBucket: 'morning',
@@ -497,7 +497,7 @@ describe('chore-countdown-engine', () => {
                     estimatedDurationSecs: 600,
                     sortOrder: 1,
                     isJoint: true,
-                    assigneeIds: ['sarala', 'judah'],
+                    assigneeIds: ['fay', 'eli'],
                     timingMode: 'named_window',
                     timingConfig: { mode: 'named_window', namedWindowKey: 'morning' },
                     timeBucket: 'morning',
@@ -507,7 +507,7 @@ describe('chore-countdown-engine', () => {
                     title: 'Sweep the floor',
                     estimatedDurationSecs: 300,
                     sortOrder: 2,
-                    assigneeIds: ['judah'],
+                    assigneeIds: ['eli'],
                     timingMode: 'named_window',
                     timingConfig: { mode: 'named_window', namedWindowKey: 'morning' },
                     timeBucket: 'morning',
@@ -516,27 +516,27 @@ describe('chore-countdown-engine', () => {
 
             const result = computeCountdownTimelines(makeInput(chores));
 
-            const saralaSlots = result.timelines['sarala']?.slots ?? [];
-            const judahSlots = result.timelines['judah']?.slots ?? [];
+            const faySlots = result.timelines['fay']?.slots ?? [];
+            const eliSlots = result.timelines['eli']?.slots ?? [];
 
             // Find clean-living-room for both.
-            const saralaCLR = saralaSlots.find((s) => s.choreId === 'clean-living-room');
-            const judahCLR = judahSlots.find((s) => s.choreId === 'clean-living-room');
+            const fayCLR = faySlots.find((s) => s.choreId === 'clean-living-room');
+            const eliCLR = eliSlots.find((s) => s.choreId === 'clean-living-room');
 
-            expect(saralaCLR).toBeDefined();
-            expect(judahCLR).toBeDefined();
+            expect(fayCLR).toBeDefined();
+            expect(eliCLR).toBeDefined();
             // Joint chore should start at the same time for both.
-            expect(saralaCLR!.countdownStartMs).toBe(judahCLR!.countdownStartMs);
+            expect(fayCLR!.countdownStartMs).toBe(eliCLR!.countdownStartMs);
 
-            // Judah's sweep should end at 11:00, CLR before it.
-            const sweepSlot = judahSlots.find((s) => s.choreId === 'sweep-floor');
+            // Eli's sweep should end at 11:00, CLR before it.
+            const sweepSlot = eliSlots.find((s) => s.choreId === 'sweep-floor');
             expect(sweepSlot).toBeDefined();
             expect(sweepSlot!.countdownEndMs).toBe(localTimeToMs('11:00'));
 
-            // Sarala's make-bed should be before CLR.
-            const makeBedSlot = saralaSlots.find((s) => s.choreId === 'make-bed');
+            // Fay's make-bed should be before CLR.
+            const makeBedSlot = faySlots.find((s) => s.choreId === 'make-bed');
             expect(makeBedSlot).toBeDefined();
-            expect(makeBedSlot!.countdownEndMs).toBeLessThanOrEqual(saralaCLR!.countdownStartMs);
+            expect(makeBedSlot!.countdownEndMs).toBeLessThanOrEqual(fayCLR!.countdownStartMs);
         });
     });
 

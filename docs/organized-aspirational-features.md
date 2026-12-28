@@ -340,7 +340,7 @@ Partially shipped now: the web finance system is already real and broad, and the
 - [ ] Audio / text to speech:
   - Use fish audio Goku voice?
   - Or clone one of our kids.
-  - `F5-tts` with cloned Judah sounds pretty good.
+  - `F5-tts` with a cloned voice sounds pretty good.
   - Maybe use that?
 
 ## Integrations, Platforms, and Extensibility

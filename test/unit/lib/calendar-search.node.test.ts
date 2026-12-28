@@ -79,18 +79,18 @@ describe('calendar-search helpers', () => {
 
     it('normalizes common punctuation variants for search matching', () => {
         const item = {
-            title: 'Judah’s school pickup - Nepal',
+            title: 'Eli’s school pickup - Nepal',
             description: 'Don’t forget the passport',
-            location: 'Mandy’s list',
+            location: 'Dana’s list',
             tags: [{ name: 'Travel' }],
         };
 
-        expect(normalizeCalendarSearchQuery("Judah's school pickup - Nepal")).toBe(
-            normalizeCalendarSearchQuery('Judah’s school pickup - Nepal')
+        expect(normalizeCalendarSearchQuery("Eli's school pickup - Nepal")).toBe(
+            normalizeCalendarSearchQuery('Eli’s school pickup - Nepal')
         );
         expect(normalizeCalendarSearchQuery("Don't")).toBe(normalizeCalendarSearchQuery('Don’t'));
-        expect(calendarItemMatchesTextQuery(item, "Judah's school pickup")).toBe(true);
-        expect(calendarItemMatchesTextQuery(item, "Mandy's list")).toBe(true);
+        expect(calendarItemMatchesTextQuery(item, "Eli's school pickup")).toBe(true);
+        expect(calendarItemMatchesTextQuery(item, "Dana's list")).toBe(true);
     });
 
     it('applies saved-search and exclusion filters together', () => {
@@ -100,7 +100,7 @@ describe('calendar-search helpers', () => {
             tagExpression: { anyOf: [], exclude: ['tag-school'] },
             savedSearches: [{ id: 'search-nepal', query: 'Nepal', label: 'Nepal' }],
             selectedSavedSearchIds: ['search-nepal'],
-            excludedMemberIds: ['member-mandy'],
+            excludedMemberIds: ['member-dana'],
             excludedSavedSearchIds: [],
         };
 
@@ -111,7 +111,7 @@ describe('calendar-search helpers', () => {
                     startDate: '2026-03-15T09:00:00.000Z',
                     endDate: '2026-03-15T10:00:00.000Z',
                     isAllDay: false,
-                    pertainsTo: [{ id: 'member-judah' }],
+                    pertainsTo: [{ id: 'member-eli' }],
                     tags: [{ id: 'tag-travel', name: 'Travel' }],
                 },
                 baseFilters
@@ -125,7 +125,7 @@ describe('calendar-search helpers', () => {
                     startDate: '2026-03-15T09:00:00.000Z',
                     endDate: '2026-03-15T10:00:00.000Z',
                     isAllDay: false,
-                    pertainsTo: [{ id: 'member-judah' }, { id: 'member-mandy' }],
+                    pertainsTo: [{ id: 'member-eli' }, { id: 'member-dana' }],
                     tags: [{ id: 'tag-travel', name: 'Travel' }],
                 },
                 baseFilters
@@ -139,7 +139,7 @@ describe('calendar-search helpers', () => {
                     startDate: '2026-03-15T09:00:00.000Z',
                     endDate: '2026-03-15T10:00:00.000Z',
                     isAllDay: false,
-                    pertainsTo: [{ id: 'member-judah' }],
+                    pertainsTo: [{ id: 'member-eli' }],
                     tags: [{ id: 'tag-school', name: 'School' }],
                 },
                 baseFilters
