@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A task as one stream: mockup</title>
+<style>
+/* What the chat it was first drawn in supplied. The family is invented. */
+:root{--surface-2:#fff;--border:#e4e4e7;--border-strong:#d4d4d8;--border-accent:#93b4f5;--bg-neutral:#f4f4f5;--bg-accent:#e0eafe;--bg-success:#dcf5e3;--bg-warning:#fdf0d0;--text-primary:#18181b;--text-secondary:#52525b;--text-muted:#8b8b93;--text-accent:#1d4ed8;--text-success:#166534;--text-warning:#854d0e;--text-danger:#b91c1c;--fill-accent:#2563eb;--on-accent:#fff;--fill-primary:#18181b;--on-primary:#fff;--radius:8px}
+body{margin:24px auto;padding:0 16px;max-width:860px;font-family:system-ui,sans-serif;color:var(--text-primary);background:#fafafa}
+button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;background:#fff;border:1px solid var(--border-strong);border-radius:8px;padding:6px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style></head><body>
+<h2 class="sr-only">Mockup of one task whose messages, hand-ins, feedback and grade are in a single stream, beside the chat with Eli where the same messages and small lines about the hand-ins appear. It can be seen as you, as Eli or as a sibling.</h2>
+<style>
+.w{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start}
+.p{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.m{max-width:86%;box-sizing:border-box;align-self:flex-start;background:var(--bg-neutral);color:var(--text-primary);border-radius:14px;padding:8px 12px;font-size:14px;line-height:1.45}
+[data-v=d] .m[data-by=d],[data-v=j] .m[data-by=j]{align-self:flex-end;background:var(--fill-accent);color:var(--on-accent)}
+.l,.s{font-size:12px;line-height:1.5;color:var(--text-secondary)}
+.l{text-align:center}
+.h{border:0.5px solid var(--border-strong);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.45}
+.r{border-left:2px solid currentColor;padding-left:8px;margin-bottom:4px;font-size:12px}
+.k{font-size:12px;padding:2px 10px;border-radius:var(--radius);white-space:nowrap}
+.f{background:var(--bg-neutral);border-radius:var(--radius);padding:8px 10px;display:flex;gap:8px;align-items:center;font-size:13px}
+.b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+[hidden]{display:none!important}
+</style>
+<div class="b" style="padding:0.5rem 0 1rem" role="group" aria-label="Seen by">
+<span style="font-size:14px;color:var(--text-secondary)">Seen by</span>
+<button data-see="d" aria-pressed="true">You</button><button data-see="j" aria-pressed="false">Eli</button><button data-see="s" aria-pressed="false">A sibling</button>
+<button id="again" style="margin-left:auto"><i class="ti ti-refresh" aria-hidden="true"></i> Start over</button>
+</div>
+<div class="w" id="root" data-v="d">
+<section class="p" aria-label="The task">
+<div class="s">Biology <i class="ti ti-chevron-right" aria-hidden="true"></i> Chapter 4</div>
+<div class="b" style="justify-content:space-between"><span style="font-size:16px;font-weight:500">Lab report: onion cells</span><span class="k" id="status" aria-live="polite"></span></div>
+<div class="s" data-for="dj">Draw what you see at 40x and say what you found.</div>
+<div class="b s" data-for="dj"><span><i class="ti ti-photo" aria-hidden="true"></i> Photo, required</span><span><i class="ti ti-pencil" aria-hidden="true"></i> What you found, required</span></div>
+<div data-for="dj" style="border-top:0.5px solid var(--border)"></div>
+<div class="l" data-for="dj">Monday, December 21</div>
+<div class="m" data-by="j" data-for="dj">Do I draw what I see, or what's in the book?</div>
+<div class="l" data-for="dj"><i class="ti ti-hand-stop" aria-hidden="true"></i> <span data-d="Eli was stuck until you answered" data-j="You were stuck until Dana answered"></span></div>
+<div class="m" data-by="d" data-for="dj">What you see. It won't look as neat, and that's fine.</div>
+<div class="l" data-for="dj"><span data-d="Eli went back to work" data-j="You went back to work"></span></div>
+<div class="m" data-by="d" data-for="d"><div class="r">You and Sam</div>Does Eli have the slides?</div>
+<div class="l" data-for="dj">Tuesday, December 22</div>
+<div class="h" data-for="dj">
+<div class="b" style="justify-content:space-between"><span style="font-weight:500">Hand-in 1</span><span class="k" style="background:var(--bg-warning);color:var(--text-warning)">Changes requested</span></div>
+<div class="f"><i class="ti ti-photo" aria-hidden="true"></i>onion-drawing.jpg</div>
+<div>The cells look like bricks and each has a dark spot.</div>
+</div>
+<div class="m" data-by="d" data-for="dj"><div class="r">Hand-in 1</div>Good drawing. Please label the cell wall too.</div>
+<div class="m" data-by="j" data-for="dj">Can I write the label on the photo?</div>
+<div class="m" data-by="d" data-for="dj">Yes.</div>
+<div class="l" data-for="dj">Today</div>
+<div class="h" data-for="dj">
+<div class="b" style="justify-content:space-between"><span style="font-weight:500">Hand-in 2</span><span class="k" id="result"></span></div>
+<div class="f"><i class="ti ti-photo" aria-hidden="true"></i>onion-labeled.jpg</div>
+<div>The cells look like bricks. The wall is the thick line and the dark spot is the nucleus.</div>
+<div id="judge" class="b" data-for="d">
+<label class="s" for="grade">Grade</label><select id="grade" style="width:auto"><option>None</option><option>A</option><option>B</option><option>C</option></select>
+<button id="ok" style="background:var(--fill-primary);color:var(--on-primary)">Approve</button><button id="ask">Request changes</button>
+</div>
+<div id="form" hidden>
+<label class="s" for="why">What should change?</label>
+<input id="why" type="text" aria-describedby="err" style="width:100%;box-sizing:border-box;margin:4px 0">
+<div id="err" aria-live="polite" style="font-size:13px;color:var(--text-danger)"></div>
+<button id="send">Send it back</button>
+</div>
+</div>
+<div class="m added" id="t-add" data-by="d" hidden></div>
+<div data-for="dj" style="border-top:0.5px solid var(--border);padding-top:10px;display:flex;flex-direction:column;gap:8px">
+<div class="f" style="color:var(--text-secondary)">Write about this task<span style="margin-left:auto"><i class="ti ti-paperclip" aria-hidden="true"></i> <i class="ti ti-microphone" aria-hidden="true"></i></span></div>
+<div class="b" data-for="d"><label class="s" for="to">To</label><select id="to" style="width:auto"><option>Eli</option><option>Sam</option><option>Eli and Sam</option></select><label class="s" for="mark">and</label><select id="mark" style="width:auto"><option>leave the status</option><option>mark in progress</option><option>mark blocked</option><option>mark skipped</option><option>mark done</option></select></div>
+<div class="b" data-for="j"><label class="s"><input type="checkbox"> I'm stuck until you answer</label><button style="margin-left:auto"><i class="ti ti-upload" aria-hidden="true"></i> Hand in</button></div>
+</div>
+</section>
+<section class="p" data-for="dj" aria-label="The chat">
+<div class="b"><i class="ti ti-arrow-left" aria-hidden="true"></i><span style="font-size:16px;font-weight:500" data-d="Eli" data-j="Dana"></span></div>
+<div style="border-top:0.5px solid var(--border)"></div>
+<div class="l">Monday, December 21</div>
+<div class="m" data-by="j">Can we go to the park after lunch?</div>
+<div class="m" data-by="j"><div class="r">Lab report: onion cells</div>Do I draw what I see, or what's in the book?</div>
+<div class="m" data-by="d">What you see. It won't look as neat, and that's fine.</div>
+<div class="m" data-by="d">And yes to the park.</div>
+<div class="l">Tuesday, December 22</div>
+<div class="l"><i class="ti ti-upload" aria-hidden="true"></i> <span data-d="Eli handed in Lab report: onion cells" data-j="You handed in Lab report: onion cells"></span></div>
+<div class="m" data-by="d"><div class="r">Lab report: onion cells, hand-in 1</div>Good drawing. Please label the cell wall too.</div>
+<div class="m" data-by="j">Can I write the label on the photo?</div>
+<div class="m" data-by="d">Yes.</div>
+<div class="l">Today</div>
+<div class="l"><i class="ti ti-upload" aria-hidden="true"></i> <span data-d="Eli handed in Lab report: onion cells again" data-j="You handed in Lab report: onion cells again"></span></div>
+<div class="m added" id="c-add" data-by="d" hidden></div>
+<div class="l" id="c-line" hidden></div>
+<div class="f" style="color:var(--text-secondary)">Message<span style="margin-left:auto"><i class="ti ti-paperclip" aria-hidden="true"></i> <i class="ti ti-microphone" aria-hidden="true"></i></span></div>
+</section>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),root=$('root');let v='d',stage='review',grade='';
+const tone=(el,t,role)=>{el.textContent=t;el.style.background='var(--bg-'+role+')';el.style.color='var(--text-'+role+')'};
+function bubble(el,about){el.replaceChildren();const r=document.createElement('div');r.className='r';r.textContent=about;el.append(r,$('why').value.trim())}
+function draw(){
+root.dataset.v=v;
+root.querySelectorAll('[data-for]').forEach(e=>e.hidden=!e.dataset.for.includes(v));
+if(v!=='s')root.querySelectorAll('[data-d]').forEach(e=>e.textContent=e.dataset[v]);
+document.querySelectorAll('[data-see]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.see===v));
+const s={review:['Needs review','accent'],done:['Done','success'],changes:['In progress','warning']}[stage];tone($('status'),s[0],s[1]);
+const g=grade?', '+grade:'';
+const r={review:['Waiting for review','accent'],done:['Approved'+g,'success'],changes:['Changes requested','warning']}[stage];tone($('result'),r[0],r[1]);
+$('judge').hidden=v!=='d'||stage!=='review';
+if(stage!=='review'||v!=='d')$('form').hidden=true;
+const sent=stage==='changes'&&v!=='s';$('t-add').hidden=!sent;$('c-add').hidden=!sent;
+if(sent){bubble($('t-add'),'Hand-in 2');bubble($('c-add'),'Lab report: onion cells, hand-in 2')}
+$('c-line').hidden=stage!=='done';
+$('c-line').textContent=(v==='j'?'Dana':'You')+' approved Lab report: onion cells'+g;
+}
+document.querySelectorAll('[data-see]').forEach(b=>b.onclick=()=>{v=b.dataset.see;draw()});
+$('ok').onclick=()=>{grade=$('grade').value==='None'?'':$('grade').value;stage='done';draw()};
+$('ask').onclick=()=>{$('form').hidden=false;$('why').focus()};
+$('why').oninput=()=>{$('err').textContent=''};
+$('send').onclick=()=>{if(!$('why').value.trim()){$('err').textContent='Say what should change first';$('why').focus();return}stage='changes';draw()};
+$('again').onclick=()=>{stage='review';grade='';$('grade').value='None';$('form').hidden=true;$('err').textContent='';draw()};
+draw();
+})();
+</script>
+</body></html>

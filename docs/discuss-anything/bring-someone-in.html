@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bringing someone in: mockup</title>
+<style>
+/* What the chat it was first drawn in supplied. The family is invented. */
+:root{--surface-2:#fff;--border:#e4e4e7;--border-strong:#d4d4d8;--border-accent:#93b4f5;--bg-neutral:#f4f4f5;--bg-accent:#e0eafe;--bg-success:#dcf5e3;--bg-warning:#fdf0d0;--text-primary:#18181b;--text-secondary:#52525b;--text-muted:#8b8b93;--text-accent:#1d4ed8;--text-success:#166534;--text-warning:#854d0e;--text-danger:#b91c1c;--fill-accent:#2563eb;--on-accent:#fff;--fill-primary:#18181b;--on-primary:#fff;--radius:8px}
+body{margin:24px auto;padding:0 16px;max-width:860px;font-family:system-ui,sans-serif;color:var(--text-primary);background:#fafafa}
+button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;background:#fff;border:1px solid var(--border-strong);border-radius:8px;padding:6px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style></head><body>
+<h2 class="sr-only">Mockup of bringing someone into the discussion of one task. On the left, choose who and whether they see everything said about it or only what comes next. On the right is what that person will see, which changes with the choice.</h2>
+<style>
+.w{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
+.p{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.m{max-width:86%;box-sizing:border-box;align-self:flex-start;background:var(--bg-neutral);color:var(--text-primary);border-radius:14px;padding:8px 12px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.m.own{align-self:flex-end;background:var(--fill-accent);color:var(--on-accent)}
+.l,.s{font-size:12px;line-height:1.5;color:var(--text-secondary)}
+.l{text-align:center}
+.r{border-left:2px solid currentColor;padding-left:8px;margin-bottom:4px;font-size:12px}
+.t{border:0.5px solid var(--border-strong);border-radius:12px;padding:10px 12px;font-size:14px;display:flex;gap:10px;align-items:center}
+.o{border:0.5px solid var(--border-strong);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
+.b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.c button[aria-pressed=true],.b button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+[hidden]{display:none!important}
+</style>
+<div class="b" style="padding:0.5rem 0 1rem" role="group" aria-label="Who is bringing someone in">
+<span style="font-size:14px;color:var(--text-secondary)">Done by</span>
+<button data-by="d" aria-pressed="true">You</button><button data-by="j" aria-pressed="false">Eli</button>
+<button id="again" style="margin-left:auto"><i class="ti ti-refresh" aria-hidden="true"></i> Start over</button>
+</div>
+<div class="w">
+<section class="p" id="sheet" aria-label="Bring someone in">
+<div style="font-size:16px;font-weight:500">Bring someone in</div>
+<div class="t"><i class="ti ti-checklist" style="font-size:20px" aria-hidden="true"></i><div>Lab report: onion cells<div class="s" id="with"></div></div></div>
+<div class="s">Who</div>
+<div class="b" role="group" aria-label="Who"><button data-who="m" aria-pressed="true">Sam</button><button data-who="s" aria-pressed="false">A sibling</button></div>
+<div class="s">What they see</div>
+<label class="o" id="allRow"><input type="radio" name="see" value="all" checked><span>Everything said about it<span class="s" style="display:block">5 messages, from Monday, December 21</span></span></label>
+<label class="o"><input type="radio" name="see" value="next"><span>Only from here on</span></label>
+<label class="s" for="say">Say something, if you like</label>
+<input id="say" type="text" value="Could you take a look at this?" style="width:100%;box-sizing:border-box">
+<button id="go" style="background:var(--fill-primary);color:var(--on-primary)"></button>
+</section>
+<section class="p" id="chat" aria-label="The chat the two of you had">
+<div class="b"><i class="ti ti-arrow-left" aria-hidden="true"></i><span id="chatName" style="font-size:16px;font-weight:500"></span></div>
+<div style="border-top:0.5px solid var(--border)"></div>
+<div id="chatList" style="display:flex;flex-direction:column;gap:10px"></div>
+</section>
+<section class="p" aria-label="What the person brought in sees">
+<div class="s" id="rightTop" aria-live="polite"></div>
+<div style="font-size:16px;font-weight:500" id="names"></div>
+<div class="t"><i class="ti ti-checklist" style="font-size:20px" aria-hidden="true"></i><div style="flex:1">Lab report: onion cells<div class="s">Biology</div></div><span class="s">Open</span></div>
+<div id="theirs" style="display:flex;flex-direction:column;gap:10px"></div>
+<div style="background:var(--bg-neutral);border-radius:var(--radius);padding:8px 10px;font-size:13px;color:var(--text-secondary)">Message everyone here</div>
+</section>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);let by='d',who='m',see='all',done=false;
+const ABOUT=[['j','Do I draw what I see, or what’s in the book?'],['d','What you see. It won’t look as neat, and that’s fine.'],['d','Good drawing. Please label the cell wall too.'],['j','Can I write the label on the photo?'],['d','Yes.']];
+const NAME={d:'Dana',j:'Eli'};
+const el=(cls,text,top)=>{const e=document.createElement('div');e.className=cls;if(top){const r=document.createElement('div');r.className='r';r.textContent=top;e.append(r)}e.append(text);return e};
+const person=()=>who==='m'?'Sam':'the sibling',Person=()=>who==='m'?'Sam':'A sibling';
+function theirs(){
+const out=[];
+if(see==='all'){out.push(el('l','Monday, December 21'));ABOUT.forEach(([a,t],i)=>{if(i===2)out.push(el('l','Tuesday, December 22'));const m=el('m',t);const n=document.createElement('div');n.style.cssText='font-size:12px;font-weight:500';n.textContent=NAME[a];m.prepend(n);out.push(m)});}
+out.push(el('l','Today'));out.push(el('l',NAME[by]+' brought '+person()+' in'));
+const say=$('say').value.trim();if(say){const m=el('m',say);const n=document.createElement('div');n.style.cssText='font-size:12px;font-weight:500';n.textContent=NAME[by];m.prepend(n);out.push(m)}
+return out}
+function chat(){
+const lab='Lab report: onion cells',rows=[['j','Can we go to the park after lunch?'],['j',ABOUT[0][1],lab],['d',ABOUT[1][1]],['d','And yes to the park.'],['d',ABOUT[2][1],lab],['j',ABOUT[3][1]],['d',ABOUT[4][1]]];
+return [...rows.map(([a,t,p])=>el('m'+(a===by?' own':''),t,p)),el('l','You brought '+person()+' in on '+lab)]}
+function draw(){
+const onlyNext=by==='j'&&who==='s';if(onlyNext)see='next';
+$('allRow').hidden=onlyNext;
+document.querySelectorAll('[name=see]').forEach(r=>r.checked=r.value===see);
+document.querySelectorAll('[data-by]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.by===by));
+document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.who===who));
+$('with').textContent=by==='d'?'What you and Eli have said':'What you and Dana have said';
+$('go').textContent='Bring '+person()+' in';
+$('sheet').hidden=done;$('chat').hidden=!done;
+$('chatName').textContent=by==='d'?'Eli':'Dana';
+$('chatList').replaceChildren(...chat());
+$('rightTop').textContent=Person()+(done?' sees this':' will see this');
+$('names').textContent='Dana, Eli and '+(who==='m'?'Sam':'a sibling');
+$('theirs').replaceChildren(...theirs());
+}
+document.querySelectorAll('[data-by]').forEach(b=>b.onclick=()=>{by=b.dataset.by;done=false;see='all';draw()});
+document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{who=b.dataset.who;see='all';draw()});
+document.querySelectorAll('[name=see]').forEach(r=>r.onchange=()=>{see=r.value;draw()});
+$('say').oninput=()=>$('theirs').replaceChildren(...theirs());
+$('go').onclick=()=>{done=true;draw()};
+$('again').onclick=()=>{done=false;by='d';who='m';see='all';draw()};
+draw();
+})();
+</script>
+</body></html>

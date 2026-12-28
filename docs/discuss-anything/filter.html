@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The filter: mockup</title>
+<style>
+/* What the chat it was first drawn in supplied. The family is invented. */
+:root{--surface-2:#fff;--border:#e4e4e7;--border-strong:#d4d4d8;--border-accent:#93b4f5;--bg-neutral:#f4f4f5;--bg-accent:#e0eafe;--bg-success:#dcf5e3;--bg-warning:#fdf0d0;--text-primary:#18181b;--text-secondary:#52525b;--text-muted:#8b8b93;--text-accent:#1d4ed8;--text-success:#166534;--text-warning:#854d0e;--text-danger:#b91c1c;--fill-accent:#2563eb;--on-accent:#fff;--fill-primary:#18181b;--on-primary:#fff;--radius:8px}
+body{margin:24px auto;padding:0 16px;max-width:860px;font-family:system-ui,sans-serif;color:var(--text-primary);background:#fafafa}
+button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;background:#fff;border:1px solid var(--border-strong);border-radius:8px;padding:6px 12px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style></head><body>
+<h2 class="sr-only">Mockup of the message filter. Pick a thing, and each line shows one way it widens, such as its routine, all chores, or its day, week, month and year. A switch chooses whether everything inside is included, and the matching messages are listed.</h2>
+<style>
+.c{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.q{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.g{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:center}
+.n{font-size:13px;color:var(--text-secondary)}
+.q button{font-size:13px;padding:4px 10px}
+.q button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+.x{padding:10px 0;border-top:0.5px solid var(--border);font-size:14px;line-height:1.45}
+</style>
+<div class="c" style="padding:0.5rem 0 1rem"><label for="item" style="font-size:14px;color:var(--text-secondary)">You tapped</label><select id="item" style="width:auto"></select></div>
+<div class="q">
+<div style="font-size:16px;font-weight:500">Show messages about</div>
+<div id="ways" style="display:flex;flex-direction:column;gap:10px"></div>
+<div class="c" style="border-top:0.5px solid var(--border);padding-top:12px;justify-content:space-between">
+<label style="font-size:14px"><input type="checkbox" id="inside" checked> <span id="insideText"></span></label>
+<span class="c"><label class="n" for="who">From</label><select id="who" style="width:auto"><option>Anyone</option><option>You</option><option>Eli</option><option>Sam</option></select></span>
+</div>
+</div>
+<div id="count" aria-live="polite" aria-atomic="true" style="font-size:14px;font-weight:500;margin:1rem 0 8px"></div>
+<div id="list"></div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id);
+const N={
+dish:['Empty the dishwasher, today',['dishAll','after','day']],dishAll:['Every time',['chores']],chores:['All chores',[]],after:['After dinner',['routines']],routines:['All routines',[]],
+day:['Today',['week']],week:['This week',['month']],month:['December',['year']],year:['2026',[]],
+soc:["Today's soccer practice",['socAll','day']],socAll:['Every soccer practice',['cal']],cal:['The whole calendar',[]],
+lab:['Lab report: onion cells',['ch4']],ch4:['Chapter 4',['bio']],bio:['Biology',['series']],series:['All task series',[]],
+rule:['Screens off at 8:30',['rules']],rules:['House rules',[]],
+per:["Today's person",['people','day']],people:['People of the day',[]],
+song:["This week's song",['songs','week']],songs:['All songs',[]]};
+const ITEMS=['dish','soc','lab','rule','per','song'];
+const KIND={dishAll:'Chore',after:'Routine',day:'Date',week:'Date',socAll:'Calendar',ch4:'Task series',rules:'Dashboard',people:'Dashboard',songs:'Dashboard'};
+const M=[
+['Eli','The bottom rack is still wet. Do I dry it?','dish'],['You','Yes, with the blue towel.','dish'],
+['Sam','Could we swap the dishwasher and the trash?','dishAll'],['Eli','Can after dinner start at 7 instead?','after'],['You','Let’s make the routines shorter in summer.','routines'],['Sam','Do we have too many chores on school days?','chores'],
+['Sam','Who is driving to soccer?','soc'],['You','I am. We leave at 3:30.','soc'],['Eli','Can we stop going on Sundays?','socAll'],['Sam','Let’s keep the calendar to one color per person.','cal'],
+['Eli','Do I draw what I see, or what’s in the book?','lab'],['You','Chapter 4 can take an extra week.','ch4'],['Sam','Is Eli ahead in Biology?','bio'],['You','Let’s plan next term’s subjects.','series'],
+['Eli','Does this count for reading on the tablet?','rule'],['Sam','We should go over these together.','rules'],
+['Sam','I called them this morning. They say hello.','per'],['Eli','Can we add my coach?','people'],
+['You','Let’s learn the second verse.','song'],['Eli','Can I pick the next one?','songs'],
+['Sam','What is happening today?','day'],['You','This week is full. Let’s keep Friday free.','week'],['Sam','What went well this year?','year']];
+let item='dish',at='dish';
+const up=k=>[k,...N[k][1].flatMap(up)];
+const hits=k=>M.filter(m=>($('who').value==='Anyone'||m[0]===$('who').value)&&($('inside').checked?up(m[2]).includes(k):m[2]===k));
+function chip(k){const b=document.createElement('button');b.textContent=N[k][0]+' ('+hits(k).length+')';b.setAttribute('aria-pressed',k===at);b.onclick=()=>{at=k;draw();const now=document.querySelector('[data-key="'+k+'"]');if(now)now.focus()};b.dataset.key=k;return b}
+function row(name,keys){const g=document.createElement('div');g.className='g';const n=document.createElement('span');n.className='n';n.textContent=name;const c=document.createElement('div');c.className='c';
+keys.forEach((k,i)=>{if(i){const a=document.createElement('i');a.className='ti ti-chevron-right';a.setAttribute('aria-hidden','true');a.style.color='var(--text-muted)';c.append(a)}c.append(chip(k))});g.append(n,c);return g}
+function draw(){
+$('ways').replaceChildren(row('Just this',[item]),...N[item][1].map(p=>row(KIND[p],up(p))));
+$('insideText').textContent='Include everything in it';
+const h=hits(at);$('count').textContent=N[at][0]+': '+h.length+(h.length===1?' message':' messages');
+$('list').replaceChildren(...h.map(m=>{const d=document.createElement('div');d.className='x';const t=document.createElement('div');t.className='n';t.textContent=m[0]+' about '+N[m[2]][0];const b=document.createElement('div');b.textContent=m[1];d.append(t,b);return d}));
+}
+ITEMS.forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=N[k][0];$('item').append(o)});
+$('item').onchange=()=>{item=at=$('item').value;draw()};
+$('inside').onchange=draw;$('who').onchange=draw;
+draw();
+})();
+</script>
+</body></html>

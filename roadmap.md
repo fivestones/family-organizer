@@ -50,6 +50,7 @@ After 7.7D, return to the remaining Scope 7.7 migration work. Carry the new beha
 | [CLAUDE.md](CLAUDE.md) | Architecture, commands, and conventions |
 | [docs/dependency-maintenance.md](docs/dependency-maintenance.md) | Security updates and deployment dependency cleanup ([Scope 0](#scope-0--dependency-maintenance)) |
 | [docs/powersync-migration.md](docs/powersync-migration.md) | The move off InstantDB to PowerSync and Postgres: decisions, target design, phases ([Scope 7](#scope-7--the-move-to-powersync)) |
+| [docs/discuss-anything.md](docs/discuss-anything.md) | Messages that point at things, the filter, tasks as one stream, and bringing someone in ([Scope 8](#scope-8--discuss-anything)) |
 | [docs/upgrade-from-instantdb.md](docs/upgrade-from-instantdb.md) | For anyone running their own copy: how their data moves, and how to try it on their own data today |
 
 **How to use it**
@@ -75,6 +76,7 @@ Status marks: `[ ]` not started · `[~]` partly done, with a note saying what is
 5. **Promoted audit ideas.** The three the July audits left open that are worth doing next.
 6. **Unscheduled.** Everything else talked through but neither built nor ordered. Items move from here into numbered scopes after David decides where they belong.
 7. **The move to PowerSync.** Instant Cloud stops on 31 August 2027. The app is rebuilt on PowerSync and Postgres natively, not adapted to them. Planned on 12 October 2026 and revised the same day after a review. The migrated web pages are built, and the 7.7C chore and allowance fixes are done. [The large-family fixes, 7.7D,](#next-up) come next, followed by the remaining phone and browser work, rehearsal and cutover.
+8. **Discuss anything.** Any message can point at anything in the app, and a task's notes, hand-ins and feedback become one stream with it. Specified and approved by David on December 28, 2026. It waits until the family has moved to the new app.
 
 **Scope 7 is worked ahead of the unfinished product work in Scopes 4–6**, by David's decision of 11 October 2026 — it has a deadline and they do not. It is numbered last only so that no existing link breaks. Scope 0's remaining items can run alongside it, with one exception noted there.
 
@@ -228,7 +230,7 @@ Left open by the July audits as product decisions; chosen on 11 October 2026 as 
   - **(you)** Not seen in a browser. Say whether Dashboard and Messages belong at the top level, and whether the order is right.
 - [~] **Parent review inbox with a nav badge** ([audit part 8](docs/audit-2026-07-task-series-login-nav.md)). Every `needs_review` item across all series on one screen, with one-tap approve and grade. `TaskBinsReview` is close but is series-centric rather than "what needs me now"-centric; a badge count on the Task Series nav entry closes the loop.
   - Done: `/task-series/review` has a **To Review** view — every `needs_review` task across all series, longest-waiting first — with a one-tap Approve on each card and one-tap grades from the default grade type (letter steps or stars). `?view=review` opens it directly.
-  - **Left: the nav badge.** `countTasksNeedingReview` in [lib/task-bins.ts](lib/task-bins.ts) is written and tested for it; it still needs a parent-only query and a badge on the Chores group in [MainNav.tsx](components/MainNav.tsx) linking to `/task-series/review?view=review`. Not seen in a browser.
+  - **Left: the nav badge.** `countTasksNeedingReview` in [lib/task-bins.ts](lib/task-bins.ts) is written and tested for it; it still needs a parent-only query and a badge on the Chores group in [MainNav.tsx](components/MainNav.tsx) linking to `/task-series/review?view=review`. Not seen in a browser. [8.5](#scope-8--discuss-anything) includes it, if it has not been done by then.
 - [ ] **A Claim state for up-for-grabs chores** ([chores audit §6](docs/audit-2026-07-chores.md)). Claimed → doing → done, instead of instant completion. It removes the race at the UX level rather than only at the data level, where deterministic completion IDs already converge concurrent claims, and it lets a parent see who committed to what. Build it after [Scope 3](#scope-3--the-correctness-sweep)'s up-for-grabs work so the two do not fight over the same screens.
 
 ---
@@ -521,6 +523,25 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 - [ ] Update the reference documents in `docs/`. Until then each that describes the InstantDB version says so at its top.
 - [x] Close what this makes moot: the hosted `choreManualStarts` deletion in [2.6](#26-checks-for-you) and the undeclared calendar attributes in [Scope 3](#scope-3--the-correctness-sweep). Both dropped on December 27, 2026.
 - [ ] Ship the phone build without Instant. Done when a search of the repository for `instant` finds only history.
+
+---
+
+## Scope 8 — Discuss anything
+
+[docs/discuss-anything.md](docs/discuss-anything.md) is the specification, approved by David on December 28, 2026. A message can point at a task, one day's chore, an event, a house rule or a month. What is said about a thing shows on the thing, and a conversation can be filtered down to it. A task's notes, hand-ins and feedback become one stream.
+
+**Not before the family has moved to the new app** ([7.8](#78-rehearsal-and-cutover)), by David's decision, so that it doesn't hold up the move. It is for the PowerSync app only, on the web and the phone together. The phases are in order, and each can go live alone. Each has its "Pass when" list in the specification.
+
+- [ ] **[8.1 · Pointers, for tasks and today's buttons](docs/discuss-anything.md#1-pointers-for-tasks-and-todays-buttons)** The label in the chat, the thing beside the chat, going to it and back, and replies that keep the pointer. The old "Discuss this" conversations move.
+  - **(you)** Ask about a task from your own conversation, answer from the other device, and go to the task and back.
+- [ ] **[8.2 · The filter](docs/discuss-anything.md#2-the-filter)** One line for each way up, "Include everything in it", and stepping through the matches.
+- [ ] **[8.3 · A task as one stream](docs/discuss-anything.md#3-a-task-as-one-stream)** Siblings are no longer sent hand-ins, grades or feedback. Feedback becomes messages, old notes move with their dates, and Settings gets "Without logging in".
+  - **(you)** Before it goes live, look over a few old tasks on a copy of the family's data. Afterward, look at a brother's or sister's task while logged in as a kid.
+- [ ] **[8.4 · Bringing someone in](docs/discuss-anything.md#4-bringing-someone-in)** With everything said about it, or only from here on.
+- [ ] **[8.5 · Stuck, waiting, notices, and keeping an answer](docs/discuss-anything.md#5-stuck-waiting-notices-and-keeping-an-answer)** "I'm stuck until you answer", what is waiting on you, notices of hand-ins, and the count in the navigation.
+- [ ] **[8.6 · Everything else](docs/discuss-anything.md#6-everything-else)** Chores, routines, the calendar, money, the dashboard's posts, history, files, and dates with their Nepali line.
+- [ ] **[8.7 · Later: part of a thing](docs/discuss-anything.md#7-later-part-of-a-thing)** A page of a PDF, a place in a picture, a point in a recording. Design it with David first.
+- [ ] **[8.8 · Later: a message into a task or an event](docs/discuss-anything.md#8-later-a-message-into-a-task-or-an-event)** With a link back to the message. Design it with David first.
 
 ---
 
