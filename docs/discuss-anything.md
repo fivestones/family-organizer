@@ -8,7 +8,7 @@ Any message can point at anything in the app: a task, one day's chore, a calenda
 
 This is for the PowerSync app, on the web and the phone. Dana and Sam are the parents in the examples, and Eli and Fay the children.
 
-**The drawings David approved** are kept in [discuss-anything/](discuss-anything/), with the names changed: [a task as one stream](discuss-anything/task.html), [the filter](discuss-anything/filter.html) and [bringing someone in](discuss-anything/bring-someone-in.html). Download one and open it in a browser. Where a drawing and this document differ, this document is right.
+**The drawings David approved** are kept in [discuss-anything/](discuss-anything/), with the names changed: [a task as one stream](discuss-anything/task.html), [the filter](discuss-anything/filter.html) and [bringing someone in](discuss-anything/bring-someone-in.html). The four switches in the last one were added afterward, as he asked. Download one and open it in a browser. Where a drawing and this document differ, this document is right.
 
 ---
 
@@ -44,11 +44,11 @@ December 27 and 28, 2026.
 8. A day, a week, a month and a year can be pointed at. Nepali months and years are a second date line, on a device whose calendar shows Nepali dates.
 9. What is on the dashboard can be discussed as one thing or as its kind: today's person or people of the day, one rule or the house rules.
 10. Tasks have one stream. Old notes and feedback move into it with their dates.
-11. Siblings see a task's status. They don't see hand-ins, grades or feedback.
+11. Siblings see a task's status. They don't see hand-ins, grades or feedback, unless a parent [brings them in](#bringing-someone-in) on it.
 12. A hand-in shows in the chat as one small gray line. The hand-in itself stays on the task.
 13. Bringing someone in starts a conversation of everyone involved, about that thing. The first conversation stays private and gets a small line saying so. This is separate from adding people to a group, which shares a whole conversation.
 14. Whoever is brought in sees **everything said about it**, or **only what comes next**. There is no picking of single messages. What comes along is only from the conversation it is done in, and is the same messages, not copies.
-15. A child may bring in a parent with everything said, and a sibling only from here on. When a parent brings in a sibling with everything said, that is really everything said, feedback included.
+15. A child may bring in a parent with everything said, and a sibling only from here on. When a parent brings in a sibling with everything said, it is really everything: messages, hand-ins, grades and feedback. All four are on at first, and the parent can turn any of them off.
 16. A child whose name is picked, without logging in, can mark tasks and hand in work, and must log in to read feedback or messages. Those are the defaults. A parent can change each in Settings.
 17. The old "Discuss this" conversations are kept, with their people and messages. Each message points at the page or series it was about.
 18. "I'm stuck until you answer", and putting a good answer into a task's instructions.
@@ -60,7 +60,7 @@ David has not decided these. They are what this document needed to be complete. 
 
 | | Choice | Why |
 | --- | --- | --- |
-| A | **"Everything said" is words, and files sent with them.** A sibling who is brought in still can't open the hand-ins or see the grades. A grade that a parent writes in words is words. | Decision 15 is about what was said. Decision 11 still covers the rest. |
+| A | **Work handed in later isn't shared.** Bringing a sibling in shares the hand-ins there are at that moment. Those stay up to date: a grade given to one later shows too, if Grades was on. | The same as D: the next one may be nobody else's business. Bringing them in again adds what is new. |
 | B | **Once work has been handed in for review, only a parent can mark the task done.** Only a parent can send it back or grade it. The server refuses these from anyone else. A task that was never handed in can still be marked done by a child. | Today a child can approve their own work. Without "once", they could take it back and then mark it done. |
 | C | **The same people keep one conversation.** Bringing Sam in on a second task uses the conversation the three already have. | A conversation is who. Otherwise there would be one for each task again. |
 | D | **Feedback is never sent by default to a conversation with another child in it.** A parent can still choose one. | Otherwise, after Fay is brought in once, Eli's next feedback would go to Fay too. |
@@ -254,14 +254,15 @@ A parent can choose "Add to the instructions" on any message about a task. Its w
 
 ### Who sees what
 
-| | The child whose work it is | Every parent | A sibling | A sibling brought in with everything said |
+| | The child whose work it is | Every parent | A sibling | A sibling brought in, with everything on |
 | --- | --- | --- | --- | --- |
 | The task, its instructions, its status | yes | yes | yes | yes |
-| Hand-ins, answers, their files, grades | yes | yes | no | no |
-| Words said with a hand-in, an approval or a request for changes | yes | yes | no | yes |
+| Hand-ins, with their answers and files | yes | yes | no | those there were then |
+| Grades | yes | yes | no | those on these hand-ins |
+| Words said with a hand-in, an approval or a request for changes | yes | yes | no | those said in the conversation they were brought in from |
 | Other messages about it | in their conversations | in their conversations, and others with the switch on | in their conversations | those, and what they were brought in on |
 
-Whoever hands something in for someone else also sees what they handed in. The drawing shows a sibling only the title and status. The instructions stay visible to everyone, as today.
+Whoever hands something in for someone else also sees what they handed in. The task drawing shows a sibling only the title and status. The instructions stay visible to everyone, as today.
 
 **This is kept by what is sent to a device, not by what a screen shows.** Nothing in the "no" cells may be in that person's local database.
 
@@ -296,10 +297,27 @@ The drawing is [bring-someone-in.html](discuss-anything/bring-someone-in.html). 
 
 1. **Who.** Anyone who isn't in the conversation already. More than one is fine.
 2. **What they see.** "Everything said about it", with how many messages and from when, or "Only from here on". When a child is bringing in a sibling, only the second is there.
-3. **What they will see** is shown before anything is shared, message by message.
+   When a parent is bringing in a sibling, **four switches** stand under the first, each with how many there are: Messages, Hand-ins, Grades and Feedback. They all start on.
+3. **What they will see** is shown before anything is shared, one by one. It changes with the switches.
 4. **A first message,** if you like.
 
-**Everything said about it** is every message in *this* conversation about the thing or anything in it, with files, feedback included. Messages without a pointer don't come along, and nor does anything said about it in another conversation. So what Dana and Sam said privately about the task never reaches Eli when Sam is brought in.
+**Everything said about it** is every message in *this* conversation about the thing or anything in it, with files, feedback included. For a task, a heading or a series, a sibling also gets the hand-ins and grades there are. Messages without a pointer don't come along, and nor does anything said about it in another conversation. So what Dana and Sam said privately about the task never reaches Eli when Sam is brought in.
+
+**What each switch covers:**
+
+| Switch | What comes along |
+| --- | --- |
+| Hand-ins | Each hand-in with its answers and files, and what the child wrote with it if that was in this conversation |
+| Grades | The grade on each hand-in. With Hand-ins off, only which hand-in it was, how it came out and the grade |
+| Feedback | What a parent said in this conversation about a hand-in |
+| Messages | Everything else said about it in this conversation, a child's answers to feedback too |
+
+- A switch with nothing behind it isn't shown. A chore or an event has only messages, so it has no switches.
+- Turning the last one off is the same as "Only from here on", and picks that.
+- There are none when only a parent is brought in. Every parent already sees the hand-ins, grades and feedback.
+- With Feedback on and Hand-ins off, the feedback is still marked "Hand-in 1", and tapping it opens nothing.
+- **Hand-ins and grades are shared with the person,** not with the conversation. Someone who is added to it later doesn't get them.
+- They show as the usual [small lines](#small-lines-in-the-chat) among the brought-in messages, and in full on the task. They don't show in History.
 
 **What happens:**
 
@@ -308,6 +326,7 @@ The drawing is [bring-someone-in.html](discuss-anything/bring-someone-in.html). 
 - The first conversation gets the same line. The rest of it stays as private as it was.
 - They are the same messages. If one is reworded or taken down, or gets a reaction, that shows in both. A quoted message that didn't come along isn't shown.
 - What is said about it later in the first conversation stays there.
+- Doing it again can add to what was shared, and never takes any away.
 - It can't be undone, as someone added to a group can't be taken out. A message can still be taken down.
 
 ---
@@ -373,6 +392,31 @@ CREATE TABLE message_shares (
     PRIMARY KEY (thread_id, message_id)
 );
 
+-- A grade is a row of its own, because a device is sent a whole row or none of it, and may be sent a hand-in without its
+-- grade. These columns leave task_updates.
+CREATE TABLE task_grades (
+    -- The task update that gave it.
+    id             uuid PRIMARY KEY REFERENCES task_updates (id) ON DELETE CASCADE,
+    hand_in_id     uuid REFERENCES task_updates (id) ON DELETE CASCADE,
+    grade_type_id  uuid REFERENCES grade_types (id) ON DELETE SET NULL,
+    numeric_value  double precision,
+    display_value  text,
+    is_provisional boolean NOT NULL DEFAULT false
+);
+
+-- A hand-in that one sibling may see, because a parent brought them in on it.
+CREATE TABLE hand_in_shares (
+    hand_in_id       uuid NOT NULL REFERENCES task_updates (id) ON DELETE CASCADE,
+    family_member_id uuid NOT NULL REFERENCES family_members (id) ON DELETE CASCADE,
+    shows_work       boolean NOT NULL,
+    shows_grade      boolean NOT NULL,
+    line_id          uuid REFERENCES messages (id) ON DELETE SET NULL,
+    brought_by       uuid REFERENCES family_members (id) ON DELETE SET NULL,
+    brought_at       timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (hand_in_id, family_member_id),
+    CHECK (shows_work OR shows_grade)
+);
+
 -- Which of the things a task asks for have been answered, without the answers. Everyone is sent this, since anyone may
 -- check off the chore.
 ALTER TABLE tasks ADD COLUMN answered_field_ids uuid[] NOT NULL DEFAULT '{}';
@@ -382,7 +426,7 @@ ALTER TABLE history_events ADD COLUMN is_private boolean NOT NULL DEFAULT false;
 ```
 
 - A thing's lines are worked out from the thing as it is now. `about_within` is only for one that has been deleted. The device sends it with the name, and the server checks its form and length.
-- `task_updates` stays as the record of what happened to a task: moves, hand-ins, outcomes and grades. Its `note` goes once the words have moved.
+- `task_updates` stays as the record of what happened to a task: moves, hand-ins and outcomes. Its `note` and its grade columns go once they have moved. An outcome always names its hand-in in `reply_to_id`.
 - `message_threads` loses `linked_domain`, `linked_entity_id` and the `linked` type.
 - Task history entries no longer copy the words, which are now a message a parent can take down.
 - `withoutLogin` joins the settings, with the defaults above.
@@ -392,17 +436,19 @@ ALTER TABLE history_events ADD COLUMN is_private boolean NOT NULL DEFAULT false;
 In [sync-config.yaml](../powersync/sync-config.yaml):
 
 - **`task_updates`, `task_update_attachments` and `task_response_field_values` leave the `family` stream.** A parent is sent them all. Anyone else is sent those of their own work (`affected_person_id`) and those they made (`actor_id`).
+- **Grades** go to parents, and to whoever is sent the task update that gave them.
+- **A hand-in a sibling was brought in on** is sent to that sibling by `hand_in_shares`: the hand-in and its outcomes, its answers and files where `shows_work` is true, and its grades where `shows_grade` is.
 - **Messages brought into a conversation** are sent to its people, with their files, reactions and acknowledgements, by `message_shares`.
 - **Private history entries,** with their files, are sent to parents, to whoever made them and to whoever they affected.
 - **The shared session's token** gains two claims from the setting, `reads_hand_ins` and `uses_messages`. With the first, it is sent every child's hand-ins and the messages with a `said_with`. With the second, it is sent every conversation a child is in.
 
-On December 28, 2026, 21 queries of these shapes were put to the parser of the PowerSync service this app runs, 1.26.1. It took them all, and refused a deliberately broken one. **No device has synced through them yet.** That is phase 3's first job.
+On December 28, 2026, 21 queries of these shapes were put to the parser of the PowerSync service this app runs, 1.26.1. It took them all, and refused a deliberately broken one. The rules for `task_grades` and `hand_in_shares` came after that. They have the same shapes, and have not been put to it. **No device has synced through any of them yet.** That is the first job of phase 3, and of phase 4 for `hand_in_shares`.
 
 ### What may be written
 
 Task steps are written on the device and uploaded, as now, so they work offline. [The rules](../packages/data/src/policy/tables.ts) change:
 
-- A grade or a request for changes is a parent's. So is Done, for a task that has ever been handed in for review. The upload route looks that up and gives it to the rules, as it does `notDoneByParent` for a chore.
+- A row in `task_grades` or a request for changes is a parent's. So is Done, for a task that has ever been handed in for review. The upload route looks that up and gives it to the rules, as it does `notDoneByParent` for a chore.
 - A hand-in names the series' own person as whose work it is, or whoever is doing it when the series has nobody.
 - What the shared session may do comes from the setting as the server holds it. The rules are given it along with the principal.
 
@@ -412,9 +458,9 @@ Messages still go through the server:
 | --- | --- |
 | `POST /api/messages/messages` | also takes `about`, its name and what it is in, `saidWith`, `waitsForAnswer`, and `asMemberId` from a shared session that is allowed it |
 | `POST /api/messages/messages/[messageId]/about` | changes what a message is about |
-| `POST /api/messages/threads/[threadId]/bring-in` | `about`, `participantIds`, `see` (`everything` or `from_now`) and a first message. It writes the conversation, the shares and both lines in one transaction |
+| `POST /api/messages/threads/[threadId]/bring-in` | `about`, `participantIds`, `see` (`everything` or `from_now`), `include` (any of `messages`, `hand_ins`, `grades`, `feedback`, and all four if it is left out) and a first message. It writes the conversation, both kinds of shares and both lines in one transaction |
 
-- **The server applies decision 15.** It refuses `everything` when a child is bringing in a child.
+- **The server applies decision 15.** It refuses `everything` when a child is bringing in a child, and `include` from anyone but a parent. Only the server writes `hand_in_shares`.
 - Replying to a message, reacting to it and acknowledging it are open to the people of any conversation it is shown in. Editing and taking down stay as they are.
 - `openThread` no longer makes a `linked` thread.
 - None of these routes is served while changes are paused.
@@ -428,9 +474,10 @@ The migrations do this as the server starts, once. Each part is safe to run agai
 1. **Old discussions.** Each message in a `linked` thread points at what its thread was about: `all:tasks`, `all:chores`, `all:calendar`, `all:money` or `series:<id>`. An id that isn't one of these leaves its messages without a pointer. The threads become groups, with their titles.
 2. **Notes and feedback.** Each note becomes a message with its own author and date. It is about its hand-in, or else its task, and is in the child's conversation with all the parents. For work that was nobody's, the child who wrote it counts. Where no child was involved, it goes to the Parents conversation. None is unread, and no conversation moves up for it.
 3. **Files** on an update that handed nothing in move to that message.
-4. **Updates that only said something** are deleted once their words have moved. The rest keep everything but `note`.
-5. **`answered_field_ids`** is filled from the answers there are.
-6. **History entries** of tasks that hold a note, a grade or a file become private. Nothing is taken out of them.
+4. **Grades** move to `task_grades`. One that doesn't name its hand-in gets the last one before it, and so does an outcome.
+5. **Updates that only said something** are deleted once their words have moved. The rest keep everything but the note and the grade.
+6. **`answered_field_ids`** is filled from the answers there are.
+7. **History entries** of tasks that hold a note, a grade or a file become private. Nothing is taken out of them.
 
 **It has to be done with changes paused,** under [the cutover protocol](powersync-migration.md#the-cutover-protocol): pause, wait until no device on the list has anything unsent, deploy with a higher `CLIENT_BUILD`, and require that build. A device that comes back later with an old note still waiting would have it refused, so the list has to be clear first. Rehearse it on a copy of the family's database. Compare counts before and after: notes with messages, files with files, grades with grades.
 
@@ -466,7 +513,7 @@ Addresses and ways up; the new columns on `messages`; the label in the chat; the
 
 ### 3. A task as one stream
 
-The new sync rules first, tried on real devices. Then the stream, handing in, approving, feedback as messages, the small lines, "Without logging in", and the rest of the move (parts 2 to 6).
+The new sync rules first, tried on real devices. Then the stream, handing in, approving, feedback as messages, the small lines, "Without logging in", and the rest of the move (parts 2 to 7).
 
 **Pass when:**
 
@@ -484,6 +531,8 @@ The new sync rules first, tried on real devices. Then the stream, handing in, ap
 
 - Sam sees exactly the messages the preview listed. What Dana and Sam said privately is not in Eli's database, and the rest of Dana and Eli's conversation is not in the new one.
 - Eli can't bring Fay in with everything said, by the screen or by asking the server directly.
+- Dana brings Fay in once with each switch off in turn. Each time, Fay's own database holds what the preview listed, and nothing of the kind that was off. With Grades off, that means no grade anywhere, in the history too.
+- Eli's next hand-in is not in Fay's database. A child who is added to that conversation later gets none of the hand-ins or grades.
 - After Fay has been brought in, Dana's next feedback goes by default to a conversation without Fay.
 - A message taken down in one conversation is gone from the other.
 - Doing it twice with the same people leaves one conversation.
@@ -529,7 +578,7 @@ David likes this one too. "Make this a task" or "Add to the calendar" on a messa
 
 - **By running it:** the shapes of the sync rules, with the service's own parser. The write rules as they are, which accept a grade and an approval from a child, a sibling and the shared session. The Nepali dates in the examples. The three drawings, which open and work.
 - **By reading the code,** on December 28, 2026: what a device is sent, the write rules, the message routes, how a picked name works, and what tasks do now.
-- **Not checked:** how fast the filter is, syncing through the new rules, and how many old notes the family has to move.
+- **Not checked:** how fast the filter is, the rules for `task_grades` and `hand_in_shares`, syncing through any of the new rules, and how many old notes the family has to move.
 
 ## Implementation log
 

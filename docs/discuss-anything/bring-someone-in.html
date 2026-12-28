@@ -8,7 +8,7 @@ button,select,input[type=text]{font:inherit;font-size:14px;color:inherit;backgro
 button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}.ti-chevron-right::before{content:"›"}.ti-arrow-left::before{content:"←"}.ti{font-style:normal}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 </style></head><body>
-<h2 class="sr-only">Mockup of bringing someone into the discussion of one task. On the left, choose who and whether they see everything said about it or only what comes next. On the right is what that person will see, which changes with the choice.</h2>
+<h2 class="sr-only">Mockup of bringing someone into the discussion of one task. On the left, choose who and whether they see everything said about it or only what comes next. When a parent brings in a sibling, messages, hand-ins, grades and feedback can each be turned off. On the right is what that person will see, which changes with the choice.</h2>
 <style>
 .w{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
 .p{background:var(--surface-2);border:0.5px solid var(--border-strong);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -21,6 +21,9 @@ button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);colo
 .o{border:0.5px solid var(--border-strong);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
 .b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .c button[aria-pressed=true],.b button[aria-pressed=true]{background:var(--bg-accent);color:var(--text-accent);border-color:var(--border-accent)}
+fieldset{border:0;margin:0;padding:0 0 0 12px;display:flex;flex-direction:column;gap:2px}
+.k{display:flex;gap:10px;align-items:center;font-size:14px;padding:5px 0;cursor:pointer}
+.k .s{margin-left:auto}
 [hidden]{display:none!important}
 </style>
 <div class="b" style="padding:0.5rem 0 1rem" role="group" aria-label="Who is bringing someone in">
@@ -33,9 +36,10 @@ button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);colo
 <div style="font-size:16px;font-weight:500">Bring someone in</div>
 <div class="t"><i class="ti ti-checklist" style="font-size:20px" aria-hidden="true"></i><div>Lab report: onion cells<div class="s" id="with"></div></div></div>
 <div class="s">Who</div>
-<div class="b" role="group" aria-label="Who"><button data-who="m" aria-pressed="true">Sam</button><button data-who="s" aria-pressed="false">A sibling</button></div>
+<div class="b" role="group" aria-label="Who"><button data-who="m" aria-pressed="true">Sam</button><button data-who="s" aria-pressed="false">Fay, a sibling</button></div>
 <div class="s">What they see</div>
-<label class="o" id="allRow"><input type="radio" name="see" value="all" checked><span>Everything said about it<span class="s" style="display:block">5 messages, from Monday, December 21</span></span></label>
+<label class="o" id="allRow"><input type="radio" name="see" value="all" checked><span>Everything said about it<span class="s" id="allCount" style="display:block"></span></span></label>
+<fieldset id="kinds"><legend class="sr-only">What to include</legend></fieldset>
 <label class="o"><input type="radio" name="see" value="next"><span>Only from here on</span></label>
 <label class="s" for="say">Say something, if you like</label>
 <input id="say" type="text" value="Could you take a look at this?" style="width:100%;box-sizing:border-box">
@@ -56,23 +60,33 @@ button{cursor:pointer}button[aria-pressed=true]{background:var(--bg-accent);colo
 </div>
 <script>
 (()=>{
-const $=id=>document.getElementById(id);let by='d',who='m',see='all',done=false;
-const ABOUT=[['j','Do I draw what I see, or what’s in the book?'],['d','What you see. It won’t look as neat, and that’s fine.'],['d','Good drawing. Please label the cell wall too.'],['j','Can I write the label on the photo?'],['d','Yes.']];
+const $=id=>document.getElementById(id);let by='d',who='s',see='all',done=false;
+const DAY=['Monday, December 21','Tuesday, December 22'];
+// Which day, which switch it belongs to, who said it, and the words. The gray lines have nobody.
+const ABOUT=[[0,'messages','j','Do I draw what I see, or what’s in the book?'],[0,'messages','d','What you see. It won’t look as neat, and that’s fine.'],[1,'handins','','Eli handed in Lab report: onion cells'],[1,'grades','','Hand-in 1 was graded B'],[1,'feedback','d','Good drawing. Please label the cell wall too.'],[1,'messages','j','Can I write the label on the photo?'],[1,'messages','d','Yes.']];
+const KINDS=[['messages','Messages'],['handins','Hand-ins'],['grades','Grades'],['feedback','Feedback']];
+let on=new Set(KINDS.map(k=>k[0]));
+const howMany=k=>ABOUT.filter(a=>a[1]===k).length,said=()=>howMany('messages')+howMany('feedback');
 const NAME={d:'Dana',j:'Eli'};
 const el=(cls,text,top)=>{const e=document.createElement('div');e.className=cls;if(top){const r=document.createElement('div');r.className='r';r.textContent=top;e.append(r)}e.append(text);return e};
-const person=()=>who==='m'?'Sam':'the sibling',Person=()=>who==='m'?'Sam':'A sibling';
+const person=()=>who==='m'?'Sam':'Fay',choosing=()=>by==='d'&&who==='s'&&see==='all';
 function theirs(){
 const out=[];
-if(see==='all'){out.push(el('l','Monday, December 21'));ABOUT.forEach(([a,t],i)=>{if(i===2)out.push(el('l','Tuesday, December 22'));const m=el('m',t);const n=document.createElement('div');n.style.cssText='font-size:12px;font-weight:500';n.textContent=NAME[a];m.prepend(n);out.push(m)});}
+if(see==='all'){let day=-1;ABOUT.filter(x=>!choosing()||on.has(x[1])).forEach(([d,k,from,t])=>{if(d!==day){day=d;out.push(el('l',DAY[d]))}
+if(!from){out.push(el('l',t));return}
+const m=el('m',t,k==='feedback'?'Hand-in 1':'');const n=document.createElement('div');n.style.cssText='font-size:12px;font-weight:500';n.textContent=NAME[from];m.prepend(n);out.push(m)})}
 out.push(el('l','Today'));out.push(el('l',NAME[by]+' brought '+person()+' in'));
 const say=$('say').value.trim();if(say){const m=el('m',say);const n=document.createElement('div');n.style.cssText='font-size:12px;font-weight:500';n.textContent=NAME[by];m.prepend(n);out.push(m)}
 return out}
 function chat(){
-const lab='Lab report: onion cells',rows=[['j','Can we go to the park after lunch?'],['j',ABOUT[0][1],lab],['d',ABOUT[1][1]],['d','And yes to the park.'],['d',ABOUT[2][1],lab],['j',ABOUT[3][1]],['d',ABOUT[4][1]]];
-return [...rows.map(([a,t,p])=>el('m'+(a===by?' own':''),t,p)),el('l','You brought '+person()+' in on '+lab)]}
+const lab='Lab report: onion cells',rows=[['j','Can we go to the park after lunch?'],['j',ABOUT[0][3],lab],['d',ABOUT[1][3]],['d','And yes to the park.'],['',ABOUT[2][3]],['',ABOUT[3][3]],['d',ABOUT[4][3],lab+', hand-in 1'],['j',ABOUT[5][3]],['d',ABOUT[6][3]]];
+return [...rows.map(([a,t,p])=>el(a?'m'+(a===by?' own':''):'l',t,p)),el('l','You brought '+person()+' in on '+lab)]}
 function draw(){
 const onlyNext=by==='j'&&who==='s';if(onlyNext)see='next';
 $('allRow').hidden=onlyNext;
+$('allCount').textContent=(choosing()?'From ':said()+' messages, from ')+DAY[0];
+$('kinds').hidden=!choosing();
+document.querySelectorAll('[data-kind]').forEach(c=>c.checked=on.has(c.dataset.kind));
 document.querySelectorAll('[name=see]').forEach(r=>r.checked=r.value===see);
 document.querySelectorAll('[data-by]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.by===by));
 document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.who===who));
@@ -81,16 +95,18 @@ $('go').textContent='Bring '+person()+' in';
 $('sheet').hidden=done;$('chat').hidden=!done;
 $('chatName').textContent=by==='d'?'Eli':'Dana';
 $('chatList').replaceChildren(...chat());
-$('rightTop').textContent=Person()+(done?' sees this':' will see this');
-$('names').textContent='Dana, Eli and '+(who==='m'?'Sam':'a sibling');
+$('rightTop').textContent=person()+(done?' sees this':' will see this');
+$('names').textContent='Dana, Eli and '+person();
 $('theirs').replaceChildren(...theirs());
 }
-document.querySelectorAll('[data-by]').forEach(b=>b.onclick=()=>{by=b.dataset.by;done=false;see='all';draw()});
-document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{who=b.dataset.who;see='all';draw()});
-document.querySelectorAll('[name=see]').forEach(r=>r.onchange=()=>{see=r.value;draw()});
+KINDS.forEach(([k,name])=>{const l=document.createElement('label');l.className='k';const c=document.createElement('input');c.type='checkbox';c.dataset.kind=k;c.onchange=()=>{c.checked?on.add(k):on.delete(k);if(!on.size)see='next';draw()};const n=document.createElement('span');n.className='s';n.textContent=howMany(k);l.append(c,name,n);$('kinds').append(l)});
+const all=()=>{see='all';on=new Set(KINDS.map(k=>k[0]))};
+document.querySelectorAll('[data-by]').forEach(b=>b.onclick=()=>{by=b.dataset.by;done=false;all();draw()});
+document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{who=b.dataset.who;all();draw()});
+document.querySelectorAll('[name=see]').forEach(r=>r.onchange=()=>{if(r.value==='all')all();else see='next';draw()});
 $('say').oninput=()=>$('theirs').replaceChildren(...theirs());
 $('go').onclick=()=>{done=true;draw()};
-$('again').onclick=()=>{done=false;by='d';who='m';see='all';draw()};
+$('again').onclick=()=>{done=false;by='d';who='s';all();draw()};
 draw();
 })();
 </script>

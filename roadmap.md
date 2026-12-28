@@ -537,7 +537,7 @@ One feature on PowerSync, on staging, on a copy of the real data, built with the
 - [ ] **[8.2 · The filter](docs/discuss-anything.md#2-the-filter)** One line for each way up, "Include everything in it", and stepping through the matches.
 - [ ] **[8.3 · A task as one stream](docs/discuss-anything.md#3-a-task-as-one-stream)** Siblings are no longer sent hand-ins, grades or feedback. Feedback becomes messages, old notes move with their dates, and Settings gets "Without logging in".
   - **(you)** Before it goes live, look over a few old tasks on a copy of the family's data. Afterward, look at a brother's or sister's task while logged in as a kid.
-- [ ] **[8.4 · Bringing someone in](docs/discuss-anything.md#4-bringing-someone-in)** With everything said about it, or only from here on.
+- [ ] **[8.4 · Bringing someone in](docs/discuss-anything.md#4-bringing-someone-in)** With everything said about it, or only from here on. For a sibling, a parent can leave out the messages, the hand-ins, the grades or the feedback.
 - [ ] **[8.5 · Stuck, waiting, notices, and keeping an answer](docs/discuss-anything.md#5-stuck-waiting-notices-and-keeping-an-answer)** "I'm stuck until you answer", what is waiting on you, notices of hand-ins, and the count in the navigation.
 - [ ] **[8.6 · Everything else](docs/discuss-anything.md#6-everything-else)** Chores, routines, the calendar, money, the dashboard's posts, history, files, and dates with their Nepali line.
 - [ ] **[8.7 · Later: part of a thing](docs/discuss-anything.md#7-later-part-of-a-thing)** A page of a PDF, a place in a picture, a point in a recording. Design it with David first.
