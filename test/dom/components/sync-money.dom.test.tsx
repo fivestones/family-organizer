@@ -308,7 +308,7 @@ describe('a withdrawal that a kid makes', () => {
         await user.click(screen.getByRole('button', { name: 'Review' }));
         const dialog = await screen.findByRole('dialog');
         expect(within(dialog).queryByRole('button', { name: /Take Back/ })).toBeNull();
-        await user.click(within(dialog).getByRole('button', { name: 'Decline: $5.00 for Eli' }));
+        await user.click(await within(dialog).findByRole('button', { name: 'Decline: $5.00 for Eli' }));
         expect(asked).toEqual([]);
         await user.type(within(dialog).getByLabelText('Why (optional)'), 'Not today{Enter}');
         await waitFor(() => expect(asked).toMatchObject([{ operation: 'withdraw-decide', withdrawalId: 'kite', outcome: 'declined', note: 'Not today' }]));
