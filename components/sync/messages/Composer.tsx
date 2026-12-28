@@ -1,54 +1,77 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
-import { ArrowUp, Check, FileText, Flag, Pencil, Plus, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowUp, Check, FileText, Flag, Image as Photo, Link2, Pencil, Plus, X } from 'lucide-react';
+import { ThingIcon, ThingLabel } from '@/components/sync/things/ThingLabel';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { MESSAGE_MARKS, type MessageImportance, type ShownMessage } from '@/lib/data';
+import { MESSAGE_MARKS, pointerAt, type Message, type MessageImportance, type Pointer, type ShownMessage, type Thing } from '@/lib/data';
 import { cn } from '@/lib/utils';
 import { MARK_ICONS, Quote } from './MessageBubble';
 import { letGo, pickFiles, type Outgoing, type PickedFile } from './outbox';
 import type { People } from './people';
 import { canRecord, Microphone, useVoice, VoiceBar } from './Voice';
 
-/** A half-written message is its writer's. On a shared device it waits for them, and the next child does not see it. */
-const draftKeyOf = (threadId: string, writerId: string) => `family-organizer.message-draft:${writerId}:${threadId}`;
-const readDraft = (key: string) => {
-    try {
-        return window.localStorage.getItem(key) ?? '';
-    } catch {
-        return '';
-    }
-};
-const keepDraft = (key: string, draft: string) => {
-    try {
-        if (draft.trim()) window.localStorage.setItem(key, draft);
-        else window.localStorage.removeItem(key);
-    } catch {
-        // A browser that keeps nothing still lets a message be written.
-    }
-};
-
 /** The field grows with what is in it, to about this many lines. */
 const MOST_TALL = 200;
 
+/** What has been written and is ready to go. */
+export type Said = Pick<Outgoing, 'body' | 'files' | 'importance'>;
+
+/** What the message being written is about, and how that is changed. */
+export interface Pointing {
+    thing: Thing | null;
+    /** What to point at with a tap, where it is about nothing yet. */
+    offered: readonly Thing[];
+    onPoint: (pointer: Pointer | null) => void;
+    /** Opens what it is about. */
+    onOpen: (thing: Thing) => void;
+    /** To choose from everything in the app. */
+    onPick: () => void;
+}
+
 interface ComposerProps {
-    threadId: string;
     people: People;
     /** A parent can ask for a message to be acknowledged, and say that it is urgent or an announcement. */
     isParent: boolean;
-    replyTo: ShownMessage | null;
-    onEndReply: () => void;
+    text: string;
+    onText: (text: string) => void;
+    /** Left out where every message is about the one thing. */
+    pointing?: Pointing;
+    /** Who it goes to, where that is chosen here, and whether anyone is. */
+    to?: ReactNode;
+    isToSomeone?: boolean;
+    /** What the field is called. */
+    label?: string;
+    replyTo?: Message | null;
+    onEndReply?: () => void;
     /** The message being changed: its words are in the field in place of what was being written, which waits. */
-    editing: ShownMessage | null;
-    onEndEdit: () => void;
-    onSaveEdit: (message: ShownMessage, body: string) => Promise<boolean>;
-    onSend: (message: Outgoing) => void;
-    onTyping: (isTyping: boolean) => void;
+    editing?: ShownMessage | null;
+    onEndEdit?: () => void;
+    onSaveEdit?: (message: ShownMessage, body: string) => Promise<boolean>;
+    /** Takes a message. One that answers `false` in the end did not take it, and it stays here. */
+    onSend: (said: Said) => void | Promise<boolean>;
+    onTyping?: (isTyping: boolean) => void;
 }
 
-export function Composer({ threadId, people, isParent, replyTo, onEndReply, editing, onEndEdit, onSaveEdit, onSend, onTyping }: ComposerProps) {
-    const draftKey = draftKeyOf(threadId, people.me);
-    const [draft, setDraft] = useState(() => readDraft(draftKey));
+const nothing = () => undefined;
+
+export function Composer({
+    people,
+    isParent,
+    text: draft,
+    onText: setDraft,
+    pointing,
+    to,
+    isToSomeone = true,
+    label = 'Message',
+    replyTo = null,
+    onEndReply = nothing,
+    editing = null,
+    onEndEdit = nothing,
+    onSaveEdit,
+    onSend,
+    onTyping = nothing,
+}: ComposerProps) {
     const [reworded, setReworded] = useState('');
     const [isSaving, setSaving] = useState(false);
     const [files, setFiles] = useState<PickedFile[]>([]);
@@ -60,9 +83,8 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
     const text = editing ? reworded : draft;
     const mark = editing ? undefined : MESSAGE_MARKS.find((one) => one.importance === importance);
     const MarkIcon = mark ? MARK_ICONS[mark.importance] : null;
-    const canSend = editing ? Boolean(reworded.trim()) && !isSaving : Boolean(draft.trim()) || files.length > 0;
+    const canSend = editing ? Boolean(reworded.trim()) && !isSaving : isToSomeone && !isSaving && (Boolean(draft.trim()) || files.length > 0);
 
-    useEffect(() => keepDraft(draftKey, draft), [draft, draftKey]);
     useEffect(() => {
         if (editing) setReworded(editing.body);
     }, [editing]);
@@ -91,24 +113,33 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
         onTyping(false);
         if (editing) {
             setSaving(true);
-            const isSaved = reworded.trim() === editing.body || (await onSaveEdit(editing, reworded.trim()));
+            const isSaved = reworded.trim() === editing.body || (await onSaveEdit?.(editing, reworded.trim()));
             setSaving(false);
             if (isSaved) onEndEdit();
             return;
         }
-        say(draft.trim(), files);
-        setDraft('');
+        void say(draft.trim(), files);
         field.current?.focus();
     };
-    const say = (body: string, carried: PickedFile[]) => {
-        onSend({ threadId, body, files: carried, importance, replyTo });
+    const say = async (body: string, carried: PickedFile[]) => {
+        const taking = onSend({ body, files: carried, importance });
+        if (taking) {
+            setSaving(true);
+            const isTaken = await taking;
+            setSaving(false);
+            if (!isTaken) {
+                // A voice message has nowhere else to wait.
+                setFiles(carried);
+                return;
+            }
+        }
+        setDraft('');
         setFiles([]);
         setImportance('normal');
-        onEndReply();
     };
 
     const voice = useVoice((recorded, isToSend) => {
-        if (isToSend) say('', [recorded]);
+        if (isToSend && isToSomeone) void say('', [recorded]);
         else setFiles((current) => [...current, recorded]);
     });
     // The microphone is where Send is while there is nothing to send.
@@ -153,6 +184,27 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
                     <button type="button" aria-label="Stop replying" onClick={onEndReply} className={quiet}>
                         <X className="h-4 w-4" />
                     </button>
+                </div>
+            ) : null}
+            {editing ? null : to}
+            {editing || !pointing ? null : pointing.thing ? (
+                <div role="group" aria-label="What it is about" className="flex">
+                    <ThingLabel thing={pointing.thing} look="field" onOpen={() => pointing.onOpen(pointing.thing!)} onTakeOff={() => pointing.onPoint(null)} />
+                </div>
+            ) : pointing.offered.length > 0 ? (
+                <div role="group" aria-label="What it is about" className="flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none]">
+                    <span className="shrink-0 text-xs text-[#5E5E5E]">About</span>
+                    {pointing.offered.map((thing) => (
+                        <button
+                            key={thing.address}
+                            type="button"
+                            onClick={() => pointing.onPoint(pointerAt(thing))}
+                            className="flex max-w-[14rem] shrink-0 items-center gap-1.5 rounded-full border border-[#D0D0D0] py-1 pl-2 pr-3 text-xs font-medium text-[#1B1B1B] outline-none hover:border-[#2C6BED] hover:bg-[#E3ECFD] focus-visible:ring-2 focus-visible:ring-[#2C6BED]"
+                        >
+                            <ThingIcon thing={thing} className="h-3.5 w-3.5 text-[#2C6BED]" />
+                            <span className="truncate">{thing.name}</span>
+                        </button>
+                    ))}
                 </div>
             ) : null}
             {mark && MarkIcon ? (
@@ -201,9 +253,27 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
                 {voice.phase ? <VoiceBar voice={voice} slide={slide} /> : null}
                 {editing ? null : (
                     <>
-                        <button type="button" aria-label="Add photos and files" title="Add photos and files" onClick={() => picker.current?.click()} className={cn(round, 'text-[#1B1B1B] hover:bg-[#F0F0F0]')}>
-                            <Plus className="h-5 w-5" />
-                        </button>
+                        {pointing ? (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger aria-label="Add something" title="Add something" className={cn(round, 'text-[#1B1B1B] hover:bg-[#F0F0F0]')}>
+                                    <Plus className="h-5 w-5" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" side="top" className="min-w-[14rem] rounded-xl p-1.5">
+                                    <DropdownMenuItem onSelect={() => picker.current?.click()} className="rounded-lg p-2.5">
+                                        <Photo className="mr-2.5 h-4 w-4 text-[#2C6BED]" />
+                                        Photos and files
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={pointing.onPick} className="rounded-lg p-2.5">
+                                        <Link2 className="mr-2.5 h-4 w-4 text-[#2C6BED]" />
+                                        Something in the app
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        ) : (
+                            <button type="button" aria-label="Add photos and files" title="Add photos and files" onClick={() => picker.current?.click()} className={cn(round, 'text-[#1B1B1B] hover:bg-[#F0F0F0]')}>
+                                <Plus className="h-5 w-5" />
+                            </button>
+                        )}
                         <input
                             ref={picker}
                             type="file"
@@ -219,9 +289,10 @@ export function Composer({ threadId, people, isParent, replyTo, onEndReply, edit
                 <textarea
                     ref={field}
                     value={text}
+                    readOnly={isSaving}
                     rows={1}
                     placeholder="Message"
-                    aria-label="Message"
+                    aria-label={label}
                     onChange={(event) => {
                         (editing ? setReworded : setDraft)(event.target.value);
                         if (!editing) onTyping(Boolean(event.target.value));

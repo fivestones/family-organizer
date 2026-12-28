@@ -165,8 +165,8 @@ streams:
     priority: 1
     queries:
       - >-
-        SELECT id, thread_type, visibility, thread_key, title, linked_domain, linked_entity_id, is_closed, created_by, latest_message_at,
-        latest_message_author_id, latest_message_preview, created_at, updated_at
+        SELECT id, thread_type, visibility, thread_key, title, is_closed, created_by, latest_message_at, latest_message_author_id,
+        latest_message_preview, created_at, updated_at
         FROM message_threads
         WHERE id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
       - >-
@@ -176,7 +176,7 @@ streams:
         WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
       - >-
         SELECT id, thread_id, author_id, body, importance, is_system, reply_to_id, client_nonce, metadata, created_at, updated_at, edited_at, editable_until,
-        deleted_at, removed_by, removed_reason
+        deleted_at, removed_by, removed_reason, about, about_name, about_within
         FROM messages
         WHERE thread_id IN (SELECT thread_id FROM message_thread_members WHERE family_member_id = auth.parameter('family_member_id'))
       - >-
@@ -198,8 +198,8 @@ streams:
     priority: 1
     queries:
       - >-
-        SELECT id, thread_type, visibility, thread_key, title, linked_domain, linked_entity_id, is_closed, created_by, latest_message_at,
-        latest_message_author_id, latest_message_preview, created_at, updated_at
+        SELECT id, thread_type, visibility, thread_key, title, is_closed, created_by, latest_message_at, latest_message_author_id,
+        latest_message_preview, created_at, updated_at
         FROM message_threads
         WHERE auth.parameter('type') = 'parent'
       - >-
@@ -209,7 +209,7 @@ streams:
         WHERE auth.parameter('type') = 'parent'
       - >-
         SELECT id, thread_id, author_id, body, importance, is_system, reply_to_id, client_nonce, metadata, created_at, updated_at, edited_at, editable_until,
-        deleted_at, removed_by, removed_reason
+        deleted_at, removed_by, removed_reason, about, about_name, about_within
         FROM messages
         WHERE auth.parameter('type') = 'parent'
       - >-

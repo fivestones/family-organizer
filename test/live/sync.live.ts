@@ -758,14 +758,16 @@ describe('messages asked for by several at the same moment', () => {
         expect(await serverRows(`SELECT (SELECT max(created_at) FROM messages) = latest_message_at AS newest FROM message_threads WHERE id = '${threadId}'`)).toEqual([{ newest: true }]);
     });
 
-    it('put two kids who open a discussion together in it, and remove a message while others answer it', async () => {
+    it('give people who ask for their conversation at once the same one, and remove a message while others answer it', async () => {
         const [dana, eli, fay] = [
             await messaging.messagingActor(db, { type: 'parent', familyMemberId: DANA }),
             await messaging.messagingActor(db, { type: 'kid', familyMemberId: ELI }),
             await messaging.messagingActor(db, { type: 'kid', familyMemberId: FAY }),
         ];
-        const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: 'chores-board' };
-        const opened = await Promise.all(Array.from({ length: 9 }, (_, turn) => messaging.createThread(db, [dana, eli, fay][turn % 3], about)));
+        // A fourth, or the three would be the whole family and have its thread.
+        await serverRows(`INSERT INTO family_members (id, name, role, sort_order) VALUES ('00000000-0000-4000-8000-0000000000aa', 'Gus', 'child', 9)`);
+        const between = { threadType: 'between' as const, participantIds: [DANA, ELI, FAY] };
+        const opened = await Promise.all(Array.from({ length: 9 }, (_, turn) => messaging.createThread(db, [dana, eli, fay][turn % 3], between)));
         const threadId = opened[0].threadId;
         expect(new Set(opened.map((thread) => thread.threadId)).size).toBe(1);
         expect(await serverRows(`SELECT count(*)::int AS n FROM message_thread_members WHERE thread_id = '${threadId}'`)).toEqual([{ n: 3 }]);

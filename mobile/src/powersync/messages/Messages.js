@@ -4,12 +4,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { createMessageServerTimeAnchor, getMessageServerNowMs } from '../../../../lib/message-server-time';
-import { ensureStandingThreads, messageServerTime, useMessageThreads, useUnreadCounts } from '../../lib/data';
+import { ensureStandingThreads, useMessageThreads, useUnreadCounts } from '../../lib/data';
 import { useNetworkStatus } from '../../providers/NetworkStatusProvider';
 import { useCheckingOff } from '../CheckingOff';
 import { useKeyboardRoom } from '../keyboard';
 import { useSession } from '../session';
+import { single } from '../tasks/pieces';
+import { openThing } from '../things/open';
 import { Conversation } from './Conversation';
 import { useLook } from './look';
 import { askToNotify } from './MessageNotices';
@@ -18,12 +19,11 @@ import { NotifySheet } from './NotifySheet';
 import { useOutbox } from './outbox';
 import { usePeople } from './people';
 import { ThreadList } from './ThreadList';
+import { useServerNow } from './useServerNow';
 
 // Messages, looking and working as Signal does. On a phone the list and a conversation take turns, and on an iPad they
 // are side by side. It opens on the list, or on the thread another tab asked for.
 
-const TICK_MS = 15_000;
-const ASK_AGAIN_MS = 5 * 60_000;
 /** From this width there is room for the list beside a conversation. */
 const TWO_COLUMNS = 768;
 const LIST_WIDTH = 340;
@@ -38,36 +38,6 @@ function useIsInFront() {
     }, [])
   );
   return isInFront;
-}
-
-/** Live. The server's time, which says how long a message may still be changed. This device's own until it has been asked. */
-function useServerNow(isOnline) {
-  const [anchor, setAnchor] = useState(null);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!isOnline) return undefined;
-    let isCurrent = true;
-    const ask = () =>
-      messageServerTime().then(
-        ({ serverNow }) => {
-          if (isCurrent) setAnchor((was) => createMessageServerTimeAnchor(serverNow) || was);
-        },
-        () => undefined
-      );
-    void ask();
-    const timer = setInterval(ask, ASK_AGAIN_MS);
-    return () => {
-      isCurrent = false;
-      clearInterval(timer);
-    };
-  }, [isOnline]);
-  useEffect(() => {
-    const tick = () => setNow(getMessageServerNowMs(anchor));
-    tick();
-    const timer = setInterval(tick, TICK_MS);
-    return () => clearInterval(timer);
-  }, [anchor]);
-  return now;
 }
 
 /** The whole page, light or dark up to its top edge, with the clock and the battery to be read on it. */
@@ -126,19 +96,28 @@ function Inbox({ member, isInFront }) {
   const { data: unread } = useUnreadCounts();
   const thread = threads.find(({ id }) => id === openId);
 
-  const open = (id) => {
+  // What someone came to a conversation to see, and the thing they came from.
+  const [goal, setGoal] = useState(null);
+  const [cameFrom, setCameFrom] = useState(null);
+
+  const open = (id, { messageId, back } = {}) => {
     setWriting(false);
     setOpenId(id);
+    setGoal(messageId ? { messageId } : null);
+    setCameFrom(back ?? null);
   };
 
-  // Another tab opens this one on a thread. It is taken once and put away, so that asking for it again is seen again.
-  const { threadId } = useLocalSearchParams();
-  const askedId = Array.isArray(threadId) ? threadId[0] : threadId;
+  // Another page opens this one on a thread, or on a message in it. It is taken once and put away, so that asking for it
+  // again is seen again.
+  const params = useLocalSearchParams();
+  const askedId = single(params.threadId);
+  const askedMessageId = single(params.messageId);
   useEffect(() => {
     if (!askedId) return;
-    open(askedId);
-    router.setParams({ threadId: undefined });
-  }, [askedId]);
+    const address = single(params.backTo);
+    open(askedId, { messageId: askedMessageId, back: address ? { address, name: single(params.backName), within: [] } : null });
+    router.setParams({ threadId: undefined, messageId: undefined, backTo: undefined, backName: undefined });
+  }, [askedId, askedMessageId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The family's own thread and the parents' are there from the first time anyone looks.
   const hasAsked = useRef(false);
@@ -185,6 +164,16 @@ function Inbox({ member, isInFront }) {
       now={now}
       isInFront={isInFront}
       width={isWide ? width - LIST_WIDTH : width}
+      goal={goal}
+      back={
+        cameFrom && {
+          name: cameFrom.name,
+          onPress: () => {
+            setCameFrom(null);
+            openThing(cameFrom, { toDiscuss: true });
+          },
+        }
+      }
       onBack={isWide ? null : () => setOpenId(null)}
       onGone={() => setOpenId(null)}
     />

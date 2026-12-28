@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { newId } from '../powersync/current';
 import { OfflineError } from '../powersync/server';
+import type { Pointer } from '../things/address';
 import { sendMessage } from './actions';
 import type { Message, MessageFile, MessageFileInput, MessageImportance } from './types';
 
@@ -15,6 +16,8 @@ export interface OutgoingMessage<File> {
     files: readonly File[];
     importance: MessageImportance;
     replyTo: Message | null;
+    /** What in the app it is about. */
+    about: Pointer | null;
 }
 
 /** A message in a thread, and how it is doing when this device is still sending it: `later` is one that waits for a connection. */
@@ -53,6 +56,8 @@ export interface Outbox<File> {
     discard: (id: string) => void;
     /** What is on its way in a thread, less what has arrived among the messages `held`. */
     waitingIn: (threadId: string, held: readonly Message[]) => ShownMessage[];
+    /** The same for what is on its way about a thing, whichever conversation it is in. */
+    waitingAbout: (address: string, held: readonly Message[]) => ShownMessage[];
 }
 
 interface Held<File> extends UnsentMessage<File> {
@@ -115,7 +120,7 @@ export class MessageOutbox<File> {
             if (!this.isOpen) return;
             const here = new Set(this.held.map(({ id }) => id));
             // Whether one had gone when the app was closed is not known here. Sent again, it is still one.
-            const more = kept.filter(({ id }) => !here.has(id)).map((one): Held<File> => ({ ...one, state: one.isRefused ? 'failed' : 'waiting' }));
+            const more = kept.filter(({ id }) => !here.has(id)).map((one): Held<File> => ({ ...one, about: one.about ?? null, state: one.isRefused ? 'failed' : 'waiting' }));
             if (more.length > 0) this.set([...more, ...this.held].sort((left, right) => left.sentAt.localeCompare(right.sentAt)));
             this.goOn();
         });
@@ -158,15 +163,18 @@ export class MessageOutbox<File> {
         this.inTurn(() => this.platform.keep.drop(this.me, id));
     };
 
-    waitingIn = (threadId: string, there: readonly Message[]): ShownMessage[] => {
+    waitingIn = (threadId: string, there: readonly Message[]): ShownMessage[] => this.waiting((one) => one.threadId === threadId, there);
+    waitingAbout = (address: string, there: readonly Message[]): ShownMessage[] => this.waiting(({ about }) => about?.address === address, there);
+
+    private waiting(isWanted: (one: Held<File>) => boolean, there: readonly Message[]): ShownMessage[] {
         const nonces = new Set(there.map(({ clientNonce }) => clientNonce));
         const hasArrived = ({ id }: Held<File>) => nonces.has(nonceOf(id, this.me));
         // From here on it is the thread's own. Held any longer, it would be back once the thread's newest are others.
         const arrived = this.held.filter((one) => one.state === 'sent' && hasArrived(one));
         if (arrived.length > 0) queueMicrotask(() => this.set(this.held.filter((one) => !arrived.some(({ id }) => id === one.id))));
         return this.held
-            .filter((one) => one.threadId === threadId && !hasArrived(one))
-            .map(({ id, body, importance, replyTo, sentAt, state, files }) => ({
+            .filter((one) => isWanted(one) && !hasArrived(one))
+            .map(({ id, threadId, body, importance, replyTo, about, sentAt, state, files }) => ({
                 id,
                 threadId,
                 authorId: this.me,
@@ -183,12 +191,13 @@ export class MessageOutbox<File> {
                 deletedAt: null,
                 removedBy: null,
                 removedReason: null,
+                about,
                 attachments: files.map((file) => ({ ...NOT_KNOWN, ...this.platform.show(file) })),
                 reactions: [],
                 acknowledgements: [],
                 sending: state === 'sent' ? 'waiting' : state,
             }));
-    };
+    }
 
     private set(held: ReadonlyArray<Held<File>>): void {
         this.held = held;
@@ -199,8 +208,8 @@ export class MessageOutbox<File> {
         this.set(this.held.map((one) => (one.id === id ? { ...one, ...change } : one)));
     }
 
-    private keep({ id, sentAt, threadId, body, files, importance, replyTo, isRefused }: UnsentMessage<File>): void {
-        this.inTurn(() => this.platform.keep.put(this.me, { id, sentAt, threadId, body, files, importance, replyTo, ...(isRefused ? { isRefused } : {}) }));
+    private keep({ id, sentAt, threadId, body, files, importance, replyTo, about, isRefused }: UnsentMessage<File>): void {
+        this.inTurn(() => this.platform.keep.put(this.me, { id, sentAt, threadId, body, files, importance, replyTo, about, ...(isRefused ? { isRefused } : {}) }));
     }
 
     /** One after the other: a message deleted while its files are still being kept is not kept after all. */
@@ -246,11 +255,11 @@ export class MessageOutbox<File> {
     }
 
     private async deliver(one: Held<File>): Promise<void> {
-        const { id, threadId, body, importance, replyTo, sentAt, files } = one;
+        const { id, threadId, body, importance, replyTo, about, sentAt, files } = one;
         if (files.length > 0 && !this.putUp.has(id)) this.putUp.set(id, await this.platform.upload(files));
         // What is asked of the server is asked as whoever is on the device, who may be someone else by now.
         if (!this.isOpen || !this.held.some((each) => each.id === id)) return;
-        await sendMessage({ threadId, body, attachments: this.putUp.get(id) ?? [], replyToMessageId: replyTo?.id ?? null, importance, clientNonce: nonceOf(id, this.me), clientTimestamp: sentAt });
+        await sendMessage({ threadId, body, attachments: this.putUp.get(id) ?? [], replyToMessageId: replyTo?.id ?? null, about, importance, clientNonce: nonceOf(id, this.me), clientTimestamp: sentAt });
         this.pause = FIRST_PAUSE_MS;
         this.putUp.delete(id);
         this.change(id, { state: 'sent' });
@@ -271,7 +280,7 @@ export function useOutbox<File>(me: string | null, platform: OutboxPlatform<File
     const held = useSyncExternalStore(outbox?.subscribe ?? NOTHING.subscribe, outbox?.getSnapshot ?? NOTHING.getSnapshot, NOTHING.getSnapshot);
     // Another object each time something of it is another, for whoever draws a thread from it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    return useMemo(() => outbox && { send: outbox.send, tryAgain: outbox.tryAgain, discard: outbox.discard, waitingIn: outbox.waitingIn }, [held, outbox]);
+    return useMemo(() => outbox && { send: outbox.send, tryAgain: outbox.tryAgain, discard: outbox.discard, waitingIn: outbox.waitingIn, waitingAbout: outbox.waitingAbout }, [held, outbox]);
 }
 
 const NONE: never[] = [];

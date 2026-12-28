@@ -8,6 +8,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import { getAttachmentKind } from '@family-organizer/shared-core';
 import { usePhotoUri } from '../../hooks/usePhotoUri';
 import { answeredInWords, deletedInWords, MESSAGE_MARKS, messageTime, reactionsOn, receivedBy, textParts } from '../../lib/data';
+import { ThingLabel } from '../things/ThingLabel';
 import { heldBy, HOLD_MS } from './holding';
 import { useLook } from './look';
 import { isAllPictures, MessageFiles, widthOf } from './MessageFiles';
@@ -59,9 +60,9 @@ function Time({ time, status, color, isOnPhoto }) {
 
 /**
  * The bubble itself, as it stands in the conversation and over it while its menu is open. `width` is the most it may
- * have.
+ * have, and `about` the thing it is about, where it says so.
  */
-export function BubbleFace({ message, isFirst, isLast, thread, people, isGroup, now, width, isPointedOut, actions, onHold }) {
+export function BubbleFace({ message, isFirst, isLast, thread, people, isGroup, now, width, about = null, isElsewhere = false, isPointedOut, actions, onHold }) {
   const { c, styles } = useLook();
   const { me } = people;
   const isOwn = message.authorId === me;
@@ -104,9 +105,14 @@ export function BubbleFace({ message, isFirst, isLast, thread, people, isGroup, 
           ) : null}
         </View>
       ) : null}
+      {about && !isGone ? (
+        <View style={{ paddingHorizontal: 7, paddingTop: 7, paddingBottom: 1 }}>
+          <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onPress={actions && (() => actions.openThing(message))} onHold={onHold} />
+        </View>
+      ) : null}
       {message.replyTo && !isGone ? (
         <View style={{ paddingHorizontal: 7, paddingTop: 7, paddingBottom: 1 }}>
-          <Quote message={message.replyTo} people={people} look={isOwn ? 'own' : 'other'} onPress={actions && (() => actions.goTo(message.replyTo.id))} onHold={onHold} />
+          <Quote message={message.replyTo} people={people} look={isOwn ? 'own' : 'other'} onPress={actions && !isElsewhere ? () => actions.goTo(message.replyTo.id) : undefined} onHold={onHold} />
         </View>
       ) : null}
       {hasFiles ? (
@@ -192,10 +198,11 @@ function useReplyPull(can, onReply) {
 
 /**
  * One message with everything around its bubble. Held, it opens what can be done with it; pulled to the right, it is
- * answered. `canWrite` is `false` for a parent only looking in.
+ * answered. `canWrite` is `false` for a parent only looking in. One that `isElsewhere` is not in its conversation, and
+ * does nothing but lead there.
  */
 export const Bubble = memo(function Bubble(props) {
-  const { message, isFirst, isLast, thread, people, isGroup, width, canWrite, frozen, actions } = props;
+  const { message, isFirst, isLast, thread, people, isGroup, width, canWrite, frozen, isElsewhere = false, actions } = props;
   const { c, styles } = useLook();
   const { me } = people;
   const place = useRef(null);
@@ -208,6 +215,10 @@ export const Bubble = memo(function Bubble(props) {
 
   const hold = () => {
     if (!isSettled) return;
+    if (isElsewhere) {
+      actions.show(message);
+      return;
+    }
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
     place.current?.measureInWindow((x, y, wide, high) => actions.openMenu({ message, isFirst, isLast, place: { x, y, width: wide, height: high } }));
   };
@@ -221,7 +232,7 @@ export const Bubble = memo(function Bubble(props) {
         {isGroup && !isOwn ? <View style={{ width: 28 }}>{isLast ? <Face id={message.authorId} people={people} size={28} /> : null}</View> : null}
         <View style={{ maxWidth: width, alignItems: isOwn ? 'flex-end' : 'flex-start' }}>
           {/* It is not one thing to a screen reader: what is in it is read, and has the same menu. */}
-          <Pressable ref={place} accessible={false} testID={`bubble-${message.id}`} delayLongPress={HOLD_MS} onLongPress={hold}>
+          <Pressable ref={place} accessible={false} testID={`bubble-${message.id}`} delayLongPress={HOLD_MS} onPress={isElsewhere && isSettled ? () => actions.show(message) : undefined} onLongPress={hold}>
             <BubbleFace {...props} onHold={hold} />
           </Pressable>
 

@@ -1,15 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { MESSAGE_MARKS, newId } from '../../lib/data';
+import { MESSAGE_MARKS, newId, pointerAt } from '../../lib/data';
 import { captureCameraImage, captureCameraVideo, pickAttachmentDocuments, pickLibraryMedia } from '../../lib/attachments';
-import { useDraft } from '../drafts';
+import { iconOf, ThingLabel } from '../things/ThingLabel';
 import { MARK_ICONS, Quote } from './Bubble';
 import { useLook } from './look';
 import { Microphone, useVoice, VoiceBar } from './Voice';
 
-const BLANK = { body: '' };
-const isBlank = ({ body }) => !body.trim();
+const nothing = () => undefined;
 
 const SOURCES = [
   { label: 'Photos', icon: 'images-outline', pick: pickLibraryMedia, failure: 'Unable to open your photos' },
@@ -20,11 +19,33 @@ const SOURCES = [
 
 /**
  * Where a message is written, and where one is changed: `editing` has its words in the field in place of what was being
- * written, which waits. `answering` is the message being answered. `onSaveEdit` answers whether it was saved.
+ * written, which waits. Its owner keeps the `text`, which can be written in once it `isReady`.
+ *
+ * `pointing` is what the message is about: the `thing`, or those `offered` where there is none, and `onPoint`, `onOpen`
+ * and `onPick`. `to` is drawn over the field for whoever it goes to, and nothing is sent until it `isToSomeone`.
+ * `answering` is the message being answered. `onSaveEdit` answers whether it was saved, and `onSend` may, where the
+ * message has to wait for something first.
  */
-export function Composer({ threadId, people, isParent, frozen, answering, onStopAnswering, editing, onStopEditing, onSaveEdit, onSend, onComposing }) {
+export function Composer({
+  people,
+  isParent,
+  frozen,
+  text: body,
+  isReady,
+  onText,
+  pointing = null,
+  to = null,
+  isToSomeone = true,
+  label = 'Message',
+  answering = null,
+  onStopAnswering = nothing,
+  editing = null,
+  onStopEditing = nothing,
+  onSaveEdit,
+  onSend,
+  onComposing = nothing,
+}) {
   const { c, isDark, styles } = useLook();
-  const [draft, change, startOver] = useDraft({ kind: 'message', id: threadId, writerId: people.me, blank: BLANK, isEmpty: isBlank });
   const [reworded, setReworded] = useState('');
   const [isSaving, setSaving] = useState(false);
   const [files, setFiles] = useState([]);
@@ -34,10 +55,9 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
   const [slide, setSlide] = useState(0);
   const field = useRef(null);
 
-  const body = draft?.body ?? '';
   const text = editing ? reworded : body;
   const mark = editing ? null : MESSAGE_MARKS.find((one) => one.importance === importance);
-  const canSend = !frozen && (editing ? Boolean(reworded.trim()) && !isSaving : Boolean(draft) && (Boolean(body.trim()) || files.length > 0));
+  const canSend = !frozen && (editing ? Boolean(reworded.trim()) && !isSaving : isReady && isToSomeone && !isSaving && (Boolean(body.trim()) || files.length > 0));
 
   useEffect(() => {
     if (!editing) return;
@@ -58,24 +78,32 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
       if (isSaved) onStopEditing();
       return;
     }
-    say(body.trim(), files);
-    startOver();
+    void say(body.trim(), files);
   }
 
-  function say(words, carried) {
-    onSend({ threadId, body: words, files: carried, importance, replyTo: answering });
+  async function say(words, carried) {
+    const taking = onSend({ body: words, files: carried, importance });
+    if (taking) {
+      setSaving(true);
+      const isTaken = await taking;
+      setSaving(false);
+      if (!isTaken) {
+        // A voice message has nowhere else to wait.
+        setFiles(carried);
+        return;
+      }
+    }
     setFiles([]);
     setImportance('normal');
     setOpen(null);
-    onStopAnswering();
   }
 
   const voice = useVoice((recorded, isToSend) => {
     const file = { ...recorded, id: newId() };
-    if (isToSend) say('', [file]);
+    if (isToSend && isToSomeone) void say('', [file]);
     else setFiles((current) => [...current, file]);
   });
-  const canSpeak = !frozen && !editing && Boolean(draft) && !body.trim() && files.length === 0;
+  const canSpeak = !frozen && !editing && isReady && !body.trim() && files.length === 0;
 
   async function add({ pick, failure }) {
     try {
@@ -113,6 +141,23 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
         </View>
       ) : null}
 
+      {editing ? null : to}
+      {editing || !pointing ? null : pointing.thing ? (
+        <View style={{ marginHorizontal: 8 }}>
+          <ThingLabel thing={pointing.thing} look="field" onPress={() => pointing.onOpen(pointing.thing)} onTakeOff={() => pointing.onPoint(null)} />
+        </View>
+      ) : pointing.offered.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.offers} testID="offered">
+          <Text style={styles.soft}>About</Text>
+          {pointing.offered.map((thing) => (
+            <Pressable key={thing.address} accessibilityRole="button" accessibilityLabel={`About ${thing.name}`} style={({ pressed }) => [styles.offer, pressed && styles.faint]} onPress={() => pointing.onPoint(pointerAt(thing))}>
+              <Ionicons name={iconOf(thing)} size={14} color={c.blue} />
+              <Text style={styles.offerText} numberOfLines={1}>{thing.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+
       {mark ? (
         <View style={styles.marked}>
           <Ionicons name={MARK_ICONS[mark.importance]} size={18} color={c.blue} />
@@ -145,22 +190,22 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
 
       {voice.hasHint ? <Text accessibilityLiveRegion="polite" style={[styles.soft, { textAlign: 'center' }]}>Hold to record, and let go to send.</Text> : null}
       <View style={styles.field}>
-        {editing ? null : beside(open === 'files' ? 'Close' : 'Add photos and files', open === 'files' ? 'close' : 'add', () => setOpen(open === 'files' ? null : 'files'), { isOn: open === 'files', size: 28 })}
+        {editing ? null : beside(open === 'files' ? 'Close' : pointing ? 'Add something' : 'Add photos and files', open === 'files' ? 'close' : 'add', () => setOpen(open === 'files' ? null : 'files'), { isOn: open === 'files', size: 28 })}
         <TextInput
           ref={field}
-          accessibilityLabel="Message"
+          accessibilityLabel={label}
           value={text}
           onChangeText={(value) => {
             if (editing) {
               setReworded(value);
               return;
             }
-            change({ body: value });
+            onText(value);
             onComposing(Boolean(value));
           }}
           onFocus={() => setOpen(null)}
           onBlur={() => onComposing(false)}
-          editable={Boolean(draft)}
+          editable={isReady}
           placeholder="Message"
           placeholderTextColor={c.soft}
           keyboardAppearance={isDark ? 'dark' : 'light'}
@@ -190,6 +235,20 @@ export function Composer({ threadId, people, isParent, frozen, answering, onStop
               <Text style={styles.sourceText}>{source.label}</Text>
             </Pressable>
           ))}
+          {pointing ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Something in the app"
+              style={({ pressed }) => [styles.source, pressed && styles.faint]}
+              onPress={() => {
+                setOpen(null);
+                pointing.onPick();
+              }}
+            >
+              <View style={styles.sourceIcon}><Ionicons name="link" size={25} color={c.ink} /></View>
+              <Text style={styles.sourceText}>In the app</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {open === 'marks' && !editing ? (

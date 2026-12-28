@@ -111,6 +111,8 @@ vi.mock('@/components/ui/alert-dialog', async () => {
     };
 });
 
+// Counting the messages about a series is its own part of the app.
+vi.mock('@/components/sync/things/DiscussThis', () => ({ DiscussedCount: () => null }));
 vi.mock('lucide-react', () => ({
     Trash2: () => <span>Trash2</span>,
 }));

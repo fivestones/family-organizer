@@ -630,12 +630,10 @@ export interface HistoryEventAttachmentsTable {
 
 export interface MessageThreadsTable {
     id: string;
-    thread_type: 'family' | 'parents_only' | 'direct' | 'group' | 'linked';
+    thread_type: 'family' | 'parents_only' | 'direct' | 'group';
     visibility: 'family' | 'parents_only' | 'members';
     thread_key: string;
     title: string;
-    linked_domain: 'tasks' | 'chores' | 'calendar' | 'finance' | null;
-    linked_entity_id: string | null;
     is_closed: Generated<boolean>;
     created_by: string | null;
     latest_message_at: Instant | null;
@@ -674,6 +672,10 @@ export interface MessagesTable {
     deleted_at: Instant | null;
     removed_by: string | null;
     removed_reason: string | null;
+    /** What it is about, as an address. */
+    about: string | null;
+    about_name: string | null;
+    about_within: Generated<string[]>;
 }
 
 export interface MessageAttachmentsTable {
@@ -1217,8 +1219,8 @@ export const DATABASE_COLUMNS = {
         updated_at: true,
     },
     message_threads: {
-        id: true, thread_type: true, visibility: true, thread_key: true, title: true, linked_domain: true, linked_entity_id: true, is_closed: true,
-        created_by: true, latest_message_at: true, latest_message_author_id: true, latest_message_preview: true, created_at: true, updated_at: true,
+        id: true, thread_type: true, visibility: true, thread_key: true, title: true, is_closed: true, created_by: true,
+        latest_message_at: true, latest_message_author_id: true, latest_message_preview: true, created_at: true, updated_at: true,
     },
     message_thread_members: {
         thread_id: true, family_member_id: true, member_role: true, notification_level: true, is_archived: true, pinned_at: true, joined_at: true,
@@ -1227,7 +1229,7 @@ export const DATABASE_COLUMNS = {
     messages: {
         id: true, thread_id: true, author_id: true, body: true, importance: true, is_system: true, reply_to_id: true, client_nonce: true,
         metadata: true, created_at: true, updated_at: true, edited_at: true, editable_until: true, deleted_at: true, removed_by: true,
-        removed_reason: true,
+        removed_reason: true, about: true, about_name: true, about_within: true,
     },
     message_attachments: {
         id: true, message_id: true, name: true, type: true, url: true, kind: true, size_bytes: true, width: true, height: true, duration_sec: true,

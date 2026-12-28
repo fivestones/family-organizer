@@ -47,6 +47,7 @@ const Box = React.forwardRef<unknown, Props>(function Box({ children, onScroll, 
             Object.assign(element.current, { scrollLeft: x, scrollTop: y });
             heard.current?.({ nativeEvent: { contentOffset: { x, y } } });
         },
+        scrollToEnd: () => undefined,
         flashScrollIndicators: () => undefined,
         measureInWindow(tell: (x: number, y: number, width: number, height: number) => void) {
             const [top, height, left = 0, width = 393] = placed.get(testID) ?? [0, 0];

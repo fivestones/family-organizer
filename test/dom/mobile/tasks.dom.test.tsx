@@ -7,7 +7,7 @@ import type { Principal } from '@family-organizer/data';
 import type { TestDevice } from '@/test/utils/device';
 import { openScreenDevice } from '@/test/utils/screen-device';
 import { Phone, phoneSession } from '@/test/utils/phone-session';
-import { Alert, screen as deviceScreen, scrollTo } from '@/test/utils/react-native';
+import { Alert, placed, screen as deviceScreen, scrollTo } from '@/test/utils/react-native';
 import { History } from '../../../mobile/src/powersync/tasks/History';
 import { Series } from '../../../mobile/src/powersync/tasks/Series';
 import { TaskPage } from '../../../mobile/src/powersync/tasks/TaskPage';
@@ -25,6 +25,11 @@ const { router, params, files, pages, recorder } = vi.hoisted(() => ({
     recorder: { isRecording: false, durationMillis: 0 },
 }));
 vi.mock('react-native', () => import('@/test/utils/react-native'));
+vi.mock('react-native-reanimated', async () => {
+    const { View } = await import('@/test/utils/react-native');
+    const entrance = { duration: () => undefined };
+    return { default: { View }, FadeIn: entrance, FadeOut: entrance };
+});
 vi.mock('react-native-safe-area-context', async () => ({ SafeAreaView: (await import('@/test/utils/react-native')).View }));
 vi.mock('react-native-webview', async () => {
     const { forwardRef, useEffect } = await import('react');
@@ -366,9 +371,38 @@ describe('the page for one series', () => {
         await waitFor(async () => expect(await stateOf(PAGE_ONE)).toBe('in_progress'));
         expect((await updates()).at(-1)).toMatchObject({ actor_id: FAY, affected_person_id: ELI });
         expect(screen.queryByRole('dialog')).toBeNull();
-        await press(button('Discussion'));
+        await press(button('Discuss this'));
         expect(screen.getByRole('dialog')).toBeInTheDocument();
-        expect(router.navigate).not.toHaveBeenCalled();
+        expect(router.push).not.toHaveBeenCalled();
+    });
+});
+
+describe('a series opened to see one of its tasks', () => {
+    const PAGE = { seriesId: READING, at: `task:${PAGE_THREE}`, from: 'Eli' };
+
+    it('scrolls to it among all of them and flashes it once, whatever day it is for', async () => {
+        placed.set(`series-task-${PAGE_THREE}`, [1400, 44]);
+        await open(Series, eli, PAGE);
+        const every = inSeries('series-every-task');
+        expect(every.getAllByRole('button', { name: /^Open / }).map((each) => each.textContent)).toEqual(['Chapter one', 'Page one', 'Page two', 'Page three', 'Report']);
+        expect(await screen.findByTestId('pointed-out')).toBeInTheDocument();
+        expect(within(screen.getByTestId(`series-task-${PAGE_THREE}`)).getByTestId('pointed-out')).toBeInTheDocument();
+        expect(scrollTo).toHaveBeenLastCalledWith({ y: 1280, animated: true });
+        await waitFor(() => expect(screen.queryByTestId('pointed-out')).toBeNull(), { timeout: 3000 });
+        // The way back says where it goes.
+        await press(button('Back to Eli'));
+        expect(router.back).toHaveBeenCalled();
+    });
+
+    it('says how many messages there are about each, which lead to them', async () => {
+        await open(Series, eli, PAGE, async () => {
+            await device.receive('message_threads', [{ id: uuid(71), thread_type: 'direct', title: 'Dana & Eli', created_at }]);
+            await device.receive('message_thread_members', [DANA, ELI].map((person) => ({ id: `${uuid(71)}.${person}`, thread_id: uuid(71), family_member_id: person, member_role: 'member', is_archived: 0, joined_at: created_at })));
+            await device.receive('messages', [72, 73].map((n) => ({ id: uuid(n), thread_id: uuid(71), author_id: DANA, body: 'How is it?', importance: 'normal', is_system: 0, created_at, about: `task:${PAGE_THREE}`, about_name: 'Page three', about_within: JSON.stringify([`series:${READING}`]) })));
+        });
+        const count = await inSeries('series-every-task').findByRole('button', { name: '2 messages about Page three' });
+        await press(count);
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: `task:${PAGE_THREE}`, name: 'Page three', within: '', discuss: '1' } });
     });
 });
 

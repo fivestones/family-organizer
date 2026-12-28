@@ -268,8 +268,8 @@ const history_event_attachments = new Table(
 );
 
 const message_threads = new Table({
-    thread_type: text, visibility: text, thread_key: text, title: text, linked_domain: text, linked_entity_id: text, is_closed: integer,
-    created_by: text, latest_message_at: text, latest_message_author_id: text, latest_message_preview: text, created_at: text, updated_at: text,
+    thread_type: text, visibility: text, thread_key: text, title: text, is_closed: integer, created_by: text,
+    latest_message_at: text, latest_message_author_id: text, latest_message_preview: text, created_at: text, updated_at: text,
 });
 
 const message_thread_members = new Table(
@@ -284,8 +284,9 @@ const messages = new Table(
     {
         thread_id: text, author_id: text, body: text, importance: text, is_system: integer, reply_to_id: text, client_nonce: text, metadata: text,
         created_at: text, updated_at: text, edited_at: text, editable_until: text, deleted_at: text, removed_by: text, removed_reason: text,
+        about: text, about_name: text, about_within: text,
     },
-    { indexes: { thread: ['thread_id', 'created_at'] } }
+    { indexes: { thread: ['thread_id', 'created_at'], about: ['about'] } }
 );
 
 const message_attachments = new Table(

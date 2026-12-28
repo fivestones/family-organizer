@@ -2,7 +2,7 @@ import { getAttachmentKind } from '@family-organizer/shared-core';
 import { addDays, dayName, monthDayName, wallClock, weekdayName, type DayNameOptions } from '../chores/family-day';
 import type { Day } from '../chores/types';
 import { VOICE_NAME } from './voice';
-import type { Message, MessageFile, MessageImportance, MessageReplyTarget, MessageThread } from './types';
+import type { Message, MessageFile, MessageImportance, MessageReplyTarget, MessageThread, MessageThreadType, ThreadMember } from './types';
 
 // How a conversation is laid out and what is said about it, for the website and the phone. How each draws it is its own.
 
@@ -68,6 +68,49 @@ export function threadInWords(thread: MessageThread, names: Names, me: string): 
     const isNamed = Boolean(thread.title) && !isCalledByItsPeople(thread.title as string, allNames);
     if (!isNamed) return words(called || thread.title || 'Group', '');
     return words(thread.title as string, listed([...others.map((id) => nameIn(names, id)), ...(others.length < everyone.length ? ['you'] : [])]));
+}
+
+/** A thread as far as who it is between goes. */
+export type ThreadBetween = Pick<MessageThread, 'id' | 'threadType' | 'title' | 'latestMessageAt'> & { members: ReadonlyArray<Pick<ThreadMember, 'familyMemberId' | 'memberRole'>> };
+
+/**
+ * The conversation exactly these people have: the direct one for two, the family's for everyone in it, or else the
+ * latest group of theirs that nobody has named. A named one is for something of its own. `null` where they have none yet.
+ */
+export function conversationBetween<Thread extends ThreadBetween>(threads: readonly Thread[], people: ReadonlySet<string>, family: Names): Thread | null {
+    const isTheirs = (thread: Thread) => {
+        const inIt = peopleIn(thread);
+        return inIt.length === people.size && inIt.every((id) => people.has(id));
+    };
+    const names = Array.from(people, (id) => nameIn(family, id));
+    const isUnnamed = ({ title }: Thread) => !title || isCalledByItsPeople(title, names);
+    const ofKind = (type: MessageThreadType) => threads.filter((thread) => thread.threadType === type && isTheirs(thread));
+    if (people.size === 2) return ofKind('direct')[0] ?? null;
+    if (people.size === family.size) return ofKind('family')[0] ?? null;
+    const said = ({ latestMessageAt }: Thread) => latestMessageAt ?? '';
+    return ofKind('group').filter(isUnnamed).sort((left, right) => said(right).localeCompare(said(left)) || left.id.localeCompare(right.id))[0] ?? null;
+}
+
+/** Everyone in a conversation who has a part in it, and is not only looking in. */
+export const peopleIn = ({ members }: Pick<ThreadBetween, 'members'>): string[] => members.filter(({ memberRole }) => memberRole !== 'watcher').map(({ familyMemberId }) => familyMemberId);
+
+/**
+ * Where a message about a thing goes, for the people it is meant for: on in the conversation the thing was last discussed
+ * in, while it is still theirs, and otherwise in the one they have.
+ */
+export function threadFor<Thread extends ThreadBetween>(threads: readonly Thread[], people: ReadonlySet<string>, family: Names, lastIn: string | null): Thread | null {
+    const last = threads.find(({ id }) => id === lastIn);
+    const isStillTheirs = last && peopleIn(last).length === people.size && peopleIn(last).every((id) => people.has(id));
+    return isStillTheirs ? last : conversationBetween(threads, people, family);
+}
+
+/** Who a conversation is between, for a line that says so: "You and Sam". One with a name of its own goes by it. */
+export function threadPeople(thread: MessageThread, names: Names, me: string): string {
+    const { name, people, others, isOverseen } = threadInWords(thread, names, me);
+    if (thread.threadType === 'family') return people;
+    if (thread.threadType === 'parents_only' || people) return name;
+    const all = [...(isOverseen ? [] : ['You']), ...others.map((id) => nameIn(names, id))];
+    return all.length > 1 ? `${listed(all.slice(0, -1))} and ${all[all.length - 1]}` : all[0] ?? name;
 }
 
 const FILE_WORDS: Partial<Record<ReturnType<typeof getAttachmentKind>, string>> = { image: '📷 Photo', video: '🎥 Video', audio: '🎤 Audio' };
@@ -182,6 +225,7 @@ export function conversationRows<Said extends Message>(messages: readonly Said[]
         const standsWith = (other: Said | undefined) =>
             other !== undefined &&
             !other.isSystem &&
+            other.threadId === message.threadId &&
             other.authorId === message.authorId &&
             dayOf(new Date(other.createdAt)) === day &&
             Math.abs(Date.parse(other.createdAt) - Date.parse(message.createdAt)) < TOGETHER_MS;
@@ -191,6 +235,52 @@ export function conversationRows<Said extends Message>(messages: readonly Said[]
         else rows.push({ type: 'message', key: message.id, message, isFirst: !standsWith(before), isLast: !standsWith(after) });
     });
     return rows;
+}
+
+/** The messages that say what they are about. Those that follow one another about the same thing on the same day share the first one's label. */
+export function labeledMessages(messages: readonly Message[]): ReadonlySet<string> {
+    const labeled = new Set<string>();
+    let before: Message | undefined;
+    for (const message of messages) {
+        if (message.isSystem) continue;
+        const goesOn = before?.about?.address === message.about?.address && before !== undefined && dayOf(new Date(before.createdAt)) === dayOf(new Date(message.createdAt));
+        if (message.about && !goesOn) labeled.add(message.id);
+        before = message;
+    }
+    return labeled;
+}
+
+/** What a thing's own list of messages has besides those a conversation has. */
+export type ThingRow<Said extends Message = Message> =
+    | ConversationRow<Said>
+    /** From here on, the messages are between other people: "You and Sam". */
+    | { type: 'people'; key: string; threadId: string }
+    /** Messages about nothing, written between two about this. */
+    | { type: 'between'; key: string; threadId: string; count: number; after: string; before: string };
+
+/** What has been said about a thing, from every conversation, oldest first. */
+export function thingRows<Said extends Message & { between?: { count: number; after: string } | null }>(messages: readonly Said[], options: DayNameOptions & { today: Day }): Array<ThingRow<Said>> {
+    let threadId: string | null = null;
+    return conversationRows(messages, options).flatMap((row): Array<ThingRow<Said>> => {
+        if (row.type === 'day') return [row];
+        const { id, between, createdAt } = row.message;
+        const rows: Array<ThingRow<Said>> = [];
+        if (row.message.threadId !== threadId) rows.push({ type: 'people', key: `people-${id}`, threadId: row.message.threadId });
+        if (between) rows.push({ type: 'between', key: `between-${id}`, threadId: row.message.threadId, ...between, before: createdAt });
+        threadId = row.message.threadId;
+        return [...rows, row];
+    });
+}
+
+/** The others in the family, those `me` has talked with most lately first. */
+export function talkedWithLately(threads: readonly ThreadBetween[], me: string, family: readonly string[]): string[] {
+    const latest = new Map<string, string>();
+    for (const thread of threads) {
+        const people = peopleIn(thread);
+        if (thread.threadType === 'family' || !people.includes(me)) continue;
+        for (const id of people) if ((latest.get(id) ?? '') < (thread.latestMessageAt ?? '')) latest.set(id, thread.latestMessageAt ?? '');
+    }
+    return family.filter((id) => id !== me).sort((left, right) => (latest.get(right) ?? '').localeCompare(latest.get(left) ?? ''));
 }
 
 /** A message in a line or two, for another that answers it. */

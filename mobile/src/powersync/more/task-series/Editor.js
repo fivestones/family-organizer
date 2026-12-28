@@ -2,14 +2,15 @@ import React, { memo, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { AttachmentPreviewModal } from '../../../components/AttachmentPreviewModal';
-import { dayName, deletionImpact, newId, taskHasData, useChores, useFamilyMembers, useTaskSeriesWithTasks } from '../../../lib/data';
+import { dayName, deletionImpact, newId, pointerToSeries, taskHasData, useChores, useFamilyMembers, useTaskSeriesWithTasks } from '../../../lib/data';
 import { withAlpha } from '../../../theme/tokens';
 import { DatePicker } from '../../calendar/DatePicker';
 import { confirm } from '../../checkoff';
 import { Field, Words } from '../../finance/fields';
 import { useSession } from '../../session';
-import { openDiscussion, openSeries, openTask, openTaskHistory } from '../../tasks/open';
+import { openSeries, openTask, openTaskHistory } from '../../tasks/open';
 import { Button, Choice, single } from '../../tasks/pieces';
+import { useDiscuss } from '../../things/Discuss';
 import { useFamilyDay } from '../../time';
 import { MorePage, Notice, ParentOnly, Section, Toggle, useMoreStyles } from '../pieces';
 import { newLine, useSeriesDraft } from './draft';
@@ -44,6 +45,7 @@ function Editor() {
   const isReady = !isDayLoading && !entries.isLoading;
   const { draft, change, save, isSaving, problem } = useSeriesDraft({ seriesId, entry, isReady, today });
 
+  const discuss = useDiscuss()(pointerToSeries({ id: seriesId, name: entry?.series.name ?? null }));
   const [openTaskId, setOpenTaskId] = useState(null);
   const [newestId, setNewestId] = useState(null);
   const [previewing, setPreviewing] = useState(null);
@@ -120,7 +122,7 @@ function Editor() {
             <Button label="Checklist" onPress={() => openSeries({ seriesId, date: today, memberId: details.familyMemberId })} />
             <Button label="Review" onPress={() => openReview(seriesId)} />
             <Button label="History" onPress={() => openTaskHistory({ seriesId, title: details.name })} />
-            <Button label="Discussion" onPress={() => void openDiscussion(entry.series)} />
+            <Button label={discuss.label} onPress={discuss.onPress} />
           </View>
         ) : null}
       </Section>

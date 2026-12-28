@@ -1,7 +1,7 @@
 # Discuss anything
 
 **Date:** Monday, December 28, 2026
-**Status:** Approved by David. Not started. [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap. It waited for the family's move to PowerSync, which was made on December 28, 2026.
+**Status:** Approved by David. Phase 1 is built, and not yet on either site. What was built, and what is left to look at, is in [the log](#implementation-log). [Scope 8](../roadmap.md#scope-8--discuss-anything) of the roadmap.
 **Replaces:** the separate thread behind each "Discuss this" button, and the notes and feedback inside tasks.
 
 Any message can point at anything in the app: a task, one day's chore, a calendar event, a house rule, a month. You can see what has been said about a thing from the thing itself, and filter a conversation down to it. What is said about a task, and what is handed in for it, become one stream.
@@ -631,4 +631,21 @@ David likes this one too. "Make this a task" or "Add to the calendar" on a messa
 
 ## Implementation log
 
-Nothing built yet.
+### December 28, 2026 — phase 1, pointers
+
+Built on the web and the phone, for tasks, their files, series, and the four pages. Nothing is on fam.dat.im or st.dat.im yet.
+
+**Where it is.** `packages/data/src/things/` is the only place that knows what an address is, what a thing is in, and how it stands. The web, the phone and the server all use it. `components/sync/things/` and `mobile/src/powersync/things/` draw it. `about`, `about_name` and `about_within` came with migration `0037`, which also moved the old discussions.
+
+**The old discussions.** They were about a page or a series, never one task. Each is now an ordinary group, with the same people and the same messages, and every message in it points at the page or series it was about. An import of the family's own export was rehearsed, and every check passed.
+
+**Filled in while building:**
+
+- The faces on a thing lead to the conversation those people already have. If there are several, it is the one this thing was last discussed in, then the latest. If there is none, a new one starts.
+- A child had no page for a whole series on the web. `/task-series/<id>` now shows one, with every task, to whoever isn't a parent. That is where "Open in Reading" leads. A parent gets the editor, as before.
+- On the phone, a thing opens as a page that slides up over the conversation, and "Open in Reading" goes to the series page. That page has a new last card, "Every task", so that a task that isn't due today can be scrolled to as well.
+- On the phone, the way back is the page's own Back button, which says "Back to Eli" where it has a name to say. The conversation stays open underneath, so the place in it and the half-written answer are as they were.
+- Whoever opens a thing with "Discuss this" starts at its newest messages. Whoever taps a label starts at the top of the thing.
+- `CLIENT_BUILD` is 2. A phone with the older app can do everything but its old "Discussion" button, which the server no longer answers.
+
+**Tested:** each "Pass when" line of this phase. In Chromium, Firefox and WebKit against the real sync service: a question and its answer with nothing chosen, seen by those two and nobody else; the faces; there and back, for a parent on a computer and a child at a phone's width; and taking the pointer off, offering it and changing it. The rest are tests of the data layer, the server and the migration. The phone's screens are tested over a real local database with React Native stood in for, so how they look, the slide and the scrolling have not been seen on a phone.

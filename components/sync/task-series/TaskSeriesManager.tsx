@@ -24,6 +24,7 @@ import {
     catchUpSeriesSchedule,
     duplicateTaskSeries,
     momentDayName,
+    pointerToSeries,
     removeTaskSeries,
     seriesOverviews,
     useChores,
@@ -34,6 +35,7 @@ import {
     type SeriesStatus,
 } from '@/lib/data';
 import { formatGradeDisplay } from '@/lib/grade-utils';
+import { DiscussedCount } from '@/components/sync/things/DiscussThis';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 
 const TaskSeriesManager: React.FC = () => {
@@ -291,6 +293,7 @@ const TaskSeriesManager: React.FC = () => {
                                     {/* Add padding left for checkbox */}
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <h2 className="text-base font-semibold">{s.name || 'Untitled series'}</h2>
+                                        <DiscussedCount pointer={pointerToSeries(s)} />
                                         {renderStatusBadge(status)}
                                         {drift.status !== 'on_target' && (
                                             <Badge className={cn(

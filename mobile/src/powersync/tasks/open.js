@@ -1,10 +1,14 @@
 import { Alert, Linking } from 'react-native';
 import { router } from 'expo-router';
-import { openThread } from '../../lib/data';
 
 // The ways from one task page to another.
 
-export const openSeries = ({ seriesId, date, memberId }) => router.push({ pathname: '/task-series/series', params: { seriesId, date, memberId: memberId || '' } });
+/**
+ * A series, on `date` or today. `at` is the task on it to show, and `from` what its way back is called. `inPlace` puts it
+ * where the page is that it is opened from, for Back to pass over that.
+ */
+export const openSeries = ({ seriesId, date, memberId, at, from, inPlace = false }) =>
+  router[inPlace ? 'replace' : 'push']({ pathname: '/task-series/series', params: { seriesId, date, memberId: memberId || '', ...(at && { at }), ...(from && { from }) } });
 
 /** `review` opens it from the tasks waiting for a parent. */
 export const openTask = ({ taskId, seriesId, date, review = false }) =>
@@ -13,21 +17,6 @@ export const openTask = ({ taskId, seriesId, date, review = false }) =>
 /** What happened to a series, or to one of its tasks. */
 export const openTaskHistory = ({ seriesId, taskId, title }) =>
   router.push({ pathname: '/task-series/history', params: { seriesId, taskId: taskId || '', title: title || '' } });
-
-/** The family's discussion of a series, made the first time it is opened. It is under Messages. */
-export async function openDiscussion(series) {
-  try {
-    const threadId = await openThread({
-      threadType: 'linked',
-      linkedDomain: 'tasks',
-      linkedEntityId: `task-series:${series.id}`,
-      title: series.name ? `${series.name} Discussion` : 'Task Series Discussion',
-    });
-    router.navigate({ pathname: '/messages', params: { threadId } });
-  } catch (problem) {
-    Alert.alert('Unable to open discussion', problem?.message || 'Please try again.');
-  }
-}
 
 export async function openLink(url) {
   try {

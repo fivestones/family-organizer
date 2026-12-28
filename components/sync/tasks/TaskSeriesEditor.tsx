@@ -28,6 +28,8 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/ui/use-toast';
 import { useCurrentMember } from '@/components/sync/session';
+import { DiscussedCount, useDiscuss } from '@/components/sync/things/DiscussThis';
+import { placeOf } from '@/components/sync/things/places';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
 import TaskItemExtension, { TaskDateContext } from './editor/TaskItem';
 import { TaskDetailsPopover } from './editor/TaskDetailsPopover';
@@ -44,6 +46,7 @@ import {
     deletionImpact,
     momentDayName,
     newId as id,
+    pointerToTask,
     removeTaskAttachment,
     repeats,
     saveTaskSeries,
@@ -375,9 +378,11 @@ const TaskSeriesCard = React.memo(function TaskSeriesCard({
     const handleDeleteTask = () => {
         onDeleteTask(item.id);
     };
+    const discuss = useDiscuss(pointerToTask({ id: item.id, title: item.text }));
 
     return (
         <article
+            {...placeOf('task', item.id)}
             className="rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm transition-colors hover:border-slate-300"
             style={{ marginLeft: `${Math.min(item.indentationLevel, 4) * 18}px` }}
         >
@@ -403,6 +408,7 @@ const TaskSeriesCard = React.memo(function TaskSeriesCard({
                                 {historyEntries.length} update{historyEntries.length === 1 ? '' : 's'}
                             </span>
                         ) : null}
+                        <DiscussedCount pointer={pointerToTask({ id: item.id, title: item.text })} />
                     </div>
 
                     <Input
@@ -447,6 +453,14 @@ const TaskSeriesCard = React.memo(function TaskSeriesCard({
                         className="h-8 w-8 rounded-full border border-slate-200 text-xs font-bold text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900"
                     >
                         ||
+                    </button>
+                    <button
+                        type="button"
+                        onClick={discuss}
+                        disabled={!metadataReady}
+                        className="rounded-full border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                        Discuss this
                     </button>
                     <button
                         type="button"
@@ -1783,7 +1797,9 @@ const TaskSeriesEditor: React.FC<TaskSeriesEditorProps> = ({ initialSeriesId, on
         <div data-testid="task-series-editor-root" className={cn('mx-auto w-full max-w-none space-y-6 px-4 py-6 sm:px-6 xl:px-8 2xl:px-10', className)}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                    <h1 className="text-2xl font-bold">Task Series Editor</h1>
+                    <h1 {...placeOf('series', seriesId)} className="text-2xl font-bold">
+                        Task Series Editor
+                    </h1>
                     {hasPersisted ? (
                         <>
                             <Link href={`/task-series/review?seriesId=${seriesId}`}>

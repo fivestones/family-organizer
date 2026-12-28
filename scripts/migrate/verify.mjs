@@ -700,8 +700,8 @@ export async function verifyImport(db, rowsOf, timing) {
     for (const raw of rawThreads) {
         const row = threadRows.get(raw.id);
         const latest = latestOf(raw);
-        thread(raw.id, Boolean(row) && row.thread_type === raw.threadType && row.visibility === raw.visibility && row.thread_key === raw.threadKey && row.title === raw.title
-            && same(row.linked_domain, raw.linkedDomain) && same(row.linked_entity_id, textOf(raw.linkedEntityId)) && row.is_closed === (raw.isClosed === true)
+        thread(raw.id, Boolean(row) && row.thread_type === (raw.threadType === 'linked' ? 'group' : raw.threadType) && row.visibility === raw.visibility && row.title === raw.title
+            && row.thread_key === (raw.threadType === 'linked' ? `group:${raw.id}` : raw.threadKey) && row.is_closed === (raw.isClosed === true)
             && same(row.created_by, memberOrNone(raw.createdByFamilyMemberId)) && instantOf(row.latest_message_at) === latest.at
             && same(row.latest_message_author_id, latest.by) && same(row.latest_message_preview, latest.says) && instantOf(row.created_at) === instantOf(raw.createdAt));
     }
@@ -729,6 +729,18 @@ export async function verifyImport(db, rowsOf, timing) {
             && row.importance === (raw.importance ?? 'normal') && row.is_system === (raw.isSystem === true) && same(row.reply_to_id, messageRows.has(reply) ? reply : null) && same(row.client_nonce, wordOf(raw))
             && instantOf(row.created_at) === instantOf(raw.createdAt) && instantOf(row.edited_at) === instantOf(raw.editedAt) && instantOf(row.editable_until) === instantOf(raw.editableUntil)
             && instantOf(row.deleted_at) === instantOf(raw.deletedAt) && same(row.removed_by, memberOrNone(raw.removedByFamilyMemberId)) && same(row.removed_reason, textOf(raw.removedReason)));
+    }
+    // A thread that was about a page or a series is a group now, and what was said in it says what it was about.
+    const about = check('messages: each says what its thread was about, and no other says anything');
+    const PAGE_OF = { 'tasks-board': 'all:tasks', 'chores-board': 'all:chores', 'calendar-board': 'all:calendar', 'finance-board': 'all:money' };
+    const rawThreadOf = new Map(rawThreads.map((raw) => [raw.id, raw]));
+    for (const raw of wholeMessages) {
+        const row = messageRows.get(raw.id);
+        const from = rawThreadOf.get(threadOfMessage(raw));
+        const entity = String(from.linkedEntityId ?? '');
+        const isAbout = from.threadType === 'linked' && blank(raw.deletedAt) && raw.isSystem !== true;
+        const expected = !isAbout ? null : PAGE_OF[entity] ?? (entity.startsWith('task-series:') ? `series:${entity.slice('task-series:'.length)}` : null);
+        about(raw.id, Boolean(row) && same(row.about, expected) && Boolean(row.about_name) === (expected !== null) && row.about_within.join() === (expected?.startsWith('series:') ? 'all:tasks' : ''));
     }
     check('messages: none loaded but those of a thread that was')('count', messageRows.size === wholeMessages.length);
     const perThread = check('messages: each thread has as many messages, and as many removed, as before');

@@ -36,6 +36,10 @@ import { NepaliDatesNotice } from './NepaliDates';
 import { RefusalList } from './RefusalList';
 import { SessionProvider } from './session';
 import { SyncBadge } from './SyncBadge';
+import { Arrival } from './things/Arrival';
+import { DiscussedCounts } from './things/DiscussThis';
+import { OpenThingHost } from './things/ThingSheet';
+import { WayBack } from './things/WayBack';
 import { useOfflineStart } from './useOfflineStart';
 import { Waiting } from './Waiting';
 
@@ -256,29 +260,34 @@ function SignedIn({ manager, snapshot, storageMode, children }: { manager: Sessi
 
     const app = (
         <DashboardThemeProvider>
-            <div className="flex h-full flex-col">
-                <ThemedHeader>
-                    <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-6">
-                        <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight transition-opacity hover:opacity-80 sm:text-xl">
-                            Family Organizer
-                        </Link>
-                        {/* Constrain the invisible navigation measurement strip to its slot on narrow screens. */}
-                        <MainNav className="h-9 min-w-0 flex-1 [contain:size] [&>div[aria-hidden=true]]:max-w-full [&>div[aria-hidden=true]]:overflow-hidden" />
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        <CalendarHeaderControls />
-                        <DashboardRouteViewPill />
-                        <DashboardEditButton />
-                        <SyncBadge db={device.db} />
-                        <time dateTime={today} className="mr-4 hidden text-sm font-medium sm:inline-block">
-                            {dayName(today, 'full', { today })}
-                        </time>
-                        <UserMenu />
-                    </div>
-                </ThemedHeader>
-                <DeviceNotices>{notices}</DeviceNotices>
-                <ThemedMain>{children}</ThemedMain>
-            </div>
+            <DiscussedCounts>
+                <div className="flex h-full flex-col">
+                    <ThemedHeader>
+                        <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-6">
+                            <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight transition-opacity hover:opacity-80 sm:text-xl">
+                                Family Organizer
+                            </Link>
+                            {/* Constrain the invisible navigation measurement strip to its slot on narrow screens. */}
+                            <MainNav className="h-9 min-w-0 flex-1 [contain:size] [&>div[aria-hidden=true]]:max-w-full [&>div[aria-hidden=true]]:overflow-hidden" />
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                            <CalendarHeaderControls />
+                            <DashboardRouteViewPill />
+                            <DashboardEditButton />
+                            <SyncBadge db={device.db} />
+                            <time dateTime={today} className="mr-4 hidden text-sm font-medium sm:inline-block">
+                                {dayName(today, 'full', { today })}
+                            </time>
+                            <UserMenu />
+                        </div>
+                    </ThemedHeader>
+                    <DeviceNotices>{notices}</DeviceNotices>
+                    <ThemedMain>{children}</ThemedMain>
+                </div>
+                <Arrival />
+                <WayBack />
+                <OpenThingHost />
+            </DiscussedCounts>
             <MessageNotificationBridge />
         </DashboardThemeProvider>
     );

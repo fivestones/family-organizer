@@ -3,13 +3,14 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native
 import { router } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatGradeDisplay } from '../../../../../lib/grade-utils';
-import { catchUpSeriesSchedule, duplicateTaskSeries, removeTaskSeries, seriesOverviews, useChores, useFamilyMembers, useGradeTypes, useTaskSeriesWithTasks } from '../../../lib/data';
+import { catchUpSeriesSchedule, duplicateTaskSeries, pointerToSeries, removeTaskSeries, seriesOverviews, useChores, useFamilyMembers, useGradeTypes, useTaskSeriesWithTasks } from '../../../lib/data';
 import { withAlpha } from '../../../theme/tokens';
 import { confirm } from '../../checkoff';
 import { useSession } from '../../session';
-import { openDiscussion, openSeries, openTaskHistory } from '../../tasks/open';
+import { openSeries, openTaskHistory } from '../../tasks/open';
 import { Button, Choice, Pill } from '../../tasks/pieces';
 import { driftTone } from '../../tasks/tasks-data';
+import { useDiscuss } from '../../things/Discuss';
 import { useFamilyDay } from '../../time';
 import { MorePage, Notice, ParentOnly, useMoreStyles } from '../pieces';
 
@@ -138,6 +139,7 @@ function SeriesCard({ item, today, frozen, isSelected, onSelect, onCatchUp, onCo
   const { colors, styles } = useMoreStyles();
   const { series, member, chore, status, drift, grade, totalTasks, completedTasks, totalBlocks, completedBlocks, pullForwardCount } = item;
   const name = nameOf(series);
+  const discuss = useDiscuss()(pointerToSeries(series));
   const [statusLabel, statusTone] = STATUSES[status];
   const showsDrift = drift.status !== 'on_target' || (status === 'in_progress' && totalBlocks > 0);
   const action = (key, label, onPress, more) => <Button key={key} testID={`task-series-manager-${key}-${series.id}`} label={label} accessibilityLabel={`${label}: ${name}`} onPress={onPress} {...more} />;
@@ -171,7 +173,7 @@ function SeriesCard({ item, today, frozen, isSelected, onSelect, onCatchUp, onCo
         {action('edit', 'Edit', () => openEditor(series.id))}
         {action('open-review', 'Review', () => openReview(series.id))}
         {action('history', 'History', () => openTaskHistory({ seriesId: series.id, title: name }))}
-        {action('discussion', 'Discussion', () => void openDiscussion(series))}
+        {action('discussion', discuss.label, discuss.onPress)}
         {drift.status === 'behind' && item.projectedEnd ? action('catch-up', 'Catch Up', onCatchUp, { disabled: frozen }) : null}
         {action('duplicate', 'Duplicate', onCopy, { disabled: frozen })}
         {action('delete', 'Delete', onDelete, { kind: 'danger', disabled: frozen })}

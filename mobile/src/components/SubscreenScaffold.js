@@ -11,6 +11,8 @@ export function SubscreenScaffold({
   accent,
   statusChips = [],
   action = null,
+  // What the way back is called, for a page that was opened from something with a name.
+  backTo = '',
   children,
 }) {
   const { colors } = useAppTheme();
@@ -22,11 +24,11 @@ export function SubscreenScaffold({
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={backTo ? `Back to ${backTo}` : 'Go back'}
           style={styles.backButton}
           onPress={() => router.back()}
         >
-          <Text style={styles.backText}>← Back</Text>
+          <Text style={styles.backText} numberOfLines={1}>{backTo ? `← Back to ${backTo}` : '← Back'}</Text>
         </Pressable>
         {action ? <View>{action}</View> : <View />}
       </View>

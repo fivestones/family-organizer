@@ -4,8 +4,8 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/components/sync/session', () => ({ useSession: () => ({ manager: null }) }));
-vi.mock('@/components/sync/auth/CheckingOff', () => ({ useCheckingOff: () => null, WHO_IS_CHECKING_OFF: 'Who is checking this off?' }));
+vi.mock('@/components/sync/session', () => ({ useSession: () => ({ manager: null }), useCurrentMember: () => null }));
+vi.mock('@/components/sync/auth/CheckingOff', () => ({ useCheckingOff: () => ({ askToLogIn: vi.fn() }), WHO_IS_CHECKING_OFF: 'Who is checking this off?' }));
 vi.mock('@/lib/powersync/session-token', () => ({ sessionToken: () => null }));
 
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';

@@ -112,8 +112,8 @@ export const COLUMNS = {
         'thumbnail_height', 'blurhash', 'waveform_peaks', 'created_at', 'updated_at',
     ],
     message_threads: [
-        'id', 'thread_type', 'visibility', 'thread_key', 'title', 'linked_domain', 'linked_entity_id', 'is_closed', 'created_by', 'latest_message_at',
-        'latest_message_author_id', 'latest_message_preview', 'created_at', 'updated_at',
+        'id', 'thread_type', 'visibility', 'thread_key', 'title', 'is_closed', 'created_by', 'latest_message_at', 'latest_message_author_id',
+        'latest_message_preview', 'created_at', 'updated_at',
     ],
     message_thread_members: [
         'thread_id', 'family_member_id', 'member_role', 'notification_level', 'is_archived', 'pinned_at', 'joined_at', 'last_read_at',
@@ -121,7 +121,7 @@ export const COLUMNS = {
     ],
     messages: [
         'id', 'thread_id', 'author_id', 'body', 'importance', 'is_system', 'reply_to_id', 'client_nonce', 'metadata', 'created_at', 'updated_at',
-        'edited_at', 'editable_until', 'deleted_at', 'removed_by', 'removed_reason',
+        'edited_at', 'editable_until', 'deleted_at', 'removed_by', 'removed_reason', 'about', 'about_name', 'about_within',
     ],
     message_attachments: [
         'id', 'message_id', 'name', 'type', 'url', 'kind', 'size_bytes', 'width', 'height', 'duration_sec', 'thumbnail_url', 'thumbnail_width',
@@ -1033,6 +1033,25 @@ function showLatestMessages(out) {
 
 // ---- Messages ----
 
+/** The pages that had a thread about them, by what named each, with what a message said there is about. */
+const DISCUSSED_PAGES = new Map([
+    ['tasks:tasks-board', ['all:tasks', 'All task series']],
+    ['chores:chores-board', ['all:chores', 'All chores']],
+    ['calendar:calendar-board', ['all:calendar', 'The calendar']],
+    ['finance:finance-board', ['all:money', 'All money']],
+]);
+const ABOUT_NOTHING = { about: null, about_name: null, about_within: [] };
+
+/** What was said in a thread is about, if the thread was about a page or a series (db/migrations/0037). */
+function discussedIn(row, seriesNames) {
+    const page = DISCUSSED_PAGES.get(`${row.linkedDomain}:${row.linkedEntityId}`);
+    if (page) return { about: page[0], about_name: page[1], about_within: [] };
+    const series = row.linkedDomain === 'tasks' ? /^task-series:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(row.linkedEntityId ?? '')?.[1].toLowerCase() : undefined;
+    if (!series) return ABOUT_NOTHING;
+    const name = seriesNames.get(series) || trimmed(row.title) || 'Untitled series';
+    return { about: `series:${series}`, about_name: name.slice(0, 200), about_within: ['all:tasks'] };
+}
+
 function messaging(rowsOf, out) {
     const members = new Set(out.tables.family_members.map((row) => row.id));
     const member = (id) => (members.has(id) ? id : null);
@@ -1041,6 +1060,8 @@ function messaging(rowsOf, out) {
 
     const threads = new Set();
     const keys = new Set();
+    const seriesNames = new Map(rowsOf('taskSeries').map((row) => [row.id, trimmed(row.name)]));
+    const discussed = new Map();
     for (const row of rowsOf('messageThreads')) {
         const type = oneOf(row.threadType, ['family', 'parents_only', 'direct', 'group', 'linked']);
         const visibility = oneOf(row.visibility, ['family', 'parents_only', 'members']);
@@ -1050,15 +1071,15 @@ function messaging(rowsOf, out) {
         if (keys.has(key)) { hold(out, 'messageThreads', row, 'Another thread already has its key.'); continue; }
         keys.add(key);
         threads.add(row.id);
+        if (type === 'linked') discussed.set(row.id, discussedIn(row, seriesNames));
         const createdAt = instant(row.createdAt, out.notes, 'messageThreads.createdAt') ?? EPOCH;
         out.tables.message_threads.push({
             id: row.id,
-            thread_type: type,
+            // One that was about something is a group like any other, and what was said in it says what it was about.
+            thread_type: type === 'linked' ? 'group' : type,
             visibility,
-            thread_key: key,
+            thread_key: type === 'linked' ? `group:${row.id}` : key,
             title: typeof row.title === 'string' ? row.title : '',
-            linked_domain: oneOf(row.linkedDomain, ['tasks', 'chores', 'calendar', 'finance']),
-            linked_entity_id: optionalText(row.linkedEntityId),
             is_closed: row.isClosed === true,
             created_by: member(row.createdByFamilyMemberId),
             latest_message_at: instant(row.latestMessageAt, out.notes, 'messageThreads.latestMessageAt'),
@@ -1083,6 +1104,7 @@ function messaging(rowsOf, out) {
         if (!threadOf.has(row.id)) continue;
         const createdAt = instant(row.createdAt, out.notes, 'messages.createdAt') ?? EPOCH;
         const reply = either(row, 'replyToMessageId', messageReply);
+        const deletedAt = instant(row.deletedAt, out.notes, 'messages.deletedAt');
         const author = member(either(row, 'authorFamilyMemberId', messageAuthor));
         // A device's own word for a message names one message of one person in one thread. The first keeps it.
         let nonce = optionalText(row.clientNonce);
@@ -1106,9 +1128,10 @@ function messaging(rowsOf, out) {
             updated_at: instant(row.updatedAt, out.notes, 'messages.updatedAt') ?? createdAt,
             edited_at: instant(row.editedAt, out.notes, 'messages.editedAt'),
             editable_until: instant(row.editableUntil, out.notes, 'messages.editableUntil'),
-            deleted_at: instant(row.deletedAt, out.notes, 'messages.deletedAt'),
+            deleted_at: deletedAt,
             removed_by: member(row.removedByFamilyMemberId),
             removed_reason: optionalText(row.removedReason),
+            ...(row.isSystem === true || deletedAt ? ABOUT_NOTHING : discussed.get(threadOf.get(row.id)) ?? ABOUT_NOTHING),
         });
     }
 

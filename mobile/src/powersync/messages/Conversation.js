@@ -7,11 +7,16 @@ import {
   acknowledgeMessage,
   conversationRows,
   editMessage,
+  labeledMessages,
   markThreadRead,
+  peopleIn,
+  pointMessage,
   removeMessage,
+  seeTogether,
   threadInWords,
   toggleReaction,
   typingInWords,
+  useThings,
   useThreadMessages,
   useThreadPresence,
   wallClock,
@@ -20,11 +25,13 @@ import {
 import { useNetworkStatus } from '../../providers/NetworkStatusProvider';
 import { useKeyboardRoom } from '../keyboard';
 import { useSession } from '../session';
+import { openThing } from '../things/open';
+import { ThingPicker } from '../things/ThingPicker';
 import { attempt } from './attempt';
 import { Bubble } from './Bubble';
-import { Composer } from './Composer';
 import { putInFront } from './front';
 import { useLook } from './look';
+import { MessageBox } from './MessageBox';
 import { MessageMenu } from './MessageMenu';
 import { ThreadFace } from './people';
 import { PhotoViewer } from './PhotoViewer';
@@ -56,9 +63,10 @@ function Typing({ isGroup }) {
 /**
  * One thread, opened at its newest message. `now` is the server's time and `isInFront` whether the page is the one being
  * looked at. `onBack` goes to the list, where there is only room for one of the two, and `onGone` is for a thread that
- * was put away or left. Mounted afresh for each thread.
+ * was put away or left. `goal` has a message to show, for whoever came to see it: a new object each time. `back` is where
+ * they came from, with its `name` and `onPress`. Mounted afresh for each thread.
  */
-export function Conversation({ thread, unread, people, outbox, now, isInFront, width, onBack, onGone }) {
+export function Conversation({ thread, unread, people, outbox, now, isInFront, width, goal, back, onBack, onGone }) {
   const { c, isDark, styles } = useLook();
   const { frozen, member } = useSession();
   const { isOnline } = useNetworkStatus();
@@ -71,6 +79,8 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
   const [search, setSearch] = useState(null);
   const [answering, setAnswering] = useState(null);
   const [editing, setEditing] = useState(null);
+  // The sent message whose thing is being chosen.
+  const [pointing, setPointing] = useState(null);
   const [held, setHeld] = useState(null);
   const [detailsOf, setDetailsOf] = useState(null);
   // The sheet that is up: what can be done with the thread, or who is in it.
@@ -87,10 +97,11 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
   const wanted = search?.trim().toLowerCase() ?? '';
   const today = wallClock(new Date(now)).day;
   // The list is upside down, which is what keeps it at its newest: a day comes after its messages.
-  const { found, rows } = useMemo(() => {
+  const { found, rows, labeled, pointers } = useMemo(() => {
     const some = wanted ? messages.filter(({ body, authorId }) => `${body} ${people.names.get(authorId) ?? ''}`.toLowerCase().includes(wanted)) : messages;
-    return { found: some.length, rows: conversationRows(some, { today }).reverse() };
+    return { found: some.length, rows: conversationRows(some, { today }).reverse(), labeled: labeledMessages(some), pointers: some.flatMap(({ about }) => about ?? []) };
   }, [messages, people.names, today, wanted]);
+  const thingOf = useThings(pointers);
   const hasMore = data.length >= limit;
 
   const words = useMemo(() => threadInWords(thread, people.names, me), [me, people.names, thread]);
@@ -108,12 +119,18 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
   const hasUnread = unread > 0;
   useEffect(() => {
     if (!newestId || !isMember || !hasUnread || !isInFront || !isOnline || frozen) return;
+    seeTogether(me, thread.id, data, membership.lastReadAt);
     // It is no trouble of theirs if it fails: it is tried again with the next message, and the next time it is opened.
     markThreadRead(thread.id, newestId).catch(() => undefined);
-  }, [frozen, hasUnread, isInFront, isMember, isOnline, newestId, thread.id]);
+  }, [frozen, hasUnread, isInFront, isMember, isOnline, newestId, thread.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => (isInFront ? putInFront(thread.id) : undefined), [isInFront, thread.id]);
 
+  useEffect(() => {
+    if (!goal) return;
+    setSearch(null);
+    setGoingTo(goal.messageId);
+  }, [goal]);
   useEffect(() => {
     if (!goingTo) return;
     const index = rows.findIndex(({ key }) => key === goingTo);
@@ -136,12 +153,11 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
     () => ({
       reply: (message) => {
         setEditing(null);
-        setAnswering(message);
+        setAnswering({ message });
       },
-      edit: (message) => {
-        setAnswering(null);
-        setEditing(message);
-      },
+      edit: setEditing,
+      point: setPointing,
+      openThing: ({ about }) => about && openThing(about),
       remove: ({ id }) =>
         Alert.alert('Delete this message?', 'It is deleted for everyone in the conversation, with anything sent with it. This cannot be undone.', [
           { text: 'Cancel', style: 'cancel' },
@@ -217,7 +233,7 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
             ) : item.type === 'event' ? (
               <Text style={styles.event}>{`${people.called(item.message.authorId)} ${item.message.body}`}</Text>
             ) : (
-              <Bubble {...bubble} message={item.message} isFirst={item.isFirst} isLast={item.isLast} canWrite={isMember} frozen={frozen} isPointedOut={pointedOut === item.key} actions={actions} />
+              <Bubble {...bubble} message={item.message} isFirst={item.isFirst} isLast={item.isLast} canWrite={isMember} frozen={frozen} about={item.message.about && labeled.has(item.key) ? thingOf(item.message.about) : null} isPointedOut={pointedOut === item.key} actions={actions} />
             )
           }
           ListHeaderComponent={typing ? <Typing isGroup={isGroup} /> : null}
@@ -257,16 +273,24 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
             <Ionicons name="chevron-down" size={22} color={c.ink} />
           </Pressable>
         ) : null}
+        {back ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Back to ${back.name}`} style={({ pressed }) => [styles.wayBack, pressed && { opacity: 0.8 }]} onPress={back.onPress}>
+            <Ionicons name="arrow-back" size={18} color={c.back} />
+            <Text style={styles.wayBackText} numberOfLines={1}>{`Back to ${back.name}`}</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {isMember ? (
-        <Composer
-          threadId={thread.id}
+        <MessageBox
+          thread={thread}
+          shown={messages}
           people={people}
           isParent={isParent}
           frozen={frozen}
+          now={now}
           answering={answering}
-          onStopAnswering={() => setAnswering(null)}
+          onOpenThing={openThing}
           editing={editing}
           onStopEditing={() => setEditing(null)}
           onSaveEdit={({ id }, body) => attempt('Unable to change the message', () => editMessage(id, body))}
@@ -288,12 +312,13 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
 
       {held ? (
         <MessageMenu
-          held={{ ...held, message: heldMessage }}
+          held={{ ...held, message: heldMessage, about: heldMessage.about && labeled.has(heldMessage.id) ? thingOf(heldMessage.about) : null }}
           bubble={bubble}
           people={people}
           canWrite={isMember}
           canEdit={isThere && isInTime && isMember && Boolean(heldMessage.body)}
           canDelete={isThere && (isInTime || isParent)}
+          canPoint={isThere && isMember && (heldMessage.authorId === me || isParent)}
           frozen={frozen}
           actions={actions}
           onClose={() => setHeld(null)}
@@ -312,6 +337,16 @@ export function Conversation({ thread, unread, people, outbox, now, isInFront, w
           onPeople={() => setSheet('people')}
           onGone={onGone}
           onClose={() => setSheet(null)}
+        />
+      ) : null}
+      {pointing ? (
+        <ThingPicker
+          title="This is about…"
+          threadId={thread.id}
+          people={peopleIn(thread)}
+          offersNothing={pointing.about !== null}
+          onPick={(about) => void attempt('Unable to change what the message is about', () => pointMessage(pointing.id, about))}
+          onClose={() => setPointing(null)}
         />
       ) : null}
       {photos ? <PhotoViewer {...photos} onClose={() => setPhotos(null)} /> : null}

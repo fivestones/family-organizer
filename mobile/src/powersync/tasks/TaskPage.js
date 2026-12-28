@@ -1,22 +1,17 @@
 import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { AttachmentPreviewModal } from '../../components/AttachmentPreviewModal';
 import { SubscreenScaffold } from '../../components/SubscreenScaffold';
-import { dayName, dayToDate, isDay, latestUpdate, seriesQueue, taskStatusLabel, tasksForDate, useChores, useTaskSeriesWithTasks } from '../../lib/data';
+import { dayName, dayToDate, latestUpdate, pointerToTask, seriesQueue, taskStatusLabel, tasksForDate } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
-import { useCheckingOff } from '../CheckingOff';
 import { memberName } from '../names';
 import { useSession } from '../session';
-import { useFamilyDay } from '../time';
-import { Composer } from './Composer';
-import { openDiscussion, openSeries, openTaskHistory } from './open';
+import { useDiscuss } from '../things/Discuss';
+import { openSeries, openTaskHistory } from './open';
 import { Button, single, TaskPageMessage, useTaskStyles } from './pieces';
-import { PullForward } from './PullForward';
-import { useTaskSteps } from './steps';
-import { headingsOf } from './tasks-data';
-import { FileChips, UpdateHistory } from './Updates';
+import { TaskHistoryCard, TaskReferenceCard, TaskUpdateCard, useTask } from './TaskParts';
 
 // One task on one day: what it asks for, how it is going, and everything said about it. The old page, with its reads
 // and writes on PowerSync.
@@ -27,34 +22,21 @@ export function TaskPage() {
   const { colors } = useAppTheme();
   const styles = useTaskStyles();
   const isWide = useWindowDimensions().width >= 960;
-  const { family, member: currentUser } = useSession();
-  const { openHousehold } = useCheckingOff();
-  const clock = useFamilyDay();
-  const { today } = clock;
-  const asked = single(params.date);
-  const day = isDay(asked) ? asked : today;
+  const { family } = useSession();
+  const discuss = useDiscuss();
   const [previewing, setPreviewing] = useState(null);
-
-  const allSeries = useTaskSeriesWithTasks();
-  const chores = useChores();
-  const error = allSeries.error || chores.error || clock.error;
-  const isLoading = !error && (allSeries.isLoading || chores.isLoading || clock.isLoading);
-  const entry = allSeries.data.find(({ tasks }) => tasks.some((task) => task.id === taskId));
-  const task = entry?.tasks.find((candidate) => candidate.id === taskId);
-  const chore = (entry && chores.data.find((candidate) => candidate.id === entry.series.choreId)) || null;
-  const { busyTaskId, move, why } = useTaskSteps({ day, today, series: entry?.series, chore });
+  const shown = useTask(taskId, single(params.date));
+  const { chore, day, error, isLoading, series, task, tasks, today } = shown;
 
   if (error) return <TaskPageMessage title="Task">{error.message || 'Failed to load this task.'}</TaskPageMessage>;
   if (isLoading) return <TaskPageMessage title="Task">Loading…</TaskPageMessage>;
   if (!task) return <TaskPageMessage title="Task">The task could not be found. Pick one from the Tasks tab and try again.</TaskPageMessage>;
 
-  const { series, tasks } = entry;
   const title = task.title || 'Task';
+  const talk = discuss(pointerToTask(task));
   const ownerName = series.familyMemberId ? memberName(family, series.familyMemberId) : null;
   const scheduled = chore ? tasksForDate(tasks, chore, dayToDate(day), seriesQueue(series, today)) : [];
   const latest = latestUpdate(task);
-  // What is given with a heading is for the tasks under it.
-  const headings = headingsOf(task, tasks).filter(({ notes, attachments }) => notes || attachments.length > 0);
   const facts = [
     ['Current State', taskStatusLabel(task.workflowState)],
     ['For Date', dayName(day, 'short', { today })],
@@ -97,47 +79,14 @@ export function TaskPage() {
               <View style={styles.line}>
                 <Button label="Checklist" onPress={() => openSeries({ seriesId: series.id, date: day, memberId: series.familyMemberId })} />
                 <Button label="History" onPress={() => openTaskHistory({ seriesId: series.id, taskId: task.id, title })} />
-                <Button label="Discussion" onPress={() => (currentUser ? void openDiscussion(series) : openHousehold())} />
+                <Button label={talk.label} onPress={talk.onPress} />
               </View>
             </View>
-            <View style={styles.card}>
-              <Text style={styles.eyebrow}>Task update</Text>
-              <Text style={styles.title}>Respond, review, and grade</Text>
-              {why ? (
-                <Text style={styles.body}>{why}</Text>
-              ) : (
-                <Composer
-                  key={task.id}
-                  task={task}
-                  ownerId={series.familyMemberId}
-                  move={move}
-                  isBusy={busyTaskId === task.id}
-                  onSaved={() => Alert.alert('Task updated', 'The task update was saved.')}
-                  onOpenFile={setPreviewing}
-                />
-              )}
-              {day === today ? <PullForward series={series} chore={chore} tasks={tasks} today={today} /> : null}
-            </View>
+            <TaskUpdateCard shown={shown} onOpenFile={setPreviewing} />
           </View>
           <View style={[layout.column, isWide && layout.half]}>
-            <View style={styles.card}>
-              <Text style={styles.eyebrow}>Reference</Text>
-              <Text style={styles.title}>Instructions and files</Text>
-              {task.notes || (headings.length === 0 && task.attachments.length === 0) ? <Text style={styles.body}>{task.notes || 'No saved task notes yet.'}</Text> : null}
-              <FileChips files={task.attachments} onOpenFile={setPreviewing} />
-              {headings.map((heading) => (
-                <View key={heading.id} testID={`task-heading-${heading.id}`} style={styles.row}>
-                  <Text style={styles.eyebrow}>{heading.title || 'Untitled'}</Text>
-                  {heading.notes ? <Text style={styles.body}>{heading.notes}</Text> : null}
-                  <FileChips files={heading.attachments} onOpenFile={setPreviewing} />
-                </View>
-              ))}
-            </View>
-            <View style={styles.card}>
-              <Text style={styles.eyebrow}>History</Text>
-              <Text style={styles.title}>Updates, responses, and feedback</Text>
-              <UpdateHistory task={task} onOpenFile={setPreviewing} />
-            </View>
+            <TaskReferenceCard shown={shown} onOpenFile={setPreviewing} />
+            <TaskHistoryCard shown={shown} onOpenFile={setPreviewing} />
           </View>
         </View>
       </ScrollView>

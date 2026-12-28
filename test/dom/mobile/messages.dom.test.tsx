@@ -10,12 +10,13 @@ import { Phone, phoneSession } from '@/test/utils/phone-session';
 import { Alert, AppState, Clipboard, screen as glass, scrollTo } from '@/test/utils/react-native';
 import { Messages } from '../../../mobile/src/powersync/messages/Messages';
 import { OutboxProvider } from '../../../mobile/src/powersync/messages/outbox';
+import { About } from '../../../mobile/src/powersync/things/About';
 
 // The phone's Messages tab, over a real local database. What only the server does is answered for by a stand-in that
 // writes down what it was asked. React Native is stood in for, so this is what the screen says and does, not how it looks.
 
 const { router, params, files, network, folders, front, sound, mic } = vi.hoisted(() => ({
-    router: { setParams: vi.fn() },
+    router: { setParams: vi.fn(), push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), back: vi.fn() },
     params: { current: {} as Record<string, unknown> },
     files: { pick: vi.fn(), send: vi.fn() },
     network: { isOnline: true, isOffline: false },
@@ -34,8 +35,9 @@ vi.mock('react-native-reanimated', async () => {
     const { View } = await import('@/test/utils/react-native');
     const { useRef } = await import('react');
     const same = (value: unknown) => value;
-    return { default: { View }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withTiming: same, FadeIn: { duration: same }, ZoomIn: { duration: same } };
+    return { default: { View }, useSharedValue: (value: unknown) => useRef({ value }).current, useAnimatedStyle: (style: () => unknown) => style(), withTiming: same, FadeIn: { duration: same }, FadeOut: { duration: same }, ZoomIn: { duration: same } };
 });
+vi.mock('react-native-webview', () => ({ WebView: () => null }));
 vi.mock('expo-haptics', () => ({ impactAsync: async () => undefined, ImpactFeedbackStyle: {} }));
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 vi.mock('expo-image', () => ({ Image: ({ source, accessibilityLabel }: any) => <img alt={accessibilityLabel ?? ''} src={source?.uri} /> }));
@@ -48,6 +50,7 @@ vi.mock('expo-audio', async () => {
         RecordingPresets: { HIGH_QUALITY: {} },
         getRecordingPermissionsAsync: async () => ({ granted: mic.granted }),
         requestRecordingPermissionsAsync: async () => ({ granted: mic.granted }),
+        useAudioRecorderState: () => ({ isRecording: false, durationMillis: 0 }),
         useAudioRecorder: () => useMemo(() => ({ uri: 'file:///voice.m4a', prepareToRecordAsync: async () => undefined, record: mic.record, stop: mic.stop, getStatus: () => ({ metering: -6 }) }), []),
     };
 });
@@ -109,7 +112,7 @@ vi.mock('../../../mobile/src/lib/attachments', () => ({
 }));
 vi.mock('../../../mobile/src/components/AttachmentPreviewModal', () => ({ AttachmentPreviewModal: ({ attachment }: any) => (attachment ? <div role="dialog">Showing {attachment.name}</div> : null) }));
 vi.mock('../../../mobile/src/components/AvatarPhotoImage', () => ({ AvatarPhotoImage: ({ fallback }: any) => fallback }));
-vi.mock('../../../mobile/src/powersync/calendar/ModalSheet', () => ({ ModalSheet: ({ header, children }: any) => <div>{header}{children}</div> }));
+vi.mock('../../../mobile/src/powersync/calendar/ModalSheet', () => ({ ModalSheet: ({ testID, header, children }: any) => <div data-testid={testID}>{header}{children}</div> }));
 vi.mock('../../../mobile/src/providers/NetworkStatusProvider', () => ({ useNetworkStatus: () => network }));
 vi.mock('../../../mobile/src/providers/DeviceSessionProvider', () => ({ useDeviceSession: () => ({ clearDeviceSession: vi.fn() }) }));
 vi.mock('../../../mobile/src/lib/server-url', () => ({ getServerUrl: () => 'https://family.test' }));
@@ -139,7 +142,7 @@ const requests = (end: string) => asked.filter(([path]) => path.endsWith(end)).m
 
 const message = (id: string, thread_id: string, author_id: string, body: string, time: string, more = {}) => ({ id, thread_id, author_id, body, importance: 'normal', is_system: 0, created_at: at(time), editable_until: null, ...more });
 
-async function open(principal: Principal, wanted: Record<string, unknown> = {}, prepare?: () => Promise<void>, { frozen = false } = {}) {
+async function open(principal: Principal, wanted: Record<string, unknown> = {}, prepare?: () => Promise<void>, { frozen = false, Page = Messages }: { frozen?: boolean; Page?: React.ComponentType } = {}) {
     params.current = wanted;
     device = await openScreenDevice(principal, {
         now: NOW,
@@ -169,7 +172,7 @@ async function open(principal: Principal, wanted: Record<string, unknown> = {}, 
     ].filter(({ thread_id }) => threads.some(({ row }) => row.id === thread_id)));
     await prepare?.();
     const manager = phoneSession(device, principal);
-    render(<Phone manager={manager} frozen={frozen}><OutboxProvider><Messages /></OutboxProvider></Phone>);
+    render(<Phone manager={manager} frozen={frozen}><OutboxProvider><Page /></OutboxProvider></Phone>);
     await screen.findAllByText(/./);
     await waitFor(() => expect(screen.queryByText(/^(Loading|Opening)/)).toBeNull());
     return manager;
@@ -274,7 +277,7 @@ describe('the list of conversations', () => {
     it('opens on the conversation another tab asked for, once', async () => {
         await open(eli, { threadId: DIRECT });
         expect(await screen.findByText('No messages yet. Say hello.')).toBeInTheDocument();
-        expect(router.setParams).toHaveBeenCalledWith({ threadId: undefined });
+        expect(router.setParams).toHaveBeenCalledWith(expect.objectContaining({ threadId: undefined }));
     });
 
     it('asks for the family’s own threads when they are not there yet', async () => {
@@ -389,7 +392,7 @@ describe('a conversation', () => {
         await openThread(FAMILY);
         expect(bubble(HELLO).queryAllByRole('button')).toEqual([]);
         expect(await offered(HELLO)).toEqual(['Reply', 'Copy text', 'Info']);
-        expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Edit', 'Info', 'Delete']);
+        expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Edit', 'This is about…', 'Info', 'Delete']);
     });
 
     it('is read only while it is being looked at', async () => {
@@ -613,7 +616,7 @@ describe('what can be done with a message', () => {
     it('is no longer theirs to change once the time is up', async () => {
         await open(eli, {}, () => device.receive('messages', [message(ANSWER, FAMILY, ELI, 'See you there', '09:30', { editable_until: at('11:59') })]));
         await openThread(FAMILY);
-        await waitFor(async () => expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'Info']));
+        await waitFor(async () => expect(await offered(ANSWER)).toEqual(['Reply', 'Copy text', 'This is about…', 'Info']));
     });
 
     it('asks for an acknowledgment until it is given, and says who gave one', async () => {
@@ -681,7 +684,7 @@ describe('writing a message', () => {
         expect(screen.queryByRole('button', { name: 'Send message' })).toBeNull();
         // How much a message matters is a parent's to say.
         expect(screen.queryByRole('button', { name: 'Ask for an acknowledgment, or mark as urgent' })).toBeNull();
-        await press(button('Add photos and files'));
+        await press(button('Add something'));
         await press(button('Photos'));
         await write('Message', 'Found it');
         await press(button('Send message'));
@@ -703,7 +706,7 @@ describe('writing a message', () => {
         answers['/messages/messages'] = lose;
         await open(eli);
         await openThread(FAMILY);
-        await press(button('Add photos and files'));
+        await press(button('Add something'));
         await press(button('File'));
         await write('Message', 'On my way');
         await press(button('Send message'));
@@ -834,5 +837,143 @@ describe('how someone hears of messages', () => {
         await waitFor(async () => expect(await saved()).toEqual({ quiet: 1, start: '21:00', mode: 'digest', every: 60 }));
         await press(button('Done'));
         expect(screen.queryByText('Quiet hours')).toBeNull();
+    });
+});
+
+describe('what a message is about', () => {
+    const [READING, CHAPTER, ESSAY, ASKED, OTHER] = [51, 52, 53, 61, 62].map(uuid);
+    const about = { about: `task:${CHAPTER}`, about_name: 'Chapter two', about_within: JSON.stringify([`series:${READING}`]) };
+    const chapter = { address: `task:${CHAPTER}`, name: 'Chapter two', within: [`series:${READING}`, 'all:tasks'] };
+    const lessons = async () => {
+        await device.receive('task_series', [{ id: READING, name: 'Reading', family_member_id: ELI, created_at: at('01:00') }]);
+        await device.receive('tasks', [[CHAPTER, 'Chapter two'], [ESSAY, 'Essay']].map(([id, title], sort_order) => ({ id, task_series_id: READING, title, sort_order, is_day_break: 0, workflow_state: 'not_started', last_active_state: 'not_started', created_at: at('01:00') })));
+    };
+    /** Dana asked about the task this morning, and Eli has not seen it yet. */
+    const question = async () => {
+        await lessons();
+        await device.receive('messages', [message(ASKED, DIRECT, DANA, 'How far are you?', '11:00', about)]);
+    };
+    const sent = () => requests('/messages').at(-1);
+
+    it('says so over it, and an answer to one just seen is about the same with nothing chosen', async () => {
+        await open(eli, {}, question);
+        await openThread(DIRECT);
+        expect(await bubble(ASKED).findByText('Reading · Not started')).toBeInTheDocument();
+        await press(button('About Chapter two. Open it', bubble(ASKED)));
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: chapter.address, name: 'Chapter two', within: `series:${READING}`, discuss: '' } });
+        // Over the field, before a word is written.
+        expect(await screen.findByRole('button', { name: 'Not about Chapter two' })).toBeInTheDocument();
+        await write('Message', 'Page nine');
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ threadId: DIRECT, body: 'Page nine', about: { address: chapter.address, name: 'Chapter two' } }));
+    });
+
+    it('is taken off at a press, offered again, and nothing says that it was', async () => {
+        await open(eli, {}, question);
+        await openThread(DIRECT);
+        await press(await screen.findByRole('button', { name: 'Not about Chapter two' }));
+        expect(screen.queryByRole('button', { name: 'Not about Chapter two' })).toBeNull();
+        expect(button('About Chapter two', within(screen.getByTestId('offered')))).toBeInTheDocument();
+        await write('Message', 'Can I go out?');
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ body: 'Can I go out?', about: null }));
+    });
+
+    it('is chosen from what is in the app', async () => {
+        await open(eli, {}, lessons);
+        await openThread(FAMILY);
+        await press(button('Add something'));
+        await press(button('Something in the app'));
+        const picker = within(screen.getByTestId('thing-picker'));
+        await write('Search tasks, series and files', 'essay');
+        await press(await picker.findByRole('button', { name: 'Essay, Reading · Not started' }));
+        expect(await screen.findByRole('button', { name: 'Not about Essay' })).toBeInTheDocument();
+        await write('Message', 'Done!');
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ body: 'Done!', about: { address: `task:${ESSAY}`, name: 'Essay' } }));
+    });
+
+    it('is changed for one already sent', async () => {
+        await open(eli, {}, lessons);
+        await openThread(FAMILY);
+        await press(button('This is about…', await menuOf(ANSWER)));
+        const picker = within(screen.getByTestId('thing-picker'));
+        // It is about nothing, so there is nothing to take off.
+        expect(picker.queryByRole('button', { name: 'Nothing in particular' })).toBeNull();
+        await write('Search tasks, series and files', 'chapter');
+        await press(await picker.findByRole('button', { name: /^Chapter two/ }));
+        await waitFor(() => expect(requests('/about')).toEqual([{ about: expect.objectContaining({ address: chapter.address, name: 'Chapter two' }) }]));
+    });
+
+    const page = { address: chapter.address, name: 'Chapter two', within: `series:${READING}`, discuss: '1' };
+    const onIt = () => within(screen.getByTestId('thing-messages'));
+
+    it('has everything said about it on its own page, each leading to where it was said', async () => {
+        await open(eli, page, async () => {
+            await question();
+            await device.receive('messages', [message(OTHER, KIDS, FAY, 'Is it any good?', '11:30', about)]);
+        }, { Page: About });
+        expect(await onIt().findByText('How far are you?')).toBeInTheDocument();
+        expect(onIt().getAllByTestId(/^message-0/).map((row) => row.getAttribute('data-testid'))).toEqual([`message-${ASKED}`, `message-${OTHER}`]);
+        // Who each was said between, and nothing on each that says what this page is.
+        expect(onIt().getByText('You and Dana')).toBeInTheDocument();
+        expect(onIt().queryByTestId('about')).toBeNull();
+        await press(screen.getByTestId(`bubble-${OTHER}`));
+        expect(router.dismissTo).toHaveBeenLastCalledWith({ pathname: '/messages', params: { threadId: KIDS, messageId: OTHER, backTo: chapter.address, backName: 'Chapter two' } });
+        // To where it is in the app.
+        await press(button('Open in Reading'));
+        expect(router.replace).toHaveBeenLastCalledWith({ pathname: '/task-series/series', params: expect.objectContaining({ seriesId: READING, at: chapter.address }) });
+    });
+
+    it('goes from there to exactly those whose faces are on', async () => {
+        await open(eli, page, question, { Page: About });
+        await onIt().findByText('How far are you?');
+        const face = (name: string) => within(screen.getByTestId('faces')).getByRole('checkbox', { name });
+        // As it was last discussed.
+        await waitFor(() => expect(face('Dana')).toHaveAttribute('aria-checked', 'true'));
+        expect(face('Fay')).toHaveAttribute('aria-checked', 'false');
+        await write('Message about Chapter two', 'Nearly done');
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ threadId: DIRECT, body: 'Nearly done', about: { address: chapter.address } }));
+
+        await press(face('Fay'));
+        await write('Message about Chapter two', 'Shall we read it together?');
+        await press(button('Send message'));
+        // Those three already have a conversation: the whole family's, as it happens.
+        await waitFor(() => expect(sent()).toMatchObject({ threadId: FAMILY, body: 'Shall we read it together?' }));
+        expect(requests('/threads')).toEqual([]);
+
+        await press(face('Dana'));
+        await press(face('Fay'));
+        await write('Message about Chapter two', 'To nobody');
+        expect(button('Send message')).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('starts a conversation for people who have none, and keeps what was written if it cannot', async () => {
+        answers['/threads'] = () => ({ status: 503, body: { error: 'Changes are paused.' } });
+        await open(eli, page, lessons, { Page: About });
+        expect(await screen.findByText('Nobody has said anything about this yet.')).toBeInTheDocument();
+        await press(screen.getByRole('checkbox', { name: 'Fay' }));
+        await write('Message about Chapter two', 'Is it any good?');
+        await press(button('Send message'));
+        await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith('Unable to start the conversation', 'Changes are paused.'));
+        expect(screen.getByLabelText('Message about Chapter two')).toHaveValue('Is it any good?');
+        expect(requests('/messages')).toEqual([]);
+
+        answers['/threads'] = () => ({ status: 200, body: { threadId: NEW } });
+        await press(button('Send message'));
+        await waitFor(() => expect(sent()).toMatchObject({ threadId: NEW, body: 'Is it any good?' }));
+        expect(requests('/threads').at(-1)).toEqual({ threadType: 'between', participantIds: [FAY] });
+        expect(screen.getByLabelText('Message about Chapter two')).toHaveValue('');
+    });
+
+    it('comes to the message it was opened for, and back to the thing it came from', async () => {
+        await open(eli, { threadId: DIRECT, messageId: ASKED, backTo: chapter.address, backName: 'Chapter two' }, question);
+        expect(await screen.findByTestId(`message-${ASKED}`)).toBeInTheDocument();
+        expect(router.setParams).toHaveBeenCalledWith({ threadId: undefined, messageId: undefined, backTo: undefined, backName: undefined });
+        await waitFor(() => expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ index: 0 })));
+        await press(button('Back to Chapter two'));
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/about', params: { address: chapter.address, name: 'Chapter two', within: '', discuss: '1' } });
+        expect(screen.queryByRole('button', { name: 'Back to Chapter two' })).toBeNull();
     });
 });

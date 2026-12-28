@@ -18,6 +18,7 @@ import {
     isActionableTask,
     isPulledForward,
     isTaskDone,
+    pointerToSeries,
     seriesQueue,
     seriesStanding,
     tasksForDate,
@@ -33,6 +34,7 @@ import {
     type TaskSeries,
 } from '@/lib/data';
 import { useFamilyDay } from '@/components/sync/useFamilyDay';
+import { DiscussedCount } from '@/components/sync/things/DiscussThis';
 import { PullForward } from './PullForward';
 
 type SeriesFilter = 'active_now' | 'future' | 'finished' | 'all';
@@ -255,6 +257,7 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                                     {item.raw.name || 'Untitled series'}
                                                 </h2>
                                                 {renderDriftBadge(item.standing?.drift)}
+                                                <DiscussedCount pointer={pointerToSeries(item.raw)} />
                                                 {item.pullForwardCount > 0 && (
                                                     <Badge variant="outline" className="text-xs">
                                                         <FastForward className="h-3 w-3 mr-1" />
@@ -328,6 +331,11 @@ const MyTaskSeriesOverview: React.FC<MyTaskSeriesOverviewProps> = ({ initialMemb
                                         )}
 
                                         {activity && <PullForward series={item.raw} tasks={item.raw.tasks} chore={activity} today={todayKey} tellsLater />}
+
+                                        <Link href={`/task-series/${item.raw.id}`} className="inline-flex items-center gap-1 text-sm font-medium text-blue-600 hover:underline">
+                                            See every task
+                                            <ChevronRight className="h-4 w-4" aria-hidden />
+                                        </Link>
 
                                         {/* Schedule info */}
                                         <div className="grid grid-cols-2 gap-4 text-xs text-muted-foreground">

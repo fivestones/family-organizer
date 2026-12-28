@@ -4,18 +4,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AvatarPhotoImage } from '../../components/AvatarPhotoImage';
-import { dayName, membersOnLogin, taskStatusLabel, useChores, useTaskSeriesWithTasks } from '../../lib/data';
+import { dayName, membersOnLogin, pointerToSeries, pointerToTask, taskStatusLabel, useChores, useTaskSeriesWithTasks } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { radii, shadows, spacing, withAlpha } from '../../theme/tokens';
-import { CheckingOffStrip, useCheckingOff } from '../CheckingOff';
+import { CheckingOffStrip } from '../CheckingOff';
 import { createInitials, memberName } from '../names';
 import { Notices } from '../Notices';
 import { createSheetStyles, DayPicker, MemberPicker } from '../Pickers';
 import { useSession } from '../session';
 import { SyncState } from '../SyncState';
+import { DiscussedCount, useDiscuss } from '../things/Discuss';
 import { useFamilyDay, useShownDay } from '../time';
 import { useViewedMember } from '../viewed';
-import { openDiscussion, openSeries, openTask, openTaskHistory } from './open';
+import { openSeries, openTask, openTaskHistory } from './open';
 import { Pill, single, useIsNarrow } from './pieces';
 import { PullForward } from './PullForward';
 import { driftTone, memberSeries } from './tasks-data';
@@ -35,8 +36,7 @@ export function Tasks() {
   const { colors } = useAppTheme();
   const isNarrow = useIsNarrow();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { family, member: currentUser } = useSession();
-  const { openHousehold } = useCheckingOff();
+  const { family } = useSession();
   const clock = useFamilyDay();
   const { today } = clock;
   const [day, chooseDay] = useShownDay(today);
@@ -99,8 +99,7 @@ export function Tasks() {
     };
   }, [Boolean(found), isTargetShown, target]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A message is someone's own, so a discussion needs whoever it is to log in.
-  const discuss = (series) => (currentUser ? openDiscussion(series) : openHousehold());
+  const discuss = useDiscuss();
 
   const stats = (
     <View style={styles.statsRow}>
@@ -187,6 +186,7 @@ export function Tasks() {
                 style={[styles.taskRow, isNarrow ? styles.stackedRow : styles.between, target?.taskId === task.id && styles.highlighted]}
               >
                 <Text style={[styles.taskTitle, !isNarrow && styles.flex]} numberOfLines={isNarrow ? 3 : 2}>{task.title || 'Untitled'}</Text>
+                <DiscussedCount pointer={pointerToTask(task)} />
                 <Text style={styles.taskMeta}>{taskStatusLabel(task.workflowState)}</Text>
               </Pressable>
             ))}
@@ -198,7 +198,7 @@ export function Tasks() {
         <View style={styles.taskActionRow}>
           {actionButton('Open Checklist', () => openSeries({ seriesId: series.id, date: day, memberId }), `tasks-tab-open-checklist-${series.id}`)}
           {actionButton('History', () => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' }), `tasks-tab-open-history-${series.id}`)}
-          {actionButton('Discussion', () => void discuss(series), `tasks-tab-open-discussion-${series.id}`)}
+          {actionButton(discuss(pointerToSeries(series)).label, discuss(pointerToSeries(series)).onPress, `tasks-tab-open-discussion-${series.id}`)}
         </View>
       </View>
     );

@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useState, type MouseEvent, type ReactNode } from 'react';
-import { AlertCircle, Check, CheckCheck, ClipboardCheck, Clock, CloudOff, Copy, Info, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Check, CheckCheck, ClipboardCheck, Clock, CloudOff, Copy, Info, Link2, Megaphone, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2, TriangleAlert } from 'lucide-react';
 import { getAttachmentKind } from '@family-organizer/shared-core';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -20,7 +20,9 @@ import {
     type MessageReplyTarget,
     type MessageThread,
     type ShownMessage,
+    type Thing,
 } from '@/lib/data';
+import { ThingLabel } from '@/components/sync/things/ThingLabel';
 import { cn } from '@/lib/utils';
 import { MessageFiles, whereOf, widthOf } from './MessageFiles';
 import { Face, type People } from './people';
@@ -72,6 +74,10 @@ export interface BubbleActions {
     reply: (message: ShownMessage) => void;
     edit: (message: ShownMessage) => void;
     remove: (message: ShownMessage) => void;
+    /** To say what it is about. */
+    point: (message: ShownMessage) => void;
+    /** Opens what it is about. */
+    openThing: (message: ShownMessage) => void;
     details: (message: ShownMessage) => void;
     react: (message: ShownMessage, emoji: string) => void;
     acknowledge: (message: ShownMessage) => void;
@@ -95,6 +101,11 @@ interface MessageBubbleProps {
     canWrite: boolean;
     canEdit: boolean;
     canDelete: boolean;
+    canPoint?: boolean;
+    /** What it is about, where it says so. Of several in a row about the same thing, the first does. */
+    about?: Thing | null;
+    /** Away from its conversation, a message does nothing but lead there. */
+    onShow?: (message: ShownMessage) => void;
     /** Just gone to. */
     isPointedOut: boolean;
     actions: BubbleActions;
@@ -103,7 +114,7 @@ interface MessageBubbleProps {
 /** How long the time under a message is, so that its last line leaves room for it. In units of the time's own size. */
 const roomFor = (time: string, extras: number) => ({ width: `${time.length * 0.56 + extras + 0.9}em` });
 
-export const MessageBubble = memo(function MessageBubble({ message, isFirst, isLast, thread, people, isGroup, now, canWrite, canEdit, canDelete, isPointedOut, actions }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({ message, isFirst, isLast, thread, people, isGroup, now, canWrite, canEdit, canDelete, canPoint = false, about = null, onShow, isPointedOut, actions }: MessageBubbleProps) {
     const [isMenuOpen, setMenuOpen] = useState(false);
     const [isReacting, setReacting] = useState(false);
     const [showsMore, setShowsMore] = useState(false);
@@ -133,6 +144,10 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
     const openMenu = (event: MouseEvent) => {
         // What is on the bubble to press keeps its own use, and so does a stretch of its words picked out to copy.
         if ((event.target as HTMLElement).closest('a, button, input, video') || window.getSelection()?.toString()) return;
+        if (onShow) {
+            if (event.type === 'click' && isSettled) onShow(message);
+            return;
+        }
         event.preventDefault();
         setMenuOpen(true);
     };
@@ -143,7 +158,8 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
 
     return (
         <div
-            id={`message-${message.id}`}
+            // The same message can stand beside its conversation as well. The one in it is the one to go to.
+            id={onShow ? undefined : `message-${message.id}`}
             data-testid="message"
             className={cn('group/message flex items-end gap-2 px-3 sm:px-4', isOwn && 'flex-row-reverse', isFirst ? 'mt-3' : 'mt-[3px]', reactions.length > 0 && 'mb-4')}
         >
@@ -156,13 +172,14 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                     onContextMenu={openMenu}
                     // A finger has nothing to point with, so a tap brings up what a mouse finds beside the message.
                     onClick={(event) => {
-                        if (window.matchMedia('(hover: none)').matches) openMenu(event);
+                        if (onShow || window.matchMedia('(hover: none)').matches) openMenu(event);
                     }}
                     className={cn(
                         'relative overflow-hidden rounded-[18px] text-[15px] leading-[21px] transition-shadow',
                         isDeleted ? 'border border-[#D0D0D0] text-[#5E5E5E]' : isOwn ? 'bg-[#2C6BED] text-white' : 'bg-[#E9E9E9] text-[#1B1B1B]',
                         isOwn ? [!isFirst && 'rounded-tr-[4px]', !isLast && 'rounded-br-[4px]'] : [!isFirst && 'rounded-tl-[4px]', !isLast && 'rounded-bl-[4px]'],
                         message.sending === 'failed' && 'opacity-70',
+                        onShow && isSettled && 'cursor-pointer',
                         isPointedOut && 'ring-4 ring-[#F5C343]'
                     )}
                 >
@@ -181,9 +198,14 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                             ) : null}
                         </div>
                     ) : null}
+                    {about && !isDeleted ? (
+                        <div className="flex px-2 pb-0.5 pt-2">
+                            <ThingLabel thing={about} look={isOwn ? 'own' : 'other'} onOpen={() => actions.openThing(message)} />
+                        </div>
+                    ) : null}
                     {message.replyTo && !isDeleted ? (
                         <div className="px-2 pb-0.5 pt-2">
-                            <Quote message={message.replyTo} people={people} look={isOwn ? 'own' : 'other'} onOpen={() => actions.goTo(message.replyTo!.id)} />
+                            <Quote message={message.replyTo} people={people} look={isOwn ? 'own' : 'other'} onOpen={onShow ? undefined : () => actions.goTo(message.replyTo!.id)} />
                         </div>
                     ) : null}
                     {!isDeleted && message.attachments.length > 0 ? <MessageFiles files={message.attachments} hasWords={Boolean(message.body)} isOwn={isOwn} /> : null}
@@ -267,7 +289,17 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                 ) : null}
             </div>
 
-            {isSettled ? (
+            {onShow && isSettled ? (
+                <button
+                    type="button"
+                    aria-label="Show in the conversation"
+                    title="Show in the conversation"
+                    onClick={() => onShow(message)}
+                    className={cn(control, 'shrink-0 self-center opacity-0 transition-opacity focus-visible:opacity-100 group-hover/message:opacity-100')}
+                >
+                    <ArrowUpRight className="h-[18px] w-[18px]" />
+                </button>
+            ) : isSettled ? (
                 <div
                     className={cn(
                         'flex shrink-0 items-center self-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/message:opacity-100 [@media(hover:none)]:w-0 [@media(hover:none)]:overflow-hidden',
@@ -356,6 +388,12 @@ export const MessageBubble = memo(function MessageBubble({ message, isFirst, isL
                                 <DropdownMenuItem onSelect={() => actions.edit(message)}>
                                     <Pencil className="mr-2.5 h-4 w-4" />
                                     Edit
+                                </DropdownMenuItem>
+                            ) : null}
+                            {canPoint ? (
+                                <DropdownMenuItem onSelect={() => actions.point(message)}>
+                                    <Link2 className="mr-2.5 h-4 w-4" />
+                                    This is about…
                                 </DropdownMenuItem>
                             ) : null}
                             <DropdownMenuItem onSelect={() => actions.details(message)}>

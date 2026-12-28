@@ -622,8 +622,8 @@ describe('importing an export', () => {
         await importInto(db, family());
         const [FAMILY, ABOUT_PIANO] = [id(400), id(401)];
 
-        expect(await one(db, `SELECT thread_type, visibility, thread_key, linked_domain, linked_entity_id, latest_message_at FROM message_threads WHERE id = $1`, [ABOUT_PIANO])).toEqual({
-            thread_type: 'linked', visibility: 'members', thread_key: `linked:chores:${PIANO}`, linked_domain: 'chores', linked_entity_id: PIANO, latest_message_at: null,
+        expect(await one(db, `SELECT thread_type, visibility, thread_key, title, latest_message_at FROM message_threads WHERE id = $1`, [ABOUT_PIANO])).toEqual({
+            thread_type: 'group', visibility: 'members', thread_key: `group:${ABOUT_PIANO}`, title: 'Piano', latest_message_at: null,
         });
         expect((await db.query(`SELECT family_member_id AS who, member_role AS role, notification_level AS notify, is_archived AS archived, pinned_at IS NOT NULL AS pinned, last_read_message_id AS read FROM message_thread_members WHERE thread_id = $1 ORDER BY family_member_id`, [FAMILY])).rows).toEqual([
             { who: ADA, role: 'owner', notify: 'all', archived: false, pinned: true, read: id(422) },
@@ -956,7 +956,7 @@ describe('the verification', () => {
         ['a person\'s arrangement reordered', `UPDATE dashboard_configs SET widget_order = '["balance","chores"]'`, 'dashboard_configs: each person\'s own arrangement, as they last left it'],
         ['a history entry\'s file gone', `DELETE FROM history_event_attachments`, 'history_event_attachments: none loaded but those whose owner was'],
         ['a thread retitled', `UPDATE message_threads SET title = 'Everyone' WHERE id = '${id(400)}'`, 'message_threads: every thread, field by field'],
-        ['a thread about another chore', `UPDATE message_threads SET linked_entity_id = '${DISHES}' WHERE id = '${id(401)}'`, 'message_threads: every thread, field by field'],
+        ['a message about something it was not', `UPDATE messages SET about = 'all:chores', about_name = 'All chores' WHERE id = '${id(420)}'`, 'messages: each says what its thread was about, and no other says anything'],
         ['a message reworded', `UPDATE messages SET body = 'Dinner at seven' WHERE id = '${id(420)}'`, 'messages: every message of a thread, word for word, by whom and in answer to what'],
         ['a message by someone else', `UPDATE messages SET author_id = '${CAL}' WHERE id = '${id(421)}'`, 'messages: every message of a thread, word for word, by whom and in answer to what'],
         ['a removed message put back', `UPDATE messages SET deleted_at = NULL WHERE id = '${id(422)}'`, 'messages: each thread has as many messages, and as many removed, as before'],

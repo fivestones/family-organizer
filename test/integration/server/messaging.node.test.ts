@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import { POST as postBootstrap } from '@/app/api/messages/bootstrap/route';
 import { POST as postMessage } from '@/app/api/messages/messages/route';
+import { POST as postAbout } from '@/app/api/messages/messages/[messageId]/about/route';
 import { POST as postReaction } from '@/app/api/messages/messages/[messageId]/reactions/route';
 import { GET as getServerTime } from '@/app/api/messages/server-time/route';
 import { DELETE as leavePresence, POST as postPresence } from '@/app/api/messages/threads/[threadId]/presence/route';
@@ -120,62 +121,31 @@ describe('opening a conversation', () => {
         expect(await rows(`SELECT title FROM message_threads WHERE id = $1`, [threadId])).toEqual([{ title: '' }]);
     });
 
-    it('gives a chore one discussion, with the parents if nobody else was named', async () => {
-        const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: id(10) };
-        const first = await messaging.createThread(database.db, eli, about);
-
-        expect(await messaging.createThread(database.db, fay, about)).toEqual({ threadId: first.threadId, created: false });
-        expect(await rows(`SELECT thread_key, title, linked_domain, linked_entity_id FROM message_threads WHERE id = $1`, [first.threadId])).toEqual([
-            { thread_key: `linked:chores:${id(10)}`, title: 'Discussion', linked_domain: 'chores', linked_entity_id: id(10) },
-        ]);
-    });
-
-    it('puts whoever opens a discussion in it, with a voice, and leaves the rest as they were', async () => {
+    it('finds the conversation people already have, and makes them one only if they have none', async () => {
         await database.sql.query(`INSERT INTO family_members (id, name, role, sort_order) VALUES ($1, 'Gus', 'child', 3)`, [GUS]);
-        const gus = await messaging.messagingActor(database.db, { type: 'kid', familyMemberId: GUS });
-        const about = { threadType: 'linked' as const, linkedDomain: 'chores' as const, linkedEntityId: 'chores-board' };
-        const { threadId } = await messaging.createThread(database.db, eli, about);
-        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli']);
-        await say(eli, threadId, 'Who has the vacuum?');
-        await messaging.updateThreadPreferences(database.db, eli, { threadId, notificationLevel: 'mentions', isPinned: true });
+        const between = async (who: messaging.MessagingActor, ...others: string[]) => messaging.createThread(database.db, who, { threadType: 'between', participantIds: others });
 
-        for (const who of [fay, gus, eli]) await messaging.createThread(database.db, who, about);
-        expect(await peopleIn(threadId)).toEqual(['Dana', 'Eli', 'Fay', 'Gus']);
-        await say(fay, threadId, 'I do');
-        // Opening it again changes nothing about how someone keeps it.
-        expect(await rows(`SELECT notification_level, pinned_at IS NOT NULL AS pinned FROM message_thread_members WHERE thread_id = $1 AND family_member_id = $2`, [threadId, ELI])).toEqual([{ notification_level: 'mentions', pinned: true }]);
-    });
-
-    it('lets an only parent start a discussion alone, and a parent who was looking in take part', async () => {
-        const about = { threadType: 'linked' as const, linkedDomain: 'calendar' as const, linkedEntityId: 'calendar-board' };
-        const started = await messaging.createThread(database.db, dana, about);
-        expect(started.created).toBe(true);
-        expect(await peopleIn(started.threadId)).toEqual(['Dana']);
-        await messaging.createThread(database.db, fay, about);
-        expect(await peopleIn(started.threadId)).toEqual(['Dana', 'Fay']);
-
-        await database.sql.query(`INSERT INTO family_members (id, name, role, sort_order) VALUES ($1, 'Gus', 'parent', 3)`, [GUS]);
-        const gus = await messaging.messagingActor(database.db, { type: 'parent', familyMemberId: GUS });
-        await messaging.watchThread(database.db, gus, { threadId: started.threadId });
-        await messaging.createThread(database.db, gus, about);
-        expect(await rows(`SELECT member_role, notification_level FROM message_thread_members WHERE thread_id = $1 AND family_member_id = $2`, [started.threadId, GUS])).toEqual([{ member_role: 'member', notification_level: 'all' }]);
-    });
-
-    it('adds nobody to a direct thread, a group or the parents\' thread, whatever is asked for', async () => {
+        // Two have the direct one between them, and everyone has the family's.
         const direct = await messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [DANA] });
-        const group = await messaging.createThread(database.db, dana, { threadType: 'group', participantIds: [ELI] });
-        const people = async () => [await peopleIn(direct.threadId), await peopleIn(group.threadId), await peopleIn(parents)];
-        const before = await people();
+        expect(await between(dana, ELI)).toEqual({ threadId: direct.threadId, created: false });
+        expect(await between(eli, DANA, FAY, GUS)).toEqual({ threadId: family, created: false });
 
-        for (const threadId of [direct.threadId, group.threadId, parents]) {
-            const key = (await rows(`SELECT thread_key FROM message_threads WHERE id = $1`, [threadId]))[0].thread_key;
-            for (const linkedEntityId of [threadId, key]) {
-                const opened = await messaging.createThread(database.db, fay, { threadType: 'linked', linkedDomain: 'chores', linkedEntityId });
-                expect(opened.threadId).not.toBe(threadId);
-            }
-            await refused(messaging.createThread(database.db, fay, { threadType: 'linked', linkedDomain: 'group' as any, linkedEntityId: key }), 400);
-        }
-        expect(await people()).toEqual(before);
+        // Three have a group. One with a name is for something of its own.
+        await messaging.createThread(database.db, dana, { threadType: 'group', participantIds: [ELI, FAY], title: 'Camping trip' });
+        const theirs = await between(dana, ELI, FAY);
+        expect(theirs.created).toBe(true);
+        expect(await peopleIn(theirs.threadId)).toEqual(['Dana', 'Eli', 'Fay']);
+        expect(await rows(`SELECT title, thread_type FROM message_threads WHERE id = $1`, [theirs.threadId])).toEqual([{ title: '', thread_type: 'group' }]);
+        for (const [who, others] of [[eli, [DANA, FAY]], [fay, [ELI, DANA]], [dana, [FAY, ELI]]] as const) expect(await between(who, ...others)).toEqual({ threadId: theirs.threadId, created: false });
+
+        // Someone only looking in is not one of them, and two who have never spoken get their direct one.
+        await database.sql.query(`UPDATE family_members SET role = 'parent' WHERE id = $1`, [GUS]);
+        const gus = await messaging.messagingActor(database.db, { type: 'parent', familyMemberId: GUS });
+        await messaging.watchThread(database.db, gus, { threadId: theirs.threadId });
+        expect(await between(fay, ELI, DANA)).toEqual({ threadId: theirs.threadId, created: false });
+        const first = await between(fay, GUS);
+        expect(await rows(`SELECT thread_type, thread_key FROM message_threads WHERE id = $1`, [first.threadId])).toEqual([{ thread_type: 'direct', thread_key: `direct:${[FAY, GUS].sort().join(':')}` }]);
+        await refused(between(fay), 400);
     });
 
     it('is refused when it is not a conversation anyone could have', async () => {
@@ -183,9 +153,74 @@ describe('opening a conversation', () => {
         expect(await refused(messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [] }), 400)).toBe('Direct messages require exactly two participants');
         expect(await refused(messaging.createThread(database.db, eli, { threadType: 'direct', participantIds: [FAY, DANA] }), 400)).toBe('Direct messages require exactly two participants');
         expect(await refused(messaging.createThread(database.db, eli, { threadType: 'group', participantIds: [] }), 400)).toBe('Group conversations require at least two participants');
-        await refused(messaging.createThread(database.db, eli, { threadType: 'linked', linkedDomain: 'gossip' as any, linkedEntityId: id(10) }), 400);
-        await refused(messaging.createThread(database.db, eli, { threadType: 'whisper' as any }), 400);
+        for (const threadType of ['linked', 'whisper'] as any[]) await refused(messaging.createThread(database.db, eli, { threadType, participantIds: [DANA] }), 400);
         expect(await messaging.createThread(database.db, dana, { threadType: 'parents_only' })).toEqual({ threadId: parents, created: false });
+    });
+});
+
+describe('what a message is about', () => {
+    const TASK = { address: `task:${id(70)}`, name: 'Lab report', within: [`series:${id(71)}`, 'all:tasks'] } as const;
+    const aboutOf = async (messageId: string) => (await rows(`SELECT about, about_name AS name, about_within AS within FROM messages WHERE id = $1`, [messageId]))[0];
+    const NOTHING = { about: null, name: null, within: [] };
+
+    it('is kept with it, whether or not the thing is there, and once however often it is sent', async () => {
+        const sent = await say(eli, family, 'Do I draw what I see?', { about: TASK, clientNonce: 'one' });
+        expect((await say(eli, family, 'Do I draw what I see?', { about: TASK, clientNonce: 'one' })).messageId).toBe(sent.messageId);
+        expect(await aboutOf(sent.messageId)).toEqual({ about: TASK.address, name: 'Lab report', within: TASK.within });
+        expect(await aboutOf((await say(dana, family, 'Dinner at six')).messageId)).toEqual(NOTHING);
+    });
+
+    it('has to be in the form of a pointer', async () => {
+        for (const about of [
+            { ...TASK, address: 'task:lab-report' },
+            { ...TASK, address: `person:${ELI}` },
+            { ...TASK, address: 'all:secrets' },
+            { ...TASK, name: '  ' },
+            { ...TASK, within: ['the kitchen'] },
+            { ...TASK, within: Array.from({ length: 21 }, () => 'all:tasks') },
+            { address: TASK.address, name: 'Lab report' },
+            TASK.address,
+        ]) {
+            await refused(say(eli, family, 'Hm', { about }), 400);
+        }
+        const long = await say(eli, family, 'Hm', { about: { ...TASK, name: `  Lab\n report ${'x'.repeat(500)}` } });
+        const { name } = await aboutOf(long.messageId);
+        expect([name.length, name.startsWith('Lab report x')]).toEqual([200, true]);
+    });
+
+    it('can be changed at any time by its author or a parent in the conversation, and is not an edit', async () => {
+        const { threadId } = await messaging.createThread(database.db, eli, { threadType: 'group', participantIds: [DANA, FAY] });
+        const { messageId } = await say(eli, threadId, 'Can I have more time?');
+        const later = minutesLater(60 * 24 * 40);
+        const point = (who: messaging.MessagingActor, about: any) => messaging.pointMessage(database.db, who, { messageId, about }, later);
+
+        await point(eli, TASK);
+        expect(await aboutOf(messageId)).toMatchObject({ about: TASK.address });
+        await refused(point(fay, null), 403);
+        await point(dana, { address: 'all:tasks', name: 'All task series', within: [] });
+        expect(await aboutOf(messageId)).toEqual({ about: 'all:tasks', name: 'All task series', within: [] });
+        await point(eli, null);
+        expect(await aboutOf(messageId)).toEqual(NOTHING);
+        expect(await rows(`SELECT body, edited_at FROM messages WHERE id = $1`, [messageId])).toEqual([{ body: 'Can I have more time?', edited_at: null }]);
+
+        // A parent who is not in the conversation has no say in it.
+        await database.sql.query(`INSERT INTO family_members (id, name, role, sort_order) VALUES ($1, 'Gus', 'parent', 3)`, [GUS]);
+        await refused(point(await messaging.messagingActor(database.db, { type: 'parent', familyMemberId: GUS }), TASK), 403);
+    });
+
+    it('goes with the message when it is deleted', async () => {
+        const { messageId } = await say(eli, family, 'Oops', { about: TASK });
+        await messaging.removeMessage(database.db, eli, { messageId }, minutesLater(1));
+        expect(await aboutOf(messageId)).toEqual(NOTHING);
+        await refused(messaging.pointMessage(database.db, dana, { messageId, about: TASK as any }), 409);
+    });
+
+    it('is changed through its own route', async () => {
+        const { messageId } = await say(eli, family, 'About the lab report');
+        const { token } = await createSession(database.db, { type: 'kid', familyMemberId: ELI });
+        const answer = await postAbout(deviceRequest(`/api/messages/messages/${messageId}/about`, { method: 'POST', sessionToken: token, body: { about: TASK } }), { params: Promise.resolve({ messageId }) });
+        expect([answer.status, await answer.json()]).toEqual([200, { messageId }]);
+        expect((await aboutOf(messageId)).about).toBe(TASK.address);
     });
 });
 

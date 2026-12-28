@@ -34,7 +34,7 @@ function ReactionRoom({ showsMore, children }) {
  * What can be done with a message that is being held: it stays where it was, moved only as far as it takes to fit, with
  * the reactions over it and the rest under it. `held` is from the message itself, with the `place` it has on the screen.
  */
-export function MessageMenu({ held, bubble, people, canWrite, canEdit, canDelete, frozen, actions, onClose }) {
+export function MessageMenu({ held, bubble, people, canWrite, canEdit, canDelete, canPoint, frozen, actions, onClose }) {
   const { c, styles } = useLook();
   const { width, height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
@@ -51,6 +51,7 @@ export function MessageMenu({ held, bubble, people, canWrite, canEdit, canDelete
     canWrite && !isGone && { label: 'Reply', icon: 'arrow-undo-outline', onPress: then(actions.reply) },
     message.body && !isGone && { label: 'Copy text', icon: 'copy-outline', onPress: then(({ body }) => Clipboard.setString(body)) },
     canEdit && !frozen && { label: 'Edit', icon: 'pencil-outline', onPress: then(actions.edit) },
+    canPoint && !frozen && { label: 'This is about…', icon: 'link-outline', onPress: then(actions.point) },
     { label: 'Info', icon: 'information-circle-outline', onPress: then(actions.details) },
     canDelete && !frozen && { label: 'Delete', icon: 'trash-outline', color: c.danger, onPress: then(actions.remove) },
   ].filter(Boolean);
@@ -71,7 +72,7 @@ export function MessageMenu({ held, bubble, people, canWrite, canEdit, canDelete
       <Animated.View entering={FadeIn.duration(120)} style={styles.fills} testID="message-menu">
         <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.dim} onPress={() => go()} />
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', left: place.x, top: y, width: place.width, height: shown, overflow: 'hidden', borderRadius: 18 }}>
-          <BubbleFace {...bubble} message={message} isFirst={isFirst} isLast={isLast} isPointedOut={false} actions={null} />
+          <BubbleFace {...bubble} message={message} isFirst={isFirst} isLast={isLast} isPointedOut={false} actions={null} about={held.about} />
         </View>
         {canReact ? (
           <Animated.View entering={ZoomIn.duration(140)} style={[styles.reactBar, { left: beside(BAR.width), top: reactTop, width: BAR.width, height: reactHeight, zIndex: 1 }, showsMore && { alignItems: 'flex-start', paddingVertical: 6 }]}>

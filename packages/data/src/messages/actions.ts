@@ -1,5 +1,6 @@
 import { currentDevice } from '../powersync/current';
 import { askServer } from '../powersync/server';
+import type { Pointer } from '../things/address';
 import type { MessageFileInput, MessageImportance, MessageNotificationLevel } from './types';
 
 // Every change to messages is the server's to make: it checks who may, writes it, and it reaches every device by
@@ -23,6 +24,8 @@ export interface SendMessageInput {
     body?: string;
     attachments?: readonly MessageFileInput[];
     replyToMessageId?: string | null;
+    /** What in the app it is about. */
+    about?: Pointer | null;
     importance?: MessageImportance;
     /** The same nonce sent twice is one message. */
     clientNonce?: string | null;
@@ -35,6 +38,11 @@ export function sendMessage(input: SendMessageInput): Promise<{ messageId: strin
 
 export function editMessage(messageId: string, body: string): Promise<{ messageId: string }> {
     return ask(`/api/messages/messages/${at(messageId)}/edit`, 'POST', { body });
+}
+
+/** Says what a message is about, or with nothing that it is about nothing. Its author may, and a parent in the conversation. */
+export function pointMessage(messageId: string, about: Pointer | null): Promise<{ messageId: string }> {
+    return ask(`/api/messages/messages/${at(messageId)}/about`, 'POST', { about });
 }
 
 export function removeMessage(messageId: string, reason?: string | null): Promise<{ messageId: string }> {

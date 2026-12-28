@@ -8,23 +8,31 @@ import {
     acknowledgeMessage,
     conversationRows,
     editMessage,
+    labeledMessages,
     markThreadRead,
+    peopleIn,
+    pointMessage,
     removeMessage,
+    seeTogether,
     stopWatchingThread,
     threadInWords,
     toggleReaction,
     typingInWords,
     updateThreadPreferences,
     useThreadMessages,
+    useThings,
     useThreadPresence,
     wallClock,
     watchThread,
     type ConversationRow,
     type MessageThread,
+    type Pointer,
     type ShownMessage,
 } from '@/lib/data';
+import { ThingPicker } from '@/components/sync/things/ThingPicker';
+import { WayBackButton } from '@/components/sync/things/WayBack';
 import { cn } from '@/lib/utils';
-import { Composer } from './Composer';
+import { MessageBox, type Answering } from './MessageBox';
 import { MessageBubble, type BubbleActions } from './MessageBubble';
 import { MessageDetails } from './MessageDetails';
 import type { Outbox } from './outbox';
@@ -64,22 +72,28 @@ interface ConversationProps {
     now: number;
     /** Tries something of the server, and says so when it cannot be done. */
     attempt: (what: string, change: () => Promise<unknown>) => Promise<boolean>;
+    /** A message to show, for whoever came here to see it. A new object each time. */
+    goal: { messageId: string } | null;
+    /** Opens what a message is about beside the conversation. */
+    onOpenThing: (pointer: Pointer, messageId: string | null) => void;
     /** Back to the list, where there is only room for one of the two. */
     onBack: () => void;
     /** It was put away, or left. */
     onGone: () => void;
 }
 
-export function Conversation({ thread, unread, people, isParent, outbox, now, attempt, onBack, onGone }: ConversationProps) {
+export function Conversation({ thread, unread, people, isParent, outbox, now, attempt, goal, onOpenThing, onBack, onGone }: ConversationProps) {
     const { me } = people;
     const [limit, setLimit] = useState(PAGE);
     const [search, setSearch] = useState<string | null>(null);
-    const [replyTo, setReplyTo] = useState<ShownMessage | null>(null);
+    const [answering, setAnswering] = useState<Answering | null>(null);
     const [editing, setEditing] = useState<ShownMessage | null>(null);
     const [removing, setRemoving] = useState<ShownMessage | null>(null);
+    /** The sent message whose thing is being chosen. */
+    const [pointing, setPointing] = useState<ShownMessage | null>(null);
     const [detailsOf, setDetailsOf] = useState<string | null>(null);
     const [isShowingPeople, setShowingPeople] = useState(false);
-    const [goingTo, setGoingTo] = useState<string | null>(null);
+    const [goingTo, setGoingTo] = useState<string | null>(goal?.messageId ?? null);
     const [pointedOut, setPointedOut] = useState<string | null>(null);
     const [isAway, setAway] = useState(false);
     const list = useRef<HTMLDivElement>(null);
@@ -91,6 +105,8 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
     const shown = useMemo<ShownMessage[]>(() => [...held, ...outbox.waitingIn(thread.id, held)], [held, outbox, thread.id]);
     const wanted = search?.trim().toLowerCase() ?? '';
     const found = useMemo(() => (wanted ? shown.filter(({ body, authorId }) => `${body} ${people.names.get(authorId ?? '') ?? ''}`.toLowerCase().includes(wanted)) : shown), [people.names, shown, wanted]);
+    const labeled = useMemo(() => labeledMessages(found), [found]);
+    const thingOf = useThings(useMemo(() => found.flatMap(({ about }) => about ?? []), [found]));
     const today = wallClock(new Date(now)).day;
     // By the day, each under its name, which stays at the top while its messages go by.
     const days = useMemo(() => {
@@ -115,11 +131,17 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
     const newest = held[held.length - 1]?.id;
     useEffect(() => {
         if (!newest || !membership || unread === 0 || !isLookedAt) return;
+        seeTogether(me, thread.id, held, membership.lastReadAt);
         void markThreadRead(thread.id, newest).catch((reason) => console.error('Unable to mark the thread as read', reason));
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Once for what is new, and not again as the answer comes back.
     }, [isLookedAt, newest, thread.id, unread > 0]);
 
     const toNewest = useCallback((behavior: ScrollBehavior = 'smooth') => list.current?.scrollTo({ top: 0, behavior }), []);
+    useEffect(() => {
+        if (!goal) return;
+        setSearch(null);
+        setGoingTo(goal.messageId);
+    }, [goal]);
     useEffect(() => {
         if (!goingTo) return;
         const place = document.getElementById(`message-${goingTo}`);
@@ -142,13 +164,12 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
         () => ({
             reply: (message) => {
                 setEditing(null);
-                setReplyTo(message);
+                setAnswering({ message });
             },
-            edit: (message) => {
-                setReplyTo(null);
-                setEditing(message);
-            },
+            edit: setEditing,
             remove: setRemoving,
+            point: setPointing,
+            openThing: ({ id, about }) => about && onOpenThing(about, id),
             details: ({ id }) => setDetailsOf(id),
             react: ({ id }, emoji) => void attempt('Unable to react', () => toggleReaction(id, emoji)),
             acknowledge: ({ id }) => void attempt('Unable to acknowledge the message', () => acknowledgeMessage(id, 'acknowledged')),
@@ -159,7 +180,7 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
             tryAgain: ({ id }) => outbox.tryAgain(id),
             discard: ({ id }) => outbox.discard(id),
         }),
-        [attempt, outbox]
+        [attempt, onOpenThing, outbox]
     );
 
     const change = (what: string, preferences: Parameters<typeof updateThreadPreferences>[1]) => attempt(what, () => updateThreadPreferences(thread.id, preferences));
@@ -304,6 +325,8 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                                             canWrite={membership !== null}
                                             canEdit={isThere && isInTime && Boolean(message.body)}
                                             canDelete={isThere && (isInTime || isParent)}
+                                            canPoint={isThere && membership !== null && (message.authorId === me || isParent)}
+                                            about={message.about && labeled.has(message.id) ? thingOf(message.about) : null}
                                             isPointedOut={pointedOut === message.id}
                                             actions={actions}
                                         />
@@ -332,18 +355,21 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                         <ChevronDown className="h-5 w-5" />
                     </button>
                 ) : null}
+                <WayBackButton className="absolute bottom-3 left-1/2 -translate-x-1/2" />
             </div>
 
             {membership ? (
-                <Composer
-                    threadId={thread.id}
+                <MessageBox
+                    thread={thread}
+                    shown={shown}
                     people={people}
                     isParent={isParent}
-                    replyTo={replyTo}
-                    onEndReply={() => setReplyTo(null)}
+                    now={now}
+                    answering={answering}
                     editing={editing}
                     onEndEdit={() => setEditing(null)}
                     onSaveEdit={(message, body) => attempt('Unable to change the message', () => editMessage(message.id, body))}
+                    onOpenThing={(pointer) => onOpenThing(pointer, null)}
                     onSend={(message) => {
                         outbox.send(message);
                         setSearch(null);
@@ -370,6 +396,19 @@ export function Conversation({ thread, unread, people, isParent, outbox, now, at
                 <MessageDetails message={details} thread={thread} people={people} onRemoveReaction={(emoji) => actions.react(details, emoji)} onClose={() => setDetailsOf(null)} />
             ) : null}
             {isShowingPeople ? <ThreadPeople thread={thread} words={words} people={people} online={new Set(presence.peers.map(({ familyMemberId }) => familyMemberId))} attempt={attempt} onClose={() => setShowingPeople(false)} /> : null}
+            {pointing ? (
+                <ThingPicker
+                    title="This is about…"
+                    threadId={thread.id}
+                    people={peopleIn(thread)}
+                    offersNothing={pointing.about !== null}
+                    onPick={(about) => {
+                        setPointing(null);
+                        void attempt('Unable to change what the message is about', () => pointMessage(pointing.id, about));
+                    }}
+                    onClose={() => setPointing(null)}
+                />
+            ) : null}
             <AlertDialog open={removing !== null} onOpenChange={(isOpen) => !isOpen && setRemoving(null)}>
                 <AlertDialogContent className="max-w-sm">
                     <AlertDialogHeader>

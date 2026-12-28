@@ -3,7 +3,8 @@
 import React from 'react';
 import { useSearchParams } from 'next/navigation';
 import FamilyChoreTracker from '@/components/sync/chores/ChoresTracker';
-import { OpenLinkedThreadButton } from '@/components/sync/messages/OpenLinkedThreadButton';
+import { DiscussThis } from '@/components/sync/things/DiscussThis';
+import { pointerToPage } from '@/lib/data';
 
 export default function TasksPage() {
     const searchParams = useSearchParams();
@@ -11,7 +12,7 @@ export default function TasksPage() {
     return (
         <div className="space-y-4 p-4">
             <div className="flex justify-end">
-                <OpenLinkedThreadButton linkedDomain="tasks" linkedEntityId="tasks-board" title="Tasks Board" />
+                <DiscussThis pointer={pointerToPage('tasks')} />
             </div>
             <FamilyChoreTracker
                 pageMode="tasks"

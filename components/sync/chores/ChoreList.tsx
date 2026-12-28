@@ -8,10 +8,10 @@ import { JointCheckoff } from './FamilyReview';
 import ToggleableAvatar from '@/components/ui/ToggleableAvatar';
 import DetailedChoreForm, { type ChoreEdits } from './DetailedChoreForm';
 import { PullForward } from '@/components/sync/task-series/PullForward';
+import type { TaskChecklistUpdateInput } from '@/components/sync/tasks/TaskDetails';
 import { TaskSeriesChecklist } from '@/components/sync/tasks/TaskSeriesChecklist';
+import { useSaveTaskUpdate } from '@/components/sync/tasks/useSaveTaskUpdate';
 import { useToast } from '@/components/ui/use-toast';
-import { uploadFilesToS3 } from '@/lib/file-uploads';
-import { sessionToken } from '@/lib/powersync/session-token';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import ChoreDetailDialog from './ChoreDetailDialog';
@@ -29,7 +29,6 @@ import {
     isSeriesActiveForDate,
     isTaskDone,
     memberPeriods,
-    newId,
     occurrencesBetween,
     readChoreRemovalImpact,
     sortForDay,
@@ -55,9 +54,6 @@ import {
     type ScheduleChange,
     type SeriesWithTasks,
     type Task,
-    type TaskGradeInput,
-    type TaskResponseValueInput,
-    type TaskRestoreTiming,
     type TaskSeries,
     type TaskWorkflowState,
     type UnitDefinition,
@@ -464,7 +460,7 @@ function ChoreList({
         return `/tasks?${params.toString()}#chore-${choreId}`;
     };
 
-    const uploadProgressFiles = async (files: File[]) => uploadFilesToS3(files, newId, 'task-update', sessionToken);
+    const saveTaskUpdate = useSaveTaskUpdate();
 
     const handleEditChore = (chore: Chore) => {
         // +++ CHECK AUTH +++
@@ -576,51 +572,17 @@ function ChoreList({
     };
 
     /** Answers whether the update was saved. */
-    const handleTaskUpdate = async (
-        taskId: string,
-        input: {
-            nextState: TaskWorkflowState;
-            note?: string;
-            files?: File[];
-            restoreTiming?: TaskRestoreTiming | null;
-            responseFieldValues?: TaskResponseValueInput[];
-            grade?: TaskGradeInput | null;
-            replyToUpdateId?: string | null;
-        },
-        allTasks: Task[],
-        chore: Chore,
-        series?: SeriesRef
-    ) => {
+    const handleTaskUpdate = async (taskId: string, input: TaskChecklistUpdateInput, allTasks: Task[], chore: Chore, series?: SeriesRef) => {
         const who = await whoChecksOff({ title: allTasks.find((task) => task.id === taskId)?.title ?? 'This task', kind: 'task', ownerId: series?.ownerId });
         if (!who) return false;
-
-        try {
-            const uploadedAttachments = input.files?.length ? await uploadProgressFiles(input.files) : [];
-            await updateTaskProgress({
-                taskId,
-                nextState: input.nextState,
-                day: formattedSelectedDate,
-                note: input.note,
-                affectedMemberId: series?.ownerId || who.id,
-                restoreTiming: input.restoreTiming || null,
-                seriesId: series?.id || null,
-                choreId: chore.id,
-                schedule: chore,
-                referenceDate: safeSelectedDate,
-                attachments: uploadedAttachments,
-                responseValues: input.responseFieldValues,
-                grade: input.grade,
-                replyToId: input.replyToUpdateId,
-            });
-            return true;
-        } catch (error) {
-            toast({
-                title: 'Task update failed',
-                description: (error instanceof Error && error.message) || 'Please try again.',
-                variant: 'destructive',
-            });
-            return false;
-        }
+        return saveTaskUpdate(taskId, input, {
+            day: formattedSelectedDate,
+            affectedMemberId: series?.ownerId || who.id,
+            seriesId: series?.id || null,
+            choreId: chore.id,
+            schedule: chore,
+            referenceDate: safeSelectedDate,
+        });
     };
 
     const handleTaskPreviewToggle = async (task: Task, allTasks: Task[], chore: Chore, series?: SeriesRef) => {

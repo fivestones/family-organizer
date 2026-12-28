@@ -232,9 +232,9 @@ test('anything else asks for a login, and a half-written message waits for whoev
     await dialog.getByTestId('pin-input').fill('1357');
     await dialog.getByRole('button', { name: 'Continue as Fay' }).click();
     // It goes on to what she asked for.
-    await expect(page).toHaveURL(/\/messages\?threadId=/, { timeout: 45_000 });
+    await expect(page.getByRole('dialog', { name: 'Chores' }).getByText('Nobody has said anything about this yet.')).toBeVisible({ timeout: 45_000 });
     await loggedIn(page, 'Fay');
-    await expect(page.getByRole('heading', { name: 'Chores Board', level: 2 })).toBeVisible({ timeout: 45_000 });
+    await page.goto('/messages');
     // She writes in the family's thread, which is the one the page opens for anybody.
     await page.getByRole('navigation', { name: 'Conversations' }).getByRole('button', { name: /^Family/ }).click();
     await expect(page.getByRole('heading', { name: 'Family', level: 2 })).toBeVisible({ timeout: 45_000 });

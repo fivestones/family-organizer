@@ -22,6 +22,7 @@ import { NepaliDatesNotice } from './NepaliDates';
 import { nativePlatform } from './platform';
 import { SessionProvider } from './session';
 import { StayPut } from './StayPut';
+import { DiscussedCounts } from './things/Discuss';
 
 /** Stopped, with a way to try again and a way back to choosing a server. */
 export function CouldNotOpen({ message, onRetry }) {
@@ -165,7 +166,9 @@ function SignedIn({ manager, frozen, children }) {
           <WithdrawalsNotice>
             <OutboxProvider>
               <StayPut place={place} stays={Boolean(device.principal.familyMemberId)}>
-                <CheckingOffProvider>{children}</CheckingOffProvider>
+                <CheckingOffProvider>
+                  <DiscussedCounts>{children}</DiscussedCounts>
+                </CheckingOffProvider>
               </StayPut>
             </OutboxProvider>
           </WithdrawalsNotice>

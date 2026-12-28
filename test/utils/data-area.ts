@@ -6,6 +6,7 @@ import { PUT as pinRoute } from '@/app/api/auth/pin/route';
 import { GET as exchangeRatesRoute } from '@/app/api/exchange-rates/route';
 import { POST as financeRoute } from '@/app/api/finance/mutations/route';
 import { POST as bootstrapRoute } from '@/app/api/messages/bootstrap/route';
+import { POST as aboutRoute } from '@/app/api/messages/messages/[messageId]/about/route';
 import { POST as acknowledgeRoute } from '@/app/api/messages/messages/[messageId]/acknowledge/route';
 import { POST as editRoute } from '@/app/api/messages/messages/[messageId]/edit/route';
 import { POST as reactionRoute } from '@/app/api/messages/messages/[messageId]/reactions/route';
@@ -84,6 +85,7 @@ const ROUTES: Array<[string, RegExp, (request: any, context: any) => Promise<Res
     ['POST', /^\/api\/messages\/bootstrap$/, bootstrapRoute],
     ['GET', /^\/api\/messages\/server-time$/, serverTimeRoute],
     ['POST', /^\/api\/messages\/messages$/, sendRoute],
+    ['POST', /^\/api\/messages\/messages\/([^/]+)\/about$/, aboutRoute, 'messageId'],
     ['POST', /^\/api\/messages\/messages\/([^/]+)\/edit$/, editRoute, 'messageId'],
     ['POST', /^\/api\/messages\/messages\/([^/]+)\/remove$/, removeRoute, 'messageId'],
     ['POST', /^\/api\/messages\/messages\/([^/]+)\/reactions$/, reactionRoute, 'messageId'],

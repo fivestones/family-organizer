@@ -1,7 +1,9 @@
 // Message threads and their messages as a device holds them. Every one is written by the server, which decides
 // who is in a thread; a device reads them and asks the server for changes.
 
-export type MessageThreadType = 'family' | 'parents_only' | 'direct' | 'group' | 'linked';
+import type { Pointer } from '../things/address';
+
+export type MessageThreadType = 'family' | 'parents_only' | 'direct' | 'group';
 export type MessageImportance = 'normal' | 'urgent' | 'announcement' | 'needs_ack';
 export type MessageNotificationLevel = 'all' | 'mentions' | 'mute' | 'watch';
 export type MessageMemberRole = 'member' | 'owner' | 'watcher';
@@ -26,8 +28,6 @@ export interface MessageThread {
     visibility: string | null;
     threadKey: string | null;
     title: string | null;
-    linkedDomain: string | null;
-    linkedEntityId: string | null;
     isClosed: boolean;
     createdBy: string | null;
     latestMessageAt: string | null;
@@ -92,6 +92,8 @@ export interface Message {
     deletedAt: string | null;
     removedBy: string | null;
     removedReason: string | null;
+    /** What in the app it is about. */
+    about: Pointer | null;
     attachments: MessageFile[];
     reactions: MessageReaction[];
     acknowledgements: MessageAcknowledgement[];

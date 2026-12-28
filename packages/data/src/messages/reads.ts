@@ -3,6 +3,7 @@ import { useLiveRead } from '../powersync/live';
 import type { ClientDatabase } from '../powersync/schema';
 import { all, flag, fromJson, sqlFor, type Reader } from '../powersync/sql';
 import type { QueryResult, ReadOptions } from '../query-result';
+import { toPointer } from '../things/pointer';
 import type { Message, MessageAcknowledgement, MessageFile, MessageImportance, MessageMemberRole, MessageNotificationLevel, MessageReplyTarget, MessageThread, MessageThreadType, ThreadMember } from './types';
 
 // The threads a device has, each with who is in it, and the messages of one thread with their files, reactions
@@ -15,7 +16,7 @@ type FileRow = ClientDatabase['message_attachments'];
 type ReactionRow = ClientDatabase['message_reactions'];
 type AckRow = ClientDatabase['message_acknowledgements'];
 
-const THREAD_TYPES: readonly MessageThreadType[] = ['family', 'parents_only', 'direct', 'group', 'linked'];
+const THREAD_TYPES: readonly MessageThreadType[] = ['family', 'parents_only', 'direct', 'group'];
 const IMPORTANCE: readonly MessageImportance[] = ['normal', 'urgent', 'announcement', 'needs_ack'];
 const LEVELS: readonly MessageNotificationLevel[] = ['all', 'mentions', 'mute', 'watch'];
 const ROLES: readonly MessageMemberRole[] = ['member', 'owner', 'watcher'];
@@ -78,8 +79,6 @@ export function toThreads(raw: RawThreads, memberId: string | null): MessageThre
             visibility: row.visibility,
             threadKey: row.thread_key,
             title: row.title,
-            linkedDomain: row.linked_domain,
-            linkedEntityId: row.linked_entity_id,
             isClosed: flag(row.is_closed),
             createdBy: row.created_by,
             latestMessageAt: row.latest_message_at,
@@ -171,7 +170,17 @@ export interface RawMessages {
 /** A thread's latest `limit` messages, oldest first, with everything on them and the messages they answer. */
 export async function readThreadMessages(reader: Reader, threadId: string, limit: number): Promise<RawMessages> {
     const newest = await all<MessageRow>(reader, sqlFor.selectFrom('messages').selectAll().where('thread_id', '=', threadId).orderBy('created_at', 'desc').orderBy('id', 'desc').limit(limit));
-    const messages = newest.reverse();
+    return withEverythingOn(reader, newest.reverse());
+}
+
+/** These messages in the order given, with everything on them and the messages they answer. */
+export async function readMessages(reader: Reader, ids: readonly string[]): Promise<RawMessages> {
+    const found = ids.length ? await all<MessageRow>(reader, sqlFor.selectFrom('messages').selectAll().where('id', 'in', [...ids])) : [];
+    const byId = new Map(found.map((row) => [row.id, row]));
+    return withEverythingOn(reader, ids.flatMap((id) => byId.get(id) ?? []));
+}
+
+async function withEverythingOn(reader: Reader, messages: MessageRow[]): Promise<RawMessages> {
     const inWindow = new Set(messages.map((message) => message.id));
     const earlierIds = Array.from(new Set(messages.map((message) => message.reply_to_id).filter((id): id is string => !!id && !inWindow.has(id))));
     const answered = earlierIds.length ? await all<MessageRow>(reader, sqlFor.selectFrom('messages').selectAll().where('id', 'in', earlierIds)) : [];
@@ -211,6 +220,7 @@ export function toMessages(raw: RawMessages): Message[] {
         deletedAt: row.deleted_at,
         removedBy: row.removed_by,
         removedReason: row.removed_reason,
+        about: toPointer(row),
         attachments: (files.get(row.id) ?? []).map(toFile),
         reactions: (reactions.get(row.id) ?? []).map((reaction) => ({ familyMemberId: reaction.family_member_id ?? '', emoji: reaction.emoji ?? '', createdAt: reaction.created_at ?? '' })),
         acknowledgements: (acks.get(row.id) ?? []).map(
@@ -222,6 +232,7 @@ export function toMessages(raw: RawMessages): Message[] {
 }
 
 const NO_MESSAGES: Message[] = [];
+export const NOTHING_SAID: RawMessages = { messages: [], answered: [], files: [], reactions: [], acknowledgements: [] };
 export const MESSAGE_TABLES = ['messages', 'message_attachments', 'message_reactions', 'message_acknowledgements'] as const;
 
 /** Live. A thread's latest `limit` messages, oldest first. Nothing while no thread is given. */
@@ -229,10 +240,15 @@ export function useThreadMessages(threadId: string | null, limit: number, option
     return useLiveRead(
         currentDevice().db,
         MESSAGE_TABLES,
-        (reader) => (threadId ? readThreadMessages(reader, threadId, limit) : Promise.resolve({ messages: [], answered: [], files: [], reactions: [], acknowledgements: [] })),
+        (reader) => (threadId ? readThreadMessages(reader, threadId, limit) : Promise.resolve(NOTHING_SAID)),
         toMessages,
         NO_MESSAGES,
         [threadId, limit],
         options
     );
+}
+
+/** Live. One message, however far back it is, or `null`. */
+export function useMessage(messageId: string | null): QueryResult<Message | null> {
+    return useLiveRead(currentDevice().db, MESSAGE_TABLES, (reader) => (messageId ? readMessages(reader, [messageId]) : Promise.resolve(NOTHING_SAID)), (raw) => toMessages(raw)[0] ?? null, null, [messageId]);
 }

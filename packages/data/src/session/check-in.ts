@@ -6,7 +6,7 @@
  * The build of the app a device is running, counted up by hand. Raise it when a build must be told from the ones before
  * it, as when the server is to require it (`scripts/powersync/installation.mjs require-build`).
  */
-export const CLIENT_BUILD = 1;
+export const CLIENT_BUILD = 2;
 
 export const CHECK_IN_PATH = '/api/devices/check-in';
 

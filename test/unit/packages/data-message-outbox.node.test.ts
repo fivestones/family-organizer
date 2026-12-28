@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Message } from '@family-organizer/data';
+import type { Address, Message } from '@family-organizer/data';
 import { MessageOutbox, type OutboxPlatform, type UnsentMessage } from '../../../packages/data/src/messages/outbox';
 import { OfflineError, ServerRefusedError } from '../../../packages/data/src/powersync/server';
 
@@ -46,7 +46,7 @@ async function open(memberId = ELI) {
     await vi.advanceTimersByTimeAsync(0);
     return outbox;
 }
-const saying = (body: string, threadId = HERE, files: string[] = []) => ({ threadId, body, files, importance: 'normal' as const, replyTo: null });
+const saying = (body: string, threadId = HERE, files: string[] = []) => ({ threadId, body, files, importance: 'normal' as const, replyTo: null, about: null });
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const shown = (outbox: MessageOutbox<string>, held: Message[] = [], threadId = HERE) => outbox.waitingIn(threadId, held).map(({ body, sending }) => [body, sending]);
 const arrived = () => sendMessage.mock.calls.map(([{ body }]) => body);
@@ -225,4 +225,32 @@ it('leaves a message to its thread once that has it', async () => {
     await settle();
     // The thread shows its newest hundred, and this one is no longer among them.
     expect(outbox.waitingIn(HERE, [])).toEqual([]);
+});
+
+it('keeps what a message is about while it waits, shows it on that thing, and sends it once with it', async () => {
+    const LAB = { address: 'task:00000000-0000-4000-8000-000000000001' as Address, name: 'Lab report', within: [] };
+    isOnline = false;
+    const before = await open();
+    before.send({ ...saying('About the lab'), about: LAB });
+    before.send(saying('About nothing'));
+    before.send({ ...saying('Elsewhere, and about it too', ELSEWHERE), about: LAB });
+    await settle();
+    expect(before.waitingAbout(LAB.address, []).map(({ body, about }) => [body, about?.name])).toEqual([['About the lab', 'Lab report'], ['Elsewhere, and about it too', 'Lab report']]);
+    close?.();
+
+    // The app was closed in the meantime.
+    const outbox = await open();
+    sendMessage.mockClear();
+    isOnline = true;
+    comeBack();
+    await settle();
+    // Each conversation goes in its own order.
+    const sentIn = (threadId: string) => sendMessage.mock.calls.filter(([message]) => message.threadId === threadId).map(([{ body, about }]) => [body, about]);
+    expect(sentIn(HERE)).toEqual([['About the lab', LAB], ['About nothing', null]]);
+    expect(sentIn(ELSEWHERE)).toEqual([['Elsewhere, and about it too', LAB]]);
+    comeBack();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    const [sent] = outbox.waitingAbout(LAB.address, []);
+    expect(outbox.waitingAbout(LAB.address, [{ clientNonce: sent!.clientNonce } as Message]).map(({ body }) => body)).toEqual(['Elsewhere, and about it too']);
 });

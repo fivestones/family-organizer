@@ -2,22 +2,22 @@ import 'server-only';
 
 import { randomUUID } from 'crypto';
 import { sql, type Transaction } from 'kysely';
-import { isCalledByItsPeople } from '@family-organizer/data/messages/display';
+import { conversationBetween, isCalledByItsPeople } from '@family-organizer/data/messages/display';
 import type { Principal } from '@family-organizer/data/session/principal';
+import { checkedPointer, type Pointer } from '@family-organizer/data/things/address';
 import type { Database } from '@/db/types';
 import { HISTORY_MESSAGE_EDIT_WINDOW_MS } from '@/lib/history-events';
 import { MessageServiceError } from '@/lib/message-errors';
 import {
-    LINKED_THREAD_DOMAINS,
     MESSAGE_IMPORTANCE_LEVELS,
     MESSAGE_NOTIFICATION_LEVELS,
     type AcknowledgeMessageRequest,
     type CreateThreadRequest,
     type EditMessageRequest,
-    type LinkedThreadDomain,
     type MarkReadRequest,
     type MessageImportance,
     type MessageNotificationLevel,
+    type PointMessageRequest,
     type SendMessageRequest,
     type ThreadPreferencesRequest,
     type ToggleReactionRequest,
@@ -105,9 +105,9 @@ export async function ensureStandingThreads(db: AppDatabase): Promise<{ familyTh
 }
 
 /**
- * Opens a conversation: the one there already is for these people or this thing, or a new one. Two people have
- * one direct thread between them and a chore has one discussion, however many times either is asked for. Whoever
- * opens a discussion is in it from then on, with all that was said before.
+ * Opens a conversation: the one there already is for these people, or a new one. Two people have one direct thread
+ * between them, however many times it is asked for. A group is a new one each time, unless it is asked for as the
+ * conversation `between` its people, which is the one they have.
  */
 export async function createThread(db: AppDatabase, actor: MessagingActor, input: CreateThreadRequest): Promise<{ threadId: string; created: boolean }> {
     const type = input?.threadType;
@@ -116,32 +116,23 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
         if (!actor.isParent) refuse(403, 'Only parents can create or open parent-only threads');
         return { threadId: (await ensureStandingThreads(db)).parentsOnlyThreadId, created: false };
     }
-    if (type !== 'direct' && type !== 'group' && type !== 'linked') refuse(400, 'Unknown kind of thread');
+    if (type !== 'direct' && type !== 'group' && type !== 'between') refuse(400, 'Unknown kind of thread');
 
     return db.transaction().execute(async (trx) => {
-        const family = await trx.selectFrom('family_members').select(['id', 'name', 'role']).orderBy('sort_order').orderBy('id').execute();
+        const family = await trx.selectFrom('family_members').select(['id', 'name']).orderBy('sort_order').orderBy('id').execute();
         const nameOf = new Map(family.map((member) => [member.id, member.name]));
         const asked = Array.isArray(input.participantIds) ? input.participantIds.filter((id): id is string => typeof id === 'string').map((id) => id.toLowerCase()) : [];
-        let participants = Array.from(new Set([actor.id, ...asked])).filter((id) => nameOf.has(id));
+        const participants = Array.from(new Set([actor.id, ...asked])).filter((id) => nameOf.has(id));
+        const between = type === 'between' ? await conversationOf(trx, actor, participants, nameOf) : null;
+        if (between) return { threadId: between, created: false };
+        const kind = type === 'direct' || (type === 'between' && participants.length === 2) ? 'direct' : 'group';
 
         let threadKey: string;
-        let title = oneLine(input.title);
-        let linkedDomain: LinkedThreadDomain | null = null;
-        let linkedEntityId: string | null = null;
-        if (type === 'direct') {
+        let title = type === 'between' ? '' : oneLine(input.title);
+        if (kind === 'direct') {
             if (participants.length !== 2) refuse(400, 'Direct messages require exactly two participants');
             threadKey = `direct:${participants.slice().sort().join(':')}`;
             title ||= participants.map((id) => nameOf.get(id)).join(' & ');
-        } else if (type === 'linked') {
-            linkedEntityId = oneLine(input.linkedEntityId) || null;
-            if (!input.linkedDomain || !LINKED_THREAD_DOMAINS.includes(input.linkedDomain) || !linkedEntityId) refuse(400, 'linkedDomain and linkedEntityId are required for linked threads');
-            linkedDomain = input.linkedDomain!;
-            // A discussion opened by one person alone is with the parents.
-            if (participants.length < 2) participants = Array.from(new Set([actor.id, ...family.filter((member) => member.role === 'parent').map((member) => member.id)]));
-            // The only parent may start one alone. The kids join it as they open it.
-            if (participants.length < 2 && !actor.isParent) refuse(400, 'Group conversations require at least two participants');
-            threadKey = `linked:${linkedDomain}:${linkedEntityId}`;
-            title ||= 'Discussion';
         } else {
             if (participants.length < 2) refuse(400, 'Group conversations require at least two participants');
             // One that nobody named has an empty title, and each person sees it called by the others in it.
@@ -151,21 +142,44 @@ export async function createThread(db: AppDatabase, actor: MessagingActor, input
         const threadId = randomUUID();
         const made = await trx
             .insertInto('message_threads')
-            .values({ id: threadId, thread_type: type, visibility: 'members', thread_key: threadKey, title: title.slice(0, 200), linked_domain: linkedDomain, linked_entity_id: linkedEntityId, created_by: actor.id })
+            .values({ id: threadId, thread_type: kind, visibility: 'members', thread_key: threadKey, title: title.slice(0, 200), created_by: actor.id })
             .onConflict((conflict) => conflict.column('thread_key').doNothing())
             .returning('id')
             .executeTakeFirst();
         if (!made) {
             const existing = await trx.selectFrom('message_threads').select('id').where('thread_key', '=', threadKey).executeTakeFirstOrThrow();
-            if (type === 'linked') await joinDiscussion(trx, existing.id, actor);
             return { threadId: existing.id, created: false };
         }
         await trx
             .insertInto('message_thread_members')
-            .values(participants.map((id) => ({ thread_id: threadId, family_member_id: id, member_role: id === actor.id && type === 'group' ? ('owner' as const) : ('member' as const) })))
+            .values(participants.map((id) => ({ thread_id: threadId, family_member_id: id, member_role: id === actor.id && kind === 'group' ? ('owner' as const) : ('member' as const) })))
             .execute();
         return { threadId, created: true };
     });
+}
+
+/** The conversation exactly these people have, if they have one. Asked for by two of them at once, it is found or made once. */
+async function conversationOf(trx: Trx, actor: MessagingActor, people: readonly string[], family: ReadonlyMap<string, string>): Promise<string | null> {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`between:${people.slice().sort().join(':')}`}))`.execute(trx);
+    const threads = await trx
+        .selectFrom('message_threads')
+        .select(['id', 'thread_type', 'title', 'latest_message_at'])
+        .where('id', 'in', (mine) => mine.selectFrom('message_thread_members').select('thread_id').where('family_member_id', '=', actor.id))
+        .execute();
+    if (threads.length === 0) return null;
+    const members = await trx.selectFrom('message_thread_members').select(['thread_id', 'family_member_id', 'member_role']).where('thread_id', 'in', threads.map(({ id }) => id)).execute();
+    const found = conversationBetween(
+        threads.map((thread) => ({
+            id: thread.id,
+            threadType: thread.thread_type,
+            title: thread.title,
+            latestMessageAt: thread.latest_message_at,
+            members: members.filter(({ thread_id }) => thread_id === thread.id).map((member) => ({ familyMemberId: member.family_member_id, memberRole: member.member_role })),
+        })),
+        new Set(people),
+        family
+    );
+    return found?.id ?? null;
 }
 
 /** The group about to be changed, which anyone in it may do. */
@@ -224,20 +238,6 @@ export async function addToGroup(db: AppDatabase, actor: MessagingActor, input: 
     });
 }
 
-/** Puts someone in a discussion they have opened. A parent who was only looking in is now part of it. */
-async function joinDiscussion(trx: Trx, threadId: string, actor: MessagingActor) {
-    await trx
-        .insertInto('message_thread_members')
-        .values({ thread_id: threadId, family_member_id: actor.id, member_role: 'member' })
-        .onConflict((conflict) =>
-            conflict
-                .columns(['thread_id', 'family_member_id'])
-                .doUpdateSet({ member_role: 'member', notification_level: 'all', is_archived: false })
-                .where('message_thread_members.member_role', '=', 'watcher')
-        )
-        .execute();
-}
-
 async function threadOr404(trx: Trx, threadId: unknown, lock = false) {
     const id = idOr404(threadId, 'Thread not found');
     const query = trx.selectFrom('message_threads').select(['id', 'thread_key', 'thread_type']).where('id', '=', id);
@@ -269,6 +269,13 @@ function checkedAttachments(value: unknown): UploadedMessageAttachment[] {
     });
 }
 
+/** What a message is about, as its columns hold it. Whether the thing is there is not asked: a message may outlive it. */
+function pointerColumns(value: Pointer | null | undefined) {
+    if (value == null) return { about: null, about_name: null, about_within: [] };
+    const pointer = checkedPointer(value) ?? refuse(400, 'What the message is about could not be read');
+    return { about: pointer.address, about_name: pointer.name, about_within: [...pointer.within] };
+}
+
 function previewOf(body: string, attachments: ReadonlyArray<{ name: string }>): string {
     const said = oneLine(body);
     if (said) return said.slice(0, 160);
@@ -298,6 +305,7 @@ export async function sendMessage(db: AppDatabase, actor: MessagingActor, input:
     if (!MESSAGE_IMPORTANCE_LEVELS.includes(importance)) refuse(400, 'Unknown importance');
     if (!actor.isParent && (importance === 'announcement' || importance === 'needs_ack')) refuse(403, 'Only parents can send announcements or acknowledgement requests');
     const nonce = optionalString(input.clientNonce)?.slice(0, 200) ?? null;
+    const about = pointerColumns(input.about);
 
     return db.transaction().execute(async (trx) => {
         // Holding the thread orders what is said in it, so the newest message it names is the newest.
@@ -322,6 +330,7 @@ export async function sendMessage(db: AppDatabase, actor: MessagingActor, input:
                 importance,
                 reply_to_id: replyTo,
                 client_nonce: nonce,
+                ...about,
                 created_at: now,
                 updated_at: now,
                 editable_until: new Date(now.getTime() + HISTORY_MESSAGE_EDIT_WINDOW_MS),
@@ -387,7 +396,7 @@ export async function sendMessage(db: AppDatabase, actor: MessagingActor, input:
 
 async function messageOr404(trx: Trx, messageId: unknown) {
     const id = idOr404(messageId, 'Message not found');
-    const message = await trx.selectFrom('messages').select(['id', 'thread_id', 'author_id', 'editable_until', 'deleted_at']).where('id', '=', id).forUpdate().executeTakeFirst();
+    const message = await trx.selectFrom('messages').select(['id', 'thread_id', 'author_id', 'is_system', 'editable_until', 'deleted_at']).where('id', '=', id).forUpdate().executeTakeFirst();
     if (!message) refuse(404, 'Message not found');
     return message!;
 }
@@ -445,8 +454,24 @@ export async function editMessage(db: AppDatabase, actor: MessagingActor, input:
 }
 
 /**
+ * Says what a message is about, or that it is about nothing. Its author may at any time, and so may a parent in the
+ * conversation. It files the message and leaves its words as they were, so it does not count as rewording it.
+ */
+export async function pointMessage(db: AppDatabase, actor: MessagingActor, input: PointMessageRequest, now: Date = new Date()): Promise<{ messageId: string }> {
+    const about = pointerColumns(input?.about);
+    return db.transaction().execute(async (trx) => {
+        const message = await messageOr404(trx, input?.messageId);
+        await mustBeIn(trx, message.thread_id, actor);
+        if (message.author_id !== actor.id && !actor.isParent) refuse(403, 'Only whoever wrote a message or a parent can say what it is about');
+        if (message.deleted_at !== null || message.is_system) refuse(409, 'A deleted message cannot be about something');
+        await trx.updateTable('messages').set({ ...about, updated_at: now }).where('id', '=', message.id).execute();
+        return { messageId: message.id };
+    });
+}
+
+/**
  * Takes a message back: its author for a few minutes, a parent at any time. Its place in the thread stays, and
- * nothing of what it said or carried does.
+ * nothing of what it said, carried or was about does.
  */
 export async function removeMessage(db: AppDatabase, actor: MessagingActor, input: { messageId: string; reason?: string | null }, now: Date = new Date()): Promise<{ messageId: string }> {
     return db.transaction().execute(async (trx) => {
@@ -455,7 +480,7 @@ export async function removeMessage(db: AppDatabase, actor: MessagingActor, inpu
         if (!actor.isParent && !stillEditable(message, now)) refuse(409, 'This message can no longer be removed');
         if (message.deleted_at !== null) return { messageId: message.id };
         const reason = oneLine(input.reason).slice(0, 200) || (actor.isParent ? 'Removed by parent' : 'Deleted by author');
-        await trx.updateTable('messages').set({ body: '', deleted_at: now, removed_by: actor.id, removed_reason: reason, updated_at: now }).where('id', '=', message.id).execute();
+        await trx.updateTable('messages').set({ body: '', ...pointerColumns(null), deleted_at: now, removed_by: actor.id, removed_reason: reason, updated_at: now }).where('id', '=', message.id).execute();
         await trx.deleteFrom('message_attachments').where('message_id', '=', message.id).execute();
         await showLatest(trx, message.thread_id);
         return { messageId: message.id };

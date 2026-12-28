@@ -1,4 +1,4 @@
-export { openThread, type LinkedThreadDomain, type OpenThreadInput } from './threads';
+export { openThread, type OpenThreadInput } from './threads';
 export {
     acknowledgeMessage,
     addToGroup,
@@ -6,6 +6,7 @@ export {
     ensureStandingThreads,
     markThreadRead,
     messageServerTime,
+    pointMessage,
     removeMessage,
     renameGroup,
     sendMessage,
@@ -16,24 +17,31 @@ export {
     type SendMessageInput,
     type ThreadPreferences,
 } from './actions';
-export { readThreadMessages, readThreads, readUnread, toMessages, toThreads, useMessageThreads, useThreadMessages, useUnreadCounts, MESSAGE_TABLES } from './reads';
+export { readThreadMessages, readThreads, readUnread, toMessages, toThreads, useMessage, useMessageThreads, useThreadMessages, useUnreadCounts, MESSAGE_TABLES } from './reads';
 export {
     answeredInWords,
     arrangeThreads,
+    conversationBetween,
     conversationRows,
     deletedInWords,
     fileSize,
     filesInWords,
+    labeledMessages,
     loudness,
     MESSAGE_MARKS,
     messageTime,
     MORE_REACTIONS,
+    peopleIn,
     playingTime,
     QUICK_REACTIONS,
     reactionsOn,
     receivedBy,
+    talkedWithLately,
     textParts,
+    thingRows,
+    threadFor,
     threadInWords,
+    threadPeople,
     threadPreview,
     threadTime,
     typingInWords,
@@ -42,9 +50,12 @@ export {
     type ReactionCount,
     type Received,
     type TextPart,
+    type ThingRow,
     type ThreadInWords,
 } from './display';
+export { aboutDraft, answerWith, EMPTY_DRAFT, keptDraft, pointDraft, readDraft, writeIn, type Draft } from './draft';
 export { useOutbox, type Outbox, type OutboxPlatform, type OutgoingMessage, type ShownMessage, type UnsentMessage } from './outbox';
+export { pointerForNext, seenTogether, seeTogether, JUST_SEEN_MS, type NextPointer } from './pointing';
 export { useThreadPresence, type ThreadPeer, type ThreadPresence } from './presence';
 export { LONGEST_VOICE_MS, SHORTEST_VOICE_MS, slidTo, VOICE_NAME, VOICE_STEPS } from './voice';
 export type {

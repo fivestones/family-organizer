@@ -2,21 +2,29 @@ import { describe, expect, it } from 'vitest';
 import {
     answeredInWords,
     arrangeThreads,
+    conversationBetween,
     conversationRows,
     deletedInWords,
     filesInWords,
+    labeledMessages,
     loudness,
     messageTime,
     playingTime,
     reactionsOn,
     receivedBy,
+    talkedWithLately,
     textParts,
+    thingRows,
+    threadFor,
     threadInWords,
+    threadPeople,
     threadPreview,
     threadTime,
     typingInWords,
+    type Address,
     type Message,
     type MessageThread,
+    type Pointer,
     type ThreadMember,
 } from '@family-organizer/data';
 
@@ -30,13 +38,13 @@ const member = (familyMemberId: string, more: Partial<ThreadMember> = {}): Threa
 const thread = (threadType: MessageThread['threadType'], title: string | null, people: string[], more: Partial<MessageThread> = {}): MessageThread => {
     const members = people.map((id) => member(id));
     return {
-        id: 'thread', threadType, visibility: null, threadKey: null, title, linkedDomain: null, linkedEntityId: null, isClosed: false, createdBy: null,
+        id: 'thread', threadType, visibility: null, threadKey: null, title, isClosed: false, createdBy: null,
         latestMessageAt: null, latestMessageAuthorId: null, latestMessagePreview: null, latestIsEvent: false, latestUrgentAt: null, createdAt: '', updatedAt: '', members, membership: members.find(({ familyMemberId }) => familyMemberId === 'eli') ?? null, ...more,
     };
 };
 const message = (id: string, authorId: string, createdAt: string, more: Partial<Message> = {}): Message => ({
     id, threadId: 'thread', authorId, body: id, importance: 'normal', isSystem: false, replyToId: null, clientNonce: null, createdAt, updatedAt: null, editedAt: null, editableUntil: null,
-    deletedAt: null, removedBy: null, removedReason: null, attachments: [], reactions: [], acknowledgements: [], replyTo: null, ...more,
+    deletedAt: null, removedBy: null, removedReason: null, about: null, attachments: [], reactions: [], acknowledgements: [], replyTo: null, ...more,
 });
 
 describe('what a thread is called', () => {
@@ -202,4 +210,83 @@ describe('a recording', () => {
         expect(loudness([0, 0], 2)).toEqual([0, 0]);
         expect([playingTime(7.4), playingTime(125), playingTime(null)]).toEqual(['0:07', '2:05', '0:00']);
     });
+});
+
+describe('which conversation people have', () => {
+    const all = [
+        thread('family', 'Family', ['dana', 'eli', 'fay', 'gus'], { id: 'family' }),
+        thread('direct', 'Dana & Eli', ['dana', 'eli'], { id: 'direct' }),
+        thread('group', 'Camping trip', ['dana', 'eli', 'fay'], { id: 'camping', latestMessageAt: at('12:00') }),
+        thread('group', '', ['dana', 'eli', 'fay'], { id: 'older', latestMessageAt: at('09:00') }),
+        thread('group', 'Dana, Eli, Fay', ['dana', 'eli', 'fay'], { id: 'newer', latestMessageAt: at('10:00') }),
+        thread('group', '', ['eli', 'fay'], { id: 'two of them' }),
+    ];
+    const between = (...people: string[]) => conversationBetween(all, new Set(people), names)?.id ?? null;
+
+    it('is the direct one for two, the family’s for everyone, and otherwise their latest that nobody named', () => {
+        expect(between('eli', 'dana')).toBe('direct');
+        expect(between('gus', 'fay', 'eli', 'dana')).toBe('family');
+        expect(between('fay', 'dana', 'eli')).toBe('newer');
+        // A group of two is not their direct conversation, and these three have none.
+        expect([between('eli', 'fay'), between('eli', 'fay', 'gus')]).toEqual([null, null]);
+    });
+
+    it('leaves out a parent who is only looking in', () => {
+        const watched = thread('group', '', ['eli', 'fay', 'gus'], { id: 'watched' });
+        watched.members.push(member('dana', { memberRole: 'watcher' }));
+        expect(conversationBetween([watched], new Set(['eli', 'fay', 'gus']), names)?.id).toBe('watched');
+        expect(conversationBetween([watched], new Set(['eli', 'fay', 'gus', 'dana']), names)).toBeNull();
+    });
+
+    it('stays, for a thing, the one it was last discussed in for as long as it is with the same people', () => {
+        const to = (lastIn: string | null, ...people: string[]) => threadFor(all, new Set(people), names, lastIn)?.id ?? null;
+        expect(to('camping', 'eli', 'dana', 'fay')).toBe('camping');
+        expect(to('camping', 'eli', 'dana')).toBe('direct');
+        expect(to(null, 'eli', 'dana', 'fay')).toBe('newer');
+        expect(to('camping', 'eli', 'gus', 'fay')).toBeNull();
+    });
+
+    it('is said by who is in it, unless it has a name', () => {
+        expect(all.map((each) => threadPeople(each, names, 'eli'))).toEqual(['Everyone in the family', 'You and Dana', 'Camping trip', 'You, Dana and Fay', 'You, Dana and Fay', 'You and Fay']);
+        expect(threadPeople(thread('direct', null, ['dana', 'fay']), names, 'eli')).toBe('Dana and Fay');
+    });
+});
+
+describe('what messages are about', () => {
+    const LAB: Pointer = { address: 'task:lab' as Address, name: 'Lab report', within: [] };
+    const ESSAY: Pointer = { address: 'task:essay' as Address, name: 'Essay', within: [] };
+
+    it('is said once for several in a row about the same thing, and again on another day', () => {
+        const messages = [
+            message('a', 'eli', at('09:00'), { about: LAB }),
+            message('b', 'dana', at('09:05'), { about: LAB }),
+            message('named', 'dana', at('09:06'), { isSystem: true }),
+            message('c', 'eli', at('09:10'), { about: LAB }),
+            message('d', 'eli', at('09:11'), { about: ESSAY }),
+            message('e', 'eli', at('09:12')),
+            message('f', 'eli', at('09:13'), { about: ESSAY }),
+            message('g', 'dana', at('08:00', '2027-03-11'), { about: ESSAY }),
+        ];
+        expect(Array.from(labeledMessages(messages))).toEqual(['a', 'd', 'f', 'g']);
+    });
+
+    it('shows on the thing with who it is between each time that changes, and with how much was said in between', () => {
+        const messages = [
+            { ...message('a', 'eli', at('09:00'), { about: LAB }), between: null },
+            { ...message('b', 'dana', at('09:05'), { about: LAB }), between: { count: 3, after: at('09:00') } },
+            { ...message('c', 'fay', at('09:06'), { about: LAB, threadId: 'other' }), between: null },
+        ];
+        expect(thingRows(messages, { today: '2027-03-10' }).map((row) => (row.type === 'message' ? row.message.id : row.type === 'people' ? `with ${row.threadId}` : row.type === 'between' ? `${row.count} from ${row.after} to ${row.before}` : row.type))).toEqual([
+            'day', 'with thread', 'a', `3 from ${at('09:00')} to ${at('09:05')}`, 'b', 'with other', 'c',
+        ]);
+    });
+});
+
+it('has the people someone talked with last first, and then the rest of the family as it is', () => {
+    const threads = [
+        thread('direct', null, ['eli', 'dana'], { id: 'd', latestMessageAt: at('09:00') }),
+        thread('direct', null, ['eli', 'gus'], { id: 'g', latestMessageAt: at('10:00') }),
+        thread('family', 'Family', ['dana', 'eli', 'fay', 'gus'], { id: 'f', latestMessageAt: at('11:00') }),
+    ];
+    expect(talkedWithLately(threads, 'eli', ['dana', 'eli', 'fay', 'gus'])).toEqual(['gus', 'dana', 'fay']);
 });

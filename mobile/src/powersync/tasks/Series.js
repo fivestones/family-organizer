@@ -9,6 +9,8 @@ import {
   isDay,
   latestUpdate,
   momentName,
+  pointerToSeries,
+  pointerToTask,
   taskStatusLabel,
   updateTime,
   useChores,
@@ -17,14 +19,16 @@ import {
 } from '../../lib/data';
 import { useAppTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
-import { useCheckingOff } from '../CheckingOff';
 import { memberName } from '../names';
 import { useSession } from '../session';
+import { useArrival } from '../things/arrival';
+import { DiscussedCount, useDiscuss } from '../things/Discuss';
 import { useFamilyDay } from '../time';
-import { openDiscussion, openLink, openTask, openTaskHistory } from './open';
+import { openLink, openTask, openTaskHistory } from './open';
 import { Button, Chip, EmptyBox, Pill, single, STATE_TONES, TaskPageMessage, useIsNarrow, useTaskStyles } from './pieces';
-import { useTaskSteps } from './steps';
 import { PullForward } from './PullForward';
+import { SeriesTasks } from './SeriesTasks';
+import { useTaskSteps } from './steps';
 import { driftTone, hasResponse, responseSummary, seriesOnDay, taskLine, taskLinks, tasksWithHeadings } from './tasks-data';
 
 // One series on one day: what is to be done, what is stuck, waiting for a parent, passed over or done, and moving any of
@@ -40,7 +44,6 @@ export function Series() {
   const isNarrow = useIsNarrow();
   const isWide = useWindowDimensions().width >= 980;
   const { family, member: currentUser } = useSession();
-  const { openHousehold } = useCheckingOff();
   const clock = useFamilyDay();
   const { today } = clock;
   const asked = single(params.date);
@@ -57,6 +60,10 @@ export function Series() {
   const item = useMemo(() => (entry && !isLoading ? seriesOnDay(entry, chore, day, today) : null), [chore, day, entry, isLoading, today]);
   const { busyTaskId, move, why } = useTaskSteps({ day, today, series: entry?.series, chore });
 
+  const discuss = useDiscuss();
+  const from = single(params.from);
+  const arrival = useArrival(single(params.at), Boolean(item));
+
   if (error) return <TaskPageMessage title="Task Series">{error.message || 'Failed to load this series.'}</TaskPageMessage>;
   if (isLoading) return <TaskPageMessage title="Task Series">Loading…</TaskPageMessage>;
   if (!item) return <TaskPageMessage title="Task Series">The series could not be found. Open it from the Tasks tab and try again.</TaskPageMessage>;
@@ -70,6 +77,7 @@ export function Series() {
   const rows = tasksWithHeadings(active, tasks);
   const selected = tasks.find((task) => task.id === selectedTaskId) || active[0] || null;
   const latest = tasks.map(latestUpdate).filter(Boolean).sort((left, right) => updateTime(right) - updateTime(left))[0];
+  const talk = discuss(pointerToSeries(series));
   const open = (task, review = false) => openTask({ taskId: task.id, seriesId: series.id, date: day, review });
 
   /** Done, unless the task asks for a response that has not been handed in: then its page, where there is room for it. */
@@ -127,7 +135,10 @@ export function Series() {
             <Text style={styles.title}>{title}</Text>
             {line && !isNarrow ? <Text style={styles.body}>{line}</Text> : null}
           </View>
-          {pill}
+          <View style={styles.line}>
+            {pill}
+            <DiscussedCount pointer={pointerToTask(task)} />
+          </View>
           {line && isNarrow ? <Text style={styles.body}>{line}</Text> : null}
         </View>
         {isWide ? <Button label="Select" accessibilityLabel={`Select ${title}`} onPress={() => setSelectedTaskId(task.id)} /> : null}
@@ -179,7 +190,7 @@ export function Series() {
       <View style={styles.card}>
         <Text style={styles.eyebrow}>Actions</Text>
         <View style={styles.line}>
-          <Button label="Discussion" onPress={() => (currentUser ? void openDiscussion(series) : openHousehold())} />
+          <Button label={talk.label} onPress={talk.onPress} />
           <Button label="History" onPress={() => openTaskHistory({ seriesId: series.id, title: series.name || 'Task Series History' })} />
           {isParent ? <Button label="Edit" onPress={() => router.push(`/more/task-series/${series.id}`)} /> : null}
           {isParent ? <Button label="Review Queue" onPress={() => router.push({ pathname: '/more/task-series/review', params: { seriesId: series.id } })} /> : null}
@@ -237,11 +248,16 @@ export function Series() {
           </View>
         );
       })}
+      <View style={styles.card}>
+        <Text style={styles.eyebrow}>Every task</Text>
+        <SeriesTasks tasks={tasks} arrival={arrival} onOpen={(task) => open(task)} />
+      </View>
     </View>
   );
 
   return (
     <SubscreenScaffold
+      backTo={from}
       title={series.name || 'Task Series'}
       subtitle={[ownerName, chore?.title || 'Checklist', shortDay(day)].join(' • ')}
       accent={colors.accentMore}
@@ -250,8 +266,8 @@ export function Series() {
         { label: drift.label, tone: driftTone(drift) },
       ]}
     >
-      <ScrollView style={layout.flex} showsVerticalScrollIndicator={false} contentContainerStyle={styles.page}>
-        {isWide ? <View style={layout.split}>{listPane}{sidePane}</View> : <>{sidePane}{listPane}</>}
+      <ScrollView ref={arrival.scroll} style={layout.flex} showsVerticalScrollIndicator={false} contentContainerStyle={styles.page}>
+        <View ref={arrival.content} collapsable={false} style={isWide ? layout.split : layout.pane}>{isWide ? <>{listPane}{sidePane}</> : <>{sidePane}{listPane}</>}</View>
       </ScrollView>
       <AttachmentPreviewModal attachment={previewing} visible={Boolean(previewing)} onClose={() => setPreviewing(null)} />
     </SubscreenScaffold>

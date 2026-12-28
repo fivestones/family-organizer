@@ -1,16 +1,16 @@
-export const MESSAGE_THREAD_TYPES = ['family', 'parents_only', 'direct', 'group', 'linked'] as const;
+import type { Pointer } from '@family-organizer/data/things/address';
+
+export const MESSAGE_THREAD_TYPES = ['family', 'parents_only', 'direct', 'group'] as const;
 export const MESSAGE_VISIBILITIES = ['family', 'parents_only', 'members'] as const;
 export const MESSAGE_IMPORTANCE_LEVELS = ['normal', 'urgent', 'announcement', 'needs_ack'] as const;
 export const MESSAGE_NOTIFICATION_LEVELS = ['all', 'mentions', 'mute', 'watch'] as const;
 export const MESSAGE_MEMBER_ROLES = ['member', 'owner', 'watcher'] as const;
-export const LINKED_THREAD_DOMAINS = ['tasks', 'chores', 'calendar', 'finance'] as const;
 
 export type MessageThreadType = (typeof MESSAGE_THREAD_TYPES)[number];
 export type MessageVisibility = (typeof MESSAGE_VISIBILITIES)[number];
 export type MessageImportance = (typeof MESSAGE_IMPORTANCE_LEVELS)[number];
 export type MessageNotificationLevel = (typeof MESSAGE_NOTIFICATION_LEVELS)[number];
 export type MessageMemberRole = (typeof MESSAGE_MEMBER_ROLES)[number];
-export type LinkedThreadDomain = (typeof LINKED_THREAD_DOMAINS)[number];
 
 export type UploadedMessageAttachment = {
     id: string;
@@ -30,11 +30,10 @@ export type UploadedMessageAttachment = {
 };
 
 export type CreateThreadRequest = {
-    threadType: MessageThreadType;
+    /** `between` is whatever conversation these people already have, or a new one. */
+    threadType: MessageThreadType | 'between';
     participantIds?: string[];
     title?: string;
-    linkedDomain?: LinkedThreadDomain;
-    linkedEntityId?: string;
 };
 
 export type SendMessageRequest = {
@@ -42,6 +41,8 @@ export type SendMessageRequest = {
     body?: string;
     attachments?: UploadedMessageAttachment[];
     replyToMessageId?: string | null;
+    /** What in the app it is about. */
+    about?: Pointer | null;
     importance?: MessageImportance;
     clientNonce?: string | null;
     clientTimestamp?: string | null;
@@ -50,6 +51,11 @@ export type SendMessageRequest = {
 export type EditMessageRequest = {
     messageId: string;
     body: string;
+};
+
+export type PointMessageRequest = {
+    messageId: string;
+    about: Pointer | null;
 };
 
 export type ThreadPreferencesRequest = {

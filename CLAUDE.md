@@ -87,7 +87,8 @@ Two-layer auth:
 - `/routines` — Routine manager (parent-only). A routine is a named, ordered group of chores, built from existing chores or from typed steps whose chores are created on save.
 - `/calendar` — Multi-week calendar with drag-and-drop events. Supports both Gregorian and Nepali (Bikram Samvat) views. Displays chore dates and calendar items.
 - `/task-series` — Task series manager (parent-only). Lists all series with status filters (draft/pending/in_progress/archived), batch delete, progress tracking.
-- `/task-series/new` and `/task-series/[seriesId]` — TipTap-based rich text editor for creating/editing task series. Supports slash commands, nested task indentation, drag-and-drop reordering, and day-break markers.
+- `/messages` — The family's conversations. A message can be about something in the app (a pointer), which opens beside the conversation.
+- `/task-series/new` and `/task-series/[seriesId]` — For whoever isn't a parent, the second is the series to read, with every task. For a parent, a TipTap-based rich text editor for creating/editing task series. Supports slash commands, nested task indentation, drag-and-drop reordering, and day-break markers.
 - `/familyMemberDetail` — Per-member allowance management: multiple currency envelopes, deposits/withdrawals/transfers between envelopes or to other members, transaction history, savings goals, recurring allowance schedule setup.
 - `/allowance-distribution` — Parent-only allowance distribution workflow. Selects a period, calculates weight-based completion percentage, handles fixed up-for-grabs rewards, previews and executes payouts.
 - `/files` — File manager. Upload images (resized server-side to 64/320/1200px via Sharp) and documents, grid gallery view, preview modal.
@@ -101,6 +102,7 @@ Two-layer auth:
 - `tasks/TaskSeriesChecklist.tsx` — renders the rolling-queue task list inside a chore row, including nested sub-tasks, file/note previews, and a completion fireworks animation.
 - `money/MemberAllowanceDetail.tsx` — the full envelope finance UI for one member.
 - `countdown/` — `useCountdownRunner.ts` reads the day and owns every write to a run; `RunnerPanel.tsx` draws one person's countdown; `FocusedCountdownPage.tsx` is the page shell. `chores/SequenceTimeline.tsx` is the separate parent-facing plan view at `/chores/all`.
+- `things/` — anything in the app that a message can be about ([docs/discuss-anything.md](docs/discuss-anything.md)): `ThingPanel.tsx` is a thing with everything said about it, beside a conversation or over a page, `DiscussThis.tsx` the button for it, `Arrival.tsx` scrolls to a thing and flashes it, and `WayBack.tsx` leads back. The phone's are in `mobile/src/powersync/things/`, and its page for a thing is `/about`.
 - `routines/` — `RoutineManager.tsx` and `RoutineEditor.tsx` for `/routines`; `chores/RoutineDayRows.tsx` is the collapsed routine row in the day list.
 
 **Server API routes:**
@@ -126,6 +128,7 @@ All of it is in `packages/data/src/`, and the web, the phone and the server run 
 - **Routines** (`chores/routines.ts`, `chores/routine-writes.ts`): a routine's steps are chores in an order. A chore is folded into its routine's day-list row when it has a routine step *and* is hidden from the day list.
 - **Task series** (`tasks/`): a rolling queue. Tasks advance as they are completed, not by the calendar; day breaks divide them into sittings.
 - **Allowance** (`chores/allowance.ts`, `chores/payday.ts`, `chores/settlement.ts`): the weighted percentage of a period, fixed rewards for up-for-grabs chores, and settling and correcting a period. The device shows what a payment would be and the server checks it with the same code.
+- **What a message is about** (`things/`): an address such as `task:<id>`, with the name the thing had then and what it was in. `things/address.ts` and `things/ways-up.ts` are the only places that know the kinds and what each is in. A new kind starts there.
 - **Money** (`finance/`): changed only by asking the server (`requestFinance`, `lib/server/finance.ts`).
 - **Time machine** (`lib/time-machine.ts`): Dev/test utility that patches `Date` via a `localStorage` offset (`debug_time_offset`). Used extensively in tests; `packages/shared-core/src/time-provider.ts` exposes `getNow()` which tests can override.
 

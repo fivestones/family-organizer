@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { Principal } from '@family-organizer/data';
 import { CheckingOffProvider } from '../../mobile/src/powersync/CheckingOff';
 import { SessionProvider } from '../../mobile/src/powersync/session';
+import { DiscussedCounts } from '../../mobile/src/powersync/things/Discuss';
 import type { TestDevice } from './device';
 
 /** The phone's session manager as a screen sees it: who is logged in, and with nobody logged in who is picked. */
@@ -32,7 +33,9 @@ export function Phone({ manager, frozen = false, children }: { manager: ReturnTy
     const snapshot = React.useSyncExternalStore(manager.subscribe, manager.getSnapshot);
     return (
         <SessionProvider manager={manager} snapshot={snapshot} frozen={frozen}>
-            <CheckingOffProvider>{children}</CheckingOffProvider>
+            <CheckingOffProvider>
+                <DiscussedCounts>{children}</DiscussedCounts>
+            </CheckingOffProvider>
         </SessionProvider>
     );
 }
